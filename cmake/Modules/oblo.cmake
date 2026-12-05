@@ -13,6 +13,12 @@ include(conan_provider)
 include(build_configurations)
 include(module_loaders)
 
+# Useful globals
+set(OBLO_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+get_filename_component(OBLO_SOURCE_DIR "${OBLO_CMAKE_DIR}/../.." ABSOLUTE)
+set(OBLO_SOURCE_DIR "${OBLO_SOURCE_DIR}")
+
 # Features and libraries
 option(OBLO_WITH_ASSERTS "Enables internal asserts" OFF)
 option(OBLO_WITH_HOTRELOAD "Enables hot-reloading of dynamic libraries" OFF)
