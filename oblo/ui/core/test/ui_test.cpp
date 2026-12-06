@@ -1,5 +1,7 @@
 #include <oblo/ui/ui.hpp>
 
+#include <oblo/ui/layout_impl.hpp>
+
 #include <oblo/input/input_event.hpp>
 
 #include <gtest/gtest.h>
