@@ -31,18 +31,37 @@ namespace oblo::ui
         bool hasText;
     };
 
+    enum class draw_command_kind : u8
+    {
+        rect,
+        line,
+        cubic_bezier,
+    };
+
     struct draw_command
     {
+        draw_command_kind kind{draw_command_kind::rect};
+
         rect bounds;
 
         color fill;
         vec4 cornerRadius;
+
+        color borderColor{};
+        f32 borderWidth{};
 
         // When valid, the command draws a textured quad (e.g. a glyph) sampling the given
         // atlas texture. The uvRect selects the sub-rectangle of the atlas in normalized
         // coordinates. When invalid the command is a solid (rounded) rectangle.
         h32<texture> texture;
         vec4 uvRect;
+
+        vec2 points[4]{};
+        f32 thickness{};
+
+        rect clipRect{};
+        bool hasClipRect{};
+        f32 zIndex{};
     };
 
     struct panel_style
@@ -210,6 +229,64 @@ namespace oblo::ui
             return m_mousePosition;
         }
 
+        const vec2& mouse_delta() const
+        {
+            return m_mouseDelta;
+        }
+
+        const vec2& mouse_wheel() const
+        {
+            return m_mouseWheel;
+        }
+
+        layout_id hovered_id() const
+        {
+            return m_hoveredId;
+        }
+
+        layout_id active_id() const
+        {
+            return m_activeId;
+        }
+
+        layout_id pressed_id() const
+        {
+            return m_pressedId;
+        }
+
+        layout_id right_pressed_id() const
+        {
+            return m_rightPressedId;
+        }
+
+        bool key_down(keyboard_key key) const
+        {
+            return m_keysDown.contains(key);
+        }
+
+        bool key_pressed_this_frame(keyboard_key key) const
+        {
+            return m_keysPressedThisFrame.contains(key);
+        }
+
+        void add_draw_command(const draw_command& cmd);
+
+        void draw_line(vec2 p0,
+            vec2 p1,
+            color c,
+            f32 thickness = 1.f,
+            f32 zIndex = 0.f,
+            const rect* clip = nullptr);
+
+        void draw_cubic_bezier(vec2 p0,
+            vec2 p1,
+            vec2 p2,
+            vec2 p3,
+            color c,
+            f32 thickness = 2.f,
+            f32 zIndex = 0.f,
+            const rect* clip = nullptr);
+
         bool mouse_clicked_this_frame(mouse_key key) const
         {
             return m_clickedThisFrame.contains(key);
@@ -252,16 +329,24 @@ namespace oblo::ui
         layout_state* m_layout{};
         unique_ptr<texture_storage_impl> m_textureStorage;
         vec2 m_mousePosition{};
+        vec2 m_previousMousePosition{};
+        vec2 m_mouseDelta{};
+        vec2 m_mouseWheel{};
         vec2 m_mouseClickPosition[u32(mouse_key::enum_max)]{};
         flags<mouse_key> m_mouseDown{};
         flags<mouse_key> m_clickedThisFrame{};
         flags<mouse_key> m_releasedThisFrame{};
+        flags<keyboard_key> m_keysDown{};
+        flags<keyboard_key> m_keysPressedThisFrame{};
         layout_id m_hoveredId{};
         layout_id m_pressedId{};
+        layout_id m_rightPressedId{};
         layout_id m_activeId{};
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
         dynamic_array<font_state> m_fontStack;
         dynamic_array<draw_command> m_drawCommands;
+        dynamic_array<draw_command> m_customDrawCommands;
+        bool m_hasPreviousMousePosition{};
     };
 
     class [[nodiscard]] panel_scope

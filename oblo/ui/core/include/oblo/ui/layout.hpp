@@ -213,6 +213,8 @@ namespace oblo::ui
 
         // Clamp the floating element to stay within its anchor's bounds.
         bool clipToAnchor{false};
+
+        bool ignoreParentClip{false};
     };
 
     enum class sizing_kind : u8
@@ -283,6 +285,9 @@ namespace oblo::ui
         color backgroundColor;
         vec4 cornerRadius;
 
+        color borderColor{};
+        f32 borderWidth{};
+
         f32 childGap;
         padding padding;
 
@@ -292,6 +297,7 @@ namespace oblo::ui
 
         floating_config floating{};
         bool isFloating{};
+        bool clipChildren{};
     };
 
     struct text_descriptor
@@ -468,6 +474,24 @@ namespace oblo::ui
         container_builder&& corner_radius(vec4 r) &&
         {
             m_desc.cornerRadius = r;
+            return static_cast<container_builder&&>(*this);
+        }
+
+        container_builder&& border_color(const color& color) &&
+        {
+            m_desc.borderColor = color;
+            return static_cast<container_builder&&>(*this);
+        }
+
+        container_builder&& border_width(f32 width) &&
+        {
+            m_desc.borderWidth = width;
+            return static_cast<container_builder&&>(*this);
+        }
+
+        container_builder&& clip_children(bool clip = true) &&
+        {
+            m_desc.clipChildren = clip;
             return static_cast<container_builder&&>(*this);
         }
 

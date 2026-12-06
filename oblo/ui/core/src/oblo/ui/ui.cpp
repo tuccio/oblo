@@ -8,6 +8,8 @@
 #include <oblo/core/algorithm/fill.hpp>
 #include <oblo/core/utility.hpp>
 
+#include <algorithm>
+
 namespace oblo::ui
 {
     namespace
@@ -77,6 +79,16 @@ namespace oblo::ui
 
         m_clickedThisFrame = {};
         m_releasedThisFrame = {};
+        m_keysPressedThisFrame = {};
+        m_mouseWheel = {};
+        m_customDrawCommands.clear();
+
+        if (!m_hasPreviousMousePosition)
+        {
+            m_previousMousePosition = m_mousePosition;
+        }
+
+        const vec2 startMousePos = m_mousePosition;
 
         for (const auto& e : events)
         {
@@ -84,6 +96,11 @@ namespace oblo::ui
             {
             case input_event_kind::mouse_move:
                 m_mousePosition = {e.mouseMove.x, e.mouseMove.y};
+                if (!m_hasPreviousMousePosition)
+                {
+                    m_previousMousePosition = m_mousePosition;
+                    m_hasPreviousMousePosition = true;
+                }
                 break;
 
             case input_event_kind::mouse_press:
@@ -91,6 +108,11 @@ namespace oblo::ui
                 m_clickedThisFrame.set(e.mousePress.key);
                 m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x, e.mousePress.y};
                 m_mousePosition = {e.mousePress.x, e.mousePress.y};
+                if (!m_hasPreviousMousePosition)
+                {
+                    m_previousMousePosition = m_mousePosition;
+                    m_hasPreviousMousePosition = true;
+                }
                 break;
 
             case input_event_kind::mouse_release:
@@ -99,10 +121,28 @@ namespace oblo::ui
                 m_mousePosition = {e.mouseRelease.x, e.mouseRelease.y};
                 break;
 
+            case input_event_kind::mouse_wheel:
+                m_mouseWheel.x += e.mouseWheel.deltaX;
+                m_mouseWheel.y += e.mouseWheel.deltaY;
+                m_mousePosition = {e.mouseWheel.x, e.mouseWheel.y};
+                break;
+
+            case input_event_kind::keyboard_press:
+                m_keysDown.set(e.keyboardPress.key);
+                m_keysPressedThisFrame.set(e.keyboardPress.key);
+                break;
+
+            case input_event_kind::keyboard_release:
+                m_keysDown.unset(e.keyboardRelease.key);
+                break;
+
             default:
                 break;
             }
         }
+
+        m_mouseDelta = m_hasPreviousMousePosition ? (m_mousePosition - startMousePos) : vec2{};
+        m_previousMousePosition = m_mousePosition;
 
         m_textureStorage->begin_frame();
 
@@ -114,6 +154,9 @@ namespace oblo::ui
         m_hoveredId = ui::hit_test(*m_layout, m_mousePosition);
         m_pressedId = mouse_clicked_this_frame(mouse_key::left)
             ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::left))
+            : layout_id{};
+        m_rightPressedId = mouse_clicked_this_frame(mouse_key::right)
+            ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::right))
             : layout_id{};
 
         if (mouse_clicked_this_frame(mouse_key::left) && m_activeId == layout_id{} && m_pressedId != layout_id{})
@@ -133,18 +176,37 @@ namespace oblo::ui
         ui::end_frame(*m_layout);
 
         m_drawCommands.clear();
+        m_pendingDrawCommands.clear();
 
         for (const layout_element& e : m_layout->previousElements)
         {
             if (e.kind == layout_element_kind::container)
             {
-                auto& cmd = m_drawCommands.push_back_default();
+                const color fill = e.get_current_background_color();
+                const f32 borderWidth = e.data.container.borderWidth;
+                const color borderColor = e.data.container.borderColor;
 
-                cmd = {
+                if (fill.a <= 0.f && (borderWidth <= 0.f || borderColor.a <= 0.f))
+                {
+                    continue;
+                }
+
+                draw_command cmd{};
+                cmd.kind = draw_command_kind::rect;
+                cmd.fill = fill;
+                cmd.rect = {
                     .bounds = e.get_current_rect(),
-                    .fill = e.get_current_background_color(),
                     .cornerRadius = e.get_current_corner_radius(),
+                    .borderColor = borderColor,
+                    .borderWidth = borderWidth,
                 };
+
+                m_pendingDrawCommands.push_back({
+                    .cmd = cmd,
+                    .clipRect = e.clipRect,
+                    .zIndex = e.zIndex,
+                    .hasClipRect = e.hasClipRect,
+                });
             }
             else
             {
@@ -184,19 +246,62 @@ namespace oblo::ui
                         rendered->height / f32(rendered->atlasHeight),
                     };
 
-                    auto& cmd = m_drawCommands.push_back_default();
-
-                    cmd = {
+                    draw_command cmd{};
+                    cmd.kind = draw_command_kind::textured_rect;
+                    cmd.fill = e.data.text.color;
+                    cmd.texturedRect = {
                         .bounds = rect{x, y, f32(rendered->width), f32(rendered->height)},
-                        .fill = e.data.text.color,
-                        .cornerRadius = {},
-                        .texture = rendered->atlas,
                         .uvRect = vec4{uvMin.x, uvMin.y, uvSize.x, uvSize.y},
+                        .texture = rendered->atlas,
                     };
+
+                    m_pendingDrawCommands.push_back({
+                        .cmd = cmd,
+                        .clipRect = e.clipRect,
+                        .zIndex = e.zIndex,
+                        .hasClipRect = e.hasClipRect,
+                    });
 
                     penX += rendered->advanceX;
                 }
             }
+        }
+
+        if (!m_customDrawCommands.empty())
+        {
+            for (const auto& cmd : m_customDrawCommands)
+            {
+                m_pendingDrawCommands.push_back(cmd);
+            }
+
+            std::stable_sort(m_pendingDrawCommands.begin(),
+                m_pendingDrawCommands.end(),
+                [](const layered_draw_command& a, const layered_draw_command& b) { return a.zIndex < b.zIndex; });
+        }
+
+        bool activeClip = false;
+        rect activeClipRect{};
+
+        const auto rects_equal = [](const rect& a, const rect& b) noexcept
+        { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; };
+
+        for (const auto& entry : m_pendingDrawCommands)
+        {
+            if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rects_equal(entry.clipRect, activeClipRect)))
+            {
+                draw_command clipCmd{};
+                clipCmd.kind = draw_command_kind::clip;
+                clipCmd.clip = {
+                    .bounds = entry.hasClipRect ? entry.clipRect : rect{},
+                    .enabled = entry.hasClipRect,
+                };
+                m_drawCommands.push_back(clipCmd);
+
+                activeClip = entry.hasClipRect;
+                activeClipRect = entry.clipRect;
+            }
+
+            m_drawCommands.push_back(entry.cmd);
         }
 
         // Batch every glyph written this frame into one upload command per atlas.
@@ -235,16 +340,54 @@ namespace oblo::ui
 
     bool context::get_last_frame_rect(layout_id id, rect& out) const
     {
-        for (const layout_element& e : m_layout->previousElements)
+        if (const rect* const r = ui::get_rect(*m_layout, id))
         {
-            if (e.elementId == id)
-            {
-                out = e.effectiveRect;
-                return true;
-            }
+            out = *r;
+            return true;
         }
 
         return false;
+    }
+
+    void context::add_draw_command(const draw_command& cmd, f32 zIndex, const rect* clip)
+    {
+        m_customDrawCommands.push_back({
+            .cmd = cmd,
+            .clipRect = clip ? *clip : rect{},
+            .zIndex = zIndex,
+            .hasClipRect = clip != nullptr,
+        });
+    }
+
+    void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, f32 zIndex, const rect* clip)
+    {
+        draw_command cmd{};
+        cmd.kind = draw_command_kind::line;
+        cmd.fill = c;
+        cmd.line = {
+            .p0 = p0,
+            .p1 = p1,
+            .thickness = thickness,
+        };
+
+        add_draw_command(cmd, zIndex, clip);
+    }
+
+    void context::draw_cubic_bezier(
+        vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, f32 zIndex, const rect* clip)
+    {
+        draw_command cmd{};
+        cmd.kind = draw_command_kind::cubic_bezier;
+        cmd.fill = c;
+        cmd.cubicBezier = {
+            .p0 = p0,
+            .p1 = p1,
+            .p2 = p2,
+            .p3 = p3,
+            .thickness = thickness,
+        };
+
+        add_draw_command(cmd, zIndex, clip);
     }
 
     panel_scope::~panel_scope()
@@ -509,6 +652,7 @@ namespace oblo::ui
                         .selfPoint = alignment::top_left(),
                         .offset = {0.f, 4.f},
                         .zIndex = 100.f,
+                        .ignoreParentClip = true,
                     },
                 .isFloating = true,
             };

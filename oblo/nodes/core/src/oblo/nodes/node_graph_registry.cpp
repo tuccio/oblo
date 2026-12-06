@@ -26,8 +26,9 @@ namespace oblo
     expected<> node_graph_registry::register_primitive_type(node_primitive_type desc)
     {
         const u32 kindIdx = u32(desc.kind);
+        const bool isBuiltinKind = kindIdx < u32(node_primitive_kind::enum_max);
 
-        if (!m_primitiveKindToTypeId[kindIdx].is_nil())
+        if (isBuiltinKind && !m_primitiveKindToTypeId[kindIdx].is_nil())
         {
             OBLO_ASSERT(false);
             return "Node graph operation failed"_err;
@@ -37,7 +38,11 @@ namespace oblo
 
         if (inserted)
         {
-            m_primitiveKindToTypeId[kindIdx] = desc.id;
+            if (isBuiltinKind)
+            {
+                m_primitiveKindToTypeId[kindIdx] = it->first;
+            }
+
             return no_error;
         }
 

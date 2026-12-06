@@ -43,6 +43,9 @@ namespace oblo
         z,
         left_ctrl,
         left_shift,
+        backspace,
+        del,
+        escape,
         enum_max
     };
 
@@ -76,6 +79,14 @@ namespace oblo
         f32 y;
     };
 
+    struct mouse_wheel
+    {
+        f32 deltaX;
+        f32 deltaY;
+        f32 x;
+        f32 y;
+    };
+
     struct keyboard_press
     {
         keyboard_key key;
@@ -95,6 +106,7 @@ namespace oblo
             mouse_move mouseMove;
             mouse_press mousePress;
             mouse_release mouseRelease;
+            mouse_wheel mouseWheel;
             keyboard_press keyboardPress;
             keybard_release keyboardRelease;
         };
