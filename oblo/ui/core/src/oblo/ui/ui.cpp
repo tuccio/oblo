@@ -8,8 +8,6 @@
 #include <oblo/core/algorithm/fill.hpp>
 #include <oblo/core/utility.hpp>
 
-#include <algorithm>
-
 namespace oblo::ui
 {
     namespace
@@ -274,9 +272,19 @@ namespace oblo::ui
                 m_pendingDrawCommands.push_back(cmd);
             }
 
-            std::stable_sort(m_pendingDrawCommands.begin(),
-                m_pendingDrawCommands.end(),
-                [](const layered_draw_command& a, const layered_draw_command& b) { return a.zIndex < b.zIndex; });
+            for (usize i = 1; i < m_pendingDrawCommands.size(); ++i)
+            {
+                const auto value = m_pendingDrawCommands[i];
+                usize j = i;
+
+                while (j > 0 && m_pendingDrawCommands[j - 1].zIndex > value.zIndex)
+                {
+                    m_pendingDrawCommands[j] = m_pendingDrawCommands[j - 1];
+                    --j;
+                }
+
+                m_pendingDrawCommands[j] = value;
+            }
         }
 
         bool activeClip = false;

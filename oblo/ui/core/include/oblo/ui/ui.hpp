@@ -34,35 +34,66 @@ namespace oblo::ui
     enum class draw_command_kind : u8
     {
         rect,
+        textured_rect,
         line,
         cubic_bezier,
+        clip,
+    };
+
+    struct draw_rect_data
+    {
+        rect bounds;
+        vec4 cornerRadius;
+        color borderColor;
+        f32 borderWidth;
+    };
+
+    struct draw_textured_rect_data
+    {
+        rect bounds;
+        vec4 uvRect;
+        h32<texture> texture;
+    };
+
+    struct draw_line_data
+    {
+        vec2 p0;
+        vec2 p1;
+        f32 thickness;
+    };
+
+    struct draw_cubic_bezier_data
+    {
+        vec2 p0;
+        vec2 p1;
+        vec2 p2;
+        vec2 p3;
+        f32 thickness;
+    };
+
+    struct draw_clip_data
+    {
+        rect bounds;
+        bool enabled;
     };
 
     struct draw_command
     {
-        draw_command_kind kind{draw_command_kind::rect};
-
-        rect bounds;
-
         color fill;
-        vec4 cornerRadius;
 
-        color borderColor{};
-        f32 borderWidth{};
+        union {
+            draw_rect_data rect;
+            draw_textured_rect_data texturedRect;
+            draw_line_data line;
+            draw_cubic_bezier_data cubicBezier;
+            draw_clip_data clip;
+        };
 
-        // When valid, the command draws a textured quad (e.g. a glyph) sampling the given
-        // atlas texture. The uvRect selects the sub-rectangle of the atlas in normalized
-        // coordinates. When invalid the command is a solid (rounded) rectangle.
-        h32<texture> texture;
-        vec4 uvRect;
-
-        vec2 points[4]{};
-        f32 thickness{};
-
-        rect clipRect{};
-        bool hasClipRect{};
-        f32 zIndex{};
+        draw_command_kind kind{draw_command_kind::rect};
     };
+
+    static_assert(std::is_trivially_copyable_v<draw_command>);
+    static_assert(sizeof(draw_command) <= 72);
 
     struct panel_style
     {
@@ -269,7 +300,7 @@ namespace oblo::ui
             return m_keysPressedThisFrame.contains(key);
         }
 
-        void add_draw_command(const draw_command& cmd);
+        void add_draw_command(const draw_command& cmd, f32 zIndex = 0.f, const rect* clip = nullptr);
 
         void draw_line(vec2 p0,
             vec2 p1,
@@ -325,6 +356,14 @@ namespace oblo::ui
     private:
         struct texture_storage_impl;
 
+        struct layered_draw_command
+        {
+            draw_command cmd;
+            rect clipRect;
+            f32 zIndex;
+            bool hasClipRect;
+        };
+
     private:
         layout_state* m_layout{};
         unique_ptr<texture_storage_impl> m_textureStorage;
@@ -345,7 +384,8 @@ namespace oblo::ui
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
         dynamic_array<font_state> m_fontStack;
         dynamic_array<draw_command> m_drawCommands;
-        dynamic_array<draw_command> m_customDrawCommands;
+        dynamic_array<layered_draw_command> m_customDrawCommands;
+        dynamic_array<layered_draw_command> m_pendingDrawCommands;
         bool m_hasPreviousMousePosition{};
     };
 

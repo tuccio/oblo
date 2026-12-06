@@ -1,8 +1,8 @@
 #include <oblo/ui/software_renderer.hpp>
 
+#include <oblo/core/algorithm/fill.hpp>
 #include <oblo/core/utility.hpp>
 
-#include <algorithm>
 #include <cmath>
 
 namespace oblo::ui
@@ -21,6 +21,12 @@ namespace oblo::ui
                 return minX >= maxX || minY >= maxY;
             }
         };
+
+        template <typename T>
+        constexpr T clamp_value(T v, T lo, T hi) noexcept
+        {
+            return min(max(v, lo), hi);
+        }
 
         u8 float_to_u8(f32 v) noexcept
         {
@@ -160,7 +166,7 @@ namespace oblo::ui
                 }
 
                 const f32 v = data.uvRect.y + vNorm * data.uvRect.w;
-                const i32 ty = std::clamp(static_cast<i32>(v * texH), 0, static_cast<i32>(tex.height) - 1);
+                const i32 ty = clamp_value(static_cast<i32>(v * texH), 0, static_cast<i32>(tex.height) - 1);
                 const u8* const texRow = tex.data.data() + static_cast<usize>(ty) * tex.rowPitch;
                 u32* const dstRow = target.pixels + static_cast<usize>(y) * target.stridePixels;
 
@@ -174,7 +180,7 @@ namespace oblo::ui
                     }
 
                     const f32 u = data.uvRect.x + uNorm * data.uvRect.z;
-                    const i32 tx = std::clamp(static_cast<i32>(u * texW), 0, static_cast<i32>(tex.width) - 1);
+                    const i32 tx = clamp_value(static_cast<i32>(u * texW), 0, static_cast<i32>(tex.width) - 1);
                     const u8 cov = texRow[tx];
 
                     if (cov == 0)
@@ -239,7 +245,7 @@ namespace oblo::ui
                 for (i32 y = y0; y < y1; ++y)
                 {
                     u32* const row = target.pixels + static_cast<usize>(y) * target.stridePixels;
-                    std::fill(row + x0, row + x1, packed);
+                    oblo::fill(row + x0, row + x1, packed);
                 }
 
                 return;
@@ -267,7 +273,7 @@ namespace oblo::ui
                     return;
                 }
 
-                const f32 outerCov = std::clamp(0.5f - d, 0.f, 1.f);
+                const f32 outerCov = clamp_value(0.5f - d, 0.f, 1.f);
 
                 if (hasFill)
                 {
@@ -276,7 +282,7 @@ namespace oblo::ui
 
                 if (hasBorder)
                 {
-                    const f32 innerEdge = std::clamp(d + data.borderWidth + 0.5f, 0.f, 1.f);
+                    const f32 innerEdge = clamp_value(d + data.borderWidth + 0.5f, 0.f, 1.f);
                     const f32 borderCov = outerCov * innerEdge;
 
                     if (borderCov > 0.001f)
@@ -300,7 +306,7 @@ namespace oblo::ui
 
                     if (fill.a >= 0.999f)
                     {
-                        std::fill(row + innerX0, row + innerX1, packedFill);
+                        oblo::fill(row + innerX0, row + innerX1, packedFill);
                     }
                     else
                     {
@@ -367,7 +373,7 @@ namespace oblo::ui
                     const f32 px = static_cast<f32>(x) + 0.5f;
                     const f32 pax = px - a.x;
 
-                    const f32 t = std::clamp((pax * ab.x + pay * ab.y) * invAbLenSq, 0.f, 1.f);
+                    const f32 t = clamp_value((pax * ab.x + pay * ab.y) * invAbLenSq, 0.f, 1.f);
                     const f32 dx = pax - ab.x * t;
                     const f32 dy = pay - ab.y * t;
                     const f32 dist = std::sqrt(dx * dx + dy * dy) - halfWidth;
@@ -377,7 +383,7 @@ namespace oblo::ui
                         continue;
                     }
 
-                    const f32 cov = std::clamp(0.5f - dist, 0.f, 1.f);
+                    const f32 cov = clamp_value(0.5f - dist, 0.f, 1.f);
                     blend_pixel(row[x], sr, sg, sb, c.a * cov, target.format);
                 }
             }
@@ -439,7 +445,7 @@ namespace oblo::ui
         for (u32 y = 0; y < target.height; ++y)
         {
             u32* const row = target.pixels + static_cast<usize>(y) * target.stridePixels;
-            std::fill(row, row + target.width, clearPacked);
+            oblo::fill(row, row + target.width, clearPacked);
         }
 
         clip_bounds clip{0, 0, static_cast<i32>(target.width), static_cast<i32>(target.height)};
