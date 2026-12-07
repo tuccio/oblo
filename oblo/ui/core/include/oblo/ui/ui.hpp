@@ -353,6 +353,11 @@ namespace oblo::ui
             return m_fontStack.empty() ? font_state{} : m_fontStack.back();
         }
 
+        f32 dt_seconds() const
+        {
+            return m_dtSeconds;
+        }
+
     private:
         struct texture_storage_impl;
 
@@ -386,6 +391,7 @@ namespace oblo::ui
         dynamic_array<draw_command> m_drawCommands;
         dynamic_array<layered_draw_command> m_customDrawCommands;
         dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        f32 m_dtSeconds{};
         bool m_hasPreviousMousePosition{};
     };
 
@@ -470,4 +476,41 @@ namespace oblo::ui
     };
 
     bool slider(context& ctx, layout_id id, f32& value, const slider_style& style = {}, f32 min = 0.f, f32 max = 1.f);
+
+    struct text_input_style
+    {
+        color backgroundColor{0.10f, 0.11f, 0.14f, 1.f};
+        color focusedBackgroundColor{0.12f, 0.14f, 0.18f, 1.f};
+        color borderColor{0.24f, 0.27f, 0.34f, 1.f};
+        color focusedBorderColor{0.34f, 0.64f, 0.94f, 1.f};
+        color textColor{0.93f, 0.94f, 0.96f, 1.f};
+        color placeholderColor{0.55f, 0.58f, 0.65f, 1.f};
+        color selectionColor{0.24f, 0.48f, 0.80f, 0.45f};
+        color caretColor{0.93f, 0.94f, 0.96f, 1.f};
+        f32 cornerRadius{4.f};
+        f32 borderWidth{1.f};
+        padding padding{6.f, 6.f, 4.f, 4.f};
+        sizing width{percent_size(1.f)};
+        sizing height{fit_size()};
+        font_id font{};
+        u16 fontSize{0};
+        f32 zIndex{0.f};
+    };
+
+    struct text_input_state
+    {
+        u32 cursor{0};
+        f32 blinkTimer{0.f};
+        bool focused{false};
+        bool selectAll{false};
+    };
+
+    bool text_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        text_input_state& state,
+        hashed_string_view placeholder = {},
+        const text_input_style& style = {});
 }

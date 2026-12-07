@@ -80,6 +80,7 @@ namespace oblo::ui
         m_keysPressedThisFrame = {};
         m_mouseWheel = {};
         m_customDrawCommands.clear();
+        m_dtSeconds = to_f32_seconds(dt);
 
         if (!m_hasPreviousMousePosition)
         {
@@ -804,6 +805,297 @@ namespace oblo::ui
                     value = newValue;
                     changed = true;
                 }
+            }
+        }
+
+        return changed;
+    }
+
+    bool text_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        text_input_state& state,
+        hashed_string_view placeholder,
+        const text_input_style& style)
+    {
+        bool changed = false;
+
+        if (state.cursor > length)
+        {
+            state.cursor = length;
+        }
+
+        rect boxRect{};
+        const bool hasBoxRect = ctx.get_last_frame_rect(id, boxRect);
+
+        if (ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
+            if (hasBoxRect && boxRect.contains(clickPos))
+            {
+                state.focused = true;
+                state.selectAll = false;
+                state.cursor = length;
+                state.blinkTimer = 0.f;
+            }
+            else if (state.focused)
+            {
+                state.focused = false;
+                state.selectAll = false;
+            }
+        }
+
+        if (state.focused)
+        {
+            state.blinkTimer += ctx.dt_seconds();
+            if (state.blinkTimer >= 1.06f)
+            {
+                state.blinkTimer -= 1.06f;
+            }
+
+#if defined(__APPLE__)
+            const bool primaryMod = ctx.key_down(keyboard_key::left_super) || ctx.key_down(keyboard_key::right_super);
+#else
+            const bool primaryMod = ctx.key_down(keyboard_key::left_ctrl) || ctx.key_down(keyboard_key::right_ctrl);
+#endif
+            const bool shiftMod = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
+
+            if (ctx.key_pressed_this_frame(keyboard_key::escape))
+            {
+                state.focused = false;
+                state.selectAll = false;
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::a))
+            {
+                state.selectAll = (length > 0u);
+                state.cursor = length;
+                state.blinkTimer = 0.f;
+            }
+            else
+            {
+                auto deleteAll = [&]()
+                {
+                    if (length > 0u)
+                    {
+                        length = 0u;
+                        state.cursor = 0u;
+                        state.selectAll = false;
+                        changed = true;
+                    }
+                };
+
+                auto insertChar = [&](char c)
+                {
+                    if (state.selectAll)
+                    {
+                        deleteAll();
+                    }
+
+                    if (length < capacity)
+                    {
+                        for (u32 i = length; i > state.cursor; --i)
+                        {
+                            buffer[i] = buffer[i - 1u];
+                        }
+                        buffer[state.cursor] = c;
+                        ++length;
+                        ++state.cursor;
+                        state.blinkTimer = 0.f;
+                        changed = true;
+                    }
+                };
+
+                if (ctx.key_pressed_this_frame(keyboard_key::left))
+                {
+                    if (state.selectAll)
+                    {
+                        state.cursor = 0u;
+                        state.selectAll = false;
+                    }
+                    else if (state.cursor > 0u)
+                    {
+                        --state.cursor;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::right))
+                {
+                    if (state.selectAll)
+                    {
+                        state.cursor = length;
+                        state.selectAll = false;
+                    }
+                    else if (state.cursor < length)
+                    {
+                        ++state.cursor;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::home))
+                {
+                    state.cursor = 0u;
+                    state.selectAll = false;
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::end))
+                {
+                    state.cursor = length;
+                    state.selectAll = false;
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::backspace))
+                {
+                    if (state.selectAll)
+                    {
+                        deleteAll();
+                    }
+                    else if (state.cursor > 0u)
+                    {
+                        for (u32 i = state.cursor - 1u; i + 1u < length; ++i)
+                        {
+                            buffer[i] = buffer[i + 1u];
+                        }
+                        --length;
+                        --state.cursor;
+                        changed = true;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::del))
+                {
+                    if (state.selectAll)
+                    {
+                        deleteAll();
+                    }
+                    else if (state.cursor < length)
+                    {
+                        for (u32 i = state.cursor; i + 1u < length; ++i)
+                        {
+                            buffer[i] = buffer[i + 1u];
+                        }
+                        --length;
+                        changed = true;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (!primaryMod)
+                {
+                    for (u8 k = static_cast<u8>(keyboard_key::a); k <= static_cast<u8>(keyboard_key::z); ++k)
+                    {
+                        if (ctx.key_pressed_this_frame(static_cast<keyboard_key>(k)))
+                        {
+                            const char base = shiftMod ? 'A' : 'a';
+                            insertChar(static_cast<char>(base + (k - static_cast<u8>(keyboard_key::a))));
+                        }
+                    }
+
+                    for (u8 k = static_cast<u8>(keyboard_key::num_0); k <= static_cast<u8>(keyboard_key::num_9); ++k)
+                    {
+                        if (ctx.key_pressed_this_frame(static_cast<keyboard_key>(k)))
+                        {
+                            insertChar(static_cast<char>('0' + (k - static_cast<u8>(keyboard_key::num_0))));
+                        }
+                    }
+
+                    if (ctx.key_pressed_this_frame(keyboard_key::space))
+                    {
+                        insertChar(' ');
+                    }
+
+                    if (ctx.key_pressed_this_frame(keyboard_key::minus))
+                    {
+                        insertChar(shiftMod ? '_' : '-');
+                    }
+
+                    if (ctx.key_pressed_this_frame(keyboard_key::period))
+                    {
+                        insertChar('.');
+                    }
+                }
+            }
+        }
+
+        const font_state font = resolve_font(ctx, style.font, style.fontSize);
+
+        {
+            const auto box = container_builder{}
+                                 .id(id)
+                                 .direction(layout_direction::left_to_right)
+                                 .width(style.width)
+                                 .height(style.height)
+                                 .padding(style.padding)
+                                 .align_y(alignment_y::center)
+                                 .background_color(state.focused ? style.focusedBackgroundColor : style.backgroundColor)
+                                 .corner_radius(style.cornerRadius)
+                                 .border_color(state.focused ? style.focusedBorderColor : style.borderColor)
+                                 .border_width(style.borderWidth)
+                                 .clip_children(true)
+                                 .build(ctx.get_layout());
+
+            const bool isEmpty = (length == 0u);
+            const hashed_string_view displayText =
+                isEmpty ? placeholder : hashed_string_view{string_view{buffer, length}};
+
+            add_text(ctx.get_layout(),
+                {
+                    .text = displayText,
+                    .color = isEmpty ? style.placeholderColor : style.textColor,
+                    .font = font.font,
+                    .fontSize = font.fontSize,
+                });
+        }
+
+        if (state.focused && hasBoxRect && boxRect.width > 0.f && boxRect.height > 0.f)
+        {
+            const f32 textStartX = boxRect.x + style.padding.left;
+            const f32 topY = boxRect.y + style.padding.top;
+            const f32 botY = boxRect.y + boxRect.height - style.padding.bottom;
+
+            if (state.selectAll && length > 0u)
+            {
+                char tmp[128]{};
+                const u32 copyLen = length < 127u ? length : 127u;
+                for (u32 i = 0u; i < copyLen; ++i)
+                {
+                    tmp[i] = buffer[i];
+                }
+                const f32 fullW = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
+                const f32 maxW = boxRect.width - style.padding.left - style.padding.right;
+                const f32 selW = fullW < maxW ? fullW : maxW;
+
+                if (selW > 0.f)
+                {
+                    draw_command selCmd{};
+                    selCmd.kind = draw_command_kind::rect;
+                    selCmd.fill = style.selectionColor;
+                    selCmd.rect.bounds = rect{textStartX, topY, selW, botY - topY};
+                    ctx.add_draw_command(selCmd, style.zIndex + 0.5f, &boxRect);
+                }
+            }
+            else if (state.blinkTimer < 0.53f)
+            {
+                f32 cursorOffsetX = 0.f;
+                if (state.cursor > 0u)
+                {
+                    char tmp[128]{};
+                    const u32 copyLen = state.cursor < 127u ? state.cursor : 127u;
+                    for (u32 i = 0u; i < copyLen; ++i)
+                    {
+                        tmp[i] = buffer[i];
+                    }
+                    cursorOffsetX = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
+                }
+
+                const f32 caretX = textStartX + cursorOffsetX + 0.5f;
+                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 1.f, &boxRect);
             }
         }
 

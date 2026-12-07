@@ -1589,4 +1589,33 @@ namespace oblo::ui
     {
         m_records.clear();
     }
+
+    f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize)
+    {
+        if (!text || !text[0] || !font || fontSize == 0)
+        {
+            return 0.f;
+        }
+
+        const FT_Face face = state.fonts.find_font(font);
+        if (!face)
+        {
+            return 0.f;
+        }
+
+        FT_Set_Pixel_Sizes(face, 0, fontSize);
+
+        f32 width = 0.f;
+        for (const char* p = text; *p; ++p)
+        {
+            const u32 glyphIndex = FT_Get_Char_Index(face, static_cast<FT_ULong>(static_cast<u8>(*p)));
+            const auto glyph = state.fonts.get_or_add_glyph({font, fontSize, glyphIndex}, face);
+            if (glyph)
+            {
+                width += glyph->advanceX;
+            }
+        }
+
+        return width;
+    }
 }
