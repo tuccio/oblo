@@ -147,7 +147,10 @@ namespace oblo::ui
         if (!placed)
         {
             auto& atlas = create_atlas();
-            OBLO_ASSERT(atlas.try_place(paddedWidth, paddedHeight, x, y));
+            if (!atlas.try_place(paddedWidth, paddedHeight, x, y))
+            {
+                OBLO_ASSERT(false);
+            }
 
             glyph.textureIndex = narrow_cast<u16>(m_atlases.size() - 1);
         }

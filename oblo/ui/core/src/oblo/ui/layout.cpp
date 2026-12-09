@@ -282,6 +282,15 @@ namespace oblo::ui
             return glyphs.subspan(0, actualCount);
         }
 
+        rect intersect_rects(const rect& a, const rect& b)
+        {
+            const f32 minX = max(a.x, b.x);
+            const f32 minY = max(a.y, b.y);
+            const f32 maxX = min(a.x + a.width, b.x + b.width);
+            const f32 maxY = min(a.y + a.height, b.y + b.height);
+            return {minX, minY, max(0.f, maxX - minX), max(0.f, maxY - minY)};
+        }
+
         void resolve_element(layout_state& state,
             u32 index,
             vec2 parentOrigin,
@@ -289,7 +298,8 @@ namespace oblo::ui
             f32 mainCursor,
             layout_direction parentDirection,
             bool feedAnimations,
-            bool applyAnimated)
+            bool applyAnimated,
+            const rect* inheritedClip = nullptr)
         {
             auto& elements = state.elements;
             auto& element = elements[index];
@@ -334,6 +344,20 @@ namespace oblo::ui
 
             element.effectiveRect = {pos.x, pos.y, size.x, size.y};
 
+            const bool ignoreClip = element.kind == layout_element_kind::container && element.isFloating &&
+                element.data.container.floating.ignoreParentClip;
+
+            if (inheritedClip && !ignoreClip)
+            {
+                element.clipRect = *inheritedClip;
+                element.hasClipRect = true;
+            }
+            else
+            {
+                element.clipRect = {};
+                element.hasClipRect = false;
+            }
+
             // Feed the animation system, parents before children. The parent origin
             // must be the parent's absolute position so relative movement can be
             // distinguished from parent movement.
@@ -375,6 +399,16 @@ namespace oblo::ui
                 const vec2 childOrigin = element.effectiveRect.position() + vec2{desc.padding.left, desc.padding.top};
 
                 const bool isHorizontal = desc.direction == layout_direction::left_to_right;
+
+                const rect* childClip = element.hasClipRect ? &element.clipRect : nullptr;
+                rect combinedClip{};
+
+                if (desc.clipChildren)
+                {
+                    combinedClip =
+                        element.hasClipRect ? intersect_rects(element.clipRect, element.effectiveRect) : element.effectiveRect;
+                    childClip = &combinedClip;
+                }
 
                 // Resolve each child's final size against this element's inner size. Percentage
                 // children are still 0 in effectiveRect at this point (they get expanded later, in
@@ -528,7 +562,8 @@ namespace oblo::ui
                         cursor,
                         desc.direction,
                         feedAnimations,
-                        applyAnimated);
+                        applyAnimated,
+                        childClip);
 
                     cursor += childMain + desc.childGap;
                 }
@@ -589,7 +624,8 @@ namespace oblo::ui
                         0.f,
                         childDirection,
                         feedAnimations,
-                        applyAnimated);
+                        applyAnimated,
+                        childClip);
                 }
             }
         }
@@ -785,15 +821,18 @@ namespace oblo::ui
         element.height = desc.height;
 
         element.data.container = {
-            .isFloating = desc.isFloating,
-            .direction = desc.direction,
-            .alignment = desc.alignment,
             .backgroundColor = desc.backgroundColor,
             .cornerRadius = desc.cornerRadius,
+            .borderColor = desc.borderColor,
+            .borderWidth = desc.borderWidth,
             .childGap = desc.childGap,
             .padding = desc.padding,
             .animation = desc.animation,
             .floating = desc.floating,
+            .alignment = desc.alignment,
+            .direction = desc.direction,
+            .isFloating = desc.isFloating,
+            .clipChildren = desc.clipChildren,
         };
 
         // A floating element is positioned absolutely (its parent skips it from the flow) and
@@ -1200,6 +1239,11 @@ namespace oblo::ui
                 continue;
             }
 
+            if (e.hasClipRect && !e.clipRect.contains(point))
+            {
+                continue;
+            }
+
             if (e.get_current_rect().contains(point))
             {
                 return e.elementId;
@@ -1544,5 +1588,34 @@ namespace oblo::ui
     void animation_store::clear() noexcept
     {
         m_records.clear();
+    }
+
+    f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize)
+    {
+        if (!text || !text[0] || !font || fontSize == 0)
+        {
+            return 0.f;
+        }
+
+        const FT_Face face = state.fonts.find_font(font);
+        if (!face)
+        {
+            return 0.f;
+        }
+
+        FT_Set_Pixel_Sizes(face, 0, fontSize);
+
+        f32 width = 0.f;
+        for (const char* p = text; *p; ++p)
+        {
+            const u32 glyphIndex = FT_Get_Char_Index(face, static_cast<FT_ULong>(static_cast<u8>(*p)));
+            const auto glyph = state.fonts.get_or_add_glyph({font, fontSize, glyphIndex}, face);
+            if (glyph)
+            {
+                width += glyph->advanceX;
+            }
+        }
+
+        return width;
     }
 }

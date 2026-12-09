@@ -331,6 +331,11 @@ namespace oblo
         return as_job_handle(impl);
     }
 
+    template job_handle job_manager::allocate_job_impl<false>(
+        job_handle parent, job_fn f, void* userdata, job_userdata_cleanup_fn cleanup, bool waitable);
+    template job_handle job_manager::allocate_job_impl<true>(
+        job_handle parent, job_fn f, void* userdata, job_userdata_cleanup_fn cleanup, bool waitable);
+
     void job_manager::push_job_impl(job_handle h)
     {
         s_tlsWorkerCtx.queue->push(as_job_impl(h));

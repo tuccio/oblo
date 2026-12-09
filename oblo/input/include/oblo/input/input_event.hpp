@@ -42,7 +42,32 @@ namespace oblo
         y,
         z,
         left_ctrl,
+        right_ctrl,
         left_shift,
+        right_shift,
+        left_super,
+        right_super,
+        backspace,
+        del,
+        escape,
+        enter,
+        space,
+        left,
+        right,
+        home,
+        end,
+        num_0,
+        num_1,
+        num_2,
+        num_3,
+        num_4,
+        num_5,
+        num_6,
+        num_7,
+        num_8,
+        num_9,
+        minus,
+        period,
         enum_max
     };
 
@@ -76,6 +101,14 @@ namespace oblo
         f32 y;
     };
 
+    struct mouse_wheel
+    {
+        f32 deltaX;
+        f32 deltaY;
+        f32 x;
+        f32 y;
+    };
+
     struct keyboard_press
     {
         keyboard_key key;
@@ -95,6 +128,7 @@ namespace oblo
             mouse_move mouseMove;
             mouse_press mousePress;
             mouse_release mouseRelease;
+            mouse_wheel mouseWheel;
             keyboard_press keyboardPress;
             keybard_release keyboardRelease;
         };

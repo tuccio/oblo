@@ -13,6 +13,12 @@ include(conan_provider)
 include(build_configurations)
 include(module_loaders)
 
+# Useful globals
+set(OBLO_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+get_filename_component(OBLO_SOURCE_DIR "${OBLO_CMAKE_DIR}/../.." ABSOLUTE)
+set(OBLO_SOURCE_DIR "${OBLO_SOURCE_DIR}")
+
 # Features and libraries
 option(OBLO_WITH_ASSERTS "Enables internal asserts" OFF)
 option(OBLO_WITH_HOTRELOAD "Enables hot-reloading of dynamic libraries" OFF)
@@ -26,6 +32,7 @@ endif()
 
 # Build options
 option(OBLO_CONAN_FORCE_INSTALL "Always runs conan install, regardless of conanfile being modified" OFF)
+option(OBLO_FORCE_STATIC_LIBRARIES "Build SHARED oblo libraries as STATIC" OFF)
 set(OBLO_EXTRA_MODULE_DIRS "" CACHE STRING "A list of directories for extra modules to include in the project")
 
 define_property(GLOBAL PROPERTY oblo_cxx_compile_options BRIEF_DOCS "C++ compile options for oblo targets")
@@ -308,7 +315,7 @@ function(oblo_add_library name)
         # Regular C++ library
         set(_kind "STATIC")
 
-        if(OBLO_LIB_SHARED)
+        if(OBLO_LIB_SHARED AND NOT OBLO_FORCE_STATIC_LIBRARIES)
             set(_kind "SHARED")
         elseif(OBLO_LIB_MODULE)
             set(_kind "MODULE")
@@ -322,7 +329,7 @@ function(oblo_add_library name)
         string(TOUPPER ${_target} _upper_name)
         set(_api_define "${_upper_name}_API")
 
-        if(OBLO_LIB_MODULE OR OBLO_LIB_SHARED)
+        if(_kind STREQUAL "MODULE" OR _kind STREQUAL "SHARED")
             if(MSVC)
                 target_compile_definitions(${_target} INTERFACE "${_api_define}=__declspec(dllimport)")
                 target_compile_definitions(${_target} PRIVATE "${_api_define}=__declspec(dllexport)")

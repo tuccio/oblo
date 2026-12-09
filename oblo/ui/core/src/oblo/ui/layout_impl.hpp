@@ -103,12 +103,11 @@ namespace oblo::ui
 
     struct container_layout_data
     {
-        bool isFloating;
-        layout_direction direction;
-        alignment alignment;
-
         color backgroundColor;
         vec4 cornerRadius;
+
+        color borderColor;
+        f32 borderWidth;
 
         f32 childGap;
         padding padding;
@@ -116,6 +115,11 @@ namespace oblo::ui
         animation_config animation;
 
         floating_config floating;
+
+        alignment alignment;
+        layout_direction direction;
+        bool isFloating;
+        bool clipChildren;
     };
 
     struct text_layout_data
@@ -161,11 +165,7 @@ namespace oblo::ui
         // during layout and for the animated color properties.
         const animated_values* animated{};
 
-        // True when this element (or one of its ancestors) was declared floating. Floating
-        // elements are drawn on top of the normal flow and excluded from parent sizing.
-        bool isFloating{};
-
-        bool popupOpen{};
+        rect clipRect{};
 
         // Resolved draw order for floating elements; higher draws on top.
         f32 zIndex{};
@@ -174,6 +174,12 @@ namespace oblo::ui
         u32 firstChild{invalid_index};
         u32 nextSibling{invalid_index};
         u32 lastChild{invalid_index};
+
+        // True when this element (or one of its ancestors) was declared floating. Floating
+        // elements are drawn on top of the normal flow and excluded from parent sizing.
+        bool isFloating{};
+        bool popupOpen{};
+        bool hasClipRect{};
 
         const rect& get_current_rect() const
         {

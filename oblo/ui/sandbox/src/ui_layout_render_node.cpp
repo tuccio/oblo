@@ -96,21 +96,35 @@ namespace oblo
 
         for (const auto& cmd : drawCommands)
         {
-            h32<resident_texture> textureId{};
-
-            if (cmd.texture)
+            if (cmd.kind == ui::draw_command_kind::rect)
             {
-                textureId = atlasCache->get_resident(ctx, cmd.texture);
+                auto& inst = instances.push_back_default();
+
+                inst.rect = vec4{cmd.rect.bounds.x, cmd.rect.bounds.y, cmd.rect.bounds.width, cmd.rect.bounds.height};
+                inst.color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a};
+                inst.cornerRadius = cmd.rect.cornerRadius;
+                inst.uvRect = {};
+                inst.textureId = 0u;
             }
+            else if (cmd.kind == ui::draw_command_kind::textured_rect)
+            {
+                const h32<resident_texture> textureId =
+                    cmd.texturedRect.texture ? atlasCache->get_resident(ctx, cmd.texturedRect.texture) : h32<resident_texture>{};
 
-            auto& inst = instances.push_back_default();
+                auto& inst = instances.push_back_default();
 
-            inst.rect = vec4{cmd.bounds.x, cmd.bounds.y, cmd.bounds.width, cmd.bounds.height};
-            inst.color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a};
-            inst.cornerRadius = cmd.cornerRadius;
-            inst.uvRect = cmd.uvRect;
-            inst.textureId = textureId.value;
+                inst.rect = vec4{cmd.texturedRect.bounds.x,
+                    cmd.texturedRect.bounds.y,
+                    cmd.texturedRect.bounds.width,
+                    cmd.texturedRect.bounds.height};
+                inst.color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a};
+                inst.cornerRadius = {};
+                inst.uvRect = cmd.texturedRect.uvRect;
+                inst.textureId = textureId.value;
+            }
         }
+
+        instanceCount = instances.size32();
 
         const auto staged = ctx.stage_upload(as_bytes(span<const ui_instance>{instances.data(), instances.size()}));
         ctx.create(instanceBuffer, staged, buffer_usage::storage_read);
@@ -126,7 +140,7 @@ namespace oblo
 
     void ui_layout_render_node::execute(const frame_graph_execute_context& ctx)
     {
-        if (!rasterizePassInstance)
+        if (!rasterizePassInstance || instanceCount == 0)
         {
             return;
         }
@@ -174,7 +188,7 @@ namespace oblo
             ctx.set_scissor(0, 0, resolution.x, resolution.y);
             ctx.set_viewport(resolution.x, resolution.y);
 
-            ctx.draw(4u, u32(drawCommands.size()), 0u, 0u);
+            ctx.draw(4u, instanceCount, 0u, 0u);
 
             ctx.end_pass();
         }

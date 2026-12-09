@@ -47,6 +47,7 @@ namespace oblo
 
         h32<render_pass> rasterizePass;
         h32<render_pass_instance> rasterizePassInstance;
+        u32 instanceCount{};
 
         void init(const frame_graph_init_context& ctx);
         void build(const frame_graph_build_context& ctx);

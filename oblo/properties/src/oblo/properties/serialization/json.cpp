@@ -5,6 +5,7 @@
 #include <oblo/core/deque.hpp>
 #include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/span.hpp>
+#include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/core/unreachable.hpp>
 #include <oblo/core/uuid.hpp>
@@ -18,6 +19,7 @@
 #include <rapidjson/document.h>
 #include <rapidjson/filereadstream.h>
 #include <rapidjson/filewritestream.h>
+#include <rapidjson/memorystream.h>
 #include <rapidjson/prettywriter.h>
 #include <rapidjson/reader.h>
 
@@ -282,7 +284,7 @@ namespace oblo::json
                 }
             }
 
-            bool UiInt64(u64 value)
+            bool Uint64(u64 value)
             {
                 switch (m_state)
                 {
@@ -351,6 +353,230 @@ namespace oblo::json
                 }
             }
         };
+        template <typename Stream>
+        expected<> read_stream(data_document& doc, Stream& rs, string_view sourceLabel)
+        {
+            rapidjson::Reader reader{};
+
+            doc.init();
+
+            reader.IterativeParseInit();
+
+            Handler handler{doc};
+
+            while (!reader.IterativeParseComplete())
+            {
+                if (!reader.IterativeParseNext<rapidjson::kParseDefaultFlags>(rs, handler))
+                {
+                    if (reader.HasParseError())
+                    {
+                        log::debug("JSON Parse error {} at {}:{}",
+                            i32(reader.GetParseErrorCode()),
+                            sourceLabel,
+                            reader.GetErrorOffset());
+                    }
+
+                    return "JSON parse error"_err;
+                }
+            }
+
+            if (reader.HasParseError())
+            {
+                return "Failed to parse JSON document"_err;
+            }
+
+            return success_tag{};
+        }
+
+        template <typename Writer>
+        expected<> write_to_writer(const data_document& doc, Writer& writer)
+        {
+            const u32 root = doc.get_root();
+
+            if (root == data_node::Invalid)
+            {
+                return "JSON document has no valid root node"_err;
+            }
+
+            const auto& nodes = doc.get_nodes();
+
+            enum class parent_kind : u8
+            {
+                none,
+                object,
+                array,
+            };
+
+            struct stack_frame
+            {
+                u32 node;
+                parent_kind closeParent;
+            };
+
+            deque<stack_frame> stack;
+
+            stack.push_back({
+                .node = doc.get_root(),
+                .closeParent = parent_kind::none,
+            });
+
+            while (!stack.empty())
+            {
+                const auto [node, closeParent] = stack.back();
+                stack.pop_back();
+
+                switch (closeParent)
+                {
+                case parent_kind::object:
+                    writer.EndObject();
+                    break;
+
+                case parent_kind::array:
+                    writer.EndArray();
+                    break;
+
+                case parent_kind::none:
+                    break;
+                }
+
+                if (node == data_node::Invalid)
+                {
+                    continue;
+                }
+
+                const auto& current = nodes[node];
+
+                if (current.nextSibling != data_node::Invalid)
+                {
+                    stack.push_back({
+                        .node = current.nextSibling,
+                        .closeParent = parent_kind::none,
+                    });
+                }
+
+                switch (current.kind)
+                {
+                case data_node_kind::object:
+                    if (current.keyLen != 0)
+                    {
+                        writer.String(current.key, current.keyLen);
+                    }
+
+                    if (writer.StartObject())
+                    {
+                        stack.push_back({
+                            .node = data_node::Invalid,
+                            .closeParent = parent_kind::object,
+                        });
+
+                        stack.push_back({
+                            .node = current.objectOrArray.firstChild,
+                            .closeParent = parent_kind::none,
+                        });
+                    }
+
+                    break;
+
+                case data_node_kind::array:
+                    if (current.keyLen != 0)
+                    {
+                        writer.String(current.key, current.keyLen);
+                    }
+
+                    if (writer.StartArray())
+                    {
+                        stack.push_back({
+                            .node = data_node::Invalid,
+                            .closeParent = parent_kind::array,
+                        });
+
+                        stack.push_back({
+                            .node = current.objectOrArray.firstChild,
+                            .closeParent = parent_kind::none,
+                        });
+                    }
+
+                    break;
+
+                case data_node_kind::value:
+                    if (current.keyLen != 0)
+                    {
+                        writer.String(current.key, current.keyLen);
+                    }
+
+                    switch (current.valueKind)
+                    {
+                    case property_kind::boolean:
+                        writer.Bool(*static_cast<bool*>(current.value.data));
+                        break;
+
+                    case property_kind::i8:
+                        writer.Int(*static_cast<i8*>(current.value.data));
+                        break;
+
+                    case property_kind::i16:
+                        writer.Int(*static_cast<i16*>(current.value.data));
+                        break;
+
+                    case property_kind::i32:
+                        writer.Int(*static_cast<i32*>(current.value.data));
+                        break;
+
+                    case property_kind::i64:
+                        writer.Int64(*static_cast<i64*>(current.value.data));
+                        break;
+
+                    case property_kind::u8:
+                        writer.Uint(*static_cast<u8*>(current.value.data));
+                        break;
+
+                    case property_kind::u16:
+                        writer.Uint(*static_cast<u16*>(current.value.data));
+                        break;
+
+                    case property_kind::u32:
+                        writer.Uint(*static_cast<u32*>(current.value.data));
+                        break;
+
+                    case property_kind::u64:
+                        writer.Uint64(*static_cast<u64*>(current.value.data));
+                        break;
+
+                    case property_kind::f32:
+                        writer.Double(*static_cast<f32*>(current.value.data));
+                        break;
+
+                    case property_kind::f64:
+                        writer.Double(*static_cast<f64*>(current.value.data));
+                        break;
+
+                    case property_kind::string: {
+                        const auto str = *reinterpret_cast<data_string*>(current.value.data);
+                        writer.String(str.data, rapidjson::SizeType(str.length));
+                    }
+                    break;
+
+                    case property_kind::uuid: {
+                        char buf[36];
+                        static_cast<uuid*>(current.value.data)->format_to(buf);
+                        writer.String(buf, 36);
+                    }
+                    break;
+
+                    default:
+                        OBLO_ASSERT(false);
+                        break;
+                    }
+
+                    break;
+                default:
+                    OBLO_ASSERT(false);
+                    break;
+                }
+            }
+
+            return success_tag{};
+        }
     }
 
     expected<> read(data_document& doc, cstring_view source)
@@ -366,44 +592,18 @@ namespace oblo::json
         char buffer[bufferSize];
 
         rapidjson::FileReadStream rs{file.get(), buffer, bufferSize};
+        return read_stream(doc, rs, source);
+    }
 
-        rapidjson::Reader reader{};
-
-        doc.init();
-
-        reader.IterativeParseInit();
-
-        Handler handler{doc};
-
-        while (!reader.IterativeParseComplete())
-        {
-            if (!reader.IterativeParseNext<rapidjson::kParseDefaultFlags>(rs, handler))
-            {
-                if (reader.HasParseError())
-                {
-                    log::debug("JSON Parse error {} at {}:{}",
-                        i32(reader.GetParseErrorCode()),
-                        source,
-                        reader.GetErrorOffset());
-                }
-
-                return "JSON parse error"_err;
-            }
-        }
-
-        if (reader.HasParseError())
-        {
-            return "Failed to parse JSON document"_err;
-        }
-
-        return success_tag{};
+    expected<> read_string(data_document& doc, string_view jsonText)
+    {
+        rapidjson::MemoryStream ms{jsonText.data(), jsonText.size()};
+        return read_stream(doc, ms, "<memory>");
     }
 
     expected<> write(const data_document& doc, cstring_view destination)
     {
-        const u32 root = doc.get_root();
-
-        if (root == data_node::Invalid)
+        if (doc.get_root() == data_node::Invalid)
         {
             return "JSON document has no valid root node"_err;
         }
@@ -420,187 +620,27 @@ namespace oblo::json
 
         rapidjson::FileWriteStream ws{file.get(), buffer, bufferSize};
         rapidjson::PrettyWriter<rapidjson::FileWriteStream> writer{ws};
+        return write_to_writer(doc, writer);
+    }
 
-        const auto& nodes = doc.get_nodes();
-
-        enum class parent_kind : u8
+    expected<> write_string(const data_document& doc, string_builder& outJson)
+    {
+        struct string_builder_stream
         {
-            none,
-            object,
-            array,
+            using Ch = char;
+
+            string_builder& builder;
+
+            void Put(char c)
+            {
+                builder.append(c);
+            }
+
+            void Flush() {}
         };
 
-        struct stack_frame
-        {
-            u32 node;
-            parent_kind closeParent;
-        };
-
-        deque<stack_frame> stack;
-
-        stack.push_back({
-            .node = doc.get_root(),
-            .closeParent = parent_kind::none,
-        });
-
-        while (!stack.empty())
-        {
-            const auto [node, closeParent] = stack.back();
-            stack.pop_back();
-
-            switch (closeParent)
-            {
-            case parent_kind::object:
-                writer.EndObject();
-                break;
-
-            case parent_kind::array:
-                writer.EndArray();
-                break;
-
-            case parent_kind::none:
-                break;
-            }
-
-            if (node == data_node::Invalid)
-            {
-                continue;
-            }
-
-            const auto& current = nodes[node];
-
-            // We want to visit the sibling after the children, so we push it first
-            if (current.nextSibling != data_node::Invalid)
-            {
-                stack.push_back({
-                    .node = current.nextSibling,
-                    .closeParent = parent_kind::none,
-                });
-            }
-
-            switch (current.kind)
-            {
-            case data_node_kind::object:
-                if (current.keyLen != 0)
-                {
-                    writer.String(current.key, current.keyLen);
-                }
-
-                if (writer.StartObject())
-                {
-                    stack.push_back({
-                        .node = data_node::Invalid,
-                        .closeParent = parent_kind::object,
-                    });
-
-                    stack.push_back({
-                        .node = current.objectOrArray.firstChild,
-                        .closeParent = parent_kind::none,
-                    });
-                }
-
-                break;
-
-            case data_node_kind::array:
-                if (current.keyLen != 0)
-                {
-                    writer.String(current.key, current.keyLen);
-                }
-
-                if (writer.StartArray())
-                {
-                    stack.push_back({
-                        .node = data_node::Invalid,
-                        .closeParent = parent_kind::array,
-                    });
-
-                    stack.push_back({
-                        .node = current.objectOrArray.firstChild,
-                        .closeParent = parent_kind::none,
-                    });
-                }
-
-                break;
-
-            case data_node_kind::value:
-                if (current.keyLen != 0)
-                {
-                    writer.String(current.key, current.keyLen);
-                }
-
-                switch (current.valueKind)
-                {
-                case property_kind::boolean:
-                    writer.Bool(*static_cast<bool*>(current.value.data));
-                    break;
-
-                case property_kind::i8:
-                    writer.Int(*static_cast<i8*>(current.value.data));
-                    break;
-
-                case property_kind::i16:
-                    writer.Int(*static_cast<i16*>(current.value.data));
-                    break;
-
-                case property_kind::i32:
-                    writer.Int(*static_cast<i32*>(current.value.data));
-                    break;
-
-                case property_kind::i64:
-                    writer.Int64(*static_cast<i64*>(current.value.data));
-                    break;
-
-                case property_kind::u8:
-                    writer.Uint(*static_cast<u8*>(current.value.data));
-                    break;
-
-                case property_kind::u16:
-                    writer.Uint(*static_cast<u16*>(current.value.data));
-                    break;
-
-                case property_kind::u32:
-                    writer.Uint(*static_cast<u32*>(current.value.data));
-                    break;
-
-                case property_kind::u64:
-                    writer.Uint64(*static_cast<u64*>(current.value.data));
-                    break;
-
-                case property_kind::f32:
-                    writer.Double(*static_cast<f32*>(current.value.data));
-                    break;
-
-                case property_kind::f64:
-                    writer.Double(*static_cast<f64*>(current.value.data));
-                    break;
-
-                case property_kind::string: {
-                    const auto str = *reinterpret_cast<data_string*>(current.value.data);
-                    writer.String(str.data, rapidjson::SizeType(str.length));
-                }
-                break;
-
-                case property_kind::uuid: {
-                    char buf[36];
-                    static_cast<uuid*>(current.value.data)->format_to(buf);
-                    writer.String(buf, 36);
-                }
-                break;
-
-                default:
-                    OBLO_ASSERT(false);
-                    break;
-                }
-
-                break;
-            default:
-                OBLO_ASSERT(false);
-                break;
-            }
-
-            // Let the last child close the parent
-        }
-
-        return success_tag{};
+        string_builder_stream stream{outJson};
+        rapidjson::Writer<string_builder_stream> writer{stream};
+        return write_to_writer(doc, writer);
     }
 }

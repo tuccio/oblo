@@ -31,19 +31,69 @@ namespace oblo::ui
         bool hasText;
     };
 
-    struct draw_command
+    enum class draw_command_kind : u8
+    {
+        rect,
+        textured_rect,
+        line,
+        cubic_bezier,
+        clip,
+    };
+
+    struct draw_rect_data
     {
         rect bounds;
-
-        color fill;
         vec4 cornerRadius;
-
-        // When valid, the command draws a textured quad (e.g. a glyph) sampling the given
-        // atlas texture. The uvRect selects the sub-rectangle of the atlas in normalized
-        // coordinates. When invalid the command is a solid (rounded) rectangle.
-        h32<texture> texture;
-        vec4 uvRect;
+        color borderColor;
+        f32 borderWidth;
     };
+
+    struct draw_textured_rect_data
+    {
+        rect bounds;
+        vec4 uvRect;
+        h32<texture> texture;
+    };
+
+    struct draw_line_data
+    {
+        vec2 p0;
+        vec2 p1;
+        f32 thickness;
+    };
+
+    struct draw_cubic_bezier_data
+    {
+        vec2 p0;
+        vec2 p1;
+        vec2 p2;
+        vec2 p3;
+        f32 thickness;
+    };
+
+    struct draw_clip_data
+    {
+        rect bounds;
+        bool enabled;
+    };
+
+    struct draw_command
+    {
+        color fill;
+
+        union {
+            draw_rect_data rect;
+            draw_textured_rect_data texturedRect;
+            draw_line_data line;
+            draw_cubic_bezier_data cubicBezier;
+            draw_clip_data clip;
+        };
+
+        draw_command_kind kind{draw_command_kind::rect};
+    };
+
+    static_assert(std::is_trivially_copyable_v<draw_command>);
+    static_assert(sizeof(draw_command) <= 72);
 
     struct panel_style
     {
@@ -210,6 +260,64 @@ namespace oblo::ui
             return m_mousePosition;
         }
 
+        const vec2& mouse_delta() const
+        {
+            return m_mouseDelta;
+        }
+
+        const vec2& mouse_wheel() const
+        {
+            return m_mouseWheel;
+        }
+
+        layout_id hovered_id() const
+        {
+            return m_hoveredId;
+        }
+
+        layout_id active_id() const
+        {
+            return m_activeId;
+        }
+
+        layout_id pressed_id() const
+        {
+            return m_pressedId;
+        }
+
+        layout_id right_pressed_id() const
+        {
+            return m_rightPressedId;
+        }
+
+        bool key_down(keyboard_key key) const
+        {
+            return m_keysDown.contains(key);
+        }
+
+        bool key_pressed_this_frame(keyboard_key key) const
+        {
+            return m_keysPressedThisFrame.contains(key);
+        }
+
+        void add_draw_command(const draw_command& cmd, f32 zIndex = 0.f, const rect* clip = nullptr);
+
+        void draw_line(vec2 p0,
+            vec2 p1,
+            color c,
+            f32 thickness = 1.f,
+            f32 zIndex = 0.f,
+            const rect* clip = nullptr);
+
+        void draw_cubic_bezier(vec2 p0,
+            vec2 p1,
+            vec2 p2,
+            vec2 p3,
+            color c,
+            f32 thickness = 2.f,
+            f32 zIndex = 0.f,
+            const rect* clip = nullptr);
+
         bool mouse_clicked_this_frame(mouse_key key) const
         {
             return m_clickedThisFrame.contains(key);
@@ -245,23 +353,46 @@ namespace oblo::ui
             return m_fontStack.empty() ? font_state{} : m_fontStack.back();
         }
 
+        f32 dt_seconds() const
+        {
+            return m_dtSeconds;
+        }
+
     private:
         struct texture_storage_impl;
+
+        struct layered_draw_command
+        {
+            draw_command cmd;
+            rect clipRect;
+            f32 zIndex;
+            bool hasClipRect;
+        };
 
     private:
         layout_state* m_layout{};
         unique_ptr<texture_storage_impl> m_textureStorage;
         vec2 m_mousePosition{};
+        vec2 m_previousMousePosition{};
+        vec2 m_mouseDelta{};
+        vec2 m_mouseWheel{};
         vec2 m_mouseClickPosition[u32(mouse_key::enum_max)]{};
         flags<mouse_key> m_mouseDown{};
         flags<mouse_key> m_clickedThisFrame{};
         flags<mouse_key> m_releasedThisFrame{};
+        flags<keyboard_key> m_keysDown{};
+        flags<keyboard_key> m_keysPressedThisFrame{};
         layout_id m_hoveredId{};
         layout_id m_pressedId{};
+        layout_id m_rightPressedId{};
         layout_id m_activeId{};
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
         dynamic_array<font_state> m_fontStack;
         dynamic_array<draw_command> m_drawCommands;
+        dynamic_array<layered_draw_command> m_customDrawCommands;
+        dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        f32 m_dtSeconds{};
+        bool m_hasPreviousMousePosition{};
     };
 
     class [[nodiscard]] panel_scope
@@ -345,4 +476,41 @@ namespace oblo::ui
     };
 
     bool slider(context& ctx, layout_id id, f32& value, const slider_style& style = {}, f32 min = 0.f, f32 max = 1.f);
+
+    struct text_input_style
+    {
+        color backgroundColor{0.10f, 0.11f, 0.14f, 1.f};
+        color focusedBackgroundColor{0.12f, 0.14f, 0.18f, 1.f};
+        color borderColor{0.24f, 0.27f, 0.34f, 1.f};
+        color focusedBorderColor{0.34f, 0.64f, 0.94f, 1.f};
+        color textColor{0.93f, 0.94f, 0.96f, 1.f};
+        color placeholderColor{0.55f, 0.58f, 0.65f, 1.f};
+        color selectionColor{0.24f, 0.48f, 0.80f, 0.45f};
+        color caretColor{0.93f, 0.94f, 0.96f, 1.f};
+        f32 cornerRadius{4.f};
+        f32 borderWidth{1.f};
+        padding padding{6.f, 6.f, 4.f, 4.f};
+        sizing width{percent_size(1.f)};
+        sizing height{fit_size()};
+        font_id font{};
+        u16 fontSize{0};
+        f32 zIndex{0.f};
+    };
+
+    struct text_input_state
+    {
+        u32 cursor{0};
+        f32 blinkTimer{0.f};
+        bool focused{false};
+        bool selectAll{false};
+    };
+
+    bool text_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        text_input_state& state,
+        hashed_string_view placeholder = {},
+        const text_input_style& style = {});
 }

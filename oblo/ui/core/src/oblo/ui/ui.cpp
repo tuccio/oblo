@@ -77,6 +77,17 @@ namespace oblo::ui
 
         m_clickedThisFrame = {};
         m_releasedThisFrame = {};
+        m_keysPressedThisFrame = {};
+        m_mouseWheel = {};
+        m_customDrawCommands.clear();
+        m_dtSeconds = to_f32_seconds(dt);
+
+        if (!m_hasPreviousMousePosition)
+        {
+            m_previousMousePosition = m_mousePosition;
+        }
+
+        const vec2 startMousePos = m_mousePosition;
 
         for (const auto& e : events)
         {
@@ -84,6 +95,11 @@ namespace oblo::ui
             {
             case input_event_kind::mouse_move:
                 m_mousePosition = {e.mouseMove.x, e.mouseMove.y};
+                if (!m_hasPreviousMousePosition)
+                {
+                    m_previousMousePosition = m_mousePosition;
+                    m_hasPreviousMousePosition = true;
+                }
                 break;
 
             case input_event_kind::mouse_press:
@@ -91,6 +107,11 @@ namespace oblo::ui
                 m_clickedThisFrame.set(e.mousePress.key);
                 m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x, e.mousePress.y};
                 m_mousePosition = {e.mousePress.x, e.mousePress.y};
+                if (!m_hasPreviousMousePosition)
+                {
+                    m_previousMousePosition = m_mousePosition;
+                    m_hasPreviousMousePosition = true;
+                }
                 break;
 
             case input_event_kind::mouse_release:
@@ -99,10 +120,28 @@ namespace oblo::ui
                 m_mousePosition = {e.mouseRelease.x, e.mouseRelease.y};
                 break;
 
+            case input_event_kind::mouse_wheel:
+                m_mouseWheel.x += e.mouseWheel.deltaX;
+                m_mouseWheel.y += e.mouseWheel.deltaY;
+                m_mousePosition = {e.mouseWheel.x, e.mouseWheel.y};
+                break;
+
+            case input_event_kind::keyboard_press:
+                m_keysDown.set(e.keyboardPress.key);
+                m_keysPressedThisFrame.set(e.keyboardPress.key);
+                break;
+
+            case input_event_kind::keyboard_release:
+                m_keysDown.unset(e.keyboardRelease.key);
+                break;
+
             default:
                 break;
             }
         }
+
+        m_mouseDelta = m_hasPreviousMousePosition ? (m_mousePosition - startMousePos) : vec2{};
+        m_previousMousePosition = m_mousePosition;
 
         m_textureStorage->begin_frame();
 
@@ -114,6 +153,9 @@ namespace oblo::ui
         m_hoveredId = ui::hit_test(*m_layout, m_mousePosition);
         m_pressedId = mouse_clicked_this_frame(mouse_key::left)
             ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::left))
+            : layout_id{};
+        m_rightPressedId = mouse_clicked_this_frame(mouse_key::right)
+            ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::right))
             : layout_id{};
 
         if (mouse_clicked_this_frame(mouse_key::left) && m_activeId == layout_id{} && m_pressedId != layout_id{})
@@ -133,18 +175,37 @@ namespace oblo::ui
         ui::end_frame(*m_layout);
 
         m_drawCommands.clear();
+        m_pendingDrawCommands.clear();
 
         for (const layout_element& e : m_layout->previousElements)
         {
             if (e.kind == layout_element_kind::container)
             {
-                auto& cmd = m_drawCommands.push_back_default();
+                const color fill = e.get_current_background_color();
+                const f32 borderWidth = e.data.container.borderWidth;
+                const color borderColor = e.data.container.borderColor;
 
-                cmd = {
+                if (fill.a <= 0.f && (borderWidth <= 0.f || borderColor.a <= 0.f))
+                {
+                    continue;
+                }
+
+                draw_command cmd{};
+                cmd.kind = draw_command_kind::rect;
+                cmd.fill = fill;
+                cmd.rect = {
                     .bounds = e.get_current_rect(),
-                    .fill = e.get_current_background_color(),
                     .cornerRadius = e.get_current_corner_radius(),
+                    .borderColor = borderColor,
+                    .borderWidth = borderWidth,
                 };
+
+                m_pendingDrawCommands.push_back({
+                    .cmd = cmd,
+                    .clipRect = e.clipRect,
+                    .zIndex = e.zIndex,
+                    .hasClipRect = e.hasClipRect,
+                });
             }
             else
             {
@@ -184,19 +245,72 @@ namespace oblo::ui
                         rendered->height / f32(rendered->atlasHeight),
                     };
 
-                    auto& cmd = m_drawCommands.push_back_default();
-
-                    cmd = {
+                    draw_command cmd{};
+                    cmd.kind = draw_command_kind::textured_rect;
+                    cmd.fill = e.data.text.color;
+                    cmd.texturedRect = {
                         .bounds = rect{x, y, f32(rendered->width), f32(rendered->height)},
-                        .fill = e.data.text.color,
-                        .cornerRadius = {},
-                        .texture = rendered->atlas,
                         .uvRect = vec4{uvMin.x, uvMin.y, uvSize.x, uvSize.y},
+                        .texture = rendered->atlas,
                     };
+
+                    m_pendingDrawCommands.push_back({
+                        .cmd = cmd,
+                        .clipRect = e.clipRect,
+                        .zIndex = e.zIndex,
+                        .hasClipRect = e.hasClipRect,
+                    });
 
                     penX += rendered->advanceX;
                 }
             }
+        }
+
+        if (!m_customDrawCommands.empty())
+        {
+            for (const auto& cmd : m_customDrawCommands)
+            {
+                m_pendingDrawCommands.push_back(cmd);
+            }
+
+            for (usize i = 1; i < m_pendingDrawCommands.size(); ++i)
+            {
+                const auto value = m_pendingDrawCommands[i];
+                usize j = i;
+
+                while (j > 0 && m_pendingDrawCommands[j - 1].zIndex > value.zIndex)
+                {
+                    m_pendingDrawCommands[j] = m_pendingDrawCommands[j - 1];
+                    --j;
+                }
+
+                m_pendingDrawCommands[j] = value;
+            }
+        }
+
+        bool activeClip = false;
+        rect activeClipRect{};
+
+        const auto rects_equal = [](const rect& a, const rect& b) noexcept
+        { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; };
+
+        for (const auto& entry : m_pendingDrawCommands)
+        {
+            if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rects_equal(entry.clipRect, activeClipRect)))
+            {
+                draw_command clipCmd{};
+                clipCmd.kind = draw_command_kind::clip;
+                clipCmd.clip = {
+                    .bounds = entry.hasClipRect ? entry.clipRect : rect{},
+                    .enabled = entry.hasClipRect,
+                };
+                m_drawCommands.push_back(clipCmd);
+
+                activeClip = entry.hasClipRect;
+                activeClipRect = entry.clipRect;
+            }
+
+            m_drawCommands.push_back(entry.cmd);
         }
 
         // Batch every glyph written this frame into one upload command per atlas.
@@ -235,16 +349,54 @@ namespace oblo::ui
 
     bool context::get_last_frame_rect(layout_id id, rect& out) const
     {
-        for (const layout_element& e : m_layout->previousElements)
+        if (const rect* const r = ui::get_rect(*m_layout, id))
         {
-            if (e.elementId == id)
-            {
-                out = e.effectiveRect;
-                return true;
-            }
+            out = *r;
+            return true;
         }
 
         return false;
+    }
+
+    void context::add_draw_command(const draw_command& cmd, f32 zIndex, const rect* clip)
+    {
+        m_customDrawCommands.push_back({
+            .cmd = cmd,
+            .clipRect = clip ? *clip : rect{},
+            .zIndex = zIndex,
+            .hasClipRect = clip != nullptr,
+        });
+    }
+
+    void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, f32 zIndex, const rect* clip)
+    {
+        draw_command cmd{};
+        cmd.kind = draw_command_kind::line;
+        cmd.fill = c;
+        cmd.line = {
+            .p0 = p0,
+            .p1 = p1,
+            .thickness = thickness,
+        };
+
+        add_draw_command(cmd, zIndex, clip);
+    }
+
+    void context::draw_cubic_bezier(
+        vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, f32 zIndex, const rect* clip)
+    {
+        draw_command cmd{};
+        cmd.kind = draw_command_kind::cubic_bezier;
+        cmd.fill = c;
+        cmd.cubicBezier = {
+            .p0 = p0,
+            .p1 = p1,
+            .p2 = p2,
+            .p3 = p3,
+            .thickness = thickness,
+        };
+
+        add_draw_command(cmd, zIndex, clip);
     }
 
     panel_scope::~panel_scope()
@@ -509,6 +661,7 @@ namespace oblo::ui
                         .selfPoint = alignment::top_left(),
                         .offset = {0.f, 4.f},
                         .zIndex = 100.f,
+                        .ignoreParentClip = true,
                     },
                 .isFloating = true,
             };
@@ -652,6 +805,297 @@ namespace oblo::ui
                     value = newValue;
                     changed = true;
                 }
+            }
+        }
+
+        return changed;
+    }
+
+    bool text_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        text_input_state& state,
+        hashed_string_view placeholder,
+        const text_input_style& style)
+    {
+        bool changed = false;
+
+        if (state.cursor > length)
+        {
+            state.cursor = length;
+        }
+
+        rect boxRect{};
+        const bool hasBoxRect = ctx.get_last_frame_rect(id, boxRect);
+
+        if (ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
+            if (hasBoxRect && boxRect.contains(clickPos))
+            {
+                state.focused = true;
+                state.selectAll = false;
+                state.cursor = length;
+                state.blinkTimer = 0.f;
+            }
+            else if (state.focused)
+            {
+                state.focused = false;
+                state.selectAll = false;
+            }
+        }
+
+        if (state.focused)
+        {
+            state.blinkTimer += ctx.dt_seconds();
+            if (state.blinkTimer >= 1.06f)
+            {
+                state.blinkTimer -= 1.06f;
+            }
+
+#if defined(__APPLE__)
+            const bool primaryMod = ctx.key_down(keyboard_key::left_super) || ctx.key_down(keyboard_key::right_super);
+#else
+            const bool primaryMod = ctx.key_down(keyboard_key::left_ctrl) || ctx.key_down(keyboard_key::right_ctrl);
+#endif
+            const bool shiftMod = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
+
+            if (ctx.key_pressed_this_frame(keyboard_key::escape))
+            {
+                state.focused = false;
+                state.selectAll = false;
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::a))
+            {
+                state.selectAll = (length > 0u);
+                state.cursor = length;
+                state.blinkTimer = 0.f;
+            }
+            else
+            {
+                auto deleteAll = [&]()
+                {
+                    if (length > 0u)
+                    {
+                        length = 0u;
+                        state.cursor = 0u;
+                        state.selectAll = false;
+                        changed = true;
+                    }
+                };
+
+                auto insertChar = [&](char c)
+                {
+                    if (state.selectAll)
+                    {
+                        deleteAll();
+                    }
+
+                    if (length < capacity)
+                    {
+                        for (u32 i = length; i > state.cursor; --i)
+                        {
+                            buffer[i] = buffer[i - 1u];
+                        }
+                        buffer[state.cursor] = c;
+                        ++length;
+                        ++state.cursor;
+                        state.blinkTimer = 0.f;
+                        changed = true;
+                    }
+                };
+
+                if (ctx.key_pressed_this_frame(keyboard_key::left))
+                {
+                    if (state.selectAll)
+                    {
+                        state.cursor = 0u;
+                        state.selectAll = false;
+                    }
+                    else if (state.cursor > 0u)
+                    {
+                        --state.cursor;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::right))
+                {
+                    if (state.selectAll)
+                    {
+                        state.cursor = length;
+                        state.selectAll = false;
+                    }
+                    else if (state.cursor < length)
+                    {
+                        ++state.cursor;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::home))
+                {
+                    state.cursor = 0u;
+                    state.selectAll = false;
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::end))
+                {
+                    state.cursor = length;
+                    state.selectAll = false;
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::backspace))
+                {
+                    if (state.selectAll)
+                    {
+                        deleteAll();
+                    }
+                    else if (state.cursor > 0u)
+                    {
+                        for (u32 i = state.cursor - 1u; i + 1u < length; ++i)
+                        {
+                            buffer[i] = buffer[i + 1u];
+                        }
+                        --length;
+                        --state.cursor;
+                        changed = true;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (ctx.key_pressed_this_frame(keyboard_key::del))
+                {
+                    if (state.selectAll)
+                    {
+                        deleteAll();
+                    }
+                    else if (state.cursor < length)
+                    {
+                        for (u32 i = state.cursor; i + 1u < length; ++i)
+                        {
+                            buffer[i] = buffer[i + 1u];
+                        }
+                        --length;
+                        changed = true;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+
+                if (!primaryMod)
+                {
+                    for (u8 k = static_cast<u8>(keyboard_key::a); k <= static_cast<u8>(keyboard_key::z); ++k)
+                    {
+                        if (ctx.key_pressed_this_frame(static_cast<keyboard_key>(k)))
+                        {
+                            const char base = shiftMod ? 'A' : 'a';
+                            insertChar(static_cast<char>(base + (k - static_cast<u8>(keyboard_key::a))));
+                        }
+                    }
+
+                    for (u8 k = static_cast<u8>(keyboard_key::num_0); k <= static_cast<u8>(keyboard_key::num_9); ++k)
+                    {
+                        if (ctx.key_pressed_this_frame(static_cast<keyboard_key>(k)))
+                        {
+                            insertChar(static_cast<char>('0' + (k - static_cast<u8>(keyboard_key::num_0))));
+                        }
+                    }
+
+                    if (ctx.key_pressed_this_frame(keyboard_key::space))
+                    {
+                        insertChar(' ');
+                    }
+
+                    if (ctx.key_pressed_this_frame(keyboard_key::minus))
+                    {
+                        insertChar(shiftMod ? '_' : '-');
+                    }
+
+                    if (ctx.key_pressed_this_frame(keyboard_key::period))
+                    {
+                        insertChar('.');
+                    }
+                }
+            }
+        }
+
+        const font_state font = resolve_font(ctx, style.font, style.fontSize);
+
+        {
+            const auto box = container_builder{}
+                                 .id(id)
+                                 .direction(layout_direction::left_to_right)
+                                 .width(style.width)
+                                 .height(style.height)
+                                 .padding(style.padding)
+                                 .align_y(alignment_y::center)
+                                 .background_color(state.focused ? style.focusedBackgroundColor : style.backgroundColor)
+                                 .corner_radius(style.cornerRadius)
+                                 .border_color(state.focused ? style.focusedBorderColor : style.borderColor)
+                                 .border_width(style.borderWidth)
+                                 .clip_children(true)
+                                 .build(ctx.get_layout());
+
+            const bool isEmpty = (length == 0u);
+            const hashed_string_view displayText =
+                isEmpty ? placeholder : hashed_string_view{string_view{buffer, length}};
+
+            add_text(ctx.get_layout(),
+                {
+                    .text = displayText,
+                    .color = isEmpty ? style.placeholderColor : style.textColor,
+                    .font = font.font,
+                    .fontSize = font.fontSize,
+                });
+        }
+
+        if (state.focused && hasBoxRect && boxRect.width > 0.f && boxRect.height > 0.f)
+        {
+            const f32 textStartX = boxRect.x + style.padding.left;
+            const f32 topY = boxRect.y + style.padding.top;
+            const f32 botY = boxRect.y + boxRect.height - style.padding.bottom;
+
+            if (state.selectAll && length > 0u)
+            {
+                char tmp[128]{};
+                const u32 copyLen = length < 127u ? length : 127u;
+                for (u32 i = 0u; i < copyLen; ++i)
+                {
+                    tmp[i] = buffer[i];
+                }
+                const f32 fullW = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
+                const f32 maxW = boxRect.width - style.padding.left - style.padding.right;
+                const f32 selW = fullW < maxW ? fullW : maxW;
+
+                if (selW > 0.f)
+                {
+                    draw_command selCmd{};
+                    selCmd.kind = draw_command_kind::rect;
+                    selCmd.fill = style.selectionColor;
+                    selCmd.rect.bounds = rect{textStartX, topY, selW, botY - topY};
+                    ctx.add_draw_command(selCmd, style.zIndex + 0.5f, &boxRect);
+                }
+            }
+            else if (state.blinkTimer < 0.53f)
+            {
+                f32 cursorOffsetX = 0.f;
+                if (state.cursor > 0u)
+                {
+                    char tmp[128]{};
+                    const u32 copyLen = state.cursor < 127u ? state.cursor : 127u;
+                    for (u32 i = 0u; i < copyLen; ++i)
+                    {
+                        tmp[i] = buffer[i];
+                    }
+                    cursorOffsetX = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
+                }
+
+                const f32 caretX = textStartX + cursorOffsetX + 0.5f;
+                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 1.f, &boxRect);
             }
         }
 
