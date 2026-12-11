@@ -147,6 +147,8 @@ namespace oblo
                 return keyboard_key::minus;
             case VK_OEM_PERIOD:
                 return keyboard_key::period;
+            case VK_F2:
+                return keyboard_key::f2;
             }
 
             return keyboard_key::enum_max;

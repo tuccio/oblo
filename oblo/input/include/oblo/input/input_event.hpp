@@ -71,6 +71,7 @@ namespace oblo
         num_9,
         minus,
         period,
+        f2,
         enum_max
     };
 

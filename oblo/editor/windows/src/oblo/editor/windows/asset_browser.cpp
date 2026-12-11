@@ -255,6 +255,10 @@ namespace oblo::editor
         char searchBuf[128]{};
         u32 searchLen{0};
         ::oblo::ui::text_input_state searchState{};
+        ::oblo::ui::text_input_state renameInputState{};
+        u32 renameLen{0};
+        ::oblo::ui::layout_id lastClickedCard{};
+        f32 doubleClickTimer{0.f};
         string_builder currentAssetPath;
         uuid expandedAsset{};
         deque<create_menu_item> createMenu;
@@ -1420,6 +1424,22 @@ namespace oblo::editor
         u::context& uiCtx = uiHost.ui();
         const u::theme& t = uiCtx.get_theme();
 
+        if (doubleClickTimer > 0.f)
+        {
+            doubleClickTimer = max(0.f, doubleClickTimer - uiCtx.dt_seconds());
+            if (doubleClickTimer == 0.f)
+            {
+                lastClickedCard = {};
+            }
+        }
+
+        if (selectedEntry && !renameCtx.is_renaming() && uiCtx.key_pressed_this_frame(keyboard_key::f2))
+        {
+            renameCtx.start_renaming(*registry, selectedEntry);
+            renameLen = u32(std::strlen(renameCtx.buffer));
+            renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
+        }
+
         auto u32_to_color = [](u32 abgr) -> u::color
         {
             return {
@@ -1708,28 +1728,60 @@ namespace oblo::editor
                                 displayName.append(fullName);
                             }
 
-                            u::label(uiCtx,
-                                uiCtx.make_id(entryIdx + 9000u),
-                                displayName.as<hashed_string_view>(),
-                                {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
+                            if (renameCtx.is_renaming(&entry))
+                            {
+                                u::text_input(uiCtx,
+                                    uiCtx.make_id(entryIdx + 12000u),
+                                    renameCtx.buffer,
+                                    renameLen,
+                                    u32(array_size(renameCtx.buffer) - 1),
+                                    renameInputState,
+                                    {},
+                                    {.width = u::percent_size(1.f)});
+                                renameCtx.buffer[renameLen] = '\0';
+
+                                if (uiCtx.key_pressed_this_frame(keyboard_key::enter))
+                                {
+                                    renameCtx.stop_renaming(*registry, true);
+                                }
+                                else if (uiCtx.key_pressed_this_frame(keyboard_key::escape) || !renameInputState.focused)
+                                {
+                                    renameCtx.stop_renaming(*registry, false);
+                                }
+                            }
+                            else
+                            {
+                                u::label(uiCtx,
+                                    uiCtx.make_id(entryIdx + 9000u),
+                                    displayName.as<hashed_string_view>(),
+                                    {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
+                            }
                         }
 
                         u::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
 
-                        if (uiCtx.was_clicked(cardId))
+                        if (uiCtx.was_clicked(cardId) && !renameCtx.is_renaming(&entry))
                         {
-                            if (isDir)
+                            const bool isDoubleClick = (lastClickedCard == cardId && doubleClickTimer > 0.f);
+                            if (isDoubleClick)
                             {
-                                navigateTarget = entry.assetPath;
-                            }
-                            else if (selected)
-                            {
-                                openAssetId = entry.meta.assetId;
-                                openAssetType = entry.meta.nativeAssetType;
+                                lastClickedCard = {};
+                                doubleClickTimer = 0.f;
+                                if (isDir)
+                                {
+                                    navigateTarget = entry.assetPath;
+                                }
+                                else
+                                {
+                                    openAssetId = entry.meta.assetId;
+                                    openAssetType = entry.meta.nativeAssetType;
+                                }
                             }
                             else
                             {
                                 replace_selection(&entry);
+                                lastClickedCard = cardId;
+                                doubleClickTimer = 0.35f;
                             }
                         }
 

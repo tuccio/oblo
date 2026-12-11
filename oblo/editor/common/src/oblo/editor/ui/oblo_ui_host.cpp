@@ -131,6 +131,7 @@ namespace oblo::editor
             syncKey(ImGuiKey_C, keyboard_key::c);
             syncKey(ImGuiKey_V, keyboard_key::v);
             syncKey(ImGuiKey_X, keyboard_key::x);
+            syncKey(ImGuiKey_F2, keyboard_key::f2);
 
             if (!io.KeyCtrl && !io.KeySuper)
             {
