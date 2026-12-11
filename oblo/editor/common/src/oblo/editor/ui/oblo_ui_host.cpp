@@ -2,13 +2,15 @@
 
 #include <oblo/app/imgui_texture.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
+#include <oblo/renderer/graph/frame_graph_registry.hpp>
 #include <oblo/ui/renderer/ui_layout_graph.hpp>
+#include <oblo/ui/renderer/ui_layout_render_node.hpp>
 
 #include <imgui.h>
 
 namespace oblo::editor
 {
-    bool oblo_ui_host::init(frame_graph& fg, const frame_graph_registry& registry)
+    bool oblo_ui_host::init(frame_graph& fg)
     {
         if (m_initialized)
         {
@@ -20,6 +22,8 @@ namespace oblo::editor
             return false;
         }
 
+        frame_graph_registry registry;
+        registry.register_node<ui_layout_render_node>();
         m_graphTemplate = ui_layout_view::create(registry);
         m_subgraph = fg.instantiate(m_graphTemplate);
         m_initialized = true;

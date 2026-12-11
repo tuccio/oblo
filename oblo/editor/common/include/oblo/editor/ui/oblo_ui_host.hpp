@@ -16,7 +16,7 @@ namespace oblo::editor
     class oblo_ui_host
     {
     public:
-        bool init(frame_graph& fg, const frame_graph_registry& registry);
+        bool init(frame_graph& fg);
         void shutdown(frame_graph& fg);
 
         bool begin_frame(f32 dt);

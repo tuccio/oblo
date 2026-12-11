@@ -6,16 +6,12 @@
 #include <oblo/core/utility.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/log_queue.hpp>
-#include <oblo/editor/ui/constants.hpp>
-#include <oblo/editor/ui/widgets.hpp>
 #include <oblo/editor/window_update_context.hpp>
+#include <oblo/renderer/renderer.hpp>
 
 #include <imgui.h>
-#include <imgui_internal.h>
 
-#include <IconsFontAwesome6.h>
-
-#include <algorithm>
+#include <cctype>
 
 namespace oblo::editor
 {
@@ -23,277 +19,102 @@ namespace oblo::editor
     {
         constexpr u32 g_severityCount = 4;
 
-        constexpr cstring_view g_severityStrings[g_severityCount]{
-            "Debug",
-            "Info",
-            "Warn",
-            "Error",
+        constexpr string_view g_severityLabels[g_severityCount]{
+            "[DEBUG] ",
+            "[INFO]  ",
+            "[WARN]  ",
+            "[ERROR] ",
         };
 
-        static constexpr ImU32 g_severityColors[g_severityCount] = {
-            colors::blue,
-            colors::green,
-            colors::yellow,
-            colors::red,
+        constexpr hashed_string_view g_severityNames[g_severityCount]{
+            "Debug"_hsv,
+            "Info"_hsv,
+            "Warn"_hsv,
+            "Error"_hsv,
         };
 
-        void draw_severity_accent(log::severity severity)
+        constexpr ::oblo::ui::color g_severityColors[g_severityCount]{
+            {0.40f, 0.72f, 0.98f, 1.f}, // Debug
+            {0.42f, 0.88f, 0.56f, 1.f}, // Info
+            {0.98f, 0.78f, 0.30f, 1.f}, // Warn
+            {0.96f, 0.36f, 0.36f, 1.f}, // Error
+        };
+
+        bool contains_case_insensitive(string_view haystack, string_view needle)
         {
-            ImGuiWindow* window = ImGui::GetCurrentWindow();
-
-            if (window->SkipItems)
+            if (needle.empty())
             {
-                return;
+                return true;
             }
 
-            const ImVec2 min = ImGui::GetItemRectMin();
-            const ImVec2 max = ImGui::GetItemRectMax();
+            if (needle.size() > haystack.size())
+            {
+                return false;
+            }
 
-            const auto color = g_severityColors[u32(severity)];
+            for (usize i = 0; i + needle.size() <= haystack.size(); ++i)
+            {
+                bool match = true;
+                for (usize j = 0; j < needle.size(); ++j)
+                {
+                    if (std::tolower(u8(haystack[i + j])) != std::tolower(u8(needle[j])))
+                    {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match)
+                {
+                    return true;
+                }
+            }
 
-            constexpr f32 thickness = 4.f;
-
-            auto table = ImGui::GetCurrentTable();
-            const auto& clipRect = ImGui::TableGetCellBgRect(table, 0);
-
-            const f32 x = clipRect.Min.x;
-
-            ImGuiContext& g = *GImGui;
-
-            window->DrawList->AddLine({x, min.y - g.Style.CellPadding.y},
-                {x, max.y + g.Style.CellPadding.y},
-                color,
-                thickness);
-        }
-
-        void draw_message(log::severity severity, cstring_view msg)
-        {
-            ImGui::PushTextWrapPos(0.f);
-            ImGui::TextUnformatted(msg.begin(), msg.end());
-            ImGui::PopTextWrapPos();
-
-            draw_severity_accent(severity);
+            return false;
         }
     }
 
     class console_window::state
     {
     public:
-        void update(const deque<log_queue::message>& messages)
-        {
-            bool needsRebuild = false;
-
-            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyPressed(ImGuiKey_F) &&
-                ImGui::IsKeyDown(ImGuiMod_Ctrl))
-            {
-                ImGui::SetKeyboardFocusHere();
-            }
-
-            if (ImGui::InputTextWithHint("##search",
-                    "Filter ... " ICON_FA_MAGNIFYING_GLASS,
-                    m_impl.InputBuf,
-                    array_size(m_impl.InputBuf)))
-            {
-                m_impl.Build();
-                needsRebuild = true;
-            }
-
-            ImGui::SameLine();
-
-            if (ImGui::Button(ICON_FA_XMARK))
-            {
-                m_impl.Clear();
-                needsRebuild = true;
-            }
-
-            ImGui::SetItemTooltip("Clear filter");
-
-            ImGui::SameLine();
-
-            ImGui::Button(ICON_FA_FILTER);
-
-            ImGui::SetItemTooltip("Filter");
-
-            if (ImGui::BeginPopupContextItem(nullptr, ImGuiPopupFlags_MouseButtonLeft))
-            {
-                bool selectAll = m_disabledSeverities.is_empty();
-
-                if (ImGui::Checkbox("Select all", &selectAll))
-                {
-                    if (selectAll)
-                    {
-                        m_disabledSeverities = {};
-                    }
-                    else
-                    {
-                        m_disabledSeverities = {};
-                        m_disabledSeverities = ~m_disabledSeverities;
-                    }
-
-                    needsRebuild = true;
-                }
-
-                for (u32 i = 0; i < g_severityCount; ++i)
-                {
-                    const auto severity = log::severity(i);
-
-                    bool isEnabled = !m_disabledSeverities.contains(severity);
-                    if (ImGui::Checkbox(g_severityStrings[i].c_str(), &isEnabled))
-                    {
-                        m_disabledSeverities.assign(severity, !isEnabled);
-                        needsRebuild = true;
-                    }
-                }
-
-                ImGui::EndPopup();
-            }
-
-            incremental_parse(messages);
-
-            if (needsRebuild)
-            {
-                rebuild(messages);
-            }
-            else
-            {
-                incremental_filter(messages);
-            }
-        }
-
-        bool has_filter() const
-        {
-            return m_hasFilter;
-        }
-
-        usize get_filtered_count() const
-        {
-            return m_filteredIndices.size();
-        }
-
-        usize get_filtered_index(usize i) const
-        {
-            return m_filteredIndices[i];
-        }
-
-        struct clip_result
-        {
-            usize begin;
-            usize end;
-            int dy;
-        };
-
-        clip_result clip_items_by_y(int pixelMin, int pixelMax) const
-        {
-            const auto& linesPrefixSum = has_filter() ? m_filteredLinesPrefixSum : m_linesPrefixSum;
-
-            const auto l = std::lower_bound(linesPrefixSum.begin(), linesPrefixSum.end(), usize(pixelMin));
-            const auto u = std::upper_bound(linesPrefixSum.begin(), linesPrefixSum.end(), usize(pixelMax));
-
-            const auto first = l - linesPrefixSum.begin();
-            const auto last = u - linesPrefixSum.begin();
-
-            // linesPrefixSum[i] = minY of ith message
-            // linesPrefixSum[i+1] = maxY of ith message
-
-            // If maxY is the lower_bound, we need to render message i
-            const auto b = usize(first > 0 ? first - 1 : 0);
-
-            // We keep end at i+1, where i is the last message we want ot render
-            const auto e = min(usize(last), linesPrefixSum.size() - 1);
-
-            // We calculate the dy based on b.minY (the minY of the first message to render)
-            // We may need to partially clip the first message when scrolling, so we need to move the cursor up slightly
-            const int dy = pixelMin - int(linesPrefixSum[b]);
-
-            return {b, e, dy};
-        }
-
-        usize get_max_height() const
-        {
-            const auto& linesPrefixSum = has_filter() ? m_filteredLinesPrefixSum : m_linesPrefixSum;
-            return linesPrefixSum.back();
-        }
-
-    private:
-        void rebuild(const deque<log_queue::message>& messages)
-        {
-            m_lastFilteredMessage = 0;
-            m_filteredIndices.clear();
-            m_hasFilter = m_impl.IsActive() || !m_disabledSeverities.is_empty();
-            m_filteredLinesPrefixSum = {0u};
-            incremental_filter(messages);
-        }
-
-        void incremental_filter(const deque<log_queue::message>& messages)
-        {
-            if (!has_filter())
-            {
-                return;
-            }
-
-            const auto& g = *ImGui::GetCurrentContext();
-            usize accum = m_filteredLinesPrefixSum.back();
-
-            for (; m_lastFilteredMessage < messages.size(); ++m_lastFilteredMessage)
-            {
-                const auto& msg = messages[m_lastFilteredMessage];
-
-                if (!m_disabledSeverities.contains(msg.severity) &&
-                    m_impl.PassFilter(msg.content.begin(), msg.content.end()))
-                {
-                    m_filteredIndices.emplace_back(m_lastFilteredMessage);
-
-                    const ImVec2 textSize = ImGui::CalcTextSize(msg.content.begin(), msg.content.end());
-                    const auto lineHeight = 2 * g.Style.CellPadding.y + textSize.y;
-
-                    accum += usize(lineHeight);
-
-                    m_filteredLinesPrefixSum.push_back(accum);
-                }
-            }
-        }
-
-        void incremental_parse(const deque<log_queue::message>& messages)
-        {
-            const auto& g = *ImGui::GetCurrentContext();
-
-            usize accum = m_linesPrefixSum.back();
-            auto lastParsedMessage = m_linesPrefixSum.size() - 1;
-
-            for (; lastParsedMessage < messages.size(); ++lastParsedMessage)
-            {
-                const auto& msg = messages[lastParsedMessage];
-
-                const ImVec2 textSize = ImGui::CalcTextSize(msg.content.begin(), msg.content.end());
-                const auto lineHeight = 2 * g.Style.CellPadding.y + textSize.y;
-
-                accum += usize(lineHeight);
-
-                // m_linesPrefixSum[i] = minY of ith message
-                // m_linesPrefixSum[i+1] = maxY of ith message
-                m_linesPrefixSum.push_back(accum);
-            }
-        }
-
-    private:
-        ImGuiTextFilter m_impl{};
-        usize m_lastFilteredMessage{};
-        deque<usize> m_filteredIndices;
-        deque<usize> m_filteredLinesPrefixSum;
-        // Initializes the first element to 0 because we keep track of min width and height
-        deque<usize> m_linesPrefixSum{get_global_allocator(), 1};
-        flags<log::severity, g_severityCount> m_disabledSeverities{};
-        bool m_hasFilter{};
+        char filterBuf[256]{};
+        u32 filterLen{0};
+        ::oblo::ui::text_input_state filterInputState{};
+        flags<log::severity, g_severityCount> disabledSeverities{};
     };
 
     console_window::console_window() = default;
 
-    console_window::~console_window() = default;
+    console_window::~console_window()
+    {
+        if (m_renderer)
+        {
+            m_uiHost.shutdown(m_renderer->get_frame_graph());
+        }
+    }
 
     void console_window::init(const window_update_context& ctx)
     {
         m_logQueue = ctx.services.find<const log_queue>();
         OBLO_ASSERT(m_logQueue);
+
+        m_renderer = ctx.services.find<renderer>();
+        if (m_renderer)
+        {
+            m_uiHost.init(m_renderer->get_frame_graph());
+            m_uiHost.ui().set_clipboard_callbacks({
+                .get = [](void*) -> string_view
+                {
+                    const char* s = ImGui::GetClipboardText();
+                    return s ? string_view{s} : string_view{};
+                },
+                .set = [](void*, string_view text)
+                {
+                    string_builder sb;
+                    sb.append(text);
+                    ImGui::SetClipboardText(sb.c_str());
+                },
+            });
+        }
 
         m_state = std::make_unique<state>();
     }
@@ -304,107 +125,110 @@ namespace oblo::editor
 
         bool open{true};
 
-        if (ImGui::Begin("Console", &open, ImGuiWindowFlags_NoScrollbar))
+        if (ImGui::Begin("Console", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
-            const auto& messages = m_logQueue->get_messages();
-
-            m_state->update(messages);
-
-            ImGui::SameLine();
-
-            const bool autoScrollSetByUser = ui::toggle_button(ICON_FA_ARROWS_DOWN_TO_LINE, &m_autoScroll);
-            ImGui::SetItemTooltip("Toggle auto-scroll");
-
-            ImGui::SetItemTooltip("Copy selected message to clipboard");
-
-            if (ImGui::BeginTable("#logs",
-                    1,
-                    ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY))
+            if (m_renderer && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                if (!autoScrollSetByUser && ImGui::GetScrollY() < ImGui::GetScrollMaxY())
-                {
-                    m_autoScroll = false;
-                }
+                namespace ui = ::oblo::ui;
+                ui::context& u = m_uiHost.ui();
+                const auto& messages = m_logQueue->get_messages();
 
-                ImGui::TableSetupColumn("Message", ImGuiTableColumnFlags_None);
-
-                string_builder buf;
-
-                const auto maxClipHeight = m_state->get_max_height();
-
-                ImGuiListClipper clipper;
-                clipper.Begin(int(maxClipHeight), 1.f);
-
-                if (m_autoScroll)
-                {
-                    clipper.IncludeItemByIndex(int(maxClipHeight));
-                }
-
-                while (clipper.Step())
-                {
-                    const auto [itemBegin, itemEnd, dy] =
-                        m_state->clip_items_by_y(clipper.DisplayStart, clipper.DisplayEnd);
-
-                    // Make sure we keep consistency of the alternating table row colors
-                    ImGui::GetCurrentTable()->RowBgColorCounter = int(itemBegin);
-
-                    for (usize itemIndex = itemBegin; itemIndex < itemEnd; ++itemIndex)
+                auto root = ui::panel(u,
+                    u.make_id("console_root"),
                     {
-                        usize messageIndex = itemIndex;
+                        .backgroundColor = u.get_theme().windowBg,
+                        .cornerRadius = 0.f,
+                        .padding = {8.f, 8.f, 6.f, 6.f},
+                        .direction = ui::layout_direction::top_to_bottom,
+                        .gap = 6.f,
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
+                    });
 
-                        if (m_state->has_filter())
+                // Toolbar: filter input, Clear, severity toggles, Auto-scroll
+                {
+                    auto bar = ui::panel(u,
+                        u.make_id("toolbar"),
                         {
-                            messageIndex = m_state->get_filtered_index(itemIndex);
-                            OBLO_ASSERT(messageIndex < messages.size() && messageIndex >= 0);
-                        }
+                            .backgroundColor = u.get_theme().panelBg,
+                            .cornerRadius = 4.f,
+                            .padding = {6.f, 6.f, 4.f, 4.f},
+                            .direction = ui::layout_direction::left_to_right,
+                            .gap = 6.f,
+                            .width = ui::percent_size(1.f),
+                            .height = ui::fit_size(),
+                            .alignment = ui::alignment::center_left(),
+                        });
 
-                        const auto& message = messages[usize(messageIndex)];
+                    ui::text_input(u,
+                        u.make_id("filter"),
+                        m_state->filterBuf,
+                        m_state->filterLen,
+                        u32(array_size(m_state->filterBuf) - 1),
+                        m_state->filterInputState,
+                        "Filter logs..."_hsv,
+                        {.width = ui::fixed_size(220.f)});
 
-                        ImGui::TableNextRow();
+                    if (ui::button(u, u.make_id("clear_filter"), "Clear"_hsv))
+                    {
+                        m_state->filterLen = 0;
+                        m_state->filterBuf[0] = '\0';
+                        m_state->filterInputState.cursor = 0;
+                    }
 
-                        ImGui::TableSetColumnIndex(0);
-
-                        // NOTE: We only have 1 column, but this needs to be done for each column if we dd more
-                        if (itemIndex == itemBegin)
+                    for (u32 s = 0; s < g_severityCount; ++s)
+                    {
+                        const auto sev = log::severity(s);
+                        bool enabled = !m_state->disabledSeverities.contains(sev);
+                        if (ui::checkbox(u, u.make_id(100u + s), enabled, g_severityNames[s]))
                         {
-                            const f32 cursorY = ImGui::GetCursorPosY();
-                            ImGui::SetCursorPosY(cursorY - dy);
-                        }
-
-                        ImGui::PushID(int(itemIndex));
-                        draw_message(message.severity, message.content);
-                        ImGui::PopID();
-
-                        const auto selectableHeight = ImGui::GetItemRectSize().y;
-
-                        ImGui::SameLine();
-
-                        if (ImGui::Selectable(buf.clear().format("##item{}", messageIndex).c_str(),
-                                m_selected == messageIndex,
-                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick,
-                                {0, selectableHeight}))
-                        {
-                            m_selected = messageIndex;
-                        }
-
-                        if (ImGui::BeginPopupContextItem(buf.clear().format("##ctx{}", messageIndex).c_str()))
-                        {
-                            if (ImGui::MenuItem("Copy to clipboard"))
+                            if (enabled)
                             {
-                                ImGui::SetClipboardText(messages[messageIndex].content.c_str());
+                                m_state->disabledSeverities.unset(sev);
                             }
-
-                            ImGui::EndPopup();
+                            else
+                            {
+                                m_state->disabledSeverities.set(sev);
+                            }
                         }
+                    }
+
+                    ui::checkbox(u, u.make_id("autoscroll"), m_autoScroll, "Auto-scroll"_hsv);
+                }
+
+                // Scrollable log list (tail up to 500 matching messages for snappy performance)
+                {
+                    const ui::layout_id scrollId = u.make_id("log_scroll");
+                    auto scroll = ui::scroll_area(u, scrollId, {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+
+                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
+                    const usize maxDisplay = 500;
+                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
+
+                    for (usize i = startIdx; i < messages.size(); ++i)
+                    {
+                        const auto& msg = messages[i];
+                        if (m_state->disabledSeverities.contains(msg.severity))
+                        {
+                            continue;
+                        }
+
+                        if (!contains_case_insensitive(msg.content, filterView))
+                        {
+                            continue;
+                        }
+
+                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+                        const ui::text_span spans[] = {
+                            {.text = g_severityLabels[sevIdx], .color = g_severityColors[sevIdx]},
+                            {.text = msg.content, .color = u.get_theme().text},
+                        };
+
+                        ui::rich_label(u, u.make_id(u32(i + 1000u)), spans, {.padding = {2.f, 2.f, 1.f, 1.f}});
                     }
                 }
 
-                if (m_autoScroll)
-                {
-                    ImGui::SetScrollHereY(1.f);
-                }
-
-                ImGui::EndTable();
+                m_uiHost.end_frame(m_renderer->get_frame_graph());
             }
         }
 

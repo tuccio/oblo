@@ -2,8 +2,14 @@
 
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/types.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 
 #include <memory>
+
+namespace oblo
+{
+    class renderer;
+}
 
 namespace oblo::editor
 {
@@ -26,9 +32,9 @@ namespace oblo::editor
 
     private:
         const log_queue* m_logQueue{};
-        usize m_selected{~usize{}};
+        renderer* m_renderer{};
+        oblo_ui_host m_uiHost;
         bool m_autoScroll{true};
         std::unique_ptr<state> m_state;
-        string_builder m_messageBuffer;
     };
 }
