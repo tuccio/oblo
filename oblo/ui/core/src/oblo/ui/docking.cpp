@@ -446,6 +446,14 @@ namespace oblo::ui
                 ctx.add_draw_command(accentCmd, 3.f, &tabBarRect);
             }
 
+            ctx.draw_text({tabRect.x + 8.f, tabRect.y + 5.f},
+                title,
+                isActive ? t.text : t.textDisabled,
+                {},
+                0,
+                3.5f,
+                &tabRect);
+
             if (hoveredTab && ctx.mouse_clicked_this_frame(mouse_key::left))
             {
                 node.activeTab = i;
@@ -455,7 +463,15 @@ namespace oblo::ui
             if (closable)
             {
                 const rect closeRect{tabRect.x + tabRect.width - 18.f, tabRect.y + 4.f, 14.f, 14.f};
-                if (closeRect.contains(ctx.mouse_position()) && ctx.mouse_clicked_this_frame(mouse_key::left))
+                const bool hoveredClose = closeRect.contains(ctx.mouse_position());
+                ctx.draw_text({closeRect.x + 3.f, closeRect.y + 1.f},
+                    "x",
+                    hoveredClose ? t.text : t.textDisabled,
+                    {},
+                    0,
+                    3.5f,
+                    &tabRect);
+                if (hoveredClose && ctx.mouse_clicked_this_frame(mouse_key::left))
                 {
                     panelToClose = tabId;
                     m_draggingTab = {};

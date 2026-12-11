@@ -401,6 +401,14 @@ namespace oblo::ui
 
         void draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, f32 zIndex = 0.f, const rect* clip = nullptr);
 
+        void draw_text(vec2 pos,
+            string_view text,
+            color c,
+            font_id font = {},
+            u16 fontSize = 0,
+            f32 zIndex = 0.f,
+            const rect* clip = nullptr);
+
         bool mouse_clicked_this_frame(mouse_key key) const
         {
             return m_clickedThisFrame.contains(key);

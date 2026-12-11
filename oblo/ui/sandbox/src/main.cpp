@@ -203,6 +203,10 @@ namespace oblo::ui
                 if (m_showDockingDemo)
                 {
                     m_dockSpace.begin_dock_space(m_ui, {16.f, 58.f, max(size.x - 32.f, 0.f), max(size.y - 74.f, 0.f)});
+                    for (const auto& vp : m_dockSpace.get_visible_panels())
+                    {
+                        build_docked_panel(vp.panelId, vp.contentRect);
+                    }
                     m_dockSpace.end_dock_space(m_ui);
                 }
                 else
@@ -271,6 +275,83 @@ namespace oblo::ui
                     close_popup(m_ui, m_ui.make_id("about_modal"));
                 }
                 end_popup(m_ui);
+            }
+
+            m_ui.pop_id();
+        }
+
+        void build_docked_panel(layout_id panelId, rect contentRect)
+        {
+            m_ui.push_id(panelId.value);
+            container_scope body = container_builder{}
+                                       .id(m_ui.make_id("body"))
+                                       .direction(layout_direction::top_to_bottom)
+                                       .width(fixed_size(contentRect.width))
+                                       .height(fixed_size(contentRect.height))
+                                       .padding({8.f, 8.f, 8.f, 8.f})
+                                       .clip_children(true)
+                                       .floating({
+                                           .anchorId = {},
+                                           .anchorPoint = alignment::top_left(),
+                                           .selfPoint = alignment::top_left(),
+                                           .offset = {contentRect.x - 16.f, contentRect.y - 16.f},
+                                           .zIndex = 10.f,
+                                           .ignoreParentClip = true,
+                                       })
+                                       .build(m_ui.get_layout());
+
+            if (panelId == layout_id{9001}) // Viewport
+            {
+                const text_span spans[] = {
+                    {.text = "3D Viewport ", .color = {0.95f, 0.96f, 1.f, 1.f}},
+                    {.text = "(Drag tabs to split/merge)", .color = {0.55f, 0.75f, 0.95f, 1.f}},
+                };
+                rich_label(m_ui, m_ui.make_id("vp_lbl"), spans);
+            }
+            else if (panelId == layout_id{9002}) // Hierarchy
+            {
+                if (tree_node(m_ui, m_ui.make_id("scene"), "Scene Root"_hsv))
+                {
+                    tree_node(m_ui, m_ui.make_id("cam"), "Main Camera"_hsv, {.leaf = true});
+                    tree_node(m_ui, m_ui.make_id("sun"), "Directional Light"_hsv, {.leaf = true});
+                    tree_node(m_ui, m_ui.make_id("mesh"), "Sponza Mesh"_hsv, {.leaf = true, .selected = true});
+                    tree_pop(m_ui);
+                }
+            }
+            else if (panelId == layout_id{9003}) // Inspector
+            {
+                if (begin_table(m_ui, m_ui.make_id("props"), 2))
+                {
+                    table_setup_column(m_ui, 0, "Property"_hsv, 1.f);
+                    table_setup_column(m_ui, 1, "Value"_hsv, 1.f);
+                    table_headers_row(m_ui);
+
+                    table_next_row(m_ui);
+                    table_set_column_index(m_ui, 0);
+                    label(m_ui, m_ui.make_id("p0"), "Speed"_hsv);
+                    table_set_column_index(m_ui, 1);
+                    drag_float(m_ui, m_ui.make_id("v0"), m_dockDemoSpeed, 0.1f, 0.f, 100.f);
+
+                    table_next_row(m_ui);
+                    table_set_column_index(m_ui, 0);
+                    label(m_ui, m_ui.make_id("p1"), "Albedo"_hsv);
+                    table_set_column_index(m_ui, 1);
+                    color_edit3(m_ui, m_ui.make_id("v1"), m_dockDemoColor);
+
+                    end_table(m_ui);
+                }
+            }
+            else if (panelId == layout_id{9004}) // Console
+            {
+                auto s = scroll_area(m_ui, m_ui.make_id("log_scroll"), {.height = percent_size(1.f)});
+                for (u32 i = 0; i < 12; ++i)
+                {
+                    const text_span logSpans[] = {
+                        {.text = "[INFO] ", .color = {0.42f, 0.88f, 0.56f, 1.f}},
+                        {.text = "Frame graph compiled cleanly.", .color = {0.88f, 0.90f, 0.94f, 1.f}},
+                    };
+                    rich_label(m_ui, m_ui.make_id(i), logSpans);
+                }
             }
 
             m_ui.pop_id();
@@ -494,6 +575,8 @@ namespace oblo::ui
         ui::dock_space m_dockSpace;
         input_queue m_inputQueue;
         bool m_showDockingDemo{false};
+        f32 m_dockDemoSpeed{12.5f};
+        f32 m_dockDemoColor[3]{0.35f, 0.65f, 0.95f};
 
         ui_atlas_cache m_atlasCache;
 

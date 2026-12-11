@@ -646,6 +646,88 @@ namespace oblo::ui
         add_draw_command(cmd, zIndex, clip);
     }
 
+    void context::draw_text(
+        vec2 pos, string_view text, color c, font_id font, u16 fontSize, f32 zIndex, const rect* clip)
+    {
+        const font_state current = get_current_font();
+        const font_id resolvedFont = font ? font : current.font;
+        const u16 resolvedSize = fontSize ? fontSize : current.fontSize;
+        if (!resolvedFont || resolvedSize == 0 || text.empty())
+        {
+            return;
+        }
+
+        const FT_Face primaryFace = m_layout->fonts.find_font(resolvedFont);
+        if (!primaryFace)
+        {
+            return;
+        }
+
+        if (m_layout->fonts.fonts[resolvedFont.value - 1].currentPixelSize != resolvedSize)
+        {
+            FT_Set_Pixel_Sizes(primaryFace, 0, resolvedSize);
+            m_layout->fonts.fonts[resolvedFont.value - 1].currentPixelSize = resolvedSize;
+        }
+
+        const f32 ascent = f32(primaryFace->size->metrics.ascender >> 6);
+        f32 penX = pos.x;
+        const f32 penY = pos.y;
+
+        for (const char *it = text.data(), *end = text.data() + text.size(); it != end;)
+        {
+            // Minimal UTF-8 decode for draw_text
+            u32 cp = u8(*it++);
+            if ((cp & 0xE0u) == 0xC0u && it < end)
+            {
+                cp = ((cp & 0x1Fu) << 6) | (u8(*it++) & 0x3Fu);
+            }
+            else if ((cp & 0xF0u) == 0xE0u && it + 1 < end)
+            {
+                cp = ((cp & 0x0Fu) << 12) | ((u8(it[0]) & 0x3Fu) << 6) | (u8(it[1]) & 0x3Fu);
+                it += 2;
+            }
+            else if ((cp & 0xF8u) == 0xF0u && it + 2 < end)
+            {
+                cp = ((cp & 0x07u) << 18) | ((u8(it[0]) & 0x3Fu) << 12) | ((u8(it[1]) & 0x3Fu) << 6) |
+                    (u8(it[2]) & 0x3Fu);
+                it += 3;
+            }
+
+            const resolved_codepoint resolved = m_layout->fonts.resolve_codepoint(resolvedFont, cp);
+            if (resolved.glyphIndex == 0 || !resolved.face)
+            {
+                continue;
+            }
+
+            const expected rendered =
+                m_layout->fonts.get_rendered_glyph({resolved.font, resolvedSize, resolved.glyphIndex}, resolved.face);
+            if (!rendered)
+            {
+                continue;
+            }
+
+            const f32 x = penX + rendered->bearingX;
+            const f32 y = penY + (ascent - rendered->bearingY);
+
+            draw_command cmd{};
+            cmd.kind = draw_command_kind::textured_rect;
+            cmd.fill = c;
+            cmd.texturedRect = {
+                .bounds = {x, y, f32(rendered->width), f32(rendered->height)},
+                .uvRect =
+                    {
+                        rendered->posX / f32(rendered->atlasWidth),
+                        rendered->posY / f32(rendered->atlasHeight),
+                        rendered->width / f32(rendered->atlasWidth),
+                        rendered->height / f32(rendered->atlasHeight),
+                    },
+                .texture = rendered->atlas,
+            };
+            add_draw_command(cmd, zIndex, clip);
+            penX += rendered->advanceX;
+        }
+    }
+
     panel_scope::~panel_scope()
     {
         if (m_ctx)
