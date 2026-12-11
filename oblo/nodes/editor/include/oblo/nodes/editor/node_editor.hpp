@@ -4,6 +4,7 @@
 
 namespace oblo
 {
+    class frame_graph;
     class node_graph;
 
     class node_editor
@@ -17,7 +18,7 @@ namespace oblo
         node_editor& operator=(const node_editor&) = delete;
         node_editor& operator=(node_editor&&) noexcept;
 
-        void init(node_graph& g);
+        void init(node_graph& g, frame_graph* fg = nullptr);
 
         void update();
 

@@ -8,11 +8,14 @@
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/unreachable.hpp>
 #include <oblo/core/uuid.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec2i.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/nodes/editor/node_editor.hpp>
+#include <oblo/nodes/editor/node_graph_canvas.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/nodes/node_descriptor.hpp>
 #include <oblo/nodes/node_graph.hpp>
 #include <oblo/nodes/node_graph_registry.hpp>
@@ -268,6 +271,14 @@ namespace oblo
     {
         void update()
         {
+            if (frameGraph && uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+            {
+                const ImVec2 avail = ImGui::GetContentRegionAvail();
+                canvas.update(uiHost.ui(), {0.f, 0.f, max(avail.x, 1.f), max(avail.y, 1.f)});
+                uiHost.end_frame(*frameGraph);
+                return;
+            }
+
             const ImGuiID dockspaceId = ImGui::GetID("oblo_node_editor_dock");
             ImGui::DockSpace(dockspaceId);
 
@@ -972,6 +983,9 @@ namespace oblo
 
         u64 nextZOrder{};
         node_graph* graph{};
+        frame_graph* frameGraph{};
+        editor::oblo_ui_host uiHost;
+        node_graph_canvas canvas;
         ImVec2 panOffset{0.f, 0.f};
         ImVec2 dragOffset{0.f, 0.f};
         f32 zoom{1.f};
@@ -1003,14 +1017,26 @@ namespace oblo
 
     node_editor::node_editor(node_editor&&) noexcept = default;
 
-    node_editor::~node_editor() = default;
+    node_editor::~node_editor()
+    {
+        if (m_impl && m_impl->frameGraph)
+        {
+            m_impl->uiHost.shutdown(*m_impl->frameGraph);
+        }
+    }
 
     node_editor& node_editor::operator=(node_editor&&) noexcept = default;
 
-    void node_editor::init(node_graph& g)
+    void node_editor::init(node_graph& g, frame_graph* fg)
     {
         m_impl = allocate_unique<impl>();
         m_impl->graph = &g;
+        m_impl->frameGraph = fg;
+        if (fg)
+        {
+            m_impl->uiHost.init(*fg);
+            m_impl->canvas.init(g);
+        }
 
         m_impl->init_node_types();
     }

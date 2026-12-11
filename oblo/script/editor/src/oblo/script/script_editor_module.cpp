@@ -15,6 +15,7 @@
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/modules/utility/registration.hpp>
 #include <oblo/nodes/editor/node_editor.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/script/assets/script_graph.hpp>
 #include <oblo/script/assets/traits.hpp>
 
@@ -193,7 +194,7 @@ namespace oblo::editor
                     return false;
                 }
 
-                m_editor.init(*sg);
+                m_editor.init(*sg, ctx.services.find<frame_graph>());
 
                 return true;
             }
