@@ -1097,7 +1097,9 @@ namespace oblo::ui
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::left_to_right,
-            .width = fit_size(),
+            // Full popup width so the hover highlight covers the entire row.
+            // Percentage children do not drive the fit-sized popup, which falls back to its min width.
+            .width = percent_size(1.f),
             .height = fit_size(),
             .backgroundColor = hovered ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
             .cornerRadius = vec4::splat(3.f),
@@ -1796,6 +1798,8 @@ namespace oblo::ui
     {
         constexpr f32 gap = 8.f;
 
+        const theme& t = ctx.get_theme();
+
         const auto container = container_builder{}
                                    .id(id)
                                    .width(fit_size())
@@ -1808,17 +1812,34 @@ namespace oblo::ui
             const auto box = container_builder{}
                                  .width(fixed_size(style.boxSize))
                                  .height(fixed_size(style.boxSize))
-                                 .background_color(style.boxColor)
+                                 .background_color(checked ? t.frameBgActive : style.boxColor)
+                                 .corner_radius(style.cornerRadius)
+                                 .border_color(t.border)
+                                 .border_width(1.f)
                                  .align(alignment::center())
                                  .build(ctx.get_layout());
+        }
 
-            if (checked)
+        // Vector checkmark drawn over last frame's box, positioned as the first, vertically
+        // centered child of the row.
+        if (checked)
+        {
+            rect rowRect{};
+            if (ctx.get_last_frame_rect(id, rowRect))
             {
-                const auto check = container_builder{}
-                                       .width(percent_size(.55f))
-                                       .height(percent_size(.55f))
-                                       .background_color(style.checkColor)
-                                       .build(ctx.get_layout());
+                const f32 s = style.boxSize;
+                const f32 bx = rowRect.x;
+                const f32 by = rowRect.y + (rowRect.height - s) * 0.5f;
+
+                const color mark = style.checkColor;
+                const f32 thickness = max(1.5f, s * 0.11f);
+
+                const vec2 p0{bx + s * 0.22f, by + s * 0.52f};
+                const vec2 p1{bx + s * 0.42f, by + s * 0.72f};
+                const vec2 p2{bx + s * 0.78f, by + s * 0.28f};
+
+                ctx.draw_line(p0, p1, mark, thickness, 1.f);
+                ctx.draw_line(p1, p2, mark, thickness, 1.f);
             }
         }
 
