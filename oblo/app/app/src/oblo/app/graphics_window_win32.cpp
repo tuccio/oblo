@@ -104,12 +104,43 @@ namespace oblo
                 return keyboard_key(u32(keyboard_key::a) + (key - 'A'));
             }
 
+            if (key >= '0' && key <= '9')
+            {
+                return keyboard_key(u32(keyboard_key::num_0) + (key - '0'));
+            }
+
             switch (key)
             {
             case VK_CONTROL:
                 return keyboard_key::left_ctrl;
             case VK_SHIFT:
                 return keyboard_key::left_shift;
+            case VK_LWIN:
+                return keyboard_key::left_super;
+            case VK_RWIN:
+                return keyboard_key::right_super;
+            case VK_BACK:
+                return keyboard_key::backspace;
+            case VK_DELETE:
+                return keyboard_key::del;
+            case VK_ESCAPE:
+                return keyboard_key::escape;
+            case VK_RETURN:
+                return keyboard_key::enter;
+            case VK_SPACE:
+                return keyboard_key::space;
+            case VK_LEFT:
+                return keyboard_key::left;
+            case VK_RIGHT:
+                return keyboard_key::right;
+            case VK_HOME:
+                return keyboard_key::home;
+            case VK_END:
+                return keyboard_key::end;
+            case VK_OEM_MINUS:
+                return keyboard_key::minus;
+            case VK_OEM_PERIOD:
+                return keyboard_key::period;
             }
 
             return keyboard_key::enum_max;
@@ -365,6 +396,41 @@ namespace oblo
                         .keyboardRelease =
                             {
                                 .key = win32_map_keyboard_key(wParam),
+                            },
+                    });
+                }
+                break;
+            }
+
+            case WM_CHAR: {
+                if (input_queue* const inputQueue = window->get_input_queue())
+                {
+                    inputQueue->push({
+                        .kind = input_event_kind::text_input,
+                        .timestamp = win32_convert_time(GetMessageTime()),
+                        .textInput =
+                            {
+                                .codepoint = u32(wParam),
+                            },
+                    });
+                }
+                break;
+            }
+
+            case WM_MOUSEWHEEL: {
+                if (input_queue* const inputQueue = window->get_input_queue())
+                {
+                    POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                    ScreenToClient(hWnd, &pt);
+                    inputQueue->push({
+                        .kind = input_event_kind::mouse_wheel,
+                        .timestamp = win32_convert_time(GetMessageTime()),
+                        .mouseWheel =
+                            {
+                                .deltaX = 0.f,
+                                .deltaY = f32(GET_WHEEL_DELTA_WPARAM(wParam)) / f32(WHEEL_DELTA),
+                                .x = f32(pt.x),
+                                .y = f32(pt.y),
                             },
                     });
                 }

@@ -921,10 +921,10 @@ namespace oblo::ui
             .padding = {4.f, 4.f, 4.f, 4.f},
             .floating =
                 {
-                    .anchorId = {},
-                    .anchorPoint = alignment::top_left(),
+                    .anchorId = id,
+                    .anchorPoint = alignment::bottom_left(),
                     .selfPoint = alignment::top_left(),
-                    .offset = popupPos,
+                    .offset = {0.f, 2.f},
                     .zIndex = 220.f,
                     .ignoreParentClip = true,
                 },
@@ -948,7 +948,7 @@ namespace oblo::ui
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::left_to_right,
-            .width = percent_size(1.f),
+            .width = fit_size(),
             .height = fit_size(),
             .backgroundColor = hovered ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
             .cornerRadius = vec4::splat(3.f),
