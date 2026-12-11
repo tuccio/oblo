@@ -8,7 +8,7 @@
 
 namespace oblo
 {
-    class renderer;
+    class frame_graph;
 }
 
 namespace oblo::editor
@@ -32,7 +32,7 @@ namespace oblo::editor
 
     private:
         const log_queue* m_logQueue{};
-        renderer* m_renderer{};
+        frame_graph* m_frameGraph{};
         oblo_ui_host m_uiHost;
         bool m_autoScroll{true};
         std::unique_ptr<state> m_state;

@@ -7,7 +7,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/window_update_context.hpp>
-#include <oblo/renderer/renderer.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
 
 #include <imgui.h>
 
@@ -86,9 +86,9 @@ namespace oblo::editor
 
     console_window::~console_window()
     {
-        if (m_renderer)
+        if (m_frameGraph)
         {
-            m_uiHost.shutdown(m_renderer->get_frame_graph());
+            m_uiHost.shutdown(*m_frameGraph);
         }
     }
 
@@ -97,10 +97,10 @@ namespace oblo::editor
         m_logQueue = ctx.services.find<const log_queue>();
         OBLO_ASSERT(m_logQueue);
 
-        m_renderer = ctx.services.find<renderer>();
-        if (m_renderer)
+        m_frameGraph = ctx.services.find<frame_graph>();
+        if (m_frameGraph)
         {
-            m_uiHost.init(m_renderer->get_frame_graph());
+            m_uiHost.init(*m_frameGraph);
             m_uiHost.ui().set_clipboard_callbacks({
                 .get = [](void*) -> string_view
                 {
@@ -127,7 +127,7 @@ namespace oblo::editor
 
         if (ImGui::Begin("Console", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
-            if (m_renderer && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
                 namespace ui = ::oblo::ui;
                 ui::context& u = m_uiHost.ui();
@@ -230,7 +230,7 @@ namespace oblo::editor
                 }
                 }
 
-                m_uiHost.end_frame(m_renderer->get_frame_graph());
+                m_uiHost.end_frame(*m_frameGraph);
             }
         }
 
