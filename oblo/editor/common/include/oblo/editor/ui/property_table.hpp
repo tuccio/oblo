@@ -5,6 +5,11 @@
 
 namespace oblo
 {
+    namespace ui
+    {
+        class context;
+    }
+
     struct mat4;
     struct quaternion;
     struct vec2;
@@ -36,6 +41,8 @@ namespace oblo::editor::ui
     namespace property_table
     {
         using id_t = i32;
+
+        void set_ui_context(::oblo::ui::context* ctx);
 
         [[nodiscard]] bool begin();
         [[nodiscard]] bool begin(const vec2& size, f32 rowHeight);

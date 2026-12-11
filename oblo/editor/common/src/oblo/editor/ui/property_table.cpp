@@ -11,12 +11,23 @@
 #include <oblo/math/vec3.hpp>
 #include <oblo/math/vec4.hpp>
 #include <oblo/reflection/reflection_registry.hpp>
+#include <oblo/ui/ui.hpp>
 
 namespace oblo::editor::ui
 {
     namespace
     {
         f32 g_RowHeight = 0.f;
+        ::oblo::ui::context* g_uiCtx = nullptr;
+
+        void ui_setup_property(string_view name)
+        {
+            namespace u = ::oblo::ui;
+            u::table_next_row(*g_uiCtx);
+            u::table_set_column_index(*g_uiCtx, 0);
+            u::label(*g_uiCtx, g_uiCtx->make_id(name), hashed_string_view{name});
+            u::table_set_column_index(*g_uiCtx, 1);
+        }
 
         void setup_property_width()
         {
@@ -44,6 +55,11 @@ namespace oblo::editor::ui
         }
     }
 
+    void property_table::set_ui_context(::oblo::ui::context* ctx)
+    {
+        g_uiCtx = ctx;
+    }
+
     bool property_table::begin()
     {
         constexpr f32 defaultRowHeight = 28.f;
@@ -52,6 +68,18 @@ namespace oblo::editor::ui
 
     bool property_table::begin(const vec2& size, f32 rowHeight)
     {
+        if (g_uiCtx)
+        {
+            g_RowHeight = rowHeight;
+            if (::oblo::ui::begin_table(*g_uiCtx, g_uiCtx->make_id("property_table"), 2))
+            {
+                ::oblo::ui::table_setup_column(*g_uiCtx, 0, "Property"_hsv, 1.f);
+                ::oblo::ui::table_setup_column(*g_uiCtx, 1, "Value"_hsv, 1.5f);
+                return true;
+            }
+            return false;
+        }
+
         if (ImGui::BeginTable("#property_table", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders, {size.x, size.y}))
         {
             g_RowHeight = rowHeight;
@@ -66,16 +94,34 @@ namespace oblo::editor::ui
 
     void property_table::end()
     {
+        if (g_uiCtx)
+        {
+            ::oblo::ui::end_table(*g_uiCtx);
+            return;
+        }
+
         ImGui::EndTable();
     }
 
     void editor::ui::property_table::add_empty(string_view name)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            return;
+        }
+
         setup_property(name);
     }
 
     bool property_table::add(id_t id, string_view name, bool& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            return ::oblo::ui::checkbox(*g_uiCtx, g_uiCtx->make_id(u32(id)), v, ""_hsv);
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -86,6 +132,18 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, i32& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            f32 fv = f32(v);
+            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            {
+                v = i32(fv);
+                return true;
+            }
+            return false;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -96,6 +154,18 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, i64& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            f32 fv = f32(v);
+            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            {
+                v = i64(fv);
+                return true;
+            }
+            return false;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -106,6 +176,18 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, u32& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            f32 fv = f32(v);
+            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            {
+                v = fv < 0.f ? 0u : u32(fv);
+                return true;
+            }
+            return false;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -116,6 +198,18 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, u64& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            f32 fv = f32(v);
+            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            {
+                v = fv < 0.f ? 0ull : u64(fv);
+                return true;
+            }
+            return false;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -126,6 +220,12 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, f32& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            return ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), v, 0.1f);
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -136,6 +236,16 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, vec2& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            g_uiCtx->push_id(u32(id));
+            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f);
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f);
+            g_uiCtx->pop_id();
+            return r;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -146,6 +256,17 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, vec3& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            g_uiCtx->push_id(u32(id));
+            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f);
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f);
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.1f);
+            g_uiCtx->pop_id();
+            return r;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -156,6 +277,18 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, vec4& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            g_uiCtx->push_id(u32(id));
+            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f);
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f);
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.1f);
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("w"), v.w, 0.1f);
+            g_uiCtx->pop_id();
+            return r;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -229,6 +362,12 @@ namespace oblo::editor::ui
 
     bool property_table::add_color(id_t id, string_view name, vec3& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            return ::oblo::ui::color_edit3(*g_uiCtx, g_uiCtx->make_id(u32(id)), &v.x);
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
@@ -239,6 +378,16 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, uuid& anyUuid)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            constexpr u32 size = 36;
+            char buf[size];
+            anyUuid.format_to(buf);
+            ::oblo::ui::label(*g_uiCtx, g_uiCtx->make_id(u32(id)), hashed_string_view{string_view{buf, size}});
+            return false;
+        }
+
         setup_property(name);
 
         constexpr u32 size = 36;
@@ -267,8 +416,6 @@ namespace oblo::editor::ui
 
     bool property_table::add_human_readable_bytes(id_t id, string_view name, usize bytes)
     {
-        setup_property(name);
-
         string_builder formatted;
 
         constexpr const char* const units[] = {"B", "KB", "MB", "GB", "TB"};
@@ -283,6 +430,15 @@ namespace oblo::editor::ui
         }
 
         formatted.format("{:.2f} {}", count, units[i]);
+
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            ::oblo::ui::label(*g_uiCtx, g_uiCtx->make_id(u32(id)), formatted.as<hashed_string_view>());
+            return false;
+        }
+
+        setup_property(name);
 
         ImGui::PushID(id);
         ImGui::TextUnformatted(formatted.c_str());
