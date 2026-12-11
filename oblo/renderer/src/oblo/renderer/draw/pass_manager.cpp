@@ -1384,6 +1384,11 @@ namespace oblo
         m_impl->isRayTracingEnabled = isRayTracingEnabled;
     }
 
+    bool pass_manager::is_raytracing_enabled() const
+    {
+        return m_impl->isRayTracingEnabled;
+    }
+
     h32<render_pass> pass_manager::register_render_pass(const render_pass_initializer& desc)
     {
         const auto [it, handle] = m_impl->renderPasses.emplace();

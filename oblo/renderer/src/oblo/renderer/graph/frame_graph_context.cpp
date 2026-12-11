@@ -753,6 +753,11 @@ namespace oblo
         return m_frameGraph.gpuInfo;
     }
 
+    bool frame_graph_build_context::is_raytracing_enabled() const
+    {
+        return m_args.rendererPlatform.passManager.is_raytracing_enabled();
+    }
+
     bool frame_graph_build_context::is_recording_metrics() const
     {
         return m_frameGraph.is_recording_metrics();
@@ -1159,6 +1164,11 @@ namespace oblo
         return m_frameGraph.gpuInfo;
     }
 
+    bool frame_graph_execute_context::is_raytracing_enabled() const
+    {
+        return m_args.rendererPlatform.passManager.is_raytracing_enabled();
+    }
+
     void frame_graph_execute_context::set_viewport(u32 w, u32 h, f32 minDepth, f32 maxDepth) const
     {
         const gpu::rectangle viewport{
@@ -1318,5 +1328,10 @@ namespace oblo
     const gpu_info& frame_graph_init_context::get_gpu_info() const
     {
         return m_frameGraph.gpuInfo;
+    }
+
+    bool frame_graph_init_context::is_raytracing_enabled() const
+    {
+        return m_args.rendererPlatform.passManager.is_raytracing_enabled();
     }
 }

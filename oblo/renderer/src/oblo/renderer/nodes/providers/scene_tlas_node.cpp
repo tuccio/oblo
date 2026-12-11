@@ -7,6 +7,12 @@ namespace oblo
 {
     void scene_tlas_node::build(const frame_graph_build_context& ctx)
     {
+        if (!ctx.is_raytracing_enabled())
+        {
+            buildPass = {};
+            return;
+        }
+
         buildPass = ctx.transfer_pass();
         frameAllocator = &ctx.get_frame_allocator();
 
@@ -18,7 +24,7 @@ namespace oblo
 
     void scene_tlas_node::execute(const frame_graph_execute_context& ctx)
     {
-        if (ctx.begin_pass(buildPass))
+        if (buildPass && ctx.begin_pass(buildPass))
         {
             auto& drawRegistry = *ctx.access(inRenderWorld).drawRegistry;
             drawRegistry.build_raytracing_structures(*frameAllocator, ctx.get_command_buffer());

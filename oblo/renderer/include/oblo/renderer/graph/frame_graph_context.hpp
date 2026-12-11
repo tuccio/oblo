@@ -45,6 +45,8 @@ namespace oblo
 
         const gpu_info& get_gpu_info() const;
 
+        bool is_raytracing_enabled() const;
+
     private:
         frame_graph_impl& m_frameGraph;
         const frame_graph_build_args& m_args;
@@ -164,6 +166,8 @@ namespace oblo
 
         const gpu_info& get_gpu_info() const;
 
+        bool is_raytracing_enabled() const;
+
         bool is_recording_metrics() const;
 
         template <typename T>
@@ -270,6 +274,8 @@ namespace oblo
         }
 
         const gpu_info& get_gpu_info() const;
+
+        bool is_raytracing_enabled() const;
 
         void set_viewport(u32 w, u32 h, f32 minDepth = 0.f, f32 maxDepth = 1.f) const;
         void set_scissor(i32 x, i32 y, u32 w, u32 h) const;
