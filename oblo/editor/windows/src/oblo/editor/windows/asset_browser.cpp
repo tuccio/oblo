@@ -1553,12 +1553,6 @@ namespace oblo::editor
                             .alignment = u::alignment::center_left(),
                         });
 
-                    const u::text_span pathSpans[] = {
-                        {.text = "Path: ", .color = t.textDisabled},
-                        {.text = currentAssetPath.view(), .color = t.accent},
-                    };
-                    u::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
-
                     u::text_input(uiCtx,
                         uiCtx.make_id("ab_search"),
                         searchBuf,
@@ -1567,6 +1561,12 @@ namespace oblo::editor
                         searchState,
                         "Filter assets..."_hsv,
                         {.width = u::fixed_size(200.f)});
+
+                    const u::text_span pathSpans[] = {
+                        {.text = "Path: ", .color = t.textDisabled},
+                        {.text = currentAssetPath.view(), .color = t.accent},
+                    };
+                    u::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
                 }
 
                 // Asset Card Grid
