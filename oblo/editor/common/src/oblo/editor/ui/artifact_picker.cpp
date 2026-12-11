@@ -245,27 +245,15 @@ namespace oblo::editor::ui
                 {
                     .textColor = m_currentRef.is_nil() ? t.textDisabled : t.text,
                 });
+        }
 
-            // Right-aligned dropdown chevron overlay
-            auto arrowBox = u::container_builder{}
-                                .width(u::fixed_size(18.f))
-                                .height(u::fixed_size(22.f))
-                                .align(u::alignment::center())
-                                .floating({
-                                    .anchorId = btnId,
-                                    .anchorPoint = {u::alignment_x::right, u::alignment_y::center},
-                                    .selfPoint = {u::alignment_x::right, u::alignment_y::center},
-                                    .offset = {-2.f, 0.f},
-                                    .zIndex = 2.f,
-                                })
-                                .build(ctx.get_layout());
-
-            u::label(ctx,
-                {},
-                "v"_hsv,
-                {
-                    .textColor = hov ? t.text : t.textDisabled,
-                });
+        {
+            u::rect btnRect{};
+            if (ctx.get_last_frame_rect(btnId, btnRect))
+            {
+                const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
+                u::draw_chevron(ctx, center, 3.5f, true, hov ? t.text : t.textDisabled, 1.5f, 2.f);
+            }
         }
 
         if (ctx.was_clicked(btnId))

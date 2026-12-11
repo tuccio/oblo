@@ -1174,15 +1174,12 @@ namespace oblo::ui
         ui::begin_container(ctx.get_layout(), rowDesc);
 
         const font_state currentFont = resolve_font(ctx, {}, 0);
-        const hashed_string_view arrow = flags.leaf ? " "_hsv : (open ? "v"_hsv : ">"_hsv);
-
-        add_text(ctx.get_layout(),
-            {
-                .text = arrow,
-                .color = t.textDisabled,
-                .font = currentFont.font,
-                .fontSize = currentFont.fontSize,
-            });
+        {
+            auto iconSpacer = container_builder{}
+                                  .width(fixed_size(12.f))
+                                  .height(fixed_size(12.f))
+                                  .build(ctx.get_layout());
+        }
 
         add_text(ctx.get_layout(),
             {
@@ -1193,6 +1190,16 @@ namespace oblo::ui
             });
 
         ui::end_container(ctx.get_layout());
+
+        if (!flags.leaf)
+        {
+            rect rowRect{};
+            if (ctx.get_last_frame_rect(id, rowRect))
+            {
+                const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 1.f);
+            }
+        }
 
         bool nowOpen = open;
         if (!flags.leaf && !ctx.is_disabled() && ctx.was_clicked(id))
@@ -1241,13 +1248,12 @@ namespace oblo::ui
 
         ui::begin_container(ctx.get_layout(), desc);
         const font_state currentFont = resolve_font(ctx, {}, 0);
-        add_text(ctx.get_layout(),
-            {
-                .text = open ? "v"_hsv : ">"_hsv,
-                .color = t.textDisabled,
-                .font = currentFont.font,
-                .fontSize = currentFont.fontSize,
-            });
+        {
+            auto iconSpacer = container_builder{}
+                                  .width(fixed_size(12.f))
+                                  .height(fixed_size(12.f))
+                                  .build(ctx.get_layout());
+        }
         add_text(ctx.get_layout(),
             {
                 .text = labelText,
@@ -1256,6 +1262,15 @@ namespace oblo::ui
                 .fontSize = currentFont.fontSize,
             });
         ui::end_container(ctx.get_layout());
+
+        {
+            rect hdrRect{};
+            if (ctx.get_last_frame_rect(id, hdrRect))
+            {
+                const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 1.f);
+            }
+        }
 
         bool nowOpen = open;
         if (!ctx.is_disabled() && ctx.was_clicked(id))
@@ -1317,6 +1332,27 @@ namespace oblo::ui
         };
         ui::begin_container(ctx.get_layout(), desc);
         ui::end_container(ctx.get_layout());
+    }
+
+    void draw_chevron(
+        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, f32 zIndex, const rect* clip)
+    {
+        if (down)
+        {
+            const vec2 p0{center.x - halfSize, center.y - halfSize * 0.45f};
+            const vec2 p1{center.x, center.y + halfSize * 0.55f};
+            const vec2 p2{center.x + halfSize, center.y - halfSize * 0.45f};
+            ctx.draw_line(p0, p1, c, thickness, zIndex, clip);
+            ctx.draw_line(p1, p2, c, thickness, zIndex, clip);
+        }
+        else
+        {
+            const vec2 p0{center.x - halfSize * 0.45f, center.y - halfSize};
+            const vec2 p1{center.x + halfSize * 0.55f, center.y};
+            const vec2 p2{center.x - halfSize * 0.45f, center.y + halfSize};
+            ctx.draw_line(p0, p1, c, thickness, zIndex, clip);
+            ctx.draw_line(p1, p2, c, thickness, zIndex, clip);
+        }
     }
 
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text)

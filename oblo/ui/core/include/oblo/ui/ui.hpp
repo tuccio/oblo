@@ -704,6 +704,14 @@ namespace oblo::ui
     bool collapsing_header(context& ctx, layout_id id, hashed_string_view label, bool defaultOpen = false);
     bool selectable(context& ctx, layout_id id, hashed_string_view label, bool selected = false);
     void separator(context& ctx, f32 thickness = 1.f);
+    void draw_chevron(context& ctx,
+        vec2 center,
+        f32 halfSize,
+        bool down,
+        color c,
+        f32 thickness = 1.5f,
+        f32 zIndex = 1.f,
+        const rect* clip = nullptr);
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text);
 
     bool drag_float(context& ctx,
