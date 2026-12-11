@@ -679,4 +679,46 @@ namespace oblo::ui
         EXPECT_EQ(receivedValue, 42u);
         EXPECT_FALSE(ctx.is_dragging());
     }
+
+    TEST(ui_game, text_input_accepts_utf8_and_clipboard)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        static string_view fakeClipboard = "World";
+        ctx.set_clipboard_callbacks({
+            .get = [](void*) -> string_view { return fakeClipboard; },
+            .set = [](void*, string_view text) { fakeClipboard = text; },
+        });
+
+        char buf[64]{};
+        u32 len = 0;
+        text_input_state state{.focused = true};
+
+        input_event chars[2]{};
+        chars[0].kind = input_event_kind::text_input;
+        chars[0].textInput.codepoint = 'H';
+        chars[1].kind = input_event_kind::text_input;
+        chars[1].textInput.codepoint = 'i';
+
+        ctx.begin_frame({chars, 2}, time{}, {800, 600});
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1, state));
+        EXPECT_TRUE(ctx.want_capture_keyboard());
+        ctx.end_frame();
+
+        EXPECT_EQ(string_view(buf, len), "Hi");
+
+        // Ctrl+V paste "World"
+        input_event pasteEv[2]{};
+        pasteEv[0].kind = input_event_kind::keyboard_press;
+        pasteEv[0].keyboardPress.key = keyboard_key::left_ctrl;
+        pasteEv[1].kind = input_event_kind::keyboard_press;
+        pasteEv[1].keyboardPress.key = keyboard_key::v;
+
+        ctx.begin_frame({pasteEv, 2}, time{}, {800, 600});
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1, state));
+        ctx.end_frame();
+
+        EXPECT_EQ(string_view(buf, len), "HiWorld");
+    }
 }

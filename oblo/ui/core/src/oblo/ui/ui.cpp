@@ -1408,6 +1408,11 @@ namespace oblo::ui
         rect boxRect{};
         const bool hasBoxRect = ctx.get_last_frame_rect(id, boxRect);
 
+        if (ctx.is_hovered(id))
+        {
+            ctx.set_cursor(cursor_shape::ibeam);
+        }
+
         if (ctx.mouse_clicked_this_frame(mouse_key::left))
         {
             const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
@@ -1427,6 +1432,7 @@ namespace oblo::ui
 
         if (state.focused)
         {
+            ctx.set_want_capture_keyboard(true);
             state.blinkTimer += ctx.dt_seconds();
             if (state.blinkTimer >= 1.06f)
             {
@@ -1450,6 +1456,54 @@ namespace oblo::ui
                 state.selectAll = (length > 0u);
                 state.cursor = length;
                 state.blinkTimer = 0.f;
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::c))
+            {
+                if (length > 0u)
+                {
+                    ctx.set_clipboard_text({buffer, length});
+                }
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::x))
+            {
+                if (length > 0u)
+                {
+                    ctx.set_clipboard_text({buffer, length});
+                    length = 0u;
+                    state.cursor = 0u;
+                    state.selectAll = false;
+                    changed = true;
+                }
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::v))
+            {
+                const string_view clip = ctx.get_clipboard_text();
+                if (!clip.empty())
+                {
+                    if (state.selectAll)
+                    {
+                        length = 0u;
+                        state.cursor = 0u;
+                        state.selectAll = false;
+                    }
+
+                    for (const char ch : clip)
+                    {
+                        if (ch == '\r' || ch == '\n' || length >= capacity)
+                        {
+                            break;
+                        }
+                        for (u32 i = length; i > state.cursor; --i)
+                        {
+                            buffer[i] = buffer[i - 1u];
+                        }
+                        buffer[state.cursor] = ch;
+                        ++length;
+                        ++state.cursor;
+                        changed = true;
+                    }
+                    state.blinkTimer = 0.f;
+                }
             }
             else
             {
@@ -1564,7 +1618,55 @@ namespace oblo::ui
                     state.blinkTimer = 0.f;
                 }
 
-                if (!primaryMod)
+                const span<const u32> codepoints = ctx.text_input_codepoints();
+                if (!codepoints.empty())
+                {
+                    for (const u32 cp : codepoints)
+                    {
+                        if (cp < 0x20u || cp == 0x7Fu)
+                        {
+                            continue;
+                        }
+
+                        char utf8[4];
+                        u32 n = 0;
+                        if (cp < 0x80u)
+                        {
+                            utf8[0] = char(cp);
+                            n = 1;
+                        }
+                        else if (cp < 0x800u)
+                        {
+                            utf8[0] = char(0xC0u | (cp >> 6));
+                            utf8[1] = char(0x80u | (cp & 0x3Fu));
+                            n = 2;
+                        }
+                        else if (cp < 0x10000u)
+                        {
+                            utf8[0] = char(0xE0u | (cp >> 12));
+                            utf8[1] = char(0x80u | ((cp >> 6) & 0x3Fu));
+                            utf8[2] = char(0x80u | (cp & 0x3Fu));
+                            n = 3;
+                        }
+                        else if (cp <= 0x10FFFFu)
+                        {
+                            utf8[0] = char(0xF0u | (cp >> 18));
+                            utf8[1] = char(0x80u | ((cp >> 12) & 0x3Fu));
+                            utf8[2] = char(0x80u | ((cp >> 6) & 0x3Fu));
+                            utf8[3] = char(0x80u | (cp & 0x3Fu));
+                            n = 4;
+                        }
+
+                        if (n > 0 && length + n <= capacity)
+                        {
+                            for (u32 b = 0; b < n; ++b)
+                            {
+                                insertChar(utf8[b]);
+                            }
+                        }
+                    }
+                }
+                else if (!primaryMod)
                 {
                     for (u8 k = static_cast<u8>(keyboard_key::a); k <= static_cast<u8>(keyboard_key::z); ++k)
                     {
