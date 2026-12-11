@@ -1492,8 +1492,12 @@ namespace oblo::editor
                         const bool selected = (currentAssetPath.view() == dir.assetPath.view());
                         const string_view display = dir.assetPath.view();
                         const usize slash = display.find_last_of('/');
-                        const string_view leafName =
+                        string_view leafName =
                             (slash != string_view::npos && slash + 1 < display.size()) ? display.substr(slash + 1) : display;
+                        if (dirIdx == 0 && leafName.starts_with(asset_path_prefix))
+                        {
+                            leafName.remove_prefix(asset_path_prefix.size());
+                        }
 
                         u32 depth = 0;
                         for (const char ch : display)
