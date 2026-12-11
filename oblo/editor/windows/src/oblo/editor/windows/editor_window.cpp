@@ -14,6 +14,7 @@
 #include <oblo/editor/windows/options_editor.hpp>
 #include <oblo/editor/windows/style_window.hpp>
 #include <oblo/editor/windows/viewport.hpp>
+#include <oblo/ui/ui.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/renderer/events/gi_reset_event.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
@@ -52,6 +53,21 @@ namespace oblo::editor
         // Reference to $oblo/logo/logo_16
         constexpr resource_ref<texture> logo16{"a4bd2040-ab3e-13d5-a632-a5165705279d"_uuid};
         m_appIconId = imgui::add_image(logo16);
+
+        m_frameGraph = ctx.services.find<frame_graph>();
+
+        if (m_frameGraph)
+        {
+            m_uiHost.init(*m_frameGraph);
+        }
+    }
+
+    editor_window::~editor_window()
+    {
+        if (m_frameGraph)
+        {
+            m_uiHost.shutdown(*m_frameGraph);
+        }
     }
 
     bool editor_window::update(const window_update_context& ctx)
@@ -63,7 +79,7 @@ namespace oblo::editor
         constexpr ImGuiDockNodeFlags dockspaceFlags = ImGuiDockNodeFlags_None;
 
         auto& style = ImGui::GetStyle();
-        const auto windowPadding = style.WindowPadding;
+        (void) style;
 
         // We are using the ImGuiWindowFlags_NoDocking flag to make the parent window not dockable into,
         // because it would be confusing to have two docking targets within each others.
@@ -117,199 +133,317 @@ namespace oblo::editor
 
         ImGui::End();
 
-        const f32 height = ImGui::GetFrameHeight();
+        constexpr f32 barHeight = 28.f;
+        const f32 height = barHeight;
 
         constexpr ImGuiWindowFlags flags =
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground;
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 
+        // Reserves the top of the work area; the actual bar is drawn by oblo::ui in an overlay window below.
         if (ImGui::BeginViewportSideBar("##main_menu", mainViewport, ImGuiDir_Up, height, flags))
         {
-            if (ImGui::BeginMenuBar())
-            {
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, windowPadding);
-
-                // Add the app icon before the menu
-                // We center it vertically and keep the original size
-
-                constexpr f32 logoSize = 16.f;
-                OBLO_ASSERT(logoSize <= height);
-
-                const auto padding = (height - logoSize) * .5f;
-
-                const f32 menuBarPosY = ImGui::GetCursorPosY();
-                ImGui::SetCursorPosY(padding);
-                ImGui::Image(m_appIconId, {logoSize, logoSize});
-
-                // Restore the original cursor position before proceeding with the menu
-                ImGui::SetCursorPosY(menuBarPosY);
-
-                if (ImGui::SetCursorPosY(menuBarPosY); ImGui::BeginMenu("File"))
-                {
-                    const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
-
-                    constexpr auto saveScene = "Save Scene";
-
-                    if (sceneAssetId.is_nil())
-                    {
-                        ImGui::BeginDisabled();
-                        ImGui::MenuItem(saveScene);
-                        ImGui::EndDisabled();
-                    }
-                    else if (ImGui::MenuItem(saveScene))
-                    {
-                        if (!m_assetEditorManager->save_asset(ctx.windowManager, sceneAssetId))
-                        {
-                            log::error("Failed to save scene {}", sceneAssetId);
-                        }
-                    }
-
-                    ImGui::EndMenu();
-                }
-
-                if (ImGui::SetCursorPosY(menuBarPosY); ImGui::BeginMenu("Windows"))
-                {
-                    if (ImGui::MenuItem("Viewport"))
-                    {
-                        const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
-
-                        if (!sceneAssetId.is_nil())
-                        {
-                            const auto h = m_assetEditorManager->get_asset_window(sceneAssetId);
-
-                            if (h)
-                            {
-                                ctx.windowManager.create_child_window<viewport>(h);
-                            }
-                        }
-                    }
-
-                    if (ImGui::MenuItem("Options"))
-                    {
-                        ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle);
-                    }
-
-                    ImGui::EndMenu();
-                }
-
-                if (ImGui::SetCursorPosY(menuBarPosY); ImGui::BeginMenu("Dev"))
-                {
-                    if (ImGui::MenuItem("Frame Graph"))
-                    {
-                        ctx.windowManager.create_child_window<frame_graph_window>(ctx.windowHandle,
-                            window_flags::unique_sibling,
-                            {});
-                    }
-
-                    if (ImGui::MenuItem("Metrics Monitor"))
-                    {
-                        ctx.windowManager.create_child_window<metrics_window>(ctx.windowHandle,
-                            window_flags::unique_sibling,
-                            {});
-                    }
-
-                    if (ImGui::MenuItem("ImGui Demo Window"))
-                    {
-                        ctx.windowManager.create_child_window<demo_window>(ctx.windowHandle);
-                    }
-
-                    if (ImGui::MenuItem("ImGui Style Window"))
-                    {
-                        ctx.windowManager.create_child_window<style_window>(ctx.windowHandle);
-                    }
-
-                    auto* const renderer = ctx.services.find<oblo::renderer>();
-
-                    if (bool isEnabled = renderer->is_profiling_enabled();
-                        ImGui::MenuItem("GPU profiling", nullptr, &isEnabled))
-                    {
-                        renderer->set_profiling_enabled(isEnabled);
-                    }
-
-                    if (ImGui::MenuItem("Reset GI"))
-                    {
-                        renderer->get_frame_graph().push_event(gi_reset_event{});
-                    }
-
-                    if (ImGui::MenuItem("Copy frame graph to clipboard"))
-                    {
-                        const auto& frameGraph = renderer->get_frame_graph();
-
-                        std::stringstream ss;
-                        frameGraph.write_dot(ss);
-
-                        ImGui::SetClipboardText(ss.str().data());
-                    }
-
-                    ImGui::EndMenu();
-                }
-
-                ImGui::PopStyleVar();
-
-                constexpr u32 numButtons = 3;
-                constexpr f32 itemSpacing = 8.f;
-                constexpr f32 aribtraryPaddingRight = 0.f;
-                const f32 wholeWidth = ImGui::GetContentRegionAvail().x;
-
-                const f32 windowButtonsWidth = itemSpacing * (numButtons - 1) +
-                    ImGui::CalcTextSize(ICON_FA_WINDOW_MINIMIZE).x + style.ItemInnerSpacing.x * 2 * numButtons +
-                    style.WindowPadding.x * 2 + style.FrameBorderSize * 2 + aribtraryPaddingRight;
-
-                const auto draggableBegin = ImGui::GetCursorPos();
-
-                ImGui::SameLine(1 + draggableBegin.x + wholeWidth - windowButtonsWidth);
-                const f32 draggableEnd = ImGui::GetCursorPosX();
-
-                {
-                    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(itemSpacing, 0));
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
-
-                    ImGui::SetCursorPosY(0.f);
-
-                    if (ImGui::Button(ICON_FA_MINUS))
-                    {
-                        m_lastEvent = editor_window_event::minimize;
-                    }
-
-                    ImGui::SameLine();
-
-                    ImGui::SetCursorPosY(0.f);
-
-                    if (ImGui::Button(m_isMaximized ? ICON_FA_WINDOW_RESTORE : ICON_FA_WINDOW_MAXIMIZE))
-                    {
-                        m_lastEvent = m_isMaximized ? editor_window_event::restore : editor_window_event::maximize;
-                    }
-
-                    ImGui::SameLine();
-
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors::red);
-
-                    ImGui::SetCursorPosY(0.f);
-
-                    if (ImGui::Button(ICON_FA_XMARK))
-                    {
-                        m_lastEvent = editor_window_event::close;
-                    }
-
-                    ImGui::PopStyleColor(1);
-
-                    ImGui::PopStyleVar(1);
-                    ImGui::PopStyleColor(1);
-                }
-
-                m_draggableAreaMin = {u32(draggableBegin.x), u32(draggableBegin.y)};
-                m_draggableAreaMax = {u32(draggableEnd), u32(draggableBegin.y + height)};
-
-                ImGui::EndMenuBar();
-            }
         }
 
         ImGui::End();
 
+        draw_main_bar(ctx, mainViewport->Pos.x, mainViewport->Pos.y, mainViewport->Size.x, barHeight);
+
         ImGui::PopStyleVar();
 
         return true;
+    }
+
+    void editor_window::draw_main_bar(const window_update_context& ctx, f32 x, f32 y, f32 width, f32 barHeight)
+    {
+        namespace u = ::oblo::ui;
+
+        if (!m_frameGraph)
+        {
+            return;
+        }
+
+        // The overlay grows while a menu is open so popups have room to render, then shrinks back so it
+        // doesn't steal input from the docked windows below.
+        const f32 overlayHeight = m_menuOpenLastFrame ? 480.f : barHeight;
+
+        ImGui::SetNextWindowPos({x, y});
+        ImGui::SetNextWindowSize({width, overlayHeight});
+        ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
+
+        constexpr ImGuiWindowFlags overlayFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBackground |
+            ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoScrollWithMouse;
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+
+        if (ImGui::Begin("##main_bar_overlay", nullptr, overlayFlags))
+        {
+            constexpr f32 logoSize = 16.f;
+            constexpr f32 logoMargin = 8.f;
+
+            ImGui::SetCursorPos({logoMargin, (barHeight - logoSize) * .5f});
+            ImGui::Image(m_appIconId, {logoSize, logoSize});
+
+            ImGui::SetCursorPos({logoMargin * 2 + logoSize, 0.f});
+
+            const f32 originX = ImGui::GetCursorScreenPos().x - x;
+
+            if (m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+            {
+                u::context& uiCtx = m_uiHost.ui();
+                const u::theme& t = uiCtx.get_theme();
+
+                bool anyMenuOpen = false;
+
+                const u::layout_id barId = uiCtx.make_id("main_bar");
+                const u::layout_id endId = uiCtx.make_id("main_bar_menus_end");
+                const u::layout_id minId = uiCtx.make_id("wnd_min");
+                const u::layout_id maxId = uiCtx.make_id("wnd_max");
+                const u::layout_id closeId = uiCtx.make_id("wnd_close");
+
+                {
+                    auto root = u::container_builder{}
+                                    .id(barId)
+                                    .direction(u::layout_direction::left_to_right)
+                                    .width(u::percent_size(1.f))
+                                    .height(u::fixed_size(barHeight))
+                                    .background_color(t.panelBg)
+                                    .gap(2.f)
+                                    .align_y(u::alignment_y::center)
+                                    .build(uiCtx.get_layout());
+
+                    const u::layout_id fileId = uiCtx.make_id("menu_file");
+                    const u::layout_id windowsId = uiCtx.make_id("menu_windows");
+                    const u::layout_id devId = uiCtx.make_id("menu_dev");
+
+                    anyMenuOpen = uiCtx.is_popup_open(fileId) || uiCtx.is_popup_open(windowsId) ||
+                        uiCtx.is_popup_open(devId);
+
+                    if (u::begin_menu(uiCtx, fileId, "File"_hsv))
+                    {
+                        const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+
+                        if (u::menu_item(uiCtx, uiCtx.make_id("save_scene"), "Save Scene"_hsv) && !sceneAssetId.is_nil())
+                        {
+                            if (!m_assetEditorManager->save_asset(ctx.windowManager, sceneAssetId))
+                            {
+                                log::error("Failed to save scene {}", sceneAssetId);
+                            }
+
+                            u::close_popup(uiCtx, fileId);
+                        }
+
+                        u::end_menu(uiCtx);
+                    }
+
+                    if (u::begin_menu(uiCtx, windowsId, "Windows"_hsv))
+                    {
+                        if (u::menu_item(uiCtx, uiCtx.make_id("w_viewport"), "Viewport"_hsv))
+                        {
+                            const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+
+                            if (!sceneAssetId.is_nil())
+                            {
+                                if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
+                                {
+                                    ctx.windowManager.create_child_window<viewport>(h);
+                                }
+                            }
+
+                            u::close_popup(uiCtx, windowsId);
+                        }
+
+                        if (u::menu_item(uiCtx, uiCtx.make_id("w_options"), "Options"_hsv))
+                        {
+                            ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle);
+                            u::close_popup(uiCtx, windowsId);
+                        }
+
+                        u::end_menu(uiCtx);
+                    }
+
+                    if (u::begin_menu(uiCtx, devId, "Dev"_hsv))
+                    {
+                        if (u::menu_item(uiCtx, uiCtx.make_id("d_fg"), "Frame Graph"_hsv))
+                        {
+                            ctx.windowManager.create_child_window<frame_graph_window>(ctx.windowHandle,
+                                window_flags::unique_sibling,
+                                {});
+                            u::close_popup(uiCtx, devId);
+                        }
+
+                        if (u::menu_item(uiCtx, uiCtx.make_id("d_metrics"), "Metrics Monitor"_hsv))
+                        {
+                            ctx.windowManager.create_child_window<metrics_window>(ctx.windowHandle,
+                                window_flags::unique_sibling,
+                                {});
+                            u::close_popup(uiCtx, devId);
+                        }
+
+                        if (u::menu_item(uiCtx, uiCtx.make_id("d_demo"), "ImGui Demo Window"_hsv))
+                        {
+                            ctx.windowManager.create_child_window<demo_window>(ctx.windowHandle);
+                            u::close_popup(uiCtx, devId);
+                        }
+
+                        if (u::menu_item(uiCtx, uiCtx.make_id("d_style"), "ImGui Style Window"_hsv))
+                        {
+                            ctx.windowManager.create_child_window<style_window>(ctx.windowHandle);
+                            u::close_popup(uiCtx, devId);
+                        }
+
+                        auto* const renderer = ctx.services.find<oblo::renderer>();
+
+                        if (renderer)
+                        {
+                            const bool profiling = renderer->is_profiling_enabled();
+
+                            if (u::menu_item(uiCtx,
+                                    uiCtx.make_id("d_gpu_prof"),
+                                    "GPU profiling"_hsv,
+                                    {},
+                                    profiling))
+                            {
+                                renderer->set_profiling_enabled(!profiling);
+                                u::close_popup(uiCtx, devId);
+                            }
+
+                            if (u::menu_item(uiCtx, uiCtx.make_id("d_gi"), "Reset GI"_hsv))
+                            {
+                                renderer->get_frame_graph().push_event(gi_reset_event{});
+                                u::close_popup(uiCtx, devId);
+                            }
+
+                            if (u::menu_item(uiCtx, uiCtx.make_id("d_copy_fg"), "Copy frame graph to clipboard"_hsv))
+                            {
+                                std::stringstream ss;
+                                renderer->get_frame_graph().write_dot(ss);
+                                ImGui::SetClipboardText(ss.str().data());
+                                u::close_popup(uiCtx, devId);
+                            }
+                        }
+
+                        u::end_menu(uiCtx);
+                    }
+
+                    // Marker used to find where the draggable region starts
+                    {
+                        auto marker = u::container_builder{}
+                                          .id(endId)
+                                          .width(u::fixed_size(1.f))
+                                          .height(u::fixed_size(1.f))
+                                          .build(uiCtx.get_layout());
+                    }
+
+                    // Window controls, pinned to the right edge
+                    constexpr f32 btnW = 40.f;
+
+                    const auto windowButton = [&](u::layout_id id, f32 offsetX, bool danger)
+                    {
+                        const bool hov = uiCtx.is_hovered(id);
+                        const u::color hoverBg = danger ? u::color{0.78f, 0.17f, 0.17f, 1.f} : t.frameBgHovered;
+
+                        auto b = u::container_builder{}
+                                     .id(id)
+                                     .width(u::fixed_size(btnW))
+                                     .height(u::fixed_size(barHeight))
+                                     .background_color(hov ? hoverBg : u::color{0.f, 0.f, 0.f, 0.f})
+                                     .floating({
+                                         .anchorId = barId,
+                                         .anchorPoint = u::alignment::top_right(),
+                                         .selfPoint = u::alignment::top_right(),
+                                         .offset = {offsetX, 0.f},
+                                         .zIndex = 10.f,
+                                     })
+                                     .build(uiCtx.get_layout());
+                    };
+
+                    windowButton(closeId, 0.f, true);
+                    windowButton(maxId, -btnW, false);
+                    windowButton(minId, -2.f * btnW, false);
+                }
+
+                // Window control glyphs
+                const auto glyphColor = [&](u::layout_id id)
+                { return uiCtx.is_hovered(id) ? u::color{1.f, 1.f, 1.f, 1.f} : t.text; };
+
+                u::rect r{};
+
+                if (uiCtx.get_last_frame_rect(minId, r))
+                {
+                    const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
+                    uiCtx.draw_line({c.x - 5.f, c.y + .5f}, {c.x + 5.f, c.y + .5f}, glyphColor(minId), 1.f, 60.f);
+                }
+
+                if (uiCtx.get_last_frame_rect(maxId, r))
+                {
+                    const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
+                    const u::color col = glyphColor(maxId);
+
+                    const auto box = [&](f32 ox, f32 oy, f32 size)
+                    {
+                        const f32 l = c.x + ox, t0 = c.y + oy, rr = l + size, b = t0 + size;
+                        uiCtx.draw_line({l, t0}, {rr, t0}, col, 1.f, 60.f);
+                        uiCtx.draw_line({rr, t0}, {rr, b}, col, 1.f, 60.f);
+                        uiCtx.draw_line({rr, b}, {l, b}, col, 1.f, 60.f);
+                        uiCtx.draw_line({l, b}, {l, t0}, col, 1.f, 60.f);
+                    };
+
+                    if (m_isMaximized)
+                    {
+                        box(-4.f, -2.f, 7.f);
+                        uiCtx.draw_line({c.x - 2.f, c.y - 4.f}, {c.x + 5.f, c.y - 4.f}, col, 1.f, 60.f);
+                        uiCtx.draw_line({c.x + 5.f, c.y - 4.f}, {c.x + 5.f, c.y + 3.f}, col, 1.f, 60.f);
+                    }
+                    else
+                    {
+                        box(-5.f, -5.f, 10.f);
+                    }
+                }
+
+                if (uiCtx.get_last_frame_rect(closeId, r))
+                {
+                    const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
+                    const u::color col = glyphColor(closeId);
+                    uiCtx.draw_line({c.x - 5.f, c.y - 5.f}, {c.x + 5.f, c.y + 5.f}, col, 1.f, 60.f);
+                    uiCtx.draw_line({c.x - 5.f, c.y + 5.f}, {c.x + 5.f, c.y - 5.f}, col, 1.f, 60.f);
+                }
+
+                if (uiCtx.was_clicked(minId))
+                {
+                    m_lastEvent = editor_window_event::minimize;
+                }
+                else if (uiCtx.was_clicked(maxId))
+                {
+                    m_lastEvent = m_isMaximized ? editor_window_event::restore : editor_window_event::maximize;
+                }
+                else if (uiCtx.was_clicked(closeId))
+                {
+                    m_lastEvent = editor_window_event::close;
+                }
+
+                // The draggable title area spans from the end of the menus to the first window button
+                u::rect endRect{};
+                u::rect minRect{};
+
+                if (uiCtx.get_last_frame_rect(endId, endRect) && uiCtx.get_last_frame_rect(minId, minRect))
+                {
+                    m_draggableAreaMin = {u32(max(0.f, originX + endRect.x + 8.f)), 0u};
+                    m_draggableAreaMax = {u32(max(0.f, originX + minRect.x)), u32(barHeight)};
+                }
+
+                m_menuOpenLastFrame = anyMenuOpen;
+
+                m_uiHost.end_frame(*m_frameGraph);
+            }
+        }
+
+        ImGui::End();
+        ImGui::PopStyleVar(3);
     }
 
     editor_window_event editor_window::get_last_window_event() const
