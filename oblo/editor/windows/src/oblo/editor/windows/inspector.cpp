@@ -107,19 +107,42 @@ namespace oblo::editor
 
                     if (!selectedEntities.empty())
                     {
-                        u::combo_box_builder addComp{uiCtx, uiCtx.make_id("add_comp"), "Add Component"_hsv};
-                        ecs::component_type type{};
-                        for (const auto& component : typeRegistry.get_component_types())
+                        const u::layout_id addBtnId = uiCtx.make_id("add_comp_btn");
+                        const u::layout_id addPopupId = uiCtx.make_id("add_comp_popup");
+
+                        if (u::button(uiCtx, addBtnId, "+ Add Component"_hsv, {.width = u::percent_size(1.f)}))
                         {
-                            ++type.value;
-                            builder.clear().append(component.type.name);
-                            if (addComp.add_item(uiCtx.make_id(type.value), builder.as<hashed_string_view>()))
+                            u::open_popup(uiCtx, addPopupId);
+                        }
+
+                        u::rect btnRect{};
+                        vec2 popupPos{};
+                        if (uiCtx.get_last_frame_rect(addBtnId, btnRect))
+                        {
+                            popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
+                        }
+
+                        if (u::begin_popup(uiCtx, addPopupId, popupPos))
+                        {
+                            auto listScroll = u::scroll_area(uiCtx,
+                                uiCtx.make_id("add_comp_scroll"),
+                                {.width = u::fixed_size(240.f), .height = u::fixed_size(220.f)});
+
+                            ecs::component_type type{};
+                            for (const auto& component : typeRegistry.get_component_types())
                             {
-                                for (const auto e : selectedEntities)
+                                ++type.value;
+                                builder.clear().append(component.type.name);
+                                if (u::selectable(uiCtx, uiCtx.make_id(type.value), builder.as<hashed_string_view>()))
                                 {
-                                    m_factory->add(*entityRegistry, e, type);
+                                    for (const auto e : selectedEntities)
+                                    {
+                                        m_factory->add(*entityRegistry, e, type);
+                                    }
+                                    u::close_popup(uiCtx, addPopupId);
                                 }
                             }
+                            u::end_popup(uiCtx);
                         }
                     }
 
@@ -170,12 +193,53 @@ namespace oblo::editor
 
                                     u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
 
-                                    if (u::button(uiCtx, uiCtx.make_id("del"), "x"_hsv, {.padding = {6.f, 6.f, 3.f, 3.f}}))
+                                    const u::layout_id menuBtnId = uiCtx.make_id("comp_menu_btn");
+                                    const u::layout_id menuPopupId = uiCtx.make_id("comp_menu_popup");
+
+                                    if (u::button(uiCtx,
+                                            menuBtnId,
+                                            "..."_hsv,
+                                            {
+                                                .idleColor = {0.f, 0.f, 0.f, 0.f},
+                                                .hoverColor = uiCtx.get_theme().frameBgHovered,
+                                                .activeColor = uiCtx.get_theme().frameBgActive,
+                                                .textColor = uiCtx.get_theme().textDisabled,
+                                                .padding = {6.f, 6.f, 3.f, 3.f},
+                                            }))
                                     {
-                                        ecs::component_and_tag_sets types{};
-                                        types.components.add(type);
-                                        entityRegistry->remove(e, types);
-                                        wasDeleted = true;
+                                        u::open_popup(uiCtx, menuPopupId);
+                                    }
+
+                                    u::rect menuBtnRect{};
+                                    vec2 menuPos{};
+                                    if (uiCtx.get_last_frame_rect(menuBtnId, menuBtnRect))
+                                    {
+                                        menuPos = {max(0.f, menuBtnRect.x - 100.f), menuBtnRect.y + menuBtnRect.height + 2.f};
+                                    }
+
+                                    if (u::begin_popup(uiCtx, menuPopupId, menuPos))
+                                    {
+                                        if (u::menu_item(uiCtx, uiCtx.make_id("reset"), "Reset"_hsv))
+                                        {
+                                            auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
+                                            byte* ptr{};
+                                            entityRegistry->get(e, {&type, 1}, {&ptr, 1});
+                                            typeDesc.destroy(ptr, 1);
+                                            typeDesc.create(ptr, 1);
+                                            entityRegistry->notify(e);
+                                            u::close_popup(uiCtx, menuPopupId);
+                                        }
+
+                                        if (u::menu_item(uiCtx, uiCtx.make_id("delete"), "Delete"_hsv))
+                                        {
+                                            ecs::component_and_tag_sets types{};
+                                            types.components.add(type);
+                                            entityRegistry->remove(e, types);
+                                            wasDeleted = true;
+                                            u::close_popup(uiCtx, menuPopupId);
+                                        }
+
+                                        u::end_popup(uiCtx);
                                     }
                                 }
 
