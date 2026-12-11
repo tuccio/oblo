@@ -118,7 +118,8 @@ namespace oblo::editor
             0xFFF79302,
         };
 
-        constexpr const char* g_PayloadAssetDir = "oblo::assetdir";
+        constexpr hashed_string_view g_PayloadAsset = "oblo::asset"_hsv;
+        constexpr hashed_string_view g_PayloadAssetDir = "oblo::assetdir"_hsv;
 
         bool big_icon_widget(ImU32 iconColor,
             const char* icon,
@@ -676,7 +677,7 @@ namespace oblo::editor
 
                 if (ImGui::BeginDragDropSource())
                 {
-                    ImGui::SetDragDropPayload(g_PayloadAssetDir, e.assetPath.c_str(), e.assetPath.size() + 1);
+                    ImGui::SetDragDropPayload("oblo::assetdir", e.assetPath.c_str(), e.assetPath.size() + 1);
 
                     ImGui::EndDragDropSource();
                 }
@@ -688,7 +689,7 @@ namespace oblo::editor
                         const uuid id = payloads::unpack_asset(assetPayload->Data);
                         move_asset_to_directory(id, e.assetPath);
                     }
-                    else if (auto* const assetDirPayload = ImGui::AcceptDragDropPayload(g_PayloadAssetDir))
+                    else if (auto* const assetDirPayload = ImGui::AcceptDragDropPayload("oblo::assetdir"))
                     {
                         const char* const src = static_cast<const char*>(assetDirPayload->Data);
                         move_directory_to_directory(src, e.assetPath);
@@ -870,7 +871,7 @@ namespace oblo::editor
                             const uuid id = payloads::unpack_asset(assetPayload->Data);
                             move_asset_to_directory(id, entry.assetPath);
                         }
-                        else if (auto* const assetDirPayload = ImGui::AcceptDragDropPayload(g_PayloadAssetDir))
+                        else if (auto* const assetDirPayload = ImGui::AcceptDragDropPayload("oblo::assetdir"))
                         {
                             const char* const src = static_cast<const char*>(assetDirPayload->Data);
                             move_directory_to_directory(src, entry.assetPath);
@@ -881,7 +882,7 @@ namespace oblo::editor
 
                     if (ImGui::BeginDragDropSource())
                     {
-                        ImGui::SetDragDropPayload(g_PayloadAssetDir,
+                        ImGui::SetDragDropPayload("oblo::assetdir",
                             entry.assetPath.c_str(),
                             entry.assetPath.size() + 1);
 
@@ -1502,46 +1503,82 @@ namespace oblo::editor
                         .height = u::percent_size(1.f),
                     });
 
-                u32 repoIdx = 0;
-                for (auto& repo : assetRepositories)
+                auto draw_dir_node = [&](auto&& self, u32 repoIdx, u32 dirIdx) -> void
                 {
-                    uiCtx.push_id(++repoIdx);
-                    for (u32 dirIdx = 0; dirIdx < repo.directoryTree.size(); ++dirIdx)
-                    {
-                        const auto& dir = repo.directoryTree[dirIdx];
-                        const bool selected = (currentAssetPath.view() == dir.assetPath.view());
-                        const string_view display = dir.assetPath.view();
-                        const usize slash = display.find_last_of('/');
-                        string_view leafName =
-                            (slash != string_view::npos && slash + 1 < display.size()) ? display.substr(slash + 1) : display;
-                        if (dirIdx == 0 && leafName.starts_with(asset_path_prefix))
-                        {
-                            leafName.remove_prefix(asset_path_prefix.size());
-                        }
+                    const auto& repo = assetRepositories[repoIdx];
+                    const auto& dir = repo.directoryTree[dirIdx];
 
-                        u32 depth = 0;
-                        for (const char ch : display)
+                    const bool selected = currentAssetPath.view() == dir.assetPath.view();
+
+                    const string_view display = dir.assetPath.view();
+                    const usize slash = display.find_last_of('/');
+                    string_view leafName =
+                        (slash != string_view::npos && slash + 1 < display.size()) ? display.substr(slash + 1) : display;
+
+                    if (dirIdx == 0 && leafName.starts_with(asset_path_prefix))
+                    {
+                        leafName.remove_prefix(asset_path_prefix.size());
+                    }
+
+                    const u::layout_id id = uiCtx.make_id(u32(repoIdx) * 1048576u + dirIdx);
+                    const bool isLeaf = dir.firstChild == dir.lastChild;
+
+                    const bool open = u::tree_node(uiCtx,
+                        id,
+                        hashed_string_view{leafName},
+                        {.leaf = isLeaf, .selected = selected, .defaultOpen = dirIdx == 0});
+
+                    if (uiCtx.was_clicked(id))
+                    {
+                        currentAssetPath = dir.assetPath;
+                        replace_selection(nullptr);
+                    }
+
+                    // Accept dropped assets and directories
+                    if (uiCtx.begin_drag_drop_target(id))
+                    {
+                        if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset); !data.empty())
                         {
-                            if (ch == '/')
+                            if (data.size() >= sizeof(uuid))
                             {
-                                ++depth;
+                                uuid droppedId;
+                                std::memcpy(&droppedId, data.data(), sizeof(uuid));
+                                move_asset_to_directory(droppedId, dir.assetPath);
                             }
                         }
-
-                        auto row = u::container_builder{}
-                                       .direction(u::layout_direction::left_to_right)
-                                       .width(u::percent_size(1.f))
-                                       .height(u::fit_size())
-                                       .padding({f32(depth) * 14.f, 0.f, 0.f, 0.f})
-                                       .build(uiCtx.get_layout());
-
-                        if (u::selectable(uiCtx, uiCtx.make_id(dirIdx + 1), hashed_string_view{leafName}, selected))
+                        else if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAssetDir); !data.empty())
                         {
-                            currentAssetPath = dir.assetPath;
-                            replace_selection(nullptr);
+                            move_directory_to_directory(cstring_view{reinterpret_cast<const char*>(data.data())}, dir.assetPath);
                         }
                     }
-                    uiCtx.pop_id();
+
+                    // Drag source for directories (payload is NUL-terminated)
+                    if (!isLeaf && uiCtx.begin_drag_drop_source(id))
+                    {
+                        const string_view path = dir.assetPath.view();
+
+                        dynamic_array<byte> buf;
+                        buf.resize_default(path.size() + 1);
+                        std::memcpy(buf.data(), path.data(), path.size());
+                        buf[path.size()] = {};
+
+                        uiCtx.set_drag_drop_payload(g_PayloadAssetDir, buf);
+                    }
+
+                    if (open)
+                    {
+                        for (u32 i = dir.firstChild; i < dir.lastChild; ++i)
+                        {
+                            self(self, repoIdx, i);
+                        }
+
+                        u::tree_pop(uiCtx);
+                    }
+                };
+
+                for (u32 r = 0; r < u32(assetRepositories.size()); ++r)
+                {
+                    draw_dir_node(draw_dir_node, r, 0);
                 }
             }
 
