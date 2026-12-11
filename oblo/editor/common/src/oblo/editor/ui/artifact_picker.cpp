@@ -9,6 +9,7 @@
 #include <oblo/log/log.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
+#include <oblo/ui/ui.hpp>
 
 #include <IconsFontAwesome6.h>
 
@@ -196,5 +197,80 @@ namespace oblo::editor::ui
     void artifact_picker::set_window_manager(window_manager* wm)
     {
         m_windowManager = wm;
+    }
+
+    bool artifact_picker::draw(::oblo::ui::context& ctx, int uiId, const uuid& type, const uuid& ref)
+    {
+        namespace u = ::oblo::ui;
+        m_currentRef = ref;
+
+        ctx.push_id(u32(uiId));
+        artifact_meta meta;
+        string_builder builder;
+
+        if (m_assetRegistry)
+        {
+            make_artifact_name(builder, m_currentRef, meta, *m_assetRegistry);
+        }
+        else if (m_resourceRegistry)
+        {
+            make_artifact_name(builder, m_currentRef, *m_resourceRegistry);
+        }
+
+        const u::layout_id btnId = ctx.make_id("picker_btn");
+        const u::layout_id popupId = ctx.make_id("picker_popup");
+
+        if (u::button(ctx, btnId, builder.as<hashed_string_view>()))
+        {
+            u::open_popup(ctx, popupId);
+        }
+
+        bool selectionChanged = false;
+        u::rect btnRect{};
+        vec2 popupPos{};
+        if (ctx.get_last_frame_rect(btnId, btnRect))
+        {
+            popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
+        }
+
+        if (u::begin_popup(ctx, popupId, popupPos))
+        {
+            auto scroll = u::scroll_area(ctx,
+                ctx.make_id("picker_scroll"),
+                {.width = u::fixed_size(240.f), .height = u::fixed_size(200.f)});
+
+            if (u::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
+            {
+                m_currentRef = {};
+                selectionChanged = true;
+                u::close_popup(ctx, popupId);
+            }
+
+            if (m_assetRegistry)
+            {
+                u32 idx = 0;
+                m_assetRegistry->iterate_artifacts_by_type(type,
+                    [&](const uuid&, const uuid& artifactId)
+                    {
+                        ++idx;
+                        builder.clear();
+                        make_artifact_name(builder, artifactId, meta, *m_assetRegistry);
+
+                        if (u::selectable(ctx, ctx.make_id(idx), builder.as<hashed_string_view>(), artifactId == m_currentRef))
+                        {
+                            m_currentRef = artifactId;
+                            selectionChanged = true;
+                            u::close_popup(ctx, popupId);
+                        }
+
+                        return true;
+                    });
+            }
+
+            u::end_popup(ctx);
+        }
+
+        ctx.pop_id();
+        return selectionChanged;
     }
 }

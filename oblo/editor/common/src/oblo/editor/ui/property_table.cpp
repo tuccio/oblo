@@ -428,7 +428,13 @@ namespace oblo::editor::ui
     {
         if (g_uiCtx)
         {
-            return add(id, name, artifactId);
+            ui_setup_property(name);
+            if (picker.draw(*g_uiCtx, id, typeUuid, artifactId))
+            {
+                artifactId = picker.get_current_ref();
+                return true;
+            }
+            return false;
         }
 
         setup_property(name);

@@ -7,6 +7,11 @@
 
 namespace oblo
 {
+    namespace ui
+    {
+        class context;
+    }
+
     class resource_registry;
     class asset_registry;
 
@@ -26,6 +31,7 @@ namespace oblo::editor::ui
         explicit artifact_picker(const resource_registry& registry, asset_editor_manager* assetEditors);
 
         bool draw(int uiId, const uuid& type, const uuid& ref);
+        bool draw(::oblo::ui::context& ctx, int uiId, const uuid& type, const uuid& ref);
 
         uuid get_current_ref() const;
 
