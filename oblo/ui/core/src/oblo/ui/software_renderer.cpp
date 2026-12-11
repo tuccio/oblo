@@ -484,6 +484,9 @@ namespace oblo::ui
                 rasterize_cubic_bezier(target, cmd.fill, cmd.cubicBezier, clip);
                 break;
 
+            case draw_command_kind::triangle:
+                break;
+
             case draw_command_kind::clip:
                 break;
             }

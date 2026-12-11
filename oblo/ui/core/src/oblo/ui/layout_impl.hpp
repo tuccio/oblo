@@ -122,10 +122,17 @@ namespace oblo::ui
         bool clipChildren;
     };
 
+    struct shaped_glyph
+    {
+        u32 glyphIndex;
+        font_id font;
+        color color;
+    };
+
     struct text_layout_data
     {
         hashed_string_view text;
-        span<const u32> glyphs;
+        span<const shaped_glyph> glyphs;
         color color;
         font_id font;
         u16 fontSize;

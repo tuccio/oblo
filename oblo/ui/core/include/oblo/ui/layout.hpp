@@ -312,6 +312,23 @@ namespace oblo::ui
         u16 fontSize;
     };
 
+    struct text_span
+    {
+        string_view text;
+        color color{1.f, 1.f, 1.f, 1.f};
+        font_id font{};
+    };
+
+    struct rich_text_descriptor
+    {
+        layout_id elementId{};
+
+        span<const text_span> spans{};
+
+        font_id defaultFont{};
+        u16 fontSize{14};
+    };
+
     constexpr u32 invalid_index = ~u32{};
 
     struct layout_element;
@@ -322,6 +339,7 @@ namespace oblo::ui
 
     expected<font_id> load_font_from_file(layout_state& state, cstring_view path);
     expected<font_id> load_font_from_memory(layout_state& state, span<const byte> data);
+    void add_fallback_font(layout_state& state, font_id primary, font_id fallback);
 
     void set_layout_size(layout_state& state, vec2 size);
 
@@ -343,6 +361,7 @@ namespace oblo::ui
     void end_container(layout_state& state);
 
     void add_text(layout_state& state, const text_descriptor& desc);
+    void add_rich_text(layout_state& state, const rich_text_descriptor& desc);
 
     // Measures the width of a text string in pixels for the given font.
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);

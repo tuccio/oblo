@@ -71,8 +71,122 @@ namespace oblo::ui
         m_textureStorage.reset();
     }
 
-    void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize)
+    namespace
     {
+        u32 hash_combine_bytes(u32 seed, const void* data, usize size)
+        {
+            u32 h = seed ? seed : 2166136261u;
+            const auto* bytes = static_cast<const u8*>(data);
+            for (usize i = 0; i < size; ++i)
+            {
+                h ^= bytes[i];
+                h *= 16777619u;
+            }
+            return h == 0 ? 1u : h;
+        }
+
+        void scale_draw_command(draw_command& cmd, f32 s)
+        {
+            switch (cmd.kind)
+            {
+            case draw_command_kind::rect:
+                cmd.rect.bounds.x *= s;
+                cmd.rect.bounds.y *= s;
+                cmd.rect.bounds.width *= s;
+                cmd.rect.bounds.height *= s;
+                cmd.rect.cornerRadius = cmd.rect.cornerRadius * s;
+                cmd.rect.borderWidth *= s;
+                break;
+
+            case draw_command_kind::textured_rect:
+                cmd.texturedRect.bounds.x *= s;
+                cmd.texturedRect.bounds.y *= s;
+                cmd.texturedRect.bounds.width *= s;
+                cmd.texturedRect.bounds.height *= s;
+                break;
+
+            case draw_command_kind::line:
+                cmd.line.p0 = cmd.line.p0 * s;
+                cmd.line.p1 = cmd.line.p1 * s;
+                cmd.line.thickness *= s;
+                break;
+
+            case draw_command_kind::cubic_bezier:
+                cmd.cubicBezier.p0 = cmd.cubicBezier.p0 * s;
+                cmd.cubicBezier.p1 = cmd.cubicBezier.p1 * s;
+                cmd.cubicBezier.p2 = cmd.cubicBezier.p2 * s;
+                cmd.cubicBezier.p3 = cmd.cubicBezier.p3 * s;
+                cmd.cubicBezier.thickness *= s;
+                break;
+
+            case draw_command_kind::triangle:
+                cmd.triangle.p0 = cmd.triangle.p0 * s;
+                cmd.triangle.p1 = cmd.triangle.p1 * s;
+                cmd.triangle.p2 = cmd.triangle.p2 * s;
+                break;
+
+            case draw_command_kind::clip:
+                cmd.clip.bounds.x *= s;
+                cmd.clip.bounds.y *= s;
+                cmd.clip.bounds.width *= s;
+                cmd.clip.bounds.height *= s;
+                break;
+            }
+        }
+    }
+
+    void context::push_id(string_view str)
+    {
+        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
+        m_idStack.push_back(hash_combine_bytes(seed, str.data(), str.size()));
+    }
+
+    void context::push_id(u32 id)
+    {
+        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
+        m_idStack.push_back(hash_combine_bytes(seed, &id, sizeof(id)));
+    }
+
+    void context::push_id(const void* ptr)
+    {
+        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
+        m_idStack.push_back(hash_combine_bytes(seed, &ptr, sizeof(ptr)));
+    }
+
+    void context::pop_id()
+    {
+        OBLO_ASSERT(!m_idStack.empty());
+        if (!m_idStack.empty())
+        {
+            m_idStack.pop_back();
+        }
+    }
+
+    layout_id context::make_id(string_view str) const
+    {
+        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
+        return layout_id{hash_combine_bytes(seed, str.data(), str.size())};
+    }
+
+    layout_id context::make_id(u32 id) const
+    {
+        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
+        return layout_id{hash_combine_bytes(seed, &id, sizeof(id))};
+    }
+
+    layout_id context::make_id(const void* ptr) const
+    {
+        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
+        return layout_id{hash_combine_bytes(seed, &ptr, sizeof(ptr))};
+    }
+
+    void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
+    {
+        m_dpiScale = dpiScale > 0.25f ? dpiScale : 1.f;
+        m_idStack.clear();
+        m_textInputCodepoints.clear();
+        m_requestedCursor = cursor_shape::arrow;
+        m_wantCaptureKeyboard = false;
         fill(std::begin(m_itemClickedThisFrame), std::end(m_itemClickedThisFrame), {});
 
         m_clickedThisFrame = {};
@@ -133,6 +247,13 @@ namespace oblo::ui
 
             case input_event_kind::keyboard_release:
                 m_keysDown.unset(e.keyboardRelease.key);
+                break;
+
+            case input_event_kind::text_input:
+                if (e.textInput.codepoint != 0)
+                {
+                    m_textInputCodepoints.push_back(e.textInput.codepoint);
+                }
                 break;
 
             default:
@@ -222,10 +343,16 @@ namespace oblo::ui
                 f32 penX = textRect.x;
                 const f32 penY = textRect.y;
 
-                for (const u32 glyph : e.data.text.glyphs)
+                for (const shaped_glyph& sg : e.data.text.glyphs)
                 {
+                    const FT_Face glyphFace = m_layout->fonts.find_font(sg.font);
+                    if (!glyphFace)
+                    {
+                        continue;
+                    }
+
                     const expected rendered =
-                        m_layout->fonts.get_rendered_glyph({e.data.text.font, e.data.text.fontSize, glyph}, face);
+                        m_layout->fonts.get_rendered_glyph({sg.font, e.data.text.fontSize, sg.glyphIndex}, glyphFace);
 
                     if (!rendered)
                     {
@@ -247,7 +374,7 @@ namespace oblo::ui
 
                     draw_command cmd{};
                     cmd.kind = draw_command_kind::textured_rect;
-                    cmd.fill = e.data.text.color;
+                    cmd.fill = sg.color;
                     cmd.texturedRect = {
                         .bounds = rect{x, y, f32(rendered->width), f32(rendered->height)},
                         .uvRect = vec4{uvMin.x, uvMin.y, uvSize.x, uvSize.y},
@@ -311,6 +438,14 @@ namespace oblo::ui
             }
 
             m_drawCommands.push_back(entry.cmd);
+        }
+
+        if (m_dpiScale != 1.f)
+        {
+            for (draw_command& cmd : m_drawCommands)
+            {
+                scale_draw_command(cmd, m_dpiScale);
+            }
         }
 
         // Batch every glyph written this frame into one upload command per atlas.
@@ -399,6 +534,20 @@ namespace oblo::ui
         add_draw_command(cmd, zIndex, clip);
     }
 
+    void context::draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, f32 zIndex, const rect* clip)
+    {
+        draw_command cmd{};
+        cmd.kind = draw_command_kind::triangle;
+        cmd.fill = c;
+        cmd.triangle = {
+            .p0 = p0,
+            .p1 = p1,
+            .p2 = p2,
+        };
+
+        add_draw_command(cmd, zIndex, clip);
+    }
+
     panel_scope::~panel_scope()
     {
         if (m_ctx)
@@ -480,6 +629,30 @@ namespace oblo::ui
                 .text = text,
                 .color = style.textColor,
                 .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+
+        ui::end_container(ctx.get_layout());
+    }
+
+    void rich_label(context& ctx, layout_id id, span<const text_span> spans, const label_style& style)
+    {
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = style.width,
+            .height = style.height,
+            .padding = style.padding,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+
+        const font_state currentFont = resolve_font(ctx, style.font, style.fontSize);
+
+        add_rich_text(ctx.get_layout(),
+            {
+                .spans = spans,
+                .defaultFont = currentFont.font,
                 .fontSize = currentFont.fontSize,
             });
 

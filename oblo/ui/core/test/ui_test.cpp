@@ -442,4 +442,108 @@ namespace oblo::ui
         EXPECT_GT(idxItem0, idxPopup);
         EXPECT_GT(idxItem1, idxPopup);
     }
+
+    TEST(ui_game, rich_label_emits_per_span_colors)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const color red{1.f, 0.f, 0.f, 1.f};
+        const color green{0.f, 1.f, 0.f, 1.f};
+
+        const text_span spans[] = {
+            {.text = "Hi", .color = red},
+            {.text = "Ok", .color = green},
+        };
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        {
+            auto p = panel(ctx, {1});
+            rich_label(ctx, {2}, spans);
+        }
+        ctx.end_frame();
+
+        u32 redGlyphs = 0;
+        u32 greenGlyphs = 0;
+        for (const draw_command& cmd : ctx.get_draw_commands())
+        {
+            if (cmd.kind == draw_command_kind::textured_rect)
+            {
+                if (cmd.fill.r > 0.5f && cmd.fill.g < 0.5f)
+                {
+                    ++redGlyphs;
+                }
+                else if (cmd.fill.g > 0.5f && cmd.fill.r < 0.5f)
+                {
+                    ++greenGlyphs;
+                }
+            }
+        }
+
+        EXPECT_EQ(redGlyphs, 2u);
+        EXPECT_EQ(greenGlyphs, 2u);
+    }
+
+    TEST(ui_game, measure_text_width_handles_utf8)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const font_id defaultFont{1};
+        const f32 asciiWidth = measure_text_width(ctx.get_layout(), "AB", defaultFont, 14);
+        EXPECT_GT(asciiWidth, 0.f);
+
+        // Multi-byte UTF-8 ("é" = 0xC3 0xA9): width should match a single glyph, not 2 raw bytes.
+        const f32 utf8Width = measure_text_width(ctx.get_layout(), "\xC3\xA9", defaultFont, 14);
+        EXPECT_GT(utf8Width, 0.f);
+        EXPECT_LT(utf8Width, asciiWidth);
+    }
+
+    TEST(ui_game, hierarchical_id_stack)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        const layout_id rootA = ctx.make_id("btn");
+        EXPECT_TRUE(bool(rootA));
+
+        ctx.push_id("panel_a");
+        const layout_id panelABtn = ctx.make_id("btn");
+        ctx.pop_id();
+
+        ctx.push_id("panel_b");
+        const layout_id panelBBtn = ctx.make_id("btn");
+        ctx.pop_id();
+
+        EXPECT_NE(rootA, panelABtn);
+        EXPECT_NE(rootA, panelBBtn);
+        EXPECT_NE(panelABtn, panelBBtn);
+        EXPECT_EQ(ctx.make_id("btn"), rootA);
+        ctx.end_frame();
+    }
+
+    TEST(ui_game, dpi_scale_scales_draw_commands)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        ctx.begin_frame({}, time{}, {800, 600}, 2.f);
+        {
+            auto p = panel(ctx, {1}, panel_style{.width = fixed_size(100.f), .height = fixed_size(50.f)});
+        }
+        ctx.end_frame();
+
+        bool foundRect = false;
+        for (const draw_command& cmd : ctx.get_draw_commands())
+        {
+            if (cmd.kind == draw_command_kind::rect)
+            {
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.width, 200.f);
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.height, 100.f);
+                foundRect = true;
+            }
+        }
+        EXPECT_TRUE(foundRect);
+    }
 }

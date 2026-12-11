@@ -19,6 +19,25 @@ namespace oblo::ui
     struct font;
     using font_id = h16<font>;
 
+    enum class cursor_shape : u8
+    {
+        arrow,
+        ibeam,
+        hand,
+        resize_ew,
+        resize_ns,
+        resize_nesw,
+        resize_nwse,
+        move,
+    };
+
+    struct clipboard_callbacks
+    {
+        string_view (*get)(void* user){};
+        void (*set)(void* user, string_view text){};
+        void* user{};
+    };
+
     struct draw_intent
     {
         layout_id id;
@@ -37,6 +56,7 @@ namespace oblo::ui
         textured_rect,
         line,
         cubic_bezier,
+        triangle,
         clip,
     };
 
@@ -71,6 +91,13 @@ namespace oblo::ui
         f32 thickness;
     };
 
+    struct draw_triangle_data
+    {
+        vec2 p0;
+        vec2 p1;
+        vec2 p2;
+    };
+
     struct draw_clip_data
     {
         rect bounds;
@@ -86,6 +113,7 @@ namespace oblo::ui
             draw_textured_rect_data texturedRect;
             draw_line_data line;
             draw_cubic_bezier_data cubicBezier;
+            draw_triangle_data triangle;
             draw_clip_data clip;
         };
 
@@ -222,8 +250,22 @@ namespace oblo::ui
         bool init();
         void shutdown();
 
-        void begin_frame(span<const input_event> events, time dt, vec2 layoutSize);
+        void begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale = 1.f);
         void end_frame();
+
+        f32 dpi_scale() const
+        {
+            return m_dpiScale;
+        }
+
+        void push_id(string_view str);
+        void push_id(u32 id);
+        void push_id(const void* ptr);
+        void pop_id();
+
+        layout_id make_id(string_view str) const;
+        layout_id make_id(u32 id) const;
+        layout_id make_id(const void* ptr) const;
 
         OBLO_FORCEINLINE layout_state& get_layout()
         {
@@ -244,6 +286,11 @@ namespace oblo::ui
         void set_popup_open(layout_id id, bool state)
         {
             ui::set_popup_open(*m_layout, id, state);
+        }
+
+        void add_fallback_font(font_id primary, font_id fallback)
+        {
+            ui::add_fallback_font(*m_layout, primary, fallback);
         }
 
         span<const texture_command> get_texture_commands() const;
@@ -318,6 +365,8 @@ namespace oblo::ui
             f32 zIndex = 0.f,
             const rect* clip = nullptr);
 
+        void draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, f32 zIndex = 0.f, const rect* clip = nullptr);
+
         bool mouse_clicked_this_frame(mouse_key key) const
         {
             return m_clickedThisFrame.contains(key);
@@ -358,6 +407,54 @@ namespace oblo::ui
             return m_dtSeconds;
         }
 
+        span<const u32> text_input_codepoints() const
+        {
+            return m_textInputCodepoints;
+        }
+
+        void set_cursor(cursor_shape cursor)
+        {
+            m_requestedCursor = cursor;
+        }
+
+        cursor_shape requested_cursor() const
+        {
+            return m_requestedCursor;
+        }
+
+        void set_clipboard_callbacks(const clipboard_callbacks& cb)
+        {
+            m_clipboard = cb;
+        }
+
+        string_view get_clipboard_text() const
+        {
+            return m_clipboard.get ? m_clipboard.get(m_clipboard.user) : string_view{};
+        }
+
+        void set_clipboard_text(string_view text) const
+        {
+            if (m_clipboard.set)
+            {
+                m_clipboard.set(m_clipboard.user, text);
+            }
+        }
+
+        bool want_capture_mouse() const
+        {
+            return bool(m_hoveredId) || bool(m_activeId);
+        }
+
+        bool want_capture_keyboard() const
+        {
+            return m_wantCaptureKeyboard;
+        }
+
+        void set_want_capture_keyboard(bool capture)
+        {
+            m_wantCaptureKeyboard = capture;
+        }
+
     private:
         struct texture_storage_impl;
 
@@ -388,11 +485,17 @@ namespace oblo::ui
         layout_id m_activeId{};
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
         dynamic_array<font_state> m_fontStack;
+        dynamic_array<u32> m_idStack;
+        dynamic_array<u32> m_textInputCodepoints;
         dynamic_array<draw_command> m_drawCommands;
         dynamic_array<layered_draw_command> m_customDrawCommands;
         dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        clipboard_callbacks m_clipboard{};
+        cursor_shape m_requestedCursor{cursor_shape::arrow};
         f32 m_dtSeconds{};
+        f32 m_dpiScale{1.f};
         bool m_hasPreviousMousePosition{};
+        bool m_wantCaptureKeyboard{};
     };
 
     class [[nodiscard]] panel_scope
@@ -422,6 +525,8 @@ namespace oblo::ui
     bool button(context& ctx, layout_id id, hashed_string_view text, const button_style& style = {});
 
     void label(context& ctx, layout_id id, hashed_string_view text, const label_style& style = {});
+
+    void rich_label(context& ctx, layout_id id, span<const text_span> spans, const label_style& style = {});
 
     bool checkbox(context& ctx, layout_id id, bool& checked, hashed_string_view text, const checkbox_style& style = {});
 

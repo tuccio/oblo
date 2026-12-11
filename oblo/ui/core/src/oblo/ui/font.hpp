@@ -272,6 +272,14 @@ namespace oblo::ui
     {
         FT_Face face{};
         u32 currentPixelSize{0};
+        dynamic_array<font_id> fallbackFonts;
+    };
+
+    struct resolved_codepoint
+    {
+        font_id font{};
+        FT_Face face{};
+        u32 glyphIndex{0};
     };
 
     struct font_cache
@@ -294,14 +302,70 @@ namespace oblo::ui
         expected<font_id> load_font_from_file(cstring_view path);
         expected<font_id> load_font_from_memory(span<const byte> data);
 
+        void add_fallback_font(font_id primary, font_id fallback)
+        {
+            if (!primary || !fallback || primary == fallback)
+            {
+                return;
+            }
+
+            if (primary.value > fonts.size() || fallback.value > fonts.size())
+            {
+                return;
+            }
+
+            auto& fallbacks = fonts[primary.value - 1].fallbackFonts;
+            for (const font_id existing : fallbacks)
+            {
+                if (existing == fallback)
+                {
+                    return;
+                }
+            }
+
+            fallbacks.push_back(fallback);
+        }
+
         FT_Face find_font(font_id id) const
         {
-            if (!id)
+            if (!id || id.value > fonts.size())
             {
                 return nullptr;
             }
 
             return fonts[id.value - 1].face;
+        }
+
+        resolved_codepoint resolve_codepoint(font_id primary, u32 codepoint) const
+        {
+            const FT_Face primaryFace = find_font(primary);
+            if (!primaryFace)
+            {
+                return {};
+            }
+
+            const FT_UInt primaryIdx = FT_Get_Char_Index(primaryFace, codepoint);
+            if (primaryIdx != 0)
+            {
+                return {primary, primaryFace, primaryIdx};
+            }
+
+            for (const font_id fb : fonts[primary.value - 1].fallbackFonts)
+            {
+                const FT_Face fbFace = find_font(fb);
+                if (!fbFace)
+                {
+                    continue;
+                }
+
+                const FT_UInt fbIdx = FT_Get_Char_Index(fbFace, codepoint);
+                if (fbIdx != 0)
+                {
+                    return {fb, fbFace, fbIdx};
+                }
+            }
+
+            return {primary, primaryFace, 0};
         }
 
         // Returns the render information of a glyph, rendering it into the atlas if needed.

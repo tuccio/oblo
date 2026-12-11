@@ -226,21 +226,32 @@ namespace oblo::ui
             }
         }
 
-        vec2 measure_text(font_cache& fonts, font_id font, FT_Face face, u16 fontSize, span<const u32> glyphs)
+        vec2 measure_text(font_cache& fonts, font_id primaryFont, u16 fontSize, span<const shaped_glyph> glyphs)
         {
-            OBLO_ASSERT(face && face == fonts.find_font(font));
-
-            if (!face)
+            const FT_Face primaryFace = fonts.find_font(primaryFont);
+            if (!primaryFace)
             {
                 return {};
             }
 
-            const f32 height = f32(face->size->metrics.height >> 6);
+            if (fonts.fonts[primaryFont.value - 1].currentPixelSize != fontSize)
+            {
+                FT_Set_Pixel_Sizes(primaryFace, 0, fontSize);
+                fonts.fonts[primaryFont.value - 1].currentPixelSize = fontSize;
+            }
+
+            const f32 height = f32(primaryFace->size->metrics.height >> 6);
             f32 width = 0.f;
 
-            for (const u32 glyphIndex : glyphs)
+            for (const shaped_glyph& sg : glyphs)
             {
-                const auto glyph = fonts.get_or_add_glyph({font, fontSize, glyphIndex}, face);
+                const FT_Face face = fonts.find_font(sg.font);
+                if (!face)
+                {
+                    continue;
+                }
+
+                const auto glyph = fonts.get_or_add_glyph({sg.font, fontSize, sg.glyphIndex}, face);
 
                 if (!glyph)
                 {
@@ -253,14 +264,15 @@ namespace oblo::ui
             return {width, height};
         }
 
-        span<const u32> text_to_glyphs(bump_allocator& allocator, FT_Face face, string_view text)
+        span<const shaped_glyph> text_to_glyphs(
+            bump_allocator& allocator, const font_cache& fonts, font_id primaryFont, color col, string_view text)
         {
-            if (text.empty() || !face)
+            if (text.empty() || !primaryFont)
             {
                 return {};
             }
 
-            const span glyphs = allocate_n_span<u32>(allocator, text.size());
+            const span glyphs = allocate_n_span<shaped_glyph>(allocator, text.size());
 
             usize actualCount = 0;
 
@@ -268,15 +280,53 @@ namespace oblo::ui
             {
                 const FT_ULong codepoint = utf8_next_codepoint(&it);
 
-                const FT_UInt glyphIndex = FT_Get_Char_Index(face, codepoint);
+                const resolved_codepoint resolved = fonts.resolve_codepoint(primaryFont, u32(codepoint));
 
-                if (glyphIndex == 0)
+                if (resolved.glyphIndex == 0)
                 {
                     continue;
                 }
 
-                glyphs[actualCount] = glyphIndex;
+                glyphs[actualCount] = {resolved.glyphIndex, resolved.font, col};
                 ++actualCount;
+            }
+
+            return glyphs.subspan(0, actualCount);
+        }
+
+        span<const shaped_glyph> spans_to_glyphs(
+            bump_allocator& allocator, const font_cache& fonts, font_id defaultFont, span<const text_span> spans)
+        {
+            usize totalBytes = 0;
+            for (const text_span& s : spans)
+            {
+                totalBytes += s.text.size();
+            }
+
+            if (totalBytes == 0 || !defaultFont)
+            {
+                return {};
+            }
+
+            const span glyphs = allocate_n_span<shaped_glyph>(allocator, totalBytes);
+            usize actualCount = 0;
+
+            for (const text_span& s : spans)
+            {
+                const font_id spanFont = s.font ? s.font : defaultFont;
+                for (const char *it = s.text.data(), *end = s.text.data() + s.text.size(); it != end;)
+                {
+                    const FT_ULong codepoint = utf8_next_codepoint(&it);
+                    const resolved_codepoint resolved = fonts.resolve_codepoint(spanFont, u32(codepoint));
+
+                    if (resolved.glyphIndex == 0)
+                    {
+                        continue;
+                    }
+
+                    glyphs[actualCount] = {resolved.glyphIndex, resolved.font, s.color};
+                    ++actualCount;
+                }
             }
 
             return glyphs.subspan(0, actualCount);
@@ -964,11 +1014,10 @@ namespace oblo::ui
         element.width = fit_size();
         element.height = fit_size();
 
-        const FT_Face face = state.fonts.find_font(desc.font);
-
         // Not sure if we really need to store the text, we may just need the glyphs
         const hashed_string_view storedText = store_text(state.frameAllocator, desc.text);
-        const span<const u32> storedGlyphs = text_to_glyphs(state.frameAllocator, face, storedText);
+        const span<const shaped_glyph> storedGlyphs =
+            text_to_glyphs(state.frameAllocator, state.fonts, desc.font, desc.color, storedText);
 
         element.data.text = {
             .text = storedText,
@@ -978,12 +1027,59 @@ namespace oblo::ui
             .fontSize = desc.fontSize,
         };
 
-        const vec2 measured = measure_text(state.fonts, desc.font, face, desc.fontSize, storedGlyphs);
+        const vec2 measured = measure_text(state.fonts, desc.font, desc.fontSize, storedGlyphs);
 
         element.contentSize = measured;
         element.effectiveRect = {0.f, 0.f, measured.x, measured.y};
 
         finalize_append_child(state, parentIndex, index);
+    }
+
+    void add_rich_text(layout_state& state, const rich_text_descriptor& desc)
+    {
+        auto& elements = state.elements;
+
+        const u32 parentIndex =
+            state.openContainerIdxStack.empty() ? invalid_index : state.openContainerIdxStack.back();
+
+        const u32 index = elements.size32();
+
+        auto& element = elements.push_back_default();
+
+        element.kind = layout_element_kind::text;
+        element.elementId = desc.elementId;
+        element.parentIndex = parentIndex;
+
+        if (parentIndex != invalid_index)
+        {
+            element.zIndex = elements[parentIndex].zIndex;
+        }
+
+        element.width = fit_size();
+        element.height = fit_size();
+
+        const span<const shaped_glyph> storedGlyphs =
+            spans_to_glyphs(state.frameAllocator, state.fonts, desc.defaultFont, desc.spans);
+
+        element.data.text = {
+            .text = {},
+            .glyphs = storedGlyphs,
+            .color = {1.f, 1.f, 1.f, 1.f},
+            .font = desc.defaultFont,
+            .fontSize = desc.fontSize,
+        };
+
+        const vec2 measured = measure_text(state.fonts, desc.defaultFont, desc.fontSize, storedGlyphs);
+
+        element.contentSize = measured;
+        element.effectiveRect = {0.f, 0.f, measured.x, measured.y};
+
+        finalize_append_child(state, parentIndex, index);
+    }
+
+    void add_fallback_font(layout_state& state, font_id primary, font_id fallback)
+    {
+        state.fonts.add_fallback_font(primary, fallback);
     }
 
     void set_layout_size(layout_state& state, vec2 size)
@@ -1597,19 +1693,19 @@ namespace oblo::ui
             return 0.f;
         }
 
-        const FT_Face face = state.fonts.find_font(font);
-        if (!face)
-        {
-            return 0.f;
-        }
-
-        FT_Set_Pixel_Sizes(face, 0, fontSize);
-
+        const string_view sv{text};
         f32 width = 0.f;
-        for (const char* p = text; *p; ++p)
+
+        for (const char *it = sv.data(), *end = sv.data() + sv.size(); it != end;)
         {
-            const u32 glyphIndex = FT_Get_Char_Index(face, static_cast<FT_ULong>(static_cast<u8>(*p)));
-            const auto glyph = state.fonts.get_or_add_glyph({font, fontSize, glyphIndex}, face);
+            const FT_ULong codepoint = utf8_next_codepoint(&it);
+            const resolved_codepoint resolved = state.fonts.resolve_codepoint(font, u32(codepoint));
+            if (resolved.glyphIndex == 0 || !resolved.face)
+            {
+                continue;
+            }
+
+            const auto glyph = state.fonts.get_or_add_glyph({resolved.font, fontSize, resolved.glyphIndex}, resolved.face);
             if (glyph)
             {
                 width += glyph->advanceX;
