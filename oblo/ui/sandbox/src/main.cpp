@@ -294,7 +294,7 @@ namespace oblo::ui
                                            .anchorId = {},
                                            .anchorPoint = alignment::top_left(),
                                            .selfPoint = alignment::top_left(),
-                                           .offset = {contentRect.x - 16.f, contentRect.y - 16.f},
+                                           .offset = {contentRect.x, contentRect.y},
                                            .zIndex = 10.f,
                                            .ignoreParentClip = true,
                                        })
