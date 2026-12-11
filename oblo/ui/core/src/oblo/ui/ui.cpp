@@ -1266,7 +1266,6 @@ namespace oblo::ui
         }
 
         const theme& t = ctx.get_theme();
-        const vec2 pos = ctx.mouse_position() + vec2{14.f, 18.f};
 
         const container_descriptor desc{
             .direction = layout_direction::left_to_right,
@@ -1279,10 +1278,10 @@ namespace oblo::ui
             .padding = {8.f, 8.f, 4.f, 4.f},
             .floating =
                 {
-                    .anchorId = {},
-                    .anchorPoint = alignment::top_left(),
+                    .anchorId = targetId,
+                    .anchorPoint = alignment::bottom_left(),
                     .selfPoint = alignment::top_left(),
-                    .offset = pos,
+                    .offset = {0.f, 4.f},
                     .zIndex = 400.f,
                     .ignoreParentClip = true,
                 },

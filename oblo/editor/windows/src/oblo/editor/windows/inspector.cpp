@@ -193,7 +193,7 @@ namespace oblo::editor
 
                                     {
                                         auto hdrWrap = u::container_builder{}
-                                                           .width(u::percent_size(0.86f))
+                                                           .width(u::percent_size(0.90f))
                                                            .height(u::fit_size())
                                                            .build(uiCtx.get_layout());
                                         u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
@@ -210,7 +210,8 @@ namespace oblo::editor
                                                 .hoverColor = uiCtx.get_theme().frameBgHovered,
                                                 .activeColor = uiCtx.get_theme().frameBgActive,
                                                 .textColor = uiCtx.get_theme().text,
-                                                .padding = {6.f, 6.f, 3.f, 3.f},
+                                                .padding = {4.f, 4.f, 3.f, 3.f},
+                                                .width = u::percent_size(0.09f),
                                             }))
                                     {
                                         u::open_popup(uiCtx, menuPopupId);
