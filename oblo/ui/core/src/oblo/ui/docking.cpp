@@ -471,7 +471,8 @@ namespace oblo::ui
             return;
         }
 
-        if (m_draggingTab && ctx.mouse_down_this_frame(mouse_key::left))
+        if (m_draggingTab &&
+            (ctx.mouse_down_this_frame(mouse_key::left) || ctx.mouse_released_this_frame(mouse_key::left)))
         {
             const dock_zone z = compute_drop_zone(bounds, ctx.mouse_position());
             if (z != dock_zone::none)
