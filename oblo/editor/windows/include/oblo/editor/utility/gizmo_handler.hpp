@@ -8,6 +8,11 @@
 
 namespace oblo
 {
+    namespace ui
+    {
+        class context;
+    }
+
     class resource_registry;
     struct viewport_component;
 }
@@ -40,6 +45,7 @@ namespace oblo::editor
 
         void init();
         void set_id(u32 id);
+        void set_ui_context(::oblo::ui::context* ctx);
 
         operation get_operation() const;
         void set_operation(operation op);
