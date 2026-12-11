@@ -721,4 +721,49 @@ namespace oblo::ui
 
         EXPECT_EQ(string_view(buf, len), "HiWorld");
     }
+
+    TEST(ui_game, tree_node_and_table_layout)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id treeId{100};
+        const layout_id tableId{101};
+
+        ctx.set_tree_open(treeId, true);
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        {
+            auto p = panel(ctx, {99}, panel_style{.width = fixed_size(400.f)});
+            if (tree_node(ctx, treeId, "Root"_hsv))
+            {
+                tree_node(ctx, {102}, "Child"_hsv, {.leaf = true});
+                tree_pop(ctx);
+            }
+
+            if (begin_table(ctx, tableId, 2))
+            {
+                table_setup_column(ctx, 0, "Name"_hsv, 1.f);
+                table_setup_column(ctx, 1, "Value"_hsv, 1.f);
+                table_headers_row(ctx);
+
+                table_next_row(ctx);
+                table_set_column_index(ctx, 0);
+                label(ctx, {103}, "Speed"_hsv);
+                table_set_column_index(ctx, 1);
+                f32 val = 3.5f;
+                drag_float(ctx, {104}, val);
+
+                end_table(ctx);
+            }
+        }
+        ctx.end_frame();
+
+        const rect* const childRect = rect_of(ctx, {102});
+        const rect* const tableRect = rect_of(ctx, tableId);
+        ASSERT_NE(childRect, nullptr);
+        ASSERT_NE(tableRect, nullptr);
+        EXPECT_GT(tableRect->height, 0.f);
+        EXPECT_GT(childRect->x, 0.f);
+    }
 }

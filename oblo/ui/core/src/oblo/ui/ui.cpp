@@ -187,6 +187,8 @@ namespace oblo::ui
         m_textInputCodepoints.clear();
         m_requestedCursor = cursor_shape::arrow;
         m_wantCaptureKeyboard = false;
+        m_disabledDepth = 0;
+        m_tableStack.clear();
         fill(std::begin(m_itemClickedThisFrame), std::end(m_itemClickedThisFrame), {});
 
         m_clickedThisFrame = {};
@@ -506,6 +508,17 @@ namespace oblo::ui
     {
         const auto it = m_scrollOffsets.find(id);
         return it != m_scrollOffsets.end() ? it->second : vec2{};
+    }
+
+    bool context::is_tree_open(layout_id id) const
+    {
+        const auto it = m_openTrees.find(id);
+        return it != m_openTrees.end() && it->second;
+    }
+
+    void context::set_tree_open(layout_id id, bool open)
+    {
+        m_openTrees[id] = open;
     }
 
     void context::set_scroll_offset(layout_id id, vec2 offset)
@@ -979,6 +992,500 @@ namespace oblo::ui
 
         ui::end_container(ctx.get_layout());
         return ctx.was_clicked(id);
+    }
+
+    bool tree_node(context& ctx, layout_id id, hashed_string_view labelText, const tree_node_flags& flags)
+    {
+        const bool open = !flags.leaf && ctx.is_tree_open(id);
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        color bg{0.f, 0.f, 0.f, 0.f};
+        if (flags.selected)
+        {
+            bg = {t.accent.r, t.accent.g, t.accent.b, 0.28f};
+        }
+        else if (hovered)
+        {
+            bg = t.frameBgHovered;
+        }
+
+        const container_descriptor rowDesc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = bg,
+            .cornerRadius = vec4::splat(3.f),
+            .childGap = 6.f,
+            .padding = {6.f, 6.f, 3.f, 3.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), rowDesc);
+
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        const hashed_string_view arrow = flags.leaf ? " "_hsv : (open ? "v"_hsv : ">"_hsv);
+
+        add_text(ctx.get_layout(),
+            {
+                .text = arrow,
+                .color = t.textDisabled,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+
+        add_text(ctx.get_layout(),
+            {
+                .text = labelText,
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+
+        ui::end_container(ctx.get_layout());
+
+        bool nowOpen = open;
+        if (!flags.leaf && !ctx.is_disabled() && ctx.was_clicked(id))
+        {
+            nowOpen = !open;
+            ctx.set_tree_open(id, nowOpen);
+        }
+
+        if (nowOpen)
+        {
+            const container_descriptor childIndent{
+                .direction = layout_direction::top_to_bottom,
+                .width = percent_size(1.f),
+                .height = fit_size(),
+                .childGap = 2.f,
+                .padding = {16.f, 0.f, 2.f, 2.f},
+            };
+            ui::begin_container(ctx.get_layout(), childIndent);
+        }
+
+        return nowOpen;
+    }
+
+    void tree_pop(context& ctx)
+    {
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool collapsing_header(context& ctx, layout_id id, hashed_string_view labelText, bool defaultOpen)
+    {
+        (void) defaultOpen;
+        const bool open = ctx.is_tree_open(id);
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = hovered ? t.frameBgActive : t.frameBg,
+            .cornerRadius = vec4::splat(3.f),
+            .childGap = 8.f,
+            .padding = {8.f, 8.f, 5.f, 5.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = open ? "v"_hsv : ">"_hsv,
+                .color = t.textDisabled,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        add_text(ctx.get_layout(),
+            {
+                .text = labelText,
+                .color = t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        bool nowOpen = open;
+        if (!ctx.is_disabled() && ctx.was_clicked(id))
+        {
+            nowOpen = !open;
+            ctx.set_tree_open(id, nowOpen);
+        }
+
+        return nowOpen;
+    }
+
+    bool selectable(context& ctx, layout_id id, hashed_string_view labelText, bool selected)
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        color bg{0.f, 0.f, 0.f, 0.f};
+        if (selected)
+        {
+            bg = {t.accent.r, t.accent.g, t.accent.b, 0.30f};
+        }
+        else if (hovered)
+        {
+            bg = t.frameBgHovered;
+        }
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = bg,
+            .cornerRadius = vec4::splat(3.f),
+            .padding = {6.f, 6.f, 4.f, 4.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = labelText,
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        return !ctx.is_disabled() && ctx.was_clicked(id);
+    }
+
+    void separator(context& ctx, f32 thickness)
+    {
+        const theme& t = ctx.get_theme();
+        const container_descriptor desc{
+            .width = percent_size(1.f),
+            .height = fixed_size(thickness),
+            .backgroundColor = t.border,
+        };
+        ui::begin_container(ctx.get_layout(), desc);
+        ui::end_container(ctx.get_layout());
+    }
+
+    void tooltip(context& ctx, layout_id targetId, hashed_string_view text)
+    {
+        if (!ctx.is_hovered(targetId) || text.empty())
+        {
+            return;
+        }
+
+        const theme& t = ctx.get_theme();
+        const vec2 pos = ctx.mouse_position() + vec2{14.f, 18.f};
+
+        const container_descriptor desc{
+            .direction = layout_direction::left_to_right,
+            .width = fit_size(),
+            .height = fit_size(),
+            .backgroundColor = t.popupBg,
+            .cornerRadius = vec4::splat(4.f),
+            .borderColor = t.border,
+            .borderWidth = 1.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .floating =
+                {
+                    .anchorId = {},
+                    .anchorPoint = alignment::top_left(),
+                    .selfPoint = alignment::top_left(),
+                    .offset = pos,
+                    .zIndex = 400.f,
+                    .ignoreParentClip = true,
+                },
+            .isFloating = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = text,
+                .color = t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal)
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+        const bool active = ctx.is_active(id);
+
+        if (hovered || active)
+        {
+            ctx.set_cursor(cursor_shape::resize_ew);
+        }
+
+        bool changed = false;
+        if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
+        {
+            const f32 dx = ctx.mouse_delta().x;
+            if (dx != 0.f)
+            {
+                value += dx * speed;
+                if (minVal < maxVal)
+                {
+                    value = min(max(value, minVal), maxVal);
+                }
+                changed = true;
+            }
+        }
+
+        char buf[32]{};
+        std::snprintf(buf, sizeof(buf), "%.2f", double(value));
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = fixed_size(96.f),
+            .height = fit_size(),
+            .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = active ? t.accent : t.border,
+            .borderWidth = 1.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .alignment = alignment::center(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = hashed_string_view{buf},
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        return changed;
+    }
+
+    bool color_edit3(context& ctx, layout_id id, f32 rgb[3])
+    {
+        const theme& t = ctx.get_theme();
+        const container_descriptor swatchDesc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = fixed_size(24.f),
+            .height = fixed_size(20.f),
+            .backgroundColor = {rgb[0], rgb[1], rgb[2], 1.f},
+            .cornerRadius = vec4::splat(3.f),
+            .borderColor = t.border,
+            .borderWidth = 1.f,
+        };
+
+        ui::begin_container(ctx.get_layout(), swatchDesc);
+        ui::end_container(ctx.get_layout());
+
+        const layout_id popupId{id.value ^ 0xC010C010u};
+        if (!ctx.is_disabled() && ctx.was_clicked(id))
+        {
+            open_popup(ctx, popupId);
+        }
+
+        bool changed = false;
+        rect swatchRect{};
+        vec2 popupPos{};
+        if (ctx.get_last_frame_rect(id, swatchRect))
+        {
+            popupPos = {swatchRect.x, swatchRect.y + swatchRect.height + 4.f};
+        }
+
+        if (begin_popup(ctx, popupId, popupPos))
+        {
+            changed |= slider(ctx, layout_id{id.value ^ 0x11u}, rgb[0], {.fillColor = {0.9f, 0.25f, 0.25f, 1.f}}, 0.f, 1.f);
+            changed |= slider(ctx, layout_id{id.value ^ 0x22u}, rgb[1], {.fillColor = {0.25f, 0.85f, 0.35f, 1.f}}, 0.f, 1.f);
+            changed |= slider(ctx, layout_id{id.value ^ 0x33u}, rgb[2], {.fillColor = {0.30f, 0.55f, 0.95f, 1.f}}, 0.f, 1.f);
+            end_popup(ctx);
+        }
+
+        return changed;
+    }
+
+    bool begin_table(context& ctx, layout_id id, u32 columnCount)
+    {
+        if (columnCount == 0)
+        {
+            return false;
+        }
+
+        auto& ts = ctx.table_stack().emplace_back();
+        ts.id = id;
+        ts.columns.resize(columnCount);
+        ts.currentRow = 0;
+        ts.currentCol = -1;
+        ts.rowOpen = false;
+        ts.cellOpen = false;
+
+        const theme& t = ctx.get_theme();
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::top_to_bottom,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = t.panelBg,
+            .borderColor = t.border,
+            .borderWidth = 1.f,
+            .childGap = 0.f,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    void table_setup_column(context& ctx, u32 colIndex, hashed_string_view labelText, f32 widthWeight, f32 fixedWidth)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (colIndex < ts.columns.size())
+        {
+            ts.columns[colIndex] = {labelText, widthWeight > 0.f ? widthWeight : 1.f, fixedWidth};
+        }
+    }
+
+    void table_headers_row(context& ctx)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        table_next_row(ctx);
+
+        const theme& t = ctx.get_theme();
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+
+        for (u32 c = 0; c < ts.columns.size(); ++c)
+        {
+            table_set_column_index(ctx, c);
+            add_text(ctx.get_layout(),
+                {
+                    .text = ts.columns[c].label,
+                    .color = t.textDisabled,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+        }
+    }
+
+    void table_next_row(context& ctx)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (ts.cellOpen)
+        {
+            ui::end_container(ctx.get_layout());
+            ts.cellOpen = false;
+        }
+        if (ts.rowOpen)
+        {
+            ui::end_container(ctx.get_layout());
+            ts.rowOpen = false;
+        }
+
+        const theme& t = ctx.get_theme();
+        const bool alt = (ts.currentRow % 2u) == 1u;
+
+        const container_descriptor rowDesc{
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = alt ? t.frameBg : t.panelBg,
+            .padding = {4.f, 4.f, 3.f, 3.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), rowDesc);
+        ts.rowOpen = true;
+        ts.currentCol = -1;
+        ++ts.currentRow;
+    }
+
+    void table_set_column_index(context& ctx, u32 colIndex)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (colIndex >= ts.columns.size())
+        {
+            return;
+        }
+
+        if (ts.cellOpen)
+        {
+            ui::end_container(ctx.get_layout());
+            ts.cellOpen = false;
+        }
+
+        f32 totalWeight = 0.f;
+        for (const auto& col : ts.columns)
+        {
+            if (col.fixedWidth <= 0.f)
+            {
+                totalWeight += col.widthWeight;
+            }
+        }
+
+        const auto& col = ts.columns[colIndex];
+        const sizing colWidth = col.fixedWidth > 0.f
+            ? fixed_size(col.fixedWidth)
+            : percent_size(totalWeight > 0.f ? (col.widthWeight / totalWeight) : (1.f / f32(ts.columns.size())));
+
+        const container_descriptor cellDesc{
+            .direction = layout_direction::left_to_right,
+            .width = colWidth,
+            .height = fit_size(),
+            .padding = {6.f, 6.f, 2.f, 2.f},
+            .alignment = alignment::center_left(),
+            .clipChildren = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), cellDesc);
+        ts.cellOpen = true;
+        ts.currentCol = i32(colIndex);
+    }
+
+    void end_table(context& ctx)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (ts.cellOpen)
+        {
+            ui::end_container(ctx.get_layout());
+        }
+        if (ts.rowOpen)
+        {
+            ui::end_container(ctx.get_layout());
+        }
+
+        ui::end_container(ctx.get_layout());
+        ctx.table_stack().pop_back();
     }
 
     bool button(context& ctx, layout_id id, hashed_string_view label, const button_style& style)

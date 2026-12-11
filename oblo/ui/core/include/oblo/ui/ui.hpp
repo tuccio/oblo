@@ -517,6 +517,52 @@ namespace oblo::ui
         vec2 get_scroll_offset(layout_id id) const;
         void set_scroll_offset(layout_id id, vec2 offset);
 
+        bool is_disabled() const
+        {
+            return m_disabledDepth > 0;
+        }
+
+        void begin_disabled(bool disabled = true)
+        {
+            if (disabled)
+            {
+                ++m_disabledDepth;
+            }
+        }
+
+        void end_disabled(bool disabled = true)
+        {
+            if (disabled && m_disabledDepth > 0)
+            {
+                --m_disabledDepth;
+            }
+        }
+
+        bool is_tree_open(layout_id id) const;
+        void set_tree_open(layout_id id, bool open);
+
+        struct table_column
+        {
+            hashed_string_view label;
+            f32 widthWeight{1.f};
+            f32 fixedWidth{0.f};
+        };
+
+        struct table_state
+        {
+            layout_id id{};
+            dynamic_array<table_column> columns;
+            u32 currentRow{0};
+            i32 currentCol{-1};
+            bool rowOpen{false};
+            bool cellOpen{false};
+        };
+
+        dynamic_array<table_state>& table_stack()
+        {
+            return m_tableStack;
+        }
+
     private:
         struct texture_storage_impl;
 
@@ -563,10 +609,13 @@ namespace oblo::ui
 
         unordered_map<layout_id, vec2> m_scrollOffsets;
         unordered_map<layout_id, bool> m_openPopups;
+        unordered_map<layout_id, bool> m_openTrees;
+        dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};
         theme m_theme{};
         clipboard_callbacks m_clipboard{};
         cursor_shape m_requestedCursor{cursor_shape::arrow};
+        u32 m_disabledDepth{};
         f32 m_dtSeconds{};
         f32 m_dpiScale{1.f};
         bool m_hasPreviousMousePosition{};
@@ -627,6 +676,36 @@ namespace oblo::ui
         hashed_string_view label,
         hashed_string_view shortcut = {},
         bool checked = false);
+
+    struct tree_node_flags
+    {
+        bool leaf{};
+        bool selected{};
+        bool defaultOpen{};
+    };
+
+    bool tree_node(context& ctx, layout_id id, hashed_string_view label, const tree_node_flags& flags = {});
+    void tree_pop(context& ctx);
+    bool collapsing_header(context& ctx, layout_id id, hashed_string_view label, bool defaultOpen = false);
+    bool selectable(context& ctx, layout_id id, hashed_string_view label, bool selected = false);
+    void separator(context& ctx, f32 thickness = 1.f);
+    void tooltip(context& ctx, layout_id targetId, hashed_string_view text);
+
+    bool drag_float(context& ctx,
+        layout_id id,
+        f32& value,
+        f32 speed = 0.1f,
+        f32 minVal = 0.f,
+        f32 maxVal = 0.f);
+
+    bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
+
+    bool begin_table(context& ctx, layout_id id, u32 columnCount);
+    void table_setup_column(context& ctx, u32 colIndex, hashed_string_view label, f32 widthWeight = 1.f, f32 fixedWidth = 0.f);
+    void table_headers_row(context& ctx);
+    void table_next_row(context& ctx);
+    void table_set_column_index(context& ctx, u32 colIndex);
+    void end_table(context& ctx);
 
     bool button(context& ctx, layout_id id, hashed_string_view text, const button_style& style = {});
 
