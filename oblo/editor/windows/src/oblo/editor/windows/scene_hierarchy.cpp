@@ -1,5 +1,6 @@
 #include <oblo/editor/windows/scene_hierarchy.hpp>
 
+#include <oblo/core/deque.hpp>
 #include <oblo/core/finally.hpp>
 #include <oblo/core/iterator/reverse_range.hpp>
 #include <oblo/ecs/entity_registry.hpp>
@@ -12,255 +13,234 @@
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/scene/components/children_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
 #include <oblo/scene/utility/ecs_utility.hpp>
 
 #include <imgui.h>
 
-#include <imgui_internal.h>
-
 namespace oblo::editor
 {
+    scene_hierarchy::~scene_hierarchy()
+    {
+        if (m_frameGraph)
+        {
+            m_uiHost.shutdown(*m_frameGraph);
+        }
+    }
+
     void scene_hierarchy::init(const window_update_context& ctx)
     {
         m_editorWorld = ctx.services.find<editor_world>();
+        m_frameGraph = ctx.services.find<frame_graph>();
+        if (m_frameGraph)
+        {
+            m_uiHost.init(*m_frameGraph);
+        }
     }
 
     bool scene_hierarchy::update(const window_update_context&)
     {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
         bool open{true};
 
-        final_act_queue defer;
-
-        if (ImGui::Begin("Hierarchy", &open))
+        if (ImGui::Begin("Hierarchy", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
-            auto* const entityRegistry = m_editorWorld->get_entity_registry();
-            auto* const selection = m_editorWorld->get_selected_entities();
-
-            auto* const window = ImGui::GetCurrentWindow();
-
-            if (ImGui::BeginDragDropTargetCustom(window->ContentRegionRect, window->ID))
+            if (m_frameGraph && m_editorWorld && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                if (auto* const assetPayload = ImGui::AcceptDragDropPayload(payloads::Entity))
+                namespace ui = ::oblo::ui;
+                ui::context& u = m_uiHost.ui();
+
+                auto* const entityRegistry = m_editorWorld->get_entity_registry();
+                auto* const selection = m_editorWorld->get_selected_entities();
+
+                ecs::entity reparentChild{};
+                ecs::entity reparentNewParent{};
+                bool doReparent = false;
+
+                const ui::layout_id ctxPopupId = u.make_id("hierarchy_ctx");
+                if (u.mouse_released_this_frame(mouse_key::right))
                 {
-                    const ecs::entity newChild = payloads::unpack_entity(assetPayload->Data);
-                    ecs_utility::reparent_entity(*entityRegistry, newChild, {});
+                    m_contextMenuPos = u.mouse_position();
+                    ui::open_popup(u, ctxPopupId);
                 }
 
-                ImGui::EndDragDropTarget();
-            }
-
-            const auto hasFocus = ImGui::IsWindowFocused();
-
-            if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::IsWindowHovered())
-            {
-                ImGui::OpenPopup("##context");
-            }
-
-            if (ImGui::BeginPopupContextItem("##context", ImGuiPopupFlags_None))
-            {
-                if (ImGui::MenuItem("Create Entity"))
-                {
-                    const auto e = ecs_utility::create_named_physical_entity(*entityRegistry,
-                        "New Entity",
-                        {},
-                        {},
-                        quaternion::identity(),
-                        vec3::splat(1));
-
-                    selection->clear();
-                    selection->add(e);
-                    selection->push_refresh_event();
-                }
-
-                const span selectedEntities = selection->get();
-
-                if (!selectedEntities.empty())
-                {
-                    if (ImGui::MenuItem(selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities"))
-                    {
-                        for (const auto e : selectedEntities)
-                        {
-                            ecs_utility::destroy_hierarchy(*entityRegistry, e);
-                        }
-
-                        selection->clear();
-                    }
-                }
-
-                ImGui::EndPopup();
-            }
-            else
-            {
-                if (hasFocus && ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+                if (u.key_pressed_this_frame(keyboard_key::del) && !u.is_popup_open(ctxPopupId))
                 {
                     for (const auto e : selection->get())
                     {
                         ecs_utility::destroy_hierarchy(*entityRegistry, e);
                     }
-
                     selection->clear();
                 }
-            }
 
-            ecs::entity entityToSelect{};
-
-            if (const auto eventId = selection->get_last_refresh_event_id(); m_lastRefreshEvent != eventId)
-            {
-                const auto selectedEntities = selection->get();
-
-                if (selectedEntities.size() == 1)
                 {
-                    entityToSelect = selectedEntities.front();
-                }
+                    const ui::layout_id scrollId = u.make_id("hierarchy_scroll");
+                    auto scroll = ui::scroll_area(u,
+                        scrollId,
+                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
-                m_lastRefreshEvent = eventId;
-            }
-
-            const auto rootsRange = entityRegistry->range<>().exclude<parent_component>();
-
-            struct entity_stack_entry
-            {
-                ecs::entity id;
-                u32 ancestorsToPop;
-                bool forceExpand;
-            };
-
-            deque<entity_stack_entry> stack;
-
-            for (const auto& chunk : rootsRange)
-            {
-                for (ecs::entity root : chunk.get<ecs::entity>())
-                {
-                    bool isSelectedEntityInTree = false;
-
-                    if (entityToSelect != ecs::entity{} &&
-                        ecs_utility::find_root(*entityRegistry, entityToSelect) == root)
+                    ecs::entity entityToSelect{};
+                    if (const auto eventId = selection->get_last_refresh_event_id(); m_lastRefreshEvent != eventId)
                     {
-                        isSelectedEntityInTree = true;
+                        const auto selectedEntities = selection->get();
+                        if (selectedEntities.size() == 1)
+                        {
+                            entityToSelect = selectedEntities.front();
+                        }
+                        m_lastRefreshEvent = eventId;
                     }
 
-                    stack.assign(1,
-                        {
-                            .id = root,
-                            .ancestorsToPop = 0,
-                            .forceExpand = isSelectedEntityInTree,
-                        });
+                    const auto rootsRange = entityRegistry->range<>().exclude<parent_component>();
 
-                    while (!stack.empty())
+                    struct entity_stack_entry
                     {
-                        const auto info = stack.back();
-                        stack.pop_back();
+                        ecs::entity id;
+                        u32 ancestorsToPop;
+                        bool forceExpand;
+                    };
 
-                        const ecs::entity e = info.id;
-                        const bool forceExpand = info.forceExpand;
+                    deque<entity_stack_entry> stack;
 
-                        const children_component* cc = entityRegistry->try_get<children_component>(e);
-
-                        ImGuiTreeNodeFlags flags{
-                            ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_NavLeftJumpsToParent};
-
-                        const bool isLeaf = !cc || cc->children.empty();
-
-                        if (isLeaf)
+                    for (const auto& chunk : rootsRange)
+                    {
+                        for (ecs::entity root : chunk.get<ecs::entity>())
                         {
-                            flags |= ImGuiTreeNodeFlags_Leaf;
-                        }
+                            const bool isSelectedInTree = entityToSelect != ecs::entity{} &&
+                                ecs_utility::find_root(*entityRegistry, entityToSelect) == root;
 
-                        if (selection->contains(e))
-                        {
-                            flags |= ImGuiTreeNodeFlags_Selected;
+                            stack.assign(1, {.id = root, .ancestorsToPop = 0, .forceExpand = isSelectedInTree});
 
-                            if (e == entityToSelect)
+                            while (!stack.empty())
                             {
-                                ImGui::SetScrollHereY();
-                            }
-                        }
+                                const auto info = stack.back();
+                                stack.pop_back();
 
-                        auto* const name = entity_utility::get_name_cstr(*entityRegistry, e);
+                                const ecs::entity e = info.id;
+                                const children_component* cc = entityRegistry->try_get<children_component>(e);
+                                const bool hasChildren = cc && !cc->children.empty();
+                                const bool isSelected = selection->contains(e);
 
-                        if (forceExpand)
-                        {
-                            ImGui::SetNextItemOpen(true);
-                        }
+                                u.push_id(u32(e.value));
+                                const ui::layout_id nodeId = u.make_id("entity");
 
-                        const bool expanded =
-                            ImGui::TreeNodeEx(reinterpret_cast<void*>(intptr(e.value)), flags, "%s", name);
-
-                        if (ImGui::BeginDragDropSource())
-                        {
-                            ImGui::TextUnformatted(name);
-
-                            const auto payload = payloads::pack_entity(e);
-                            ImGui::SetDragDropPayload(payloads::Entity, &payload, sizeof(drag_and_drop_payload));
-                            ImGui::EndDragDropSource();
-                        }
-
-                        if (ImGui::BeginDragDropTarget())
-                        {
-                            if (auto* const assetPayload = ImGui::AcceptDragDropPayload(payloads::Entity))
-                            {
-                                // Make sure the node is expanded after reparenting
-                                ImGui::ActivateItemByID(ImGui::GetItemID());
-
-                                const ecs::entity newChild = payloads::unpack_entity(assetPayload->Data);
-
-                                defer.push([entityRegistry, newChild, e]
-                                    { ecs_utility::reparent_entity(*entityRegistry, newChild, e); });
-                            }
-
-                            ImGui::EndDragDropTarget();
-                        }
-
-                        if (ImGui::IsItemClicked())
-                        {
-                            if (!ImGui::GetIO().KeyCtrl)
-                            {
-                                selection->clear();
-                            }
-
-                            selection->add(e);
-                        }
-
-                        u32 nodesToPop = info.ancestorsToPop;
-
-                        if (expanded)
-                        {
-                            ++nodesToPop;
-
-                            if (!isLeaf)
-                            {
-                                const auto firstChildIdx = stack.size();
-
-                                for (const auto child : reverse_range(cc->children))
+                                if (info.forceExpand && hasChildren)
                                 {
-                                    stack.push_back(entity_stack_entry{
-                                        .id = child,
-                                        .ancestorsToPop = 0,
-                                        // We can stop expanding once we found our entity
-                                        .forceExpand = forceExpand && entityToSelect != e,
-                                    });
+                                    u.set_tree_open(nodeId, true);
                                 }
 
-                                // The first will be processed last, that one will pop all ancestors
-                                stack[firstChildIdx].ancestorsToPop = nodesToPop;
-                            }
-                        }
+                                const char* const name = entity_utility::get_name_cstr(*entityRegistry, e);
 
-                        if (isLeaf || !expanded)
-                        {
-                            for (u32 i = 0; i < nodesToPop; ++i)
-                            {
-                                ImGui::TreePop();
+                                const bool expanded = ui::tree_node(u,
+                                    nodeId,
+                                    hashed_string_view{name ? name : "Entity"},
+                                    {.leaf = !hasChildren, .selected = isSelected});
+
+                                if (u.was_clicked(nodeId))
+                                {
+                                    const bool ctrl = u.key_down(keyboard_key::left_ctrl) ||
+                                        u.key_down(keyboard_key::right_ctrl);
+                                    if (!ctrl)
+                                    {
+                                        selection->clear();
+                                    }
+                                    selection->add(e);
+                                }
+
+                                if (u.begin_drag_drop_source(nodeId))
+                                {
+                                    u.set_drag_drop_payload("OBLO_ENTITY"_hsv, as_bytes(span{&e, 1}));
+                                }
+
+                                if (u.begin_drag_drop_target(nodeId))
+                                {
+                                    const auto payload = u.accept_drag_drop_payload("OBLO_ENTITY"_hsv);
+                                    if (payload.size() == sizeof(ecs::entity))
+                                    {
+                                        ecs::entity dropped{};
+                                        std::memcpy(&dropped, payload.data(), sizeof(ecs::entity));
+                                        if (dropped != e)
+                                        {
+                                            reparentChild = dropped;
+                                            reparentNewParent = e;
+                                            doReparent = true;
+                                        }
+                                    }
+                                }
+
+                                u.pop_id();
+
+                                if (expanded && hasChildren)
+                                {
+                                    const auto& children = cc->children;
+                                    for (u32 ci = children.size32(); ci > 0; --ci)
+                                    {
+                                        stack.push_back({
+                                            .id = children[ci - 1],
+                                            .ancestorsToPop = (ci == children.size32()) ? (info.ancestorsToPop + 1u) : 0u,
+                                            .forceExpand = info.forceExpand,
+                                        });
+                                    }
+                                }
+                                else
+                                {
+                                    for (u32 pop = 0; pop < info.ancestorsToPop; ++pop)
+                                    {
+                                        ui::tree_pop(u);
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            ImGui::End();
+                    if (ui::begin_popup(u, ctxPopupId, m_contextMenuPos))
+                    {
+                        if (ui::menu_item(u, u.make_id("create_ent"), "Create Entity"_hsv))
+                        {
+                            const auto e = ecs_utility::create_named_physical_entity(*entityRegistry,
+                                "New Entity",
+                                {},
+                                {},
+                                quaternion::identity(),
+                                vec3::splat(1));
+                            selection->clear();
+                            selection->add(e);
+                            selection->push_refresh_event();
+                            ui::close_popup(u, ctxPopupId);
+                        }
+
+                        const span selectedEntities = selection->get();
+                        if (!selectedEntities.empty())
+                        {
+                            if (ui::menu_item(u,
+                                    u.make_id("delete_ent"),
+                                    selectedEntities.size() == 1 ? "Delete Entity"_hsv : "Delete Entities"_hsv))
+                            {
+                                for (const auto e : selectedEntities)
+                                {
+                                    ecs_utility::destroy_hierarchy(*entityRegistry, e);
+                                }
+                                selection->clear();
+                                ui::close_popup(u, ctxPopupId);
+                            }
+                        }
+
+                        ui::end_popup(u);
+                    }
+                }
+
+                if (doReparent)
+                {
+                    ecs_utility::reparent_entity(*entityRegistry, reparentChild, reparentNewParent);
+                }
+
+                m_uiHost.end_frame(*m_frameGraph);
+            }
         }
+
+        ImGui::End();
+        ImGui::PopStyleVar();
 
         return open;
     }

@@ -1,6 +1,12 @@
 #pragma once
 
 #include <oblo/core/types.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
+
+namespace oblo
+{
+    class frame_graph;
+}
 
 namespace oblo::editor
 {
@@ -10,11 +16,16 @@ namespace oblo::editor
     class scene_hierarchy final
     {
     public:
+        ~scene_hierarchy();
+
         void init(const window_update_context& ctx);
         bool update(const window_update_context& ctx);
 
     private:
-        editor_world* m_editorWorld;
+        editor_world* m_editorWorld{};
+        frame_graph* m_frameGraph{};
+        oblo_ui_host m_uiHost;
         u32 m_lastRefreshEvent{};
+        vec2 m_contextMenuPos{};
     };
 }
