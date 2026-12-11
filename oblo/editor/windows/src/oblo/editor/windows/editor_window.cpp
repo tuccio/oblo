@@ -438,6 +438,12 @@ namespace oblo::editor
 
                 m_menuOpenLastFrame = anyMenuOpen;
 
+                if (uiCtx.get_last_frame_rect(maxId, r))
+                {
+                    m_maxButtonMin = {u32(max(0.f, originX + r.x)), u32(max(0.f, r.y))};
+                    m_maxButtonMax = {u32(max(0.f, originX + r.x + r.width)), u32(max(0.f, r.y + r.height))};
+                }
+
                 m_uiHost.end_frame(*m_frameGraph);
             }
         }
@@ -455,6 +461,12 @@ namespace oblo::editor
     {
         return position.x >= m_draggableAreaMin.x && position.x <= m_draggableAreaMax.x &&
             position.y >= m_draggableAreaMin.y && position.y <= m_draggableAreaMax.y;
+    }
+
+    bool editor_window::is_maximize_button(const vec2u& position) const
+    {
+        return position.x >= m_maxButtonMin.x && position.x < m_maxButtonMax.x && position.y >= m_maxButtonMin.y &&
+            position.y < m_maxButtonMax.y;
     }
 
     void editor_window::set_is_maximized(bool isMaximized)

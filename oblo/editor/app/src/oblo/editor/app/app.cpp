@@ -439,6 +439,11 @@ namespace oblo::editor
 
             hit_test_result r = hit_test_result::normal;
 
+            if (m_impl->m_mainWindow->is_maximize_button(position))
+            {
+                return hit_test_result::maximize_button;
+            }
+
             const bool isMaximized = mainWindow.is_maximized();
             const auto [w, h] = mainWindow.get_size();
 

@@ -43,7 +43,10 @@ namespace oblo
         resize_bottom_right,
         resize_bottom,
         resize_bottom_left,
-        resize_left
+        resize_left,
+
+        // Enables Windows 11 snap layouts when hovering the maximize button
+        maximize_button,
     };
 
     using hit_test_fn = function_ref<hit_test_result(const vec2u&)>;

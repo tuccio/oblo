@@ -70,6 +70,17 @@ namespace oblo
             DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
         }
 
+        // DWMWA_WINDOW_CORNER_PREFERENCE, available since Windows 11 (build 22000). Fails harmlessly on older systems.
+        constexpr DWORD DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        constexpr DWORD DWMWCP_DONOTROUND = 1;
+        constexpr DWORD DWMWCP_ROUND = 2;
+
+        void apply_corner_preference(HWND hWnd, bool isMaximized)
+        {
+            const DWORD preference = isMaximized ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
+            DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(preference));
+        }
+
         bool is_app_style_borderless(DWORD style)
         { // Check whether we have window_style::app borderless (i.e. WS_CAPTION should not be set, but
             // WS_POPUP | WS_THICKFRAME should be)
@@ -216,6 +227,12 @@ namespace oblo
             }
 
             case WM_SIZE:
+                if (is_app_style_borderless(GetWindowStyle(hWnd)))
+                {
+                    // Square corners when maximized, rounded otherwise (Windows 11)
+                    apply_corner_preference(hWnd, wParam == SIZE_MAXIMIZED);
+                }
+
                 if (window && get_graphics_window_context(window))
                 {
                     const UINT width = LOWORD(lParam);
@@ -245,22 +262,78 @@ namespace oblo
                 if (const auto style = GetWindowStyle(hWnd); is_app_style_borderless(style))
                 {
                     // Our borderless windows have an invisible frame in order to be resizable and enable the Windows
-                    // aero snap features. This border seems to be 7x7.
-                    // When maximized the invisible border is out of screen (e.g. on the main display the window
-                    // position will be [-7;-7], we need to make sure to offset the client area to avoid clipping the
-                    // border.
-
-                    if (IsZoomed(hWnd))
+                    // aero snap features. When maximized we make the client area match the monitor work area exactly,
+                    // so the content is neither clipped by the invisible border nor drawn over the task bar.
+                    if (IsZoomed(hWnd) && wParam)
                     {
-
                         NCCALCSIZE_PARAMS* const params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
 
-                        params->rgrc->left += invisibleBorderSize;
-                        params->rgrc->top += invisibleBorderSize;
+                        const HMONITOR monitor = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+
+                        MONITORINFO monitorInfo{
+                            .cbSize = sizeof(MONITORINFO),
+                        };
+
+                        if (GetMonitorInfoA(monitor, &monitorInfo))
+                        {
+                            params->rgrc[0] = monitorInfo.rcWork;
+                        }
+                        else
+                        {
+                            params->rgrc[0].left += invisibleBorderSize;
+                            params->rgrc[0].top += invisibleBorderSize;
+                        }
                     }
 
                     return 0;
                 }
+
+                break;
+            }
+
+            case WM_NCMOUSEMOVE: {
+                // Keep the UI hover state in sync while the cursor is over the custom caption area, and ask for a
+                // leave notification so we can clear it afterwards.
+                if (window)
+                {
+                    if (input_queue* const inputQueue = window->get_input_queue())
+                    {
+                        POINT p = {.x = GET_X_LPARAM(lParam), .y = GET_Y_LPARAM(lParam)};
+                        ScreenToClient(hWnd, &p);
+
+                        inputQueue->push({
+                            .kind = input_event_kind::mouse_move,
+                            .timestamp = win32_convert_time(GetMessageTime()),
+                            .mouseMove = {.x = f32(p.x), .y = f32(p.y)},
+                        });
+                    }
+
+                    TRACKMOUSEEVENT track{
+                        .cbSize = sizeof(TRACKMOUSEEVENT),
+                        .dwFlags = TME_LEAVE | TME_NONCLIENT,
+                        .hwndTrack = hWnd,
+                    };
+
+                    TrackMouseEvent(&track);
+                }
+
+                break;
+            }
+
+            case WM_NCMOUSELEAVE: {
+                if (window)
+                {
+                    if (input_queue* const inputQueue = window->get_input_queue())
+                    {
+                        inputQueue->push({
+                            .kind = input_event_kind::mouse_move,
+                            .timestamp = win32_convert_time(GetMessageTime()),
+                            .mouseMove = {.x = -10000.f, .y = -10000.f},
+                        });
+                    }
+                }
+
+                break;
             }
 
             case WM_NCHITTEST: {
@@ -312,6 +385,8 @@ namespace oblo
                         return HTBOTTOMLEFT;
                     case hit_test_result::resize_left:
                         return HTLEFT;
+                    case hit_test_result::maximize_button:
+                        return HTMAXBUTTON;
                     }
                 }
 
@@ -576,6 +651,15 @@ namespace oblo
         m_impl = hWnd;
 
         apply_dark_title_bar(hWnd);
+
+        if (initializer.isBorderless && initializer.style == window_style::app)
+        {
+            // Gives the borderless window a drop shadow
+            const MARGINS margins{0, 0, 0, 1};
+            DwmExtendFrameIntoClientArea(hWnd, &margins);
+
+            apply_corner_preference(hWnd, initializer.isMaximized);
+        }
 
         set_hidden(initializer.isHidden);
 
