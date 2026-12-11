@@ -8,11 +8,12 @@
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
+#include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/utility/data_inspector.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
 #include <oblo/editor/window_update_context.hpp>
-
-#include <IconsFontAwesome6.h>
+#include <oblo/renderer/graph/frame_graph.hpp>
 
 #include <imgui.h>
 
@@ -29,11 +30,19 @@ namespace oblo::editor
 
         ui::artifact_picker picker;
         data_inspector inspector;
+        frame_graph* frameGraph{};
+        oblo_ui_host uiHost;
     };
 
     inspector::inspector() = default;
 
-    inspector::~inspector() = default;
+    inspector::~inspector()
+    {
+        if (m_ctx && m_ctx->frameGraph)
+        {
+            m_ctx->uiHost.shutdown(*m_ctx->frameGraph);
+        }
+    }
 
     bool inspector::init(const window_update_context& ctx)
     {
@@ -53,162 +62,153 @@ namespace oblo::editor
             *assetRegistry,
             ctx.services.find<asset_editor_manager>());
 
+        m_ctx->frameGraph = ctx.services.find<frame_graph>();
+        if (m_ctx->frameGraph)
+        {
+            m_ctx->uiHost.init(*m_ctx->frameGraph);
+        }
+
         return true;
     }
 
     bool inspector::update(const window_update_context& ctx)
     {
         string_builder builder;
-
         bool open{true};
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2());
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
 
-        if (ImGui::Begin("Inspector", &open))
+        if (ImGui::Begin("Inspector", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             m_ctx->picker.set_window_manager(&ctx.windowManager);
 
-            auto* const selectionService = m_editorWorld->get_selected_entities();
-            const span selectedEntities = selectionService->get();
-
-            auto* const entityRegistry = m_editorWorld->get_entity_registry();
-
-            const auto& typeRegistry = entityRegistry->get_type_registry();
-
-            ImGui::SetNextItemWidth(ImGui::GetWindowWidth());
-
-            if (!selectedEntities.empty() && ImGui::BeginCombo("Add Component", nullptr, ImGuiComboFlags_NoPreview))
+            if (m_ctx->frameGraph && m_ctx->uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                ecs::component_type type{};
+                namespace u = ::oblo::ui;
+                u::context& uiCtx = m_ctx->uiHost.ui();
 
-                for (const auto& component : typeRegistry.get_component_types())
+                auto* const selectionService = m_editorWorld->get_selected_entities();
+                const span selectedEntities = selectionService->get();
+                auto* const entityRegistry = m_editorWorld->get_entity_registry();
+                const auto& typeRegistry = entityRegistry->get_type_registry();
+
                 {
-                    ++type.value;
-
-                    builder.clear().append(component.type.name);
-
-                    if (ImGui::Selectable(builder.c_str()))
-                    {
-                        for (const auto e : selectedEntities)
+                    auto root = u::panel(uiCtx,
+                        uiCtx.make_id("inspector_root"),
                         {
-                            m_factory->add(*entityRegistry, e, type);
+                            .backgroundColor = uiCtx.get_theme().windowBg,
+                            .cornerRadius = 0.f,
+                            .padding = {8.f, 8.f, 8.f, 8.f},
+                            .direction = u::layout_direction::top_to_bottom,
+                            .gap = 8.f,
+                            .width = u::percent_size(1.f),
+                            .height = u::percent_size(1.f),
+                        });
+
+                    if (!selectedEntities.empty())
+                    {
+                        u::combo_box_builder addComp{uiCtx, uiCtx.make_id("add_comp"), "Add Component"_hsv};
+                        ecs::component_type type{};
+                        for (const auto& component : typeRegistry.get_component_types())
+                        {
+                            ++type.value;
+                            builder.clear().append(component.type.name);
+                            if (addComp.add_item(uiCtx.make_id(type.value), builder.as<hashed_string_view>()))
+                            {
+                                for (const auto e : selectedEntities)
+                                {
+                                    m_factory->add(*entityRegistry, e, type);
+                                }
+                            }
                         }
                     }
-                }
 
-                ImGui::EndCombo();
-            }
+                    auto scroll = u::scroll_area(uiCtx,
+                        uiCtx.make_id("inspector_scroll"),
+                        {.width = u::percent_size(1.f), .height = u::percent_size(1.f)});
 
-            m_ctx->inspector.begin();
+                    ui::property_table::set_ui_context(&uiCtx);
+                    m_ctx->inspector.begin();
 
-            for (const auto e : selectedEntities)
-            {
-                if (e && entityRegistry->contains(e))
-                {
-                    const f32 availableWidth = ImGui::GetContentRegionAvail().x;
-
-                    auto* const entityName = entity_utility::get_name_cstr(*entityRegistry, e);
-                    ImGui::TextUnformatted(entityName);
-
-                    builder.clear().format("[Entity id: {}]", e.value);
-
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-
-                    ImGui::SameLine();
-
-                    ImGui::SetCursorPosX(availableWidth - ImGui::CalcTextSize(builder.begin(), builder.end()).x);
-
-                    ImGui::TextUnformatted(builder.c_str());
-
-                    ImGui::PopStyleColor();
-
-                    const span components = entityRegistry->get_component_types(e);
-
-                    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2, 2));
-
-                    for (const ecs::component_type type : components)
+                    for (const auto e : selectedEntities)
                     {
-                        const auto& desc = typeRegistry.get_component_type_desc(type);
-
-                        builder.clear().append(desc.type.name);
-
-                        ImGui::PushID(static_cast<int>(type.value));
-
-                        const auto isComponentExpanded = ImGui::CollapsingHeader(builder.c_str(),
-                            ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DefaultOpen);
-
-                        const auto headerY = ImGui::GetItemRectMin().y;
-                        const auto hamburgerX = ImGui::GetItemRectMax().x - 24;
-
-                        ImGui::SetCursorScreenPos({hamburgerX, headerY});
-
-                        bool wasDeleted{false};
-
-                        ImGui::Button(ICON_FA_ELLIPSIS_VERTICAL);
-
-                        if (ImGui::BeginPopupContextItem(nullptr, ImGuiPopupFlags_MouseButtonLeft))
+                        if (e && entityRegistry->contains(e))
                         {
-                            if (ImGui::MenuItem("Reset"))
+                            auto* const entityName = entity_utility::get_name_cstr(*entityRegistry, e);
+                            builder.clear().format("  [Entity id: {}]", e.value);
+
+                            const u::text_span headerSpans[] = {
+                                {.text = entityName ? entityName : "Entity", .color = uiCtx.get_theme().text},
+                                {.text = builder.view(), .color = uiCtx.get_theme().textDisabled},
+                            };
+                            u::rich_label(uiCtx, uiCtx.make_id("ent_hdr"), headerSpans);
+
+                            const span components = entityRegistry->get_component_types(e);
+
+                            for (const ecs::component_type type : components)
                             {
-                                auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
+                                const auto& desc = typeRegistry.get_component_type_desc(type);
+                                builder.clear().append(desc.type.name);
 
-                                byte* ptr;
-                                entityRegistry->get(e, {&type, 1}, {&ptr, 1});
+                                uiCtx.push_id(type.value);
 
-                                typeDesc.destroy(ptr, 1);
-                                typeDesc.create(ptr, 1);
+                                bool wasDeleted = false;
+                                const u::layout_id hdrId = uiCtx.make_id("comp_hdr");
+                                uiCtx.set_tree_open(hdrId, true);
 
-                                entityRegistry->notify(e);
-                            }
-
-                            if (ImGui::MenuItem("Delete"))
-                            {
-                                ecs::component_and_tag_sets types{};
-                                types.components.add(type);
-
-                                entityRegistry->remove(e, types);
-
-                                wasDeleted = true;
-                            }
-
-                            ImGui::EndPopup();
-                        }
-
-                        if (isComponentExpanded && !wasDeleted)
-                        {
-                            auto* const propertyTree = m_propertyRegistry->try_get(desc.type);
-
-                            if (propertyTree)
-                            {
-                                auto* const data = entityRegistry->try_get(e, type);
-
-                                ImGui::PushID(int(type.value));
-
-                                if (m_ctx->inspector.build_property_table(*propertyTree, data))
                                 {
-                                    entityRegistry->notify(e);
+                                    auto row = u::panel(uiCtx,
+                                        uiCtx.make_id("hdr_row"),
+                                        {
+                                            .backgroundColor = {0.f, 0.f, 0.f, 0.f},
+                                            .padding = {0.f, 0.f, 0.f, 0.f},
+                                            .direction = u::layout_direction::left_to_right,
+                                            .gap = 4.f,
+                                            .width = u::percent_size(1.f),
+                                            .height = u::fit_size(),
+                                            .alignment = u::alignment::center_left(),
+                                        });
+
+                                    u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
+
+                                    if (u::button(uiCtx, uiCtx.make_id("del"), "x"_hsv, {.padding = {6.f, 6.f, 3.f, 3.f}}))
+                                    {
+                                        ecs::component_and_tag_sets types{};
+                                        types.components.add(type);
+                                        entityRegistry->remove(e, types);
+                                        wasDeleted = true;
+                                    }
                                 }
 
-                                ImGui::PopID();
-                            }
-                        }
+                                if (uiCtx.is_tree_open(hdrId) && !wasDeleted)
+                                {
+                                    if (auto* const propertyTree = m_propertyRegistry->try_get(desc.type))
+                                    {
+                                        auto* const data = entityRegistry->try_get(e, type);
+                                        if (m_ctx->inspector.build_property_table(*propertyTree, data))
+                                        {
+                                            entityRegistry->notify(e);
+                                        }
+                                    }
+                                }
 
-                        ImGui::PopID();
+                                uiCtx.pop_id();
+                            }
+
+                            break;
+                        }
                     }
 
-                    ImGui::PopStyleVar(1);
-
-                    // Just pick the first entity for now
-                    break;
+                    m_ctx->inspector.end();
+                    ui::property_table::set_ui_context(nullptr);
                 }
+
+                m_ctx->uiHost.end_frame(*m_ctx->frameGraph);
             }
-
-            m_ctx->inspector.end();
-
-            ImGui::PopStyleVar(1);
-
-            ImGui::End();
         }
+
+        ImGui::End();
+        ImGui::PopStyleVar();
 
         return open;
     }

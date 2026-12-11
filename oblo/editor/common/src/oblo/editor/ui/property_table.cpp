@@ -299,6 +299,13 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, mat4& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            ::oblo::ui::label(*g_uiCtx, g_uiCtx->make_id(u32(id)), "<mat4>"_hsv);
+            return false;
+        }
+
         setup_property(name);
 
         auto t = transpose(v);
@@ -322,6 +329,22 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, quaternion& v)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            auto [z, y, x] = quaternion::to_euler_zyx_intrinsic(degrees_tag{}, v);
+            g_uiCtx->push_id(u32(id));
+            bool changed = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), x, 0.5f);
+            changed |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), y, 0.5f);
+            changed |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), z, 0.5f);
+            g_uiCtx->pop_id();
+            if (changed)
+            {
+                v = quaternion::from_euler_zyx_intrinsic(degrees_tag{}, {z, y, x});
+            }
+            return changed;
+        }
+
         setup_property(name);
 
         auto [z, y, x] = quaternion::to_euler_zyx_intrinsic(degrees_tag{}, v);
@@ -403,6 +426,11 @@ namespace oblo::editor::ui
 
     bool property_table::add(id_t id, string_view name, uuid& artifactId, artifact_picker& picker, const uuid& typeUuid)
     {
+        if (g_uiCtx)
+        {
+            return add(id, name, artifactId);
+        }
+
         setup_property(name);
 
         if (picker.draw(id, typeUuid, artifactId))
@@ -451,6 +479,39 @@ namespace oblo::editor::ui
         id_t id, string_view name, void* v, const type_id& typeId, const reflection::reflection_registry& reflection)
     {
         bool modified = false;
+
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            const auto e = reflection.find_enum(typeId);
+            if (e)
+            {
+                const auto names = reflection.get_enumerator_names(e);
+                const auto values = reflection.get_enumerator_values(e);
+                const u32 size = reflection.get_type_data(e).size;
+
+                const char* preview = "<Undefined>";
+                for (usize i = 0; i < names.size(); ++i)
+                {
+                    if (std::memcmp(&*(values.begin() + i * size), v, size) == 0)
+                    {
+                        preview = names[i].c_str();
+                        break;
+                    }
+                }
+
+                ::oblo::ui::combo_box_builder combo{*g_uiCtx, g_uiCtx->make_id(u32(id)), hashed_string_view{preview}};
+                for (usize i = 0; i < names.size(); ++i)
+                {
+                    if (combo.add_item(g_uiCtx->make_id(u32(i + 1)), hashed_string_view{names[i].c_str()}))
+                    {
+                        std::memcpy(v, &*(values.begin() + i * size), size);
+                        modified = true;
+                    }
+                }
+            }
+            return modified;
+        }
 
         setup_property(name);
 
@@ -503,6 +564,13 @@ namespace oblo::editor::ui
 
     bool property_table::add_input_text(id_t id, string_view name, char* buffer, usize size)
     {
+        if (g_uiCtx)
+        {
+            ui_setup_property(name);
+            ::oblo::ui::label(*g_uiCtx, g_uiCtx->make_id(u32(id)), hashed_string_view{buffer ? buffer : ""});
+            return false;
+        }
+
         setup_property(name);
 
         ImGui::PushID(id);
