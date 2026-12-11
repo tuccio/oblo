@@ -448,6 +448,15 @@ namespace oblo::ui
             }
         }
 
+        if (m_dragDrop.delivered || !m_mouseDown.contains(mouse_key::left))
+        {
+            m_dragDrop.active = false;
+            m_dragDrop.delivered = false;
+            m_dragDrop.sourceId = {};
+            m_dragDrop.type = {};
+            m_dragDrop.data.clear();
+        }
+
         // Batch every glyph written this frame into one upload command per atlas.
         m_layout->fonts.flush_atlas_uploads();
     }
@@ -502,6 +511,71 @@ namespace oblo::ui
     void context::set_scroll_offset(layout_id id, vec2 offset)
     {
         m_scrollOffsets[id] = offset;
+    }
+
+    bool context::begin_drag_drop_source(layout_id sourceId)
+    {
+        if (m_dragDrop.active && m_dragDrop.sourceId == sourceId)
+        {
+            return true;
+        }
+
+        if (m_activeId == sourceId && m_mouseDown.contains(mouse_key::left))
+        {
+            const vec2 delta = m_mousePosition - m_mouseClickPosition[u32(mouse_key::left)];
+            if (delta.x * delta.x + delta.y * delta.y >= 16.f)
+            {
+                m_dragDrop.active = true;
+                m_dragDrop.delivered = false;
+                m_dragDrop.sourceId = sourceId;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void context::set_drag_drop_payload(hashed_string_view type, span<const byte> data)
+    {
+        m_dragDrop.type = type;
+        m_dragDrop.data.assign(data.begin(), data.end());
+    }
+
+    bool context::begin_drag_drop_target(layout_id targetId)
+    {
+        if (!m_dragDrop.active)
+        {
+            return false;
+        }
+
+        rect targetRect{};
+        if (!get_last_frame_rect(targetId, targetRect) || !targetRect.contains(m_mousePosition))
+        {
+            return false;
+        }
+
+        draw_command highlight{};
+        highlight.kind = draw_command_kind::rect;
+        highlight.fill = {m_theme.accent.r, m_theme.accent.g, m_theme.accent.b, 0.12f};
+        highlight.rect = {
+            .bounds = targetRect,
+            .cornerRadius = vec4::splat(m_theme.cornerRadius),
+            .borderColor = m_theme.accent,
+            .borderWidth = 2.f,
+        };
+        add_draw_command(highlight, 250.f);
+        return true;
+    }
+
+    span<const byte> context::accept_drag_drop_payload(hashed_string_view type)
+    {
+        if (!m_dragDrop.active || m_dragDrop.type != type || !m_releasedThisFrame.contains(mouse_key::left))
+        {
+            return {};
+        }
+
+        m_dragDrop.delivered = true;
+        return m_dragDrop.data;
     }
 
     void context::add_draw_command(const draw_command& cmd, f32 zIndex, const rect* clip)

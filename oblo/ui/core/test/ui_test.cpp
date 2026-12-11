@@ -614,4 +614,69 @@ namespace oblo::ui
 
         EXPECT_FALSE(ctx.is_popup_open(popupId));
     }
+
+    TEST(ui_game, drag_and_drop_delivers_payload)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id srcId{80};
+        const layout_id dstId{81};
+        u32 receivedValue = 0;
+
+        auto build = [&]()
+        {
+            auto p = panel(ctx, {79}, panel_style{.direction = layout_direction::left_to_right, .gap = 10.f});
+            button(ctx, srcId, "DragMe"_hsv, button_style{.width = fixed_size(100.f), .height = fixed_size(40.f)});
+            if (ctx.begin_drag_drop_source(srcId))
+            {
+                const u32 val = 42u;
+                ctx.set_drag_drop_payload("ASSET"_hsv, as_bytes(span{&val, 1}));
+            }
+
+            button(ctx, dstId, "DropHere"_hsv, button_style{.width = fixed_size(100.f), .height = fixed_size(40.f)});
+            if (ctx.begin_drag_drop_target(dstId))
+            {
+                const auto payload = ctx.accept_drag_drop_payload("ASSET"_hsv);
+                if (payload.size() == sizeof(u32))
+                {
+                    std::memcpy(&receivedValue, payload.data(), sizeof(u32));
+                }
+            }
+        };
+
+        // Frame 1: resolve rects.
+        ctx.begin_frame({}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        const rect* const srcRectPtr = rect_of(ctx, srcId);
+        const rect* const dstRectPtr = rect_of(ctx, dstId);
+        ASSERT_NE(srcRectPtr, nullptr);
+        ASSERT_NE(dstRectPtr, nullptr);
+        const rect srcRect = *srcRectPtr;
+        const rect dstRect = *dstRectPtr;
+
+        // Frame 2: press on source.
+        const input_event pressEv[] = {ev_press(srcRect.x + 10.f, srcRect.y + 10.f)};
+        ctx.begin_frame({pressEv, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        // Frame 3: drag over target (>4px).
+        const input_event moveEv[] = {ev_move(dstRect.x + 10.f, dstRect.y + 10.f)};
+        ctx.begin_frame({moveEv, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+        EXPECT_TRUE(ctx.is_dragging());
+
+        // Frame 4: release on target.
+        const input_event relEv[] = {ev_release(dstRect.x + 10.f, dstRect.y + 10.f)};
+        ctx.begin_frame({relEv, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        EXPECT_EQ(receivedValue, 42u);
+        EXPECT_FALSE(ctx.is_dragging());
+    }
 }

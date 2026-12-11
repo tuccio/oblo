@@ -499,6 +499,21 @@ namespace oblo::ui
             m_theme = t;
         }
 
+        bool is_dragging() const
+        {
+            return m_dragDrop.active;
+        }
+
+        hashed_string_view drag_drop_type() const
+        {
+            return m_dragDrop.active ? m_dragDrop.type : hashed_string_view{};
+        }
+
+        bool begin_drag_drop_source(layout_id sourceId);
+        void set_drag_drop_payload(hashed_string_view type, span<const byte> data);
+        bool begin_drag_drop_target(layout_id targetId);
+        span<const byte> accept_drag_drop_payload(hashed_string_view type);
+
         vec2 get_scroll_offset(layout_id id) const;
         void set_scroll_offset(layout_id id, vec2 offset);
 
@@ -537,8 +552,18 @@ namespace oblo::ui
         dynamic_array<draw_command> m_drawCommands;
         dynamic_array<layered_draw_command> m_customDrawCommands;
         dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        struct drag_drop_state
+        {
+            layout_id sourceId{};
+            hashed_string_view type{};
+            dynamic_array<byte> data;
+            bool active{};
+            bool delivered{};
+        };
+
         unordered_map<layout_id, vec2> m_scrollOffsets;
         unordered_map<layout_id, bool> m_openPopups;
+        drag_drop_state m_dragDrop{};
         theme m_theme{};
         clipboard_callbacks m_clipboard{};
         cursor_shape m_requestedCursor{cursor_shape::arrow};
