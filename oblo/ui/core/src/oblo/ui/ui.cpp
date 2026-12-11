@@ -516,6 +516,12 @@ namespace oblo::ui
         return it != m_openTrees.end() && it->second;
     }
 
+    bool context::is_tree_open_or_init(layout_id id, bool defaultOpen)
+    {
+        const auto [it, inserted] = m_openTrees.emplace(id, defaultOpen);
+        return it->second;
+    }
+
     void context::set_tree_open(layout_id id, bool open)
     {
         m_openTrees[id] = open;
@@ -1078,7 +1084,7 @@ namespace oblo::ui
 
     bool tree_node(context& ctx, layout_id id, hashed_string_view labelText, const tree_node_flags& flags)
     {
-        const bool open = !flags.leaf && ctx.is_tree_open(id);
+        const bool open = !flags.leaf && ctx.is_tree_open_or_init(id, flags.defaultOpen);
         const theme& t = ctx.get_theme();
         const bool hovered = ctx.is_hovered(id);
 
@@ -1156,8 +1162,7 @@ namespace oblo::ui
 
     bool collapsing_header(context& ctx, layout_id id, hashed_string_view labelText, bool defaultOpen)
     {
-        (void) defaultOpen;
-        const bool open = ctx.is_tree_open(id);
+        const bool open = ctx.is_tree_open_or_init(id, defaultOpen);
         const theme& t = ctx.get_theme();
         const bool hovered = ctx.is_hovered(id);
 

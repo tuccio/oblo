@@ -154,7 +154,6 @@ namespace oblo::editor
 
                                 bool wasDeleted = false;
                                 const u::layout_id hdrId = uiCtx.make_id("comp_hdr");
-                                uiCtx.set_tree_open(hdrId, true);
 
                                 {
                                     auto row = u::panel(uiCtx,

@@ -547,6 +547,7 @@ namespace oblo::ui
         }
 
         bool is_tree_open(layout_id id) const;
+        bool is_tree_open_or_init(layout_id id, bool defaultOpen);
         void set_tree_open(layout_id id, bool open);
 
         struct table_column

@@ -126,7 +126,6 @@ namespace oblo::editor
                     builder = metricEntry.entry.type.name;
 
                     const u::layout_id hdrId = ctx.make_id("hdr");
-                    ctx.set_tree_open(hdrId, true);
                     if (u::collapsing_header(ctx, hdrId, builder.as<hashed_string_view>(), true))
                     {
                         ctx.begin_disabled();
