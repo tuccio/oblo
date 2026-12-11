@@ -1009,27 +1009,8 @@ namespace oblo
         {
             if (firstBlasUpload != m_pendingMeshUploads.size())
             {
-                const usize n = m_pendingMeshUploads.size() - firstBlasUpload;
-                // Add barriers for the index buffer upload to build the BLAS
-                const span barriers = allocate_n_span<gpu::buffer_memory_barrier>(allocator, n);
-
-                for (usize i = 0; i < n; ++i)
-                {
-                    const auto& buf = m_pendingMeshUploads[firstBlasUpload + i].dst;
-
-                    barriers[i] = {
-                        .bufferRange = buf,
-                        .previousPipelines = gpu::pipeline_sync_stage::transfer,
-                        .previousAccesses = gpu::memory_access_type::any_write,
-                        .nextPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
-                        .nextAccesses = gpu::memory_access_type::any_read,
-                    };
-                }
-
-                // Flush any index buffer upload
+                // Flush any index buffer upload (flush_uploads already emits a transfer -> all_commands barrier)
                 flush_uploads(commandBufferHandle);
-
-                m_ctx->cmd_apply_barriers(commandBufferHandle, {.buffers = barriers});
             }
 
             const auto buildDescriptors =
@@ -1104,8 +1085,7 @@ namespace oblo
             {
                 const gpu::buffer_memory_barrier before{
                     .bufferRange = instanceBuffer,
-                    .previousPipelines =
-                        gpu::pipeline_sync_stage::raytracing | gpu::pipeline_sync_stage::acceleration_structure_build,
+                    .previousPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
                     .previousAccesses = gpu::memory_access_type::any_read,
                     .nextPipelines = gpu::pipeline_sync_stage::transfer,
                     .nextAccesses = gpu::memory_access_type::any_write,
@@ -1119,8 +1099,7 @@ namespace oblo
                     .bufferRange = instanceBuffer,
                     .previousPipelines = gpu::pipeline_sync_stage::transfer,
                     .previousAccesses = gpu::memory_access_type::any_write,
-                    .nextPipelines =
-                        gpu::pipeline_sync_stage::raytracing | gpu::pipeline_sync_stage::acceleration_structure_build,
+                    .nextPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
                     .nextAccesses = gpu::memory_access_type::any_read,
                 };
 
@@ -1139,6 +1118,18 @@ namespace oblo
 
         const u32 instanceCount = u32(instances.size());
         const auto tlasScratchBuffer = m_rt->scratchBuffer.get_buffer();
+
+        {
+            const gpu::buffer_memory_barrier scratchBarrier{
+                .bufferRange = tlasScratchBuffer,
+                .previousPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .previousAccesses = gpu::memory_access_type::any_write,
+                .nextPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .nextAccesses = gpu::memory_access_type::any_write,
+            };
+
+            m_ctx->cmd_apply_barriers(commandBufferHandle, {.buffers = {&scratchBarrier, 1}});
+        }
 
         const gpu::acceleration_structure_build_range tlasRange{
             .primitiveCount = instanceCount,
