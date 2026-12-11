@@ -26,11 +26,6 @@ namespace oblo
         m_drawRegistry->generate_mesh_database(*ctx.frameAllocator);
         m_drawRegistry->generate_draw_calls(*ctx.frameAllocator);
 
-        if (m_isRayTracingEnabled)
-        {
-            m_drawRegistry->generate_raytracing_structures(*ctx.frameAllocator, commandBuffer);
-        }
-
         if (m_metrics && m_metrics->is_collecting())
         {
             draw_registry_metrics data{};

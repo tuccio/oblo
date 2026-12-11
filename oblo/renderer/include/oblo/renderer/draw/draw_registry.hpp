@@ -82,7 +82,8 @@ namespace oblo
 
         void generate_mesh_database(frame_allocator& allocator);
         void generate_draw_calls(frame_allocator& allocator);
-        void generate_raytracing_structures(frame_allocator& allocator, hptr<gpu::command_buffer> commandBuffer);
+        void prepare_raytracing_structures(frame_allocator& allocator);
+        void build_raytracing_structures(frame_allocator& allocator, hptr<gpu::command_buffer> commandBuffer);
 
         span<const batch_draw_data> get_draw_calls() const;
 

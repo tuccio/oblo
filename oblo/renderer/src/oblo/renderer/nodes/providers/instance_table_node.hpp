@@ -23,7 +23,6 @@ namespace oblo
         pin::buffer outMeshDatabase;
         pin::buffer outInstanceTables;
         pin::data<instance_data_table_buffers_span> outInstanceBuffers;
-        pin::acceleration_structure outSceneTlas;
         pin::data<render_world> inRenderWorld;
 
         span<instance_data_table> instanceTableArray;

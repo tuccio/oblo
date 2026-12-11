@@ -227,6 +227,8 @@ namespace oblo
 
         h32<gpu::acceleration_structure> access(pin::acceleration_structure handle) const;
 
+        hptr<gpu::command_buffer> get_command_buffer() const;
+
         /// @brief Determines whether the pin has an incoming edge.
         bool has_source(pin::buffer buffer) const;
 

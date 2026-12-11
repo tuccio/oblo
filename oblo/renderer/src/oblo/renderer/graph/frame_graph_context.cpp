@@ -975,6 +975,11 @@ namespace oblo
         return m_frameGraph.pinStorage.at(storageHandle).accelerationStructure;
     }
 
+    hptr<gpu::command_buffer> frame_graph_execute_context::get_command_buffer() const
+    {
+        return m_state.commandBuffer;
+    }
+
     bool frame_graph_execute_context::has_source(pin::buffer buffer) const
     {
         auto* const owner = m_frameGraph.get_owner_node(buffer);

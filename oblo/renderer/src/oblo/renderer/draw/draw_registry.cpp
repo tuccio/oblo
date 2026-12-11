@@ -128,10 +128,24 @@ namespace oblo
 
     struct draw_registry::rt_data
     {
+        struct blas_build_info
+        {
+            span<gpu::acceleration_structure_geometry_descriptor> geometry;
+            span<gpu::acceleration_structure_build_range> ranges;
+            h32<gpu::acceleration_structure> accelerationStructure{};
+            u64 scratchSize{};
+        };
+
         dynamic_buffer scratchBuffer;
         dynamic_buffer instanceBuffer;
 
         h32<gpu::acceleration_structure> tlas{};
+
+        // Per-frame prepared build data (valid between prepare_raytracing_structures and build_raytracing_structures)
+        dynamic_array<gpu::acceleration_structure_instance> pendingInstances;
+        dynamic_array<blas_build_info> pendingBlasBuilds;
+        u64 pendingBlasScratchSize{};
+        usize firstBlasUpload{};
     };
 
     struct draw_registry::blas
@@ -739,8 +753,7 @@ namespace oblo
         m_drawDataCount = drawBatches;
     }
 
-    void draw_registry::generate_raytracing_structures(frame_allocator& allocator,
-        hptr<gpu::command_buffer> commandBufferHandle)
+    void draw_registry::prepare_raytracing_structures(frame_allocator& allocator)
     {
         OBLO_PROFILE_SCOPE();
 
@@ -748,23 +761,16 @@ namespace oblo
             m_entities->range<draw_mesh_component, draw_instance_id_component, global_transform_component>()
                 .with<draw_raytraced_tag>();
 
-        struct blas_build_info
-        {
-            span<gpu::acceleration_structure_geometry_descriptor> geometry;
-            span<gpu::acceleration_structure_build_range> ranges;
-            h32<gpu::acceleration_structure> accelerationStructure{};
-            u64 scratchSize{};
-        };
-
-        dynamic_array<gpu::acceleration_structure_instance> instances;
+        auto& instances = m_rt->pendingInstances;
+        instances.clear();
         instances.reserve(4096);
 
-        dynamic_array<blas_build_info> blasBuilds;
+        auto& blasBuilds = m_rt->pendingBlasBuilds;
+        blasBuilds.clear();
         blasBuilds.reserve(256);
 
-        u64 blasScratchSize{};
-
-        const auto firstBlasUpload = m_pendingMeshUploads.size();
+        m_rt->pendingBlasScratchSize = 0;
+        m_rt->firstBlasUpload = m_pendingMeshUploads.size();
 
         for (auto&& chunk : entityRange)
         {
@@ -902,7 +908,7 @@ namespace oblo
                     blasBuild.accelerationStructure = blas->as;
                     blasBuild.scratchSize = round_up_multiple<u64>(sizeInfo.buildScratchSize, m_rtScratchBufferAlignment);
 
-                    blasScratchSize += blasBuild.scratchSize;
+                    m_rt->pendingBlasScratchSize += blasBuild.scratchSize;
 
                     // Upload the newly created index buffer
                     defer_upload(indexData, indexBuffer);
@@ -947,8 +953,58 @@ namespace oblo
             }
         }
 
-        // Actually build the queued BLAS
+        // Temporarily we just destroy the TLAS every frame and recreate it
+        if (m_rt->tlas)
+        {
+            m_ctx->destroy_next_frame(m_rt->tlas);
+            m_rt->tlas = {};
+        }
 
+        const usize instanceStride = m_ctx->get_acceleration_structure_instance_size();
+        const usize instanceBufferByteSize = instances.size() * instanceStride;
+
+        m_rt->instanceBuffer.resize_discard(max(1u << 14, u32(instanceBufferByteSize)));
+
+        const auto instanceBuffer = m_rt->instanceBuffer.get_buffer();
+
+        const gpu::acceleration_structure_geometry_descriptor tlasGeometry{
+            .kind = gpu::acceleration_structure_geometry_kind::instances,
+            .flags = gpu::acceleration_structure_geometry_flag::opaque,
+            .instances =
+                {
+                    .instanceBuffer = instanceBuffer,
+                },
+        };
+
+        const u32 instanceCount = u32(instances.size());
+
+        const gpu::acceleration_structure_build_sizes sizeInfo = m_ctx->get_acceleration_structure_build_sizes({
+            .type = gpu::acceleration_structure_type::top_level,
+            .flags = gpu::acceleration_structure_build_flag::prefer_fast_trace,
+            .geometries = {&tlasGeometry, 1},
+            .maxPrimitiveCounts = {&instanceCount, 1},
+        });
+
+        m_rt->tlas = m_ctx->create_acceleration_structure({
+                                .type = gpu::acceleration_structure_type::top_level,
+                                .size = sizeInfo.accelerationStructureSize,
+                            })
+                         .assert_value_or({});
+
+        m_rt->scratchBuffer.resize_discard(narrow_cast<u32>(sizeInfo.buildScratchSize));
+    }
+
+    void draw_registry::build_raytracing_structures(frame_allocator& allocator,
+        hptr<gpu::command_buffer> commandBufferHandle)
+    {
+        OBLO_PROFILE_SCOPE();
+
+        const auto& blasBuilds = m_rt->pendingBlasBuilds;
+        const auto& instances = m_rt->pendingInstances;
+        const u64 blasScratchSize = m_rt->pendingBlasScratchSize;
+        const usize firstBlasUpload = m_rt->firstBlasUpload;
+
+        // Actually build the queued BLAS
         if (const usize numQueuedBuilds = blasBuilds.size())
         {
             if (firstBlasUpload != m_pendingMeshUploads.size())
@@ -1030,19 +1086,9 @@ namespace oblo
             m_ctx->cmd_apply_barriers(commandBufferHandle, {.memory = {&tlasBarrier, 1}});
         }
 
-        // Temporarily we just destroy the TLAS every frame and recreate it
-        if (m_rt->tlas)
-        {
-            m_ctx->destroy_next_frame(m_rt->tlas);
-            m_rt->tlas = {};
-        }
-
         // Finally build the TLAS
         const usize instanceStride = m_ctx->get_acceleration_structure_instance_size();
         const usize instanceBufferByteSize = instances.size() * instanceStride;
-
-        m_rt->instanceBuffer.resize_discard(max(1u << 14, u32(instanceBufferByteSize)));
-
         const auto instanceBuffer = m_rt->instanceBuffer.get_buffer();
 
         if (!instances.empty())
@@ -1092,21 +1138,6 @@ namespace oblo
         };
 
         const u32 instanceCount = u32(instances.size());
-
-        const gpu::acceleration_structure_build_sizes sizeInfo = m_ctx->get_acceleration_structure_build_sizes({
-            .type = gpu::acceleration_structure_type::top_level,
-            .flags = gpu::acceleration_structure_build_flag::prefer_fast_trace,
-            .geometries = {&tlasGeometry, 1},
-            .maxPrimitiveCounts = {&instanceCount, 1},
-        });
-
-        m_rt->tlas = m_ctx->create_acceleration_structure({
-                                .type = gpu::acceleration_structure_type::top_level,
-                                .size = sizeInfo.accelerationStructureSize,
-                            })
-                         .assert_value_or({});
-
-        m_rt->scratchBuffer.resize_discard(narrow_cast<u32>(sizeInfo.buildScratchSize));
         const auto tlasScratchBuffer = m_rt->scratchBuffer.get_buffer();
 
         const gpu::acceleration_structure_build_range tlasRange{
@@ -1141,6 +1172,10 @@ namespace oblo
 
             m_ctx->cmd_apply_barriers(commandBufferHandle, {.memory = {&tlasBarrier, 1}});
         }
+
+        m_rt->pendingBlasBuilds.clear();
+        m_rt->pendingInstances.clear();
+        m_rt->pendingBlasScratchSize = 0;
     }
 
     span<const batch_draw_data> draw_registry::get_draw_calls() const

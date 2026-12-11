@@ -15,6 +15,7 @@
 #include <oblo/renderer/nodes/providers/instance_table_node.hpp>
 #include <oblo/renderer/nodes/providers/light_provider.hpp>
 #include <oblo/renderer/nodes/providers/render_world_provider.hpp>
+#include <oblo/renderer/nodes/providers/scene_tlas_node.hpp>
 #include <oblo/renderer/nodes/providers/skybox_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
@@ -669,12 +670,18 @@ namespace oblo::scene_data
         const auto instanceTableNode = graph.add_node<instance_table_node>();
         graph.make_output(instanceTableNode, &instance_table_node::outInstanceTables, OutInstanceTables);
         graph.make_output(instanceTableNode, &instance_table_node::outInstanceBuffers, OutInstanceBuffers);
-        graph.make_output(instanceTableNode, &instance_table_node::outSceneTlas, OutSceneTlas);
         graph.make_output(instanceTableNode, &instance_table_node::outMeshDatabase, OutMeshDatabase);
         graph.connect(renderWorldData,
             &render_world_provider::inOutRenderWorld,
             instanceTableNode,
             &instance_table_node::inRenderWorld);
+
+        const auto sceneTlasNode = graph.add_node<scene_tlas_node>();
+        graph.make_output(sceneTlasNode, &scene_tlas_node::outSceneTlas, OutSceneTlas);
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            sceneTlasNode,
+            &scene_tlas_node::inRenderWorld);
 
         const auto ecsEntitySetProvider = graph.add_node<ecs_entity_set_provider>();
         graph.make_output(ecsEntitySetProvider, &ecs_entity_set_provider::outEntitySet, OutEcsEntitySetBuffer);
@@ -1063,6 +1070,7 @@ namespace oblo
         registry.register_node<ecs_entity_set_provider>();
         registry.register_node<light_provider>();
         registry.register_node<instance_table_node>();
+        registry.register_node<scene_tlas_node>();
         registry.register_node<skybox_provider>();
 
         // Ray-traced shadows
