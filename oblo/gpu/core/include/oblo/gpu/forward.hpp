@@ -27,7 +27,15 @@ namespace oblo::gpu
     struct surface;
     struct swapchain;
 
+    struct acceleration_structure_build_descriptor;
+    struct acceleration_structure_build_range;
+    struct acceleration_structure_build_sizes;
+    struct acceleration_structure_build_sizes_descriptor;
     struct acceleration_structure_descriptor;
+    struct acceleration_structure_geometry_descriptor;
+    struct acceleration_structure_instance;
+    struct acceleration_structure_instances_descriptor;
+    struct acceleration_structure_triangles_descriptor;
     struct bindless_image_descriptor;
     struct bind_group_descriptor;
     struct bind_group_layout_descriptor;

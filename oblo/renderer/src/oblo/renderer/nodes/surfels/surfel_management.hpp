@@ -225,6 +225,7 @@ namespace oblo
 
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::acceleration_structure inSceneTlas;
 
         h32<raytracing_pass> rtPass;
         h32<raytracing_pass_instance> rtPassInstance;

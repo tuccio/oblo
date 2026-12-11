@@ -75,7 +75,7 @@ namespace oblo
             {"t_OutShadow", outShadow},
         });
 
-        bindingTable.bind("u_SceneTLAS", ctx.get_global_tlas());
+        bindingTable.bind("u_SceneTLAS", inSceneTlas);
 
         if (const auto pass = ctx.begin_pass(shadowPassInstance))
         {

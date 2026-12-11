@@ -165,6 +165,8 @@ namespace oblo::gpu::vk
     struct vulkan_instance::acceleration_structure_impl
     {
         VkAccelerationStructureKHR vkAccelerationStructure{};
+        h32<buffer> buffer{};
+        VkDeviceAddress deviceAddress{};
     };
 
     struct vulkan_instance::buffer_impl : vk::allocated_buffer
@@ -1260,12 +1262,170 @@ namespace oblo::gpu::vk
         return offset_device_address(address, bufferWithOffset.offset);
     }
 
+    acceleration_structure_build_sizes vulkan_instance::get_acceleration_structure_build_sizes(
+        const acceleration_structure_build_sizes_descriptor& descriptor)
+    {
+        buffered_array<VkAccelerationStructureGeometryKHR, 8> vkGeometries;
+        vkGeometries.reserve(descriptor.geometries.size());
+
+        for (const auto& g : descriptor.geometries)
+        {
+            VkAccelerationStructureGeometryKHR& vkGeom = vkGeometries.emplace_back();
+            vkGeom = {
+                .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+                .flags = convert_enum_flags(g.flags),
+            };
+
+            switch (g.kind)
+            {
+            case acceleration_structure_geometry_kind::triangles:
+                vkGeom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+                vkGeom.geometry.triangles = {
+                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+                    .vertexFormat = convert_enum(g.triangles.vertexFormat),
+                    .vertexData =
+                        {
+                            .deviceAddress = g.triangles.vertexBuffer.buffer
+                                ? get_device_address(g.triangles.vertexBuffer).value
+                                : 0,
+                        },
+                    .vertexStride = g.triangles.vertexStride,
+                    .maxVertex = g.triangles.maxVertex,
+                    .indexType = convert_enum(g.triangles.indexType),
+                    .indexData =
+                        {
+                            .deviceAddress = g.triangles.indexBuffer.buffer
+                                ? get_device_address(g.triangles.indexBuffer).value
+                                : 0,
+                        },
+                };
+                break;
+
+            case acceleration_structure_geometry_kind::instances:
+                vkGeom.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+                vkGeom.geometry.instances = {
+                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR,
+                    .arrayOfPointers = VK_FALSE,
+                    .data =
+                        {
+                            .deviceAddress = g.instances.instanceBuffer.buffer
+                                ? get_device_address(g.instances.instanceBuffer).value
+                                : 0,
+                        },
+                };
+                break;
+
+            default:
+                unreachable();
+            }
+        }
+
+        const VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+            .type = convert_enum(descriptor.type),
+            .flags = convert_enum_flags(descriptor.flags),
+            .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+            .geometryCount = u32(vkGeometries.size()),
+            .pGeometries = vkGeometries.data(),
+        };
+
+        VkAccelerationStructureBuildSizesInfoKHR sizeInfo{
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
+        };
+
+        m_loadedFunctions.vkGetAccelerationStructureBuildSizesKHR(m_device,
+            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+            &buildInfo,
+            descriptor.maxPrimitiveCounts.data(),
+            &sizeInfo);
+
+        return {
+            .accelerationStructureSize = sizeInfo.accelerationStructureSize,
+            .updateScratchSize = sizeInfo.updateScratchSize,
+            .buildScratchSize = sizeInfo.buildScratchSize,
+        };
+    }
+
+    usize vulkan_instance::get_acceleration_structure_instance_size() const
+    {
+        return sizeof(VkAccelerationStructureInstanceKHR);
+    }
+
+    void vulkan_instance::write_acceleration_structure_instances(
+        span<const acceleration_structure_instance> instances, span<byte> dst) const
+    {
+        OBLO_ASSERT(dst.size_bytes() >= instances.size() * sizeof(VkAccelerationStructureInstanceKHR));
+
+        auto* const out = reinterpret_cast<VkAccelerationStructureInstanceKHR*>(dst.data());
+
+        for (usize i = 0; i < instances.size(); ++i)
+        {
+            const auto& src = instances[i];
+            const auto& blasImpl = m_accelerationStructures.at(src.blas);
+
+            VkAccelerationStructureInstanceKHR vkInstance{};
+            std::memcpy(vkInstance.transform.matrix, src.transform, sizeof(vkInstance.transform.matrix));
+            vkInstance.instanceCustomIndex = src.customIndex;
+            vkInstance.mask = src.mask;
+            vkInstance.instanceShaderBindingTableRecordOffset = src.shaderBindingTableRecordOffset;
+            vkInstance.flags = convert_enum_flags(src.flags);
+            vkInstance.accelerationStructureReference = blasImpl.deviceAddress;
+
+            out[i] = vkInstance;
+        }
+    }
+
     result<h32<acceleration_structure>> vulkan_instance::create_acceleration_structure(
         const acceleration_structure_descriptor& descriptor)
     {
-        // TODO (#84): Acceleration structures are not supported yet
-        (void) descriptor;
-        return error::invalid_usage;
+        const expected<h32<buffer>, error> backingBuffer = create_buffer({
+            .size = narrow_cast<u32>(descriptor.size),
+            .memoryProperties = {memory_usage::gpu_only},
+            .usages = buffer_usage::acceleration_structure_storage | buffer_usage::device_address,
+            .debugLabel = descriptor.debugLabel,
+        });
+
+        if (!backingBuffer)
+        {
+            return backingBuffer.error();
+        }
+
+        const VkAccelerationStructureCreateInfoKHR createInfo{
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+            .buffer = unwrap_buffer(*backingBuffer),
+            .size = descriptor.size,
+            .type = convert_enum(descriptor.type),
+        };
+
+        VkAccelerationStructureKHR vkAs{};
+
+        const VkResult r = m_loadedFunctions.vkCreateAccelerationStructureKHR(m_device,
+            &createInfo,
+            m_allocator.get_allocation_callbacks(),
+            &vkAs);
+
+        if (r != VK_SUCCESS)
+        {
+            destroy(*backingBuffer);
+            return translate_error(r);
+        }
+
+        const VkAccelerationStructureDeviceAddressInfoKHR addressInfo{
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
+            .accelerationStructure = vkAs,
+        };
+
+        const VkDeviceAddress deviceAddress =
+            m_loadedFunctions.vkGetAccelerationStructureDeviceAddressKHR(m_device, &addressInfo);
+
+        auto [it, handle] = m_accelerationStructures.emplace();
+        it->vkAccelerationStructure = vkAs;
+        it->buffer = *backingBuffer;
+        it->deviceAddress = deviceAddress;
+
+        label_vulkan_object(vkAs, descriptor.debugLabel);
+
+        return handle;
     }
 
     void vulkan_instance::destroy(h32<acceleration_structure> handle)
@@ -1274,6 +1434,10 @@ namespace oblo::gpu::vk
         m_loadedFunctions.vkDestroyAccelerationStructureKHR(m_device,
             asImpl.vkAccelerationStructure,
             m_allocator.get_allocation_callbacks());
+        if (asImpl.buffer)
+        {
+            destroy(asImpl.buffer);
+        }
         m_accelerationStructures.erase(handle);
     }
 
@@ -2760,6 +2924,125 @@ namespace oblo::gpu::vk
             depth);
     }
 
+    void vulkan_instance::cmd_build_acceleration_structures(
+        hptr<command_buffer> cmd, span<const acceleration_structure_build_descriptor> builds)
+    {
+        if (builds.empty())
+        {
+            return;
+        }
+
+        usize totalGeometries = 0;
+        usize totalRanges = 0;
+
+        for (const auto& build : builds)
+        {
+            OBLO_ASSERT(build.geometries.size() == build.ranges.size());
+            totalGeometries += build.geometries.size();
+            totalRanges += build.ranges.size();
+        }
+
+        buffered_array<VkAccelerationStructureGeometryKHR, 8> vkGeometries;
+        vkGeometries.reserve(totalGeometries);
+
+        buffered_array<VkAccelerationStructureBuildRangeInfoKHR, 8> vkRanges;
+        vkRanges.reserve(totalRanges);
+
+        buffered_array<VkAccelerationStructureBuildGeometryInfoKHR, 8> vkBuildInfos;
+        vkBuildInfos.reserve(builds.size());
+
+        buffered_array<const VkAccelerationStructureBuildRangeInfoKHR*, 8> vkRangePtrs;
+        vkRangePtrs.reserve(builds.size());
+
+        for (const auto& build : builds)
+        {
+            const usize firstGeom = vkGeometries.size();
+            const usize firstRange = vkRanges.size();
+
+            for (const auto& g : build.geometries)
+            {
+                VkAccelerationStructureGeometryKHR& vkGeom = vkGeometries.emplace_back();
+                vkGeom = {
+                    .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+                    .flags = convert_enum_flags(g.flags),
+                };
+
+                switch (g.kind)
+                {
+                case acceleration_structure_geometry_kind::triangles:
+                    vkGeom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+                    vkGeom.geometry.triangles = {
+                        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+                        .vertexFormat = convert_enum(g.triangles.vertexFormat),
+                        .vertexData =
+                            {
+                                .deviceAddress = get_device_address(g.triangles.vertexBuffer).value,
+                            },
+                        .vertexStride = g.triangles.vertexStride,
+                        .maxVertex = g.triangles.maxVertex,
+                        .indexType = convert_enum(g.triangles.indexType),
+                        .indexData =
+                            {
+                                .deviceAddress = g.triangles.indexBuffer.buffer
+                                    ? get_device_address(g.triangles.indexBuffer).value
+                                    : 0,
+                            },
+                    };
+                    break;
+
+                case acceleration_structure_geometry_kind::instances:
+                    vkGeom.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+                    vkGeom.geometry.instances = {
+                        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR,
+                        .arrayOfPointers = VK_FALSE,
+                        .data =
+                            {
+                                .deviceAddress = get_device_address(g.instances.instanceBuffer).value,
+                            },
+                    };
+                    break;
+
+                default:
+                    unreachable();
+                }
+            }
+
+            for (const auto& r : build.ranges)
+            {
+                vkRanges.push_back({
+                    .primitiveCount = r.primitiveCount,
+                    .primitiveOffset = r.primitiveOffset,
+                    .firstVertex = r.firstVertex,
+                    .transformOffset = r.transformOffset,
+                });
+            }
+
+            vkBuildInfos.push_back({
+                .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+                .type = convert_enum(build.type),
+                .flags = convert_enum_flags(build.flags),
+                .mode = convert_enum(build.mode),
+                .srcAccelerationStructure = build.srcAccelerationStructure
+                    ? unwrap_acceleration_structure(build.srcAccelerationStructure)
+                    : VK_NULL_HANDLE,
+                .dstAccelerationStructure = unwrap_acceleration_structure(build.dstAccelerationStructure),
+                .geometryCount = u32(build.geometries.size()),
+                .pGeometries = vkGeometries.data() + firstGeom,
+                .scratchData =
+                    {
+                        .deviceAddress = get_device_address(build.scratchBuffer).value,
+                    },
+            });
+
+            vkRangePtrs.push_back(vkRanges.data() + firstRange);
+        }
+
+        m_loadedFunctions.vkCmdBuildAccelerationStructuresKHR(unwrap_handle<VkCommandBuffer>(cmd),
+            u32(vkBuildInfos.size()),
+            vkBuildInfos.data(),
+            vkRangePtrs.data());
+    }
+
     void vulkan_instance::cmd_set_viewport(
         hptr<command_buffer> cmd, u32 firstScissor, span<const rectangle> viewports, f32 minDepth, f32 maxDepth)
     {
@@ -3041,14 +3324,6 @@ namespace oblo::gpu::vk
     const loaded_functions& vulkan_instance::get_loaded_functions() const
     {
         return m_loadedFunctions;
-    }
-
-    h32<gpu::acceleration_structure> vulkan_instance::register_acceleration_structure(
-        VkAccelerationStructureKHR accelerationStructure)
-    {
-        auto [it, handle] = m_accelerationStructures.emplace();
-        it->vkAccelerationStructure = accelerationStructure;
-        return handle;
     }
 
     h32<image> vulkan_instance::register_image(

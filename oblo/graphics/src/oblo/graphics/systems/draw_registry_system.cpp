@@ -12,7 +12,6 @@ namespace oblo
     void draw_registry_system::first_update(const ecs::system_update_context& ctx)
     {
         m_renderer = ctx.services->find<renderer>();
-        m_isRayTracingEnabled = m_renderer->is_ray_tracing_enabled();
         m_drawRegistry = ctx.services->find<draw_registry>();
         m_metrics = ctx.services->find<metrics_collector>();
         update(ctx);
@@ -25,11 +24,6 @@ namespace oblo
 
         m_drawRegistry->generate_mesh_database(*ctx.frameAllocator);
         m_drawRegistry->generate_draw_calls(*ctx.frameAllocator);
-
-        if (m_isRayTracingEnabled)
-        {
-            m_drawRegistry->generate_raytracing_structures(*ctx.frameAllocator, commandBuffer);
-        }
 
         if (m_metrics && m_metrics->is_collecting())
         {

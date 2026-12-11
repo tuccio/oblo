@@ -77,7 +77,7 @@ namespace oblo
             {"t_OutShadedImage"_hsv, outShadedImage},
         });
 
-        bindingTable.bind("u_SceneTLAS"_hsv, ctx.get_global_tlas());
+        bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
 
         if (const auto pass = ctx.begin_pass(rtDebugPassInstance))
         {

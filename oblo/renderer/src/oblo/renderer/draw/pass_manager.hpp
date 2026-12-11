@@ -56,6 +56,7 @@ namespace oblo
 
         void set_system_include_paths(span<const string_view> paths);
         void set_raytracing_enabled(bool isRayTracingEnabled);
+        bool is_raytracing_enabled() const;
 
         h32<render_pass> register_render_pass(const render_pass_initializer& desc);
         h32<compute_pass> register_compute_pass(const compute_pass_initializer& desc);

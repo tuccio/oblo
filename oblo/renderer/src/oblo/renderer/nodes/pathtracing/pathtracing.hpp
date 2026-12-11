@@ -32,6 +32,7 @@ namespace oblo
 
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::acceleration_structure inSceneTlas;
 
         u32 randomSeed;
 

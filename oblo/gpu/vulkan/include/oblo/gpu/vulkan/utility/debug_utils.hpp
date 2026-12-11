@@ -105,5 +105,10 @@ namespace oblo::gpu::vk::debug_utils
         {
             set_object_name(device, VK_OBJECT_TYPE_SAMPLER, uint64_t(sampler), name);
         }
+
+        void set_object_name(VkDevice device, VkAccelerationStructureKHR as, const char* name) const
+        {
+            set_object_name(device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, uint64_t(as), name);
+        }
     };
 }

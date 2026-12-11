@@ -15,6 +15,7 @@
 #include <oblo/renderer/nodes/providers/instance_table_node.hpp>
 #include <oblo/renderer/nodes/providers/light_provider.hpp>
 #include <oblo/renderer/nodes/providers/render_world_provider.hpp>
+#include <oblo/renderer/nodes/providers/scene_tlas_node.hpp>
 #include <oblo/renderer/nodes/providers/skybox_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
@@ -52,6 +53,7 @@ namespace oblo::main_view
         graph.make_input(viewBuffers, &view_buffers_node::inTimeData, InTime);
         graph.make_input(viewBuffers, &view_buffers_node::inInstanceTables, InInstanceTables);
         graph.make_input(viewBuffers, &view_buffers_node::inInstanceBuffers, InInstanceBuffers);
+        graph.make_input(viewBuffers, &view_buffers_node::inSceneTlas, InSceneTlas);
         graph.make_input(viewBuffers, &view_buffers_node::inMeshDatabase, InMeshDatabase);
         graph.make_input(viewBuffers, &view_buffers_node::inMeshDatabase, InMeshDatabase);
 
@@ -117,6 +119,11 @@ namespace oblo::main_view
             if constexpr (requires { &T::inInstanceBuffers; })
             {
                 graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, shadingPass, &T::inInstanceBuffers);
+            }
+
+            if constexpr (requires { &T::inSceneTlas; })
+            {
+                graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, shadingPass, &T::inSceneTlas);
             }
 
             if constexpr (requires { &T::inMeshDatabase; })
@@ -463,6 +470,7 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inMeshDatabase, rtaoNode, &rtao::inMeshDatabase);
             graph.connect(viewBuffers, &view_buffers_node::inInstanceTables, rtaoNode, &rtao::inInstanceTables);
             graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
+            graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
 
             constexpr gaussian_blur_config aoFilterCfg{.kernelSize = 7, .sigma = 1.f};
             const auto aoFilter = graph.add_node<gaussian_blur>();
@@ -668,6 +676,13 @@ namespace oblo::scene_data
             instanceTableNode,
             &instance_table_node::inRenderWorld);
 
+        const auto sceneTlasNode = graph.add_node<scene_tlas_node>();
+        graph.make_output(sceneTlasNode, &scene_tlas_node::outSceneTlas, OutSceneTlas);
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            sceneTlasNode,
+            &scene_tlas_node::inRenderWorld);
+
         const auto ecsEntitySetProvider = graph.add_node<ecs_entity_set_provider>();
         graph.make_output(ecsEntitySetProvider, &ecs_entity_set_provider::outEntitySet, OutEcsEntitySetBuffer);
         graph.connect(renderWorldData,
@@ -718,6 +733,7 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(temporal, &shadow_temporal::inDisocclusionMask, InDisocclusionMask);
         graph.make_input(temporal, &shadow_temporal::inMotionVectors, InMotionVectors);
 
+        graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
         graph.connect(shadows, &raytraced_shadows::outShadow, momentFilter, &gaussian_blur::inSource);
 
         graph.connect(shadows, &raytraced_shadows::outShadow, temporal, &shadow_temporal::inShadow);
@@ -990,6 +1006,7 @@ namespace oblo::surfels_gi
         graph.connect(update, &surfel_update::inMeshDatabase, rayTracing, &surfel_raytracing::inMeshDatabase);
         graph.connect(update, &surfel_update::inInstanceTables, rayTracing, &surfel_raytracing::inInstanceTables);
         graph.connect(update, &surfel_update::inInstanceBuffers, rayTracing, &surfel_raytracing::inInstanceBuffers);
+        graph.make_input(rayTracing, &surfel_raytracing::inSceneTlas, InSceneTlas);
         graph.connect(initializer, &surfel_initializer::inMaxSurfels, rayTracing, &surfel_raytracing::inMaxSurfels);
         graph.connect(initializer,
             &surfel_initializer::outSurfelsLightEstimatorData,
@@ -1053,6 +1070,7 @@ namespace oblo
         registry.register_node<ecs_entity_set_provider>();
         registry.register_node<light_provider>();
         registry.register_node<instance_table_node>();
+        registry.register_node<scene_tlas_node>();
         registry.register_node<skybox_provider>();
 
         // Ray-traced shadows

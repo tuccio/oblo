@@ -111,7 +111,7 @@ namespace oblo
             {"t_SamplesCount"_hsv, samplesCountImage},
         });
 
-        bindingTable.bind("u_SceneTLAS"_hsv, ctx.get_global_tlas());
+        bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
 
         if (const auto pass = ctx.begin_pass(ptPassInstance))
         {

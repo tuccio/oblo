@@ -449,4 +449,89 @@ namespace oblo::gpu
     {
         return {.kind = bindable_resource_kind::image, .image = image};
     }
+
+    struct acceleration_structure_descriptor
+    {
+        acceleration_structure_type type;
+        u64 size;
+        debug_label debugLabel = std::source_location::current();
+    };
+
+    struct acceleration_structure_triangles_descriptor
+    {
+        data_format vertexFormat;
+        buffer_range vertexBuffer;
+        u64 vertexStride;
+        u32 maxVertex;
+        mesh_index_type indexType;
+        buffer_range indexBuffer;
+    };
+
+    struct acceleration_structure_instances_descriptor
+    {
+        buffer_range instanceBuffer;
+    };
+
+    struct acceleration_structure_geometry_descriptor
+    {
+        acceleration_structure_geometry_kind kind;
+        flags<acceleration_structure_geometry_flag> flags;
+
+        union {
+            acceleration_structure_triangles_descriptor triangles;
+            acceleration_structure_instances_descriptor instances;
+        };
+    };
+
+    struct acceleration_structure_build_range
+    {
+        u32 primitiveCount;
+        u32 primitiveOffset;
+        u32 firstVertex;
+        u32 transformOffset;
+    };
+
+    struct acceleration_structure_build_sizes_descriptor
+    {
+        acceleration_structure_type type;
+        flags<acceleration_structure_build_flag> flags;
+        span<const acceleration_structure_geometry_descriptor> geometries;
+        span<const u32> maxPrimitiveCounts;
+    };
+
+    struct acceleration_structure_build_sizes
+    {
+        u64 accelerationStructureSize;
+        u64 updateScratchSize;
+        u64 buildScratchSize;
+    };
+
+    struct acceleration_structure_build_descriptor
+    {
+        acceleration_structure_type type;
+        flags<acceleration_structure_build_flag> flags;
+        acceleration_structure_build_mode mode;
+        h32<acceleration_structure> srcAccelerationStructure;
+        h32<acceleration_structure> dstAccelerationStructure;
+        span<const acceleration_structure_geometry_descriptor> geometries;
+        span<const acceleration_structure_build_range> ranges;
+        buffer_range scratchBuffer;
+    };
+
+    struct acceleration_structure_instance
+    {
+        f32 transform[3][4];
+        u32 customIndex;
+        u8 mask;
+        u32 shaderBindingTableRecordOffset;
+        flags<acceleration_structure_instance_flag> flags;
+        h32<acceleration_structure> blas;
+    };
+
+    struct draw_mesh_tasks_indirect_command
+    {
+        u32 groupCountX;
+        u32 groupCountY;
+        u32 groupCountZ;
+    };
 }

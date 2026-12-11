@@ -15,7 +15,6 @@ namespace oblo
         void update(const ecs::system_update_context& ctx);
 
     private:
-        bool m_isRayTracingEnabled{};
         draw_registry* m_drawRegistry{};
         renderer* m_renderer{};
         metrics_collector* m_metrics{};

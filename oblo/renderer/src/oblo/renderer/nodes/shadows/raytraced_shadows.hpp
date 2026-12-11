@@ -15,6 +15,7 @@ namespace oblo
 
         pin::buffer inCameraBuffer;
         pin::buffer inLightBuffer;
+        pin::acceleration_structure inSceneTlas;
 
         pin::texture inDepthBuffer;
         pin::texture outShadow;

@@ -484,6 +484,7 @@ namespace oblo::gpu
         graphics,
         compute,
         raytracing,
+        acceleration_structure_build,
         transfer,
         bottom_of_pipeline,
         all_commands,
@@ -557,6 +558,50 @@ namespace oblo::gpu
     {
         triangle,
         procedural,
+    };
+
+    enum class acceleration_structure_type : u8
+    {
+        top_level,
+        bottom_level,
+    };
+
+    enum class acceleration_structure_build_flag : u8
+    {
+        allow_update,
+        allow_compaction,
+        prefer_fast_trace,
+        prefer_fast_build,
+        low_memory,
+        enum_max,
+    };
+
+    enum class acceleration_structure_build_mode : u8
+    {
+        build,
+        update,
+    };
+
+    enum class acceleration_structure_geometry_kind : u8
+    {
+        triangles,
+        instances,
+    };
+
+    enum class acceleration_structure_geometry_flag : u8
+    {
+        opaque,
+        no_duplicate_any_hit_invocation,
+        enum_max,
+    };
+
+    enum class acceleration_structure_instance_flag : u8
+    {
+        triangle_facing_cull_disable,
+        triangle_flip_facing,
+        force_opaque,
+        force_no_opaque,
+        enum_max,
     };
 
 }

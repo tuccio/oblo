@@ -45,6 +45,8 @@ namespace oblo
 
         const gpu_info& get_gpu_info() const;
 
+        bool is_raytracing_enabled() const;
+
     private:
         frame_graph_impl& m_frameGraph;
         const frame_graph_build_args& m_args;
@@ -86,8 +88,8 @@ namespace oblo
 
         void register_texture(pin::texture resource, h32<gpu::image> externalTexture) const;
 
-        // Temporary solution until the acceleration structure is a proper resource.
-        void register_global_tlas(h32<gpu::acceleration_structure> accelerationStructure) const;
+        void register_acceleration_structure(
+            pin::acceleration_structure resource, h32<gpu::acceleration_structure> accelerationStructure) const;
 
         void acquire(pin::texture texture, gpu::image_resource_state usage) const;
 
@@ -164,6 +166,8 @@ namespace oblo
 
         const gpu_info& get_gpu_info() const;
 
+        bool is_raytracing_enabled() const;
+
         bool is_recording_metrics() const;
 
         template <typename T>
@@ -225,7 +229,9 @@ namespace oblo
             return *static_cast<pin::data_sink_container<T>*>(access_storage(h32<frame_graph_pin_storage>{data.value}));
         }
 
-        pin::acceleration_structure get_global_tlas() const;
+        h32<gpu::acceleration_structure> access(pin::acceleration_structure handle) const;
+
+        hptr<gpu::command_buffer> get_command_buffer() const;
 
         /// @brief Determines whether the pin has an incoming edge.
         bool has_source(pin::buffer buffer) const;
@@ -268,6 +274,8 @@ namespace oblo
         }
 
         const gpu_info& get_gpu_info() const;
+
+        bool is_raytracing_enabled() const;
 
         void set_viewport(u32 w, u32 h, f32 minDepth = 0.f, f32 maxDepth = 1.f) const;
         void set_scissor(i32 x, i32 y, u32 w, u32 h) const;

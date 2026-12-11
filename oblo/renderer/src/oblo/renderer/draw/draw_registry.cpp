@@ -126,25 +126,31 @@ namespace oblo
         }
     }
 
-    struct draw_registry::rt_acceleration_structure
-    {
-        VkAccelerationStructureKHR accelerationStructure;
-        h64<gpu::device_address> deviceAddress;
-        h32<gpu::buffer> buffer;
-        h32<gpu::acceleration_structure> handle;
-    };
-
     struct draw_registry::rt_data
     {
+        struct blas_build_info
+        {
+            span<gpu::acceleration_structure_geometry_descriptor> geometry;
+            span<gpu::acceleration_structure_build_range> ranges;
+            h32<gpu::acceleration_structure> accelerationStructure{};
+            u64 scratchSize{};
+        };
+
         dynamic_buffer scratchBuffer;
         dynamic_buffer instanceBuffer;
 
-        rt_acceleration_structure tlas{};
+        h32<gpu::acceleration_structure> tlas{};
+
+        // Per-frame prepared build data (valid between prepare_raytracing_structures and build_raytracing_structures)
+        dynamic_array<gpu::acceleration_structure_instance> pendingInstances;
+        dynamic_array<blas_build_info> pendingBlasBuilds;
+        u64 pendingBlasScratchSize{};
+        usize firstBlasUpload{};
     };
 
     struct draw_registry::blas
     {
-        rt_acceleration_structure as;
+        h32<gpu::acceleration_structure> as{};
         resource_ref<mesh> mesh;
         h32<gpu::buffer> fullIndexBuffer;
     };
@@ -175,7 +181,6 @@ namespace oblo
         const instance_data_type_registry& instanceDataTypeRegistry)
     {
         m_ctx = &ctx;
-        m_vk = dynamic_cast<gpu::vk::vulkan_instance*>(&ctx);
         m_stagingBuffer = &stagingBuffer;
         m_entities = &entities;
         m_typeRegistry = &m_entities->get_type_registry();
@@ -259,7 +264,7 @@ namespace oblo
             gpu::buffer_usage::device_address | gpu::buffer_usage::acceleration_structure_build_input;
 
         [[maybe_unused]] const auto meshDbInit = m_meshes.init({
-            .gpu = *m_vk,
+            .gpu = *m_ctx,
             .attributes = attributes,
             .meshData = meshData,
             .vertexBufferUsage = commonBufferUsages | gpu::buffer_usage::storage,
@@ -320,7 +325,7 @@ namespace oblo
 
     void draw_registry::shutdown()
     {
-        m_vk->wait_idle().assert_value();
+        m_ctx->wait_idle().assert_value();
 
         m_meshes.shutdown();
         m_rt->scratchBuffer.shutdown();
@@ -328,13 +333,26 @@ namespace oblo
 
         for (auto& blas : m_meshToBlas.values())
         {
-            release(blas.as);
-            m_vk->destroy(blas.fullIndexBuffer);
+            if (blas.as)
+            {
+                m_ctx->destroy(blas.as);
+                blas.as = {};
+            }
+
+            if (blas.fullIndexBuffer)
+            {
+                m_ctx->destroy(blas.fullIndexBuffer);
+                blas.fullIndexBuffer = {};
+            }
         }
 
         m_meshToBlas.clear();
 
-        release(m_rt->tlas);
+        if (m_rt->tlas)
+        {
+            m_ctx->destroy(m_rt->tlas);
+            m_rt->tlas = {};
+        }
 
         m_rt.reset();
     }
@@ -552,21 +570,6 @@ namespace oblo
         m_pendingMeshUploads.emplace_back(*result, b);
     }
 
-    void draw_registry::release(rt_acceleration_structure& as)
-    {
-        if (as.handle)
-        {
-            m_ctx->destroy_next_frame(as.handle);
-        }
-
-        if (as.buffer)
-        {
-            m_ctx->destroy_next_frame(as.buffer);
-        }
-
-        as = {};
-    }
-
     void draw_registry::flush_uploads(hptr<gpu::command_buffer> commandBuffer)
     {
         if (!m_pendingMeshUploads.empty())
@@ -750,8 +753,7 @@ namespace oblo
         m_drawDataCount = drawBatches;
     }
 
-    void draw_registry::generate_raytracing_structures(frame_allocator& allocator,
-        hptr<gpu::command_buffer> commandBufferHandle)
+    void draw_registry::prepare_raytracing_structures(frame_allocator& allocator)
     {
         OBLO_PROFILE_SCOPE();
 
@@ -759,28 +761,16 @@ namespace oblo
             m_entities->range<draw_mesh_component, draw_instance_id_component, global_transform_component>()
                 .with<draw_raytraced_tag>();
 
-        struct blas_build_info
-        {
-            span<VkAccelerationStructureGeometryKHR> geometry;
-            span<VkAccelerationStructureBuildRangeInfoKHR> ranges;
-            span<u32> maxPrimitives;
-            VkAccelerationStructureKHR accelerationStructure{};
-            VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
-            h32<gpu::buffer> blasBuffer{};
-            VkDeviceSize scratchSize{};
-        };
-
-        dynamic_array<VkAccelerationStructureInstanceKHR> instances;
+        auto& instances = m_rt->pendingInstances;
+        instances.clear();
         instances.reserve(4096);
 
-        dynamic_array<blas_build_info> blasBuilds;
+        auto& blasBuilds = m_rt->pendingBlasBuilds;
+        blasBuilds.clear();
         blasBuilds.reserve(256);
 
-        VkDeviceSize blasScratchSize{};
-
-        const auto firstBlasUpload = m_pendingMeshUploads.size();
-
-        const gpu::vk::loaded_functions& vkFn = m_vk->get_loaded_functions();
+        m_rt->pendingBlasScratchSize = 0;
+        m_rt->firstBlasUpload = m_pendingMeshUploads.size();
 
         for (auto&& chunk : entityRange)
         {
@@ -795,7 +785,7 @@ namespace oblo
                     continue;
                 }
 
-                if (!blas->as.accelerationStructure)
+                if (!blas->as)
                 {
                     const auto meshPtr = m_resourceRegistry->get_resource(blas->mesh.id).as<oblo::mesh>();
 
@@ -815,10 +805,6 @@ namespace oblo
                         continue;
                     }
 
-                    const h64 vertexAddress =
-                        gpu::offset_device_address(m_vk->get_device_address(positionBuffer[0].buffer),
-                            positionBuffer[0].offset);
-
                     // TODO: We need a better solution, we can't use the microindices (mostly because of no support of
                     // building the BLAS from u8 indices)
                     h32<gpu::buffer> allocatedIndexBuffer{};
@@ -826,31 +812,31 @@ namespace oblo
                     const auto indexType = meshPtr->get_attribute_format(attribute_kind::indices);
                     const auto indexData = meshPtr->get_attribute(attribute_kind::indices);
 
-                    VkIndexType vkIndexType;
+                    gpu::mesh_index_type meshIndexType{};
 
                     switch (indexType)
                     {
                     case data_format::u16:
-                        vkIndexType = VK_INDEX_TYPE_UINT16;
+                        meshIndexType = gpu::mesh_index_type::u16;
                         break;
                     case data_format::u32:
-                        vkIndexType = VK_INDEX_TYPE_UINT32;
+                        meshIndexType = gpu::mesh_index_type::u32;
                         break;
                     default:
-                        OBLO_ASSERT(false);
+                        OBLO_ASSERT(false, "Ray-Tracing only supports u16 and u32 indices");
                         continue;
                     }
 
                     const auto indexBufferByteSize = narrow_cast<u32>(indexData.size_bytes());
 
                     allocatedIndexBuffer =
-                        m_vk->create_buffer(
-                                {
-                                    .size = indexBufferByteSize,
-                                    .usages = gpu::buffer_usage::transfer_destination | gpu::buffer_usage::index |
-                                        gpu::buffer_usage::storage | gpu::buffer_usage::device_address |
-                                        gpu::buffer_usage::acceleration_structure_build_input,
-                                })
+                        m_ctx->create_buffer(
+                                 {
+                                     .size = indexBufferByteSize,
+                                     .usages = gpu::buffer_usage::transfer_destination | gpu::buffer_usage::index |
+                                         gpu::buffer_usage::storage | gpu::buffer_usage::device_address |
+                                         gpu::buffer_usage::acceleration_structure_build_input,
+                                 })
                             .assert_value_or({});
 
                     if (!allocatedIndexBuffer)
@@ -863,86 +849,48 @@ namespace oblo
                         .size = indexBufferByteSize,
                     };
 
-                    const h64 indexAddress = m_vk->get_device_address(allocatedIndexBuffer);
+                    const h64 indexAddress = m_ctx->get_device_address(allocatedIndexBuffer);
 
-                    const auto geometry = allocate_n_span<VkAccelerationStructureGeometryKHR>(allocator, 1u);
-                    const auto ranges = allocate_n_span<VkAccelerationStructureBuildRangeInfoKHR>(allocator, 1u);
-                    const auto maxPrimitives = allocate_n_span<u32>(allocator, 1u);
+                    const auto geometry =
+                        allocate_n_span<gpu::acceleration_structure_geometry_descriptor>(allocator, 1u);
+                    const auto ranges = allocate_n_span<gpu::acceleration_structure_build_range>(allocator, 1u);
+                    const u32 maxPrimitives[1] = {meshPtr->get_index_count() / 3};
 
-                    {
-                        VkAccelerationStructureGeometryKHR& g = geometry[0];
-                        VkAccelerationStructureBuildRangeInfoKHR& r = ranges[0];
-
-                        g = {
-                            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
-                            .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
-                            .geometry =
-                                {
-                                    .triangles =
-                                        {
-                                            .sType =
-                                                VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
-                                            .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
-                                            .vertexData = {.deviceAddress = vertexAddress.value},
-                                            .vertexStride = sizeof(vec3),
-                                            .maxVertex = meshPtr->get_vertex_count() - 1,
-                                            .indexType = vkIndexType,
-                                            .indexData = {.deviceAddress = indexAddress.value},
-                                        },
-                                },
-                            .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
-                        };
-
-                        r = {
-                            .primitiveCount = meshPtr->get_index_count() / 3,
-                        };
-
-                        maxPrimitives[0] = r.primitiveCount;
-                    }
-
-                    const VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
-                        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-                        .type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                        .flags = 0, // Maybe allow compaction
-                        .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
-                        .geometryCount = u32(geometry.size()),
-                        .pGeometries = geometry.data(),
+                    geometry[0] = {
+                        .kind = gpu::acceleration_structure_geometry_kind::triangles,
+                        .flags = gpu::acceleration_structure_geometry_flag::opaque,
+                        .triangles =
+                            {
+                                .vertexFormat = gpu::data_format::r32g32b32_sfloat,
+                                .vertexBuffer = positionBuffer[0],
+                                .vertexStride = sizeof(vec3),
+                                .maxVertex = meshPtr->get_vertex_count() - 1,
+                                .indexType = meshIndexType,
+                                .indexBuffer = indexBuffer,
+                            },
                     };
 
-                    VkAccelerationStructureBuildSizesInfoKHR sizeInfo{
-                        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
+                    ranges[0] = {
+                        .primitiveCount = maxPrimitives[0],
                     };
 
-                    vkFn.vkGetAccelerationStructureBuildSizesKHR(m_vk->get_device(),
-                        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-                        &buildInfo,
-                        maxPrimitives.data(),
-                        &sizeInfo);
+                    const gpu::acceleration_structure_build_sizes sizeInfo =
+                        m_ctx->get_acceleration_structure_build_sizes({
+                            .type = gpu::acceleration_structure_type::bottom_level,
+                            .flags = {},
+                            .geometries = geometry,
+                            .maxPrimitiveCounts = maxPrimitives,
+                        });
 
-                    // TODO: We should sub-allocate a buffer instead, but good enough for now
-                    h32<gpu::buffer> blasBuffer =
-                        m_vk->create_buffer({
-                                                .size = sizeInfo.accelerationStructureSize,
-                                                .memoryProperties = {gpu::memory_usage::gpu_only},
-                                                .usages = gpu::buffer_usage::acceleration_structure_storage |
-                                                    gpu::buffer_usage::device_address,
-                                            })
-                            .assert_value_or({});
+                    const expected<h32<gpu::acceleration_structure>, gpu::error> createdBlas =
+                        m_ctx->create_acceleration_structure({
+                            .type = gpu::acceleration_structure_type::bottom_level,
+                            .size = sizeInfo.accelerationStructureSize,
+                        });
 
-                    const VkAccelerationStructureCreateInfoKHR createInfo{
-                        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
-                        .buffer = m_vk->unwrap_buffer(blasBuffer),
-                        .size = sizeInfo.accelerationStructureSize,
-                        .type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                    };
-
-                    if (vkFn.vkCreateAccelerationStructureKHR(m_vk->get_device(),
-                            &createInfo,
-                            m_vk->get_allocator().get_allocation_callbacks(),
-                            &blas->as.accelerationStructure) != VK_SUCCESS)
+                    if (!createdBlas)
                     {
                         log::error("Failed to create blas for mesh {}", mesh.mesh.value);
-                        m_vk->destroy(blasBuffer);
 
                         // Free the index buffer we allocated as well
                         m_ctx->destroy_next_frame(allocatedIndexBuffer);
@@ -950,31 +898,17 @@ namespace oblo
                         continue;
                     }
 
-                    // TODO: This is just a temporary solution not to integrate acceleration structures
-                    blas->as.handle = m_vk->register_acceleration_structure(blas->as.accelerationStructure);
-
-                    const VkAccelerationStructureDeviceAddressInfoKHR asAddrInfo{
-                        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
-                        .accelerationStructure = blas->as.accelerationStructure,
-                    };
-
-                    blas->as.buffer = blasBuffer;
-
-                    blas->as.deviceAddress = {
-                        vkFn.vkGetAccelerationStructureDeviceAddressKHR(m_vk->get_device(), &asAddrInfo)};
-
+                    blas->as = *createdBlas;
                     blas->fullIndexBuffer = allocatedIndexBuffer;
 
                     auto& blasBuild = blasBuilds.emplace_back();
 
                     blasBuild.geometry = geometry;
                     blasBuild.ranges = ranges;
-                    blasBuild.accelerationStructure = blas->as.accelerationStructure;
-                    blasBuild.buildInfo = buildInfo;
-                    blasBuild.blasBuffer = blasBuffer;
-                    blasBuild.scratchSize = round_up_multiple<VkDeviceSize>(sizeInfo.buildScratchSize, 256);
+                    blasBuild.accelerationStructure = blas->as;
+                    blasBuild.scratchSize = round_up_multiple<u64>(sizeInfo.buildScratchSize, m_rtScratchBufferAlignment);
 
-                    blasScratchSize += blasBuild.scratchSize;
+                    m_rt->pendingBlasScratchSize += blasBuild.scratchSize;
 
                     // Upload the newly created index buffer
                     defer_upload(indexData, indexBuffer);
@@ -991,23 +925,6 @@ namespace oblo
 
                         OBLO_ASSERT(meshBuffers[0].buffer);
 
-                        gpu::mesh_index_type meshIndexType{};
-
-                        switch (indexType)
-                        {
-                        case data_format::u16:
-                            meshIndexType = gpu::mesh_index_type::u16;
-                            break;
-
-                        case data_format::u32:
-                            meshIndexType = gpu::mesh_index_type::u32;
-                            break;
-
-                        default:
-                            OBLO_ASSERT(false, "Ray-Tracing only supports u16 and u32 indices");
-                            break;
-                        }
-
                         const gpu_full_index_buffer fullIndexBufferData[1] = {{
                             .deviceAddress = indexAddress,
                             .indexType = u32(meshIndexType),
@@ -1017,76 +934,89 @@ namespace oblo
                     }
                 }
 
-                VkTransformMatrixKHR vkTransform{};
+                // Add the instance to the TLAS
+                gpu::acceleration_structure_instance& instance = instances.emplace_back();
 
                 for (u32 i = 0; i < 3; ++i)
                 {
                     for (u32 j = 0; j < 4; ++j)
                     {
-                        vkTransform.matrix[i][j] = transform.localToWorld.columns[j][i];
+                        instance.transform[i][j] = transform.localToWorld.columns[j][i];
                     }
                 }
 
-                // Add the instance to the TLAS
-
-                instances.push_back({
-                    .transform = vkTransform,
-                    .instanceCustomIndex = drawInstanceId.rtInstanceId,
-                    .mask = 0xff,
-                    .instanceShaderBindingTableRecordOffset = 0,
-                    .flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR,
-                    .accelerationStructureReference = blas->as.deviceAddress.value,
-                });
+                instance.customIndex = drawInstanceId.rtInstanceId;
+                instance.mask = 0xff;
+                instance.shaderBindingTableRecordOffset = 0;
+                instance.flags = gpu::acceleration_structure_instance_flag::triangle_facing_cull_disable;
+                instance.blas = blas->as;
             }
         }
 
-        // Actually build the queued BLAS
+        // Temporarily we just destroy the TLAS every frame and recreate it
+        if (m_rt->tlas)
+        {
+            m_ctx->destroy_next_frame(m_rt->tlas);
+            m_rt->tlas = {};
+        }
 
+        const usize instanceStride = m_ctx->get_acceleration_structure_instance_size();
+        const usize instanceBufferByteSize = instances.size() * instanceStride;
+
+        m_rt->instanceBuffer.resize_discard(max(1u << 14, u32(instanceBufferByteSize)));
+
+        const auto instanceBuffer = m_rt->instanceBuffer.get_buffer();
+
+        const gpu::acceleration_structure_geometry_descriptor tlasGeometry{
+            .kind = gpu::acceleration_structure_geometry_kind::instances,
+            .flags = gpu::acceleration_structure_geometry_flag::opaque,
+            .instances =
+                {
+                    .instanceBuffer = instanceBuffer,
+                },
+        };
+
+        const u32 instanceCount = u32(instances.size());
+
+        const gpu::acceleration_structure_build_sizes sizeInfo = m_ctx->get_acceleration_structure_build_sizes({
+            .type = gpu::acceleration_structure_type::top_level,
+            .flags = gpu::acceleration_structure_build_flag::prefer_fast_trace,
+            .geometries = {&tlasGeometry, 1},
+            .maxPrimitiveCounts = {&instanceCount, 1},
+        });
+
+        m_rt->tlas = m_ctx->create_acceleration_structure({
+                                .type = gpu::acceleration_structure_type::top_level,
+                                .size = sizeInfo.accelerationStructureSize,
+                            })
+                         .assert_value_or({});
+
+        m_rt->scratchBuffer.resize_discard(narrow_cast<u32>(sizeInfo.buildScratchSize));
+    }
+
+    void draw_registry::build_raytracing_structures(frame_allocator& allocator,
+        hptr<gpu::command_buffer> commandBufferHandle)
+    {
+        OBLO_PROFILE_SCOPE();
+
+        const auto& blasBuilds = m_rt->pendingBlasBuilds;
+        const auto& instances = m_rt->pendingInstances;
+        const u64 blasScratchSize = m_rt->pendingBlasScratchSize;
+        const usize firstBlasUpload = m_rt->firstBlasUpload;
+
+        // Actually build the queued BLAS
         if (const usize numQueuedBuilds = blasBuilds.size())
         {
             if (firstBlasUpload != m_pendingMeshUploads.size())
             {
-                const usize n = m_pendingMeshUploads.size() - firstBlasUpload;
-                // Add barriers for the index buffer upload to build the BLAS
-                const span barriers = allocate_n_span<VkBufferMemoryBarrier2>(allocator, n);
-
-                for (usize i = 0; i < n; ++i)
-                {
-                    auto& buf = m_pendingMeshUploads[firstBlasUpload + i].dst;
-
-                    barriers[i] = {
-                        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-                        .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                        .dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                        .dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                        .buffer = m_vk->unwrap_buffer(buf.buffer),
-                        .offset = buf.offset,
-                        .size = buf.size,
-                    };
-                }
-
-                // Flush any index buffer upload
+                // Flush any index buffer upload (flush_uploads already emits a transfer -> all_commands barrier)
                 flush_uploads(commandBufferHandle);
-
-                const VkDependencyInfo dependencyInfo{
-                    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                    .bufferMemoryBarrierCount = u32(n),
-                    .pBufferMemoryBarriers = barriers.data(),
-                };
-
-                vkCmdPipelineBarrier2(std::bit_cast<VkCommandBuffer>(commandBufferHandle), &dependencyInfo);
             }
 
-            const auto geometryInfo =
-                allocate_n_span<VkAccelerationStructureBuildGeometryInfoKHR>(allocator, numQueuedBuilds);
+            const auto buildDescriptors =
+                allocate_n_span<gpu::acceleration_structure_build_descriptor>(allocator, numQueuedBuilds);
 
-            const auto buildRangeInfo =
-                allocate_n_span<VkAccelerationStructureBuildRangeInfoKHR*>(allocator, numQueuedBuilds);
-
-            const expected scratchBuffer = m_vk->create_buffer({
+            const expected scratchBuffer = m_ctx->create_buffer({
                 .size = narrow_cast<u32>(blasScratchSize),
                 .alignment = m_rtScratchBufferAlignment,
                 .memoryProperties = {gpu::memory_usage::gpu_only},
@@ -1098,235 +1028,145 @@ namespace oblo
 
             m_ctx->destroy_next_frame(*scratchBuffer);
 
-            auto scratchAddress = m_vk->get_device_address(*scratchBuffer);
+            u64 scratchOffset = 0;
 
             for (usize i = 0; i < numQueuedBuilds; ++i)
             {
-                auto& blasBuild = blasBuilds[i];
+                const auto& blasBuild = blasBuilds[i];
 
-                geometryInfo[i] = blasBuild.buildInfo;
-                geometryInfo[i].dstAccelerationStructure = blasBuild.accelerationStructure;
-                geometryInfo[i].scratchData.deviceAddress = scratchAddress.value;
-                buildRangeInfo[i] = blasBuild.ranges.data();
+                buildDescriptors[i] = {
+                    .type = gpu::acceleration_structure_type::bottom_level,
+                    .flags = {},
+                    .mode = gpu::acceleration_structure_build_mode::build,
+                    .dstAccelerationStructure = blasBuild.accelerationStructure,
+                    .geometries = blasBuild.geometry,
+                    .ranges = blasBuild.ranges,
+                    .scratchBuffer =
+                        {
+                            .buffer = *scratchBuffer,
+                            .offset = scratchOffset,
+                            .size = blasBuild.scratchSize,
+                        },
+                };
 
-                scratchAddress = gpu::offset_device_address(scratchAddress, blasBuild.scratchSize);
+                scratchOffset += blasBuild.scratchSize;
             }
 
-            m_vk->cmd_label_begin(commandBufferHandle, "Build BLAS");
-
-            vkFn.vkCmdBuildAccelerationStructuresKHR(std::bit_cast<VkCommandBuffer>(commandBufferHandle),
-                u32(blasBuilds.size()),
-                geometryInfo.data(),
-                buildRangeInfo.data());
-
-            m_vk->cmd_label_end(commandBufferHandle);
+            m_ctx->cmd_label_begin(commandBufferHandle, "Build BLAS");
+            m_ctx->cmd_build_acceleration_structures(commandBufferHandle, buildDescriptors);
+            m_ctx->cmd_label_end(commandBufferHandle);
 
             // Add a barrier between BLAS and TLAS construction
-
-            const VkMemoryBarrier2 tlasBarrier{
-                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-                .srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                .srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                .dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                .dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+            const gpu::global_memory_barrier tlasBarrier{
+                .previousPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .previousAccesses = gpu::memory_access_type::any_write,
+                .nextPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .nextAccesses = gpu::memory_access_type::any_read,
             };
 
-            const VkDependencyInfo dependencyInfo{
-                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                .memoryBarrierCount = 1u,
-                .pMemoryBarriers = &tlasBarrier,
-            };
-
-            vkCmdPipelineBarrier2(std::bit_cast<VkCommandBuffer>(commandBufferHandle), &dependencyInfo);
+            m_ctx->cmd_apply_barriers(commandBufferHandle, {.memory = {&tlasBarrier, 1}});
         }
 
-        // Temporarily we just destroy the TLAS every frame and recreate it
-        release(m_rt->tlas);
-
         // Finally build the TLAS
-        m_rt->instanceBuffer.resize_discard(max(1u << 14, u32(instances.size_bytes())));
-
+        const usize instanceStride = m_ctx->get_acceleration_structure_instance_size();
+        const usize instanceBufferByteSize = instances.size() * instanceStride;
         const auto instanceBuffer = m_rt->instanceBuffer.get_buffer();
-        const h64 instanceBufferDeviceAddress =
-            gpu::offset_device_address(m_vk->get_device_address(instanceBuffer.buffer), instanceBuffer.offset);
 
         if (!instances.empty())
         {
+            const span<byte> encodedInstances = allocate_n_span<byte>(allocator, instanceBufferByteSize);
+            m_ctx->write_acceleration_structure_instances(instances, encodedInstances);
+
             // Upload data using the staging buffer
-            const auto staged = m_stagingBuffer->stage({instances.data_bytes(), instances.size_bytes()});
+            const auto staged = m_stagingBuffer->stage(encodedInstances);
             staged.assert_value();
 
             if (staged)
             {
-                const VkBufferMemoryBarrier2 before{
-                    .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-                    .srcStageMask = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
-                        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                    .srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT,
-                    .dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                    .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .buffer = m_vk->unwrap_buffer(instanceBuffer.buffer),
-                    .offset = instanceBuffer.offset,
-                    .size = instanceBuffer.size,
+                const gpu::buffer_memory_barrier before{
+                    .bufferRange = instanceBuffer,
+                    .previousPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                    .previousAccesses = gpu::memory_access_type::any_read,
+                    .nextPipelines = gpu::pipeline_sync_stage::transfer,
+                    .nextAccesses = gpu::memory_access_type::any_write,
                 };
 
-                const VkDependencyInfo beforeInfo{
-                    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                    .bufferMemoryBarrierCount = 1u,
-                    .pBufferMemoryBarriers = &before,
-                };
-
-                vkCmdPipelineBarrier2(std::bit_cast<VkCommandBuffer>(commandBufferHandle), &beforeInfo);
+                m_ctx->cmd_apply_barriers(commandBufferHandle, {.buffers = {&before, 1}});
 
                 m_stagingBuffer->upload(commandBufferHandle, *staged, instanceBuffer.buffer, instanceBuffer.offset);
 
-                const VkBufferMemoryBarrier2 after{
-                    .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-                    .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                    .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    .dstStageMask = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
-                        VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                    .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT,
-                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .buffer = m_vk->unwrap_buffer(instanceBuffer.buffer),
-                    .offset = instanceBuffer.offset,
-                    .size = instanceBuffer.size,
+                const gpu::buffer_memory_barrier after{
+                    .bufferRange = instanceBuffer,
+                    .previousPipelines = gpu::pipeline_sync_stage::transfer,
+                    .previousAccesses = gpu::memory_access_type::any_write,
+                    .nextPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                    .nextAccesses = gpu::memory_access_type::any_read,
                 };
 
-                const VkDependencyInfo afterInfo{
-                    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                    .bufferMemoryBarrierCount = 1u,
-                    .pBufferMemoryBarriers = &after,
-                };
-
-                vkCmdPipelineBarrier2(std::bit_cast<VkCommandBuffer>(commandBufferHandle), &afterInfo);
+                m_ctx->cmd_apply_barriers(commandBufferHandle, {.buffers = {&after, 1}});
             }
         }
 
-        const VkAccelerationStructureGeometryKHR accelerationStructureGeometry{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
-            .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR,
-            .geometry =
+        const gpu::acceleration_structure_geometry_descriptor tlasGeometry{
+            .kind = gpu::acceleration_structure_geometry_kind::instances,
+            .flags = gpu::acceleration_structure_geometry_flag::opaque,
+            .instances =
                 {
-                    .instances =
-                        {
-                            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR,
-                            .arrayOfPointers = VK_FALSE,
-                            .data = {.deviceAddress = instanceBufferDeviceAddress.value},
-                        },
+                    .instanceBuffer = instanceBuffer,
                 },
-            .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
-        };
-
-        const VkAccelerationStructureBuildGeometryInfoKHR accelerationStructureBuildGeometryInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-            .type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-            .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-            .geometryCount = 1u,
-            .pGeometries = &accelerationStructureGeometry,
         };
 
         const u32 instanceCount = u32(instances.size());
-
-        VkAccelerationStructureBuildSizesInfoKHR sizeInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
-        };
-
-        vkFn.vkGetAccelerationStructureBuildSizesKHR(m_vk->get_device(),
-            VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-            &accelerationStructureBuildGeometryInfo,
-            &instanceCount,
-            &sizeInfo);
-
-        m_rt->tlas.buffer = m_vk->create_buffer({
-                                                    .size = narrow_cast<u32>(sizeInfo.accelerationStructureSize),
-                                                    .memoryProperties = {gpu::memory_usage::gpu_only},
-                                                    .usages = gpu::buffer_usage::acceleration_structure_storage |
-                                                        gpu::buffer_usage::device_address,
-                                                })
-                                .assert_value_or({});
-
-        const VkAccelerationStructureCreateInfoKHR accelerationStructureCreateInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
-            .buffer = m_vk->unwrap_buffer(m_rt->tlas.buffer),
-            .size = sizeInfo.accelerationStructureSize,
-            .type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-        };
-
-        vkFn.vkCreateAccelerationStructureKHR(m_vk->get_device(),
-            &accelerationStructureCreateInfo,
-            m_vk->get_allocator().get_allocation_callbacks(),
-            &m_rt->tlas.accelerationStructure);
-
-        m_rt->tlas.handle = m_vk->register_acceleration_structure(m_rt->tlas.accelerationStructure);
-
-        const VkAccelerationStructureDeviceAddressInfoKHR accelerationDeviceAddressInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
-            .accelerationStructure = m_rt->tlas.accelerationStructure,
-        };
-
-        m_rt->tlas.deviceAddress = {
-            vkFn.vkGetAccelerationStructureDeviceAddressKHR(m_vk->get_device(), &accelerationDeviceAddressInfo)};
-
-        m_rt->scratchBuffer.resize_discard(narrow_cast<u32>(sizeInfo.buildScratchSize));
         const auto tlasScratchBuffer = m_rt->scratchBuffer.get_buffer();
 
-        const VkAccelerationStructureBuildGeometryInfoKHR accelerationBuildGeometryInfo{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-            .type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-            .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-            .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
-            .dstAccelerationStructure = m_rt->tlas.accelerationStructure,
-            .geometryCount = 1,
-            .pGeometries = &accelerationStructureGeometry,
-            .scratchData =
-                {
-                    .deviceAddress = m_vk->get_device_address(tlasScratchBuffer).value,
-                },
-        };
+        {
+            const gpu::buffer_memory_barrier scratchBarrier{
+                .bufferRange = tlasScratchBuffer,
+                .previousPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .previousAccesses = gpu::memory_access_type::any_write,
+                .nextPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .nextAccesses = gpu::memory_access_type::any_write,
+            };
 
-        const VkAccelerationStructureBuildRangeInfoKHR accelerationStructureBuildRangeInfo{
+            m_ctx->cmd_apply_barriers(commandBufferHandle, {.buffers = {&scratchBarrier, 1}});
+        }
+
+        const gpu::acceleration_structure_build_range tlasRange{
             .primitiveCount = instanceCount,
             .primitiveOffset = 0,
             .firstVertex = 0,
             .transformOffset = 0,
         };
 
-        const VkAccelerationStructureBuildRangeInfoKHR* const accelerationStructureBuildRangeInfos[] = {
-            &accelerationStructureBuildRangeInfo,
+        const gpu::acceleration_structure_build_descriptor tlasBuild{
+            .type = gpu::acceleration_structure_type::top_level,
+            .flags = gpu::acceleration_structure_build_flag::prefer_fast_trace,
+            .mode = gpu::acceleration_structure_build_mode::build,
+            .dstAccelerationStructure = m_rt->tlas,
+            .geometries = {&tlasGeometry, 1},
+            .ranges = {&tlasRange, 1},
+            .scratchBuffer = tlasScratchBuffer,
         };
 
-        m_vk->cmd_label_begin(commandBufferHandle, "Build TLAS");
-
-        vkFn.vkCmdBuildAccelerationStructuresKHR(std::bit_cast<VkCommandBuffer>(commandBufferHandle),
-            1,
-            &accelerationBuildGeometryInfo,
-            accelerationStructureBuildRangeInfos);
-
-        m_vk->cmd_label_end(commandBufferHandle);
+        m_ctx->cmd_label_begin(commandBufferHandle, "Build TLAS");
+        m_ctx->cmd_build_acceleration_structures(commandBufferHandle, {&tlasBuild, 1});
+        m_ctx->cmd_label_end(commandBufferHandle);
 
         {
             // Finally add a barrier for using the TLAS in ray tracing pipelines
-
-            const VkMemoryBarrier2 tlasBarrier{
-                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-                .srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                .srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                .dstStageMask = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
-                .dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+            const gpu::global_memory_barrier tlasBarrier{
+                .previousPipelines = gpu::pipeline_sync_stage::acceleration_structure_build,
+                .previousAccesses = gpu::memory_access_type::any_write,
+                .nextPipelines = gpu::pipeline_sync_stage::raytracing,
+                .nextAccesses = gpu::memory_access_type::any_read,
             };
 
-            const VkDependencyInfo dependencyInfo{
-                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                .memoryBarrierCount = 1u,
-                .pMemoryBarriers = &tlasBarrier,
-            };
-
-            vkCmdPipelineBarrier2(std::bit_cast<VkCommandBuffer>(commandBufferHandle), &dependencyInfo);
+            m_ctx->cmd_apply_barriers(commandBufferHandle, {.memory = {&tlasBarrier, 1}});
         }
+
+        m_rt->pendingBlasBuilds.clear();
+        m_rt->pendingInstances.clear();
+        m_rt->pendingBlasScratchSize = 0;
     }
 
     span<const batch_draw_data> draw_registry::get_draw_calls() const
@@ -1341,7 +1181,7 @@ namespace oblo
 
     h32<gpu::acceleration_structure> draw_registry::get_tlas() const
     {
-        return m_rt->tlas.handle;
+        return m_rt->tlas;
     }
 
     ecs::entity_registry& draw_registry::get_entity_registry() const

@@ -88,6 +88,19 @@ namespace oblo
             });
         }
 
+        inline void register_pin(
+            frame_graph_node_desc* nodeDesc, const u8* nodePtr, const pin::acceleration_structure* pin)
+        {
+            const u8* const bMemberPtr = reinterpret_cast<const u8*>(pin);
+
+            const u32 offset = u32(bMemberPtr - nodePtr);
+
+            nodeDesc->pins.push_back({
+                .offset = offset,
+                .typeDesc = frame_graph_data_desc::make<h32<gpu::acceleration_structure>>(),
+            });
+        }
+
         template <typename T>
         void register_pin(frame_graph_node_desc* nodeDesc, const u8* nodePtr, const pin::data<T>* pin)
         {

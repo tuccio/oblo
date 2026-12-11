@@ -19,8 +19,6 @@ namespace oblo
 
         const auto& drawRegistry = *ctx.access(inRenderWorld).drawRegistry;
 
-        ctx.register_global_tlas(drawRegistry.get_tlas());
-
         const span meshDatabaseData = drawRegistry.get_mesh_database_data();
 
         ctx.create(outMeshDatabase,

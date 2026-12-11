@@ -12,6 +12,7 @@ namespace oblo::main_view
     constexpr string_view InMeshDatabase{"MeshDatabase"};
     constexpr string_view InInstanceTables{"InstanceTables"};
     constexpr string_view InInstanceBuffers{"InstanceBuffers"};
+    constexpr string_view InSceneTlas{"SceneTlas"};
     constexpr string_view InEcsEntitySetBuffer{"EcsEntitySetBuffer"};
 
     constexpr string_view InRenderWorld{"RenderWorld"};
@@ -81,6 +82,7 @@ namespace oblo::raytraced_ambient_occlusion
     constexpr string_view InMeshDatabase{"MeshDatabase"};
     constexpr string_view InInstanceTables{"InstanceTables"};
     constexpr string_view InInstanceBuffers{"InstanceBuffers"};
+    constexpr string_view InSceneTlas{"SceneTlas"};
     constexpr string_view InDisocclusionMask{"DisocclusionMask"};
     constexpr string_view InMotionVectors{"MotionVectors"};
 
@@ -103,6 +105,7 @@ namespace oblo::scene_data
     constexpr string_view OutMeshDatabase{"MeshDatabase"};
     constexpr string_view OutInstanceTables{"InstanceTables"};
     constexpr string_view OutInstanceBuffers{"InstanceBuffers"};
+    constexpr string_view OutSceneTlas{"SceneTlas"};
     constexpr string_view OutEcsEntitySetBuffer{"EcsEntitySetBuffer"};
     constexpr string_view OutSkyboxSettingsBuffer{"OutSkyboxSettingsBuffer"};
 
@@ -121,6 +124,7 @@ namespace oblo::raytraced_shadow_view
     constexpr string_view InMeshDatabase{"MeshDatabase"};
     constexpr string_view InInstanceTables{"InstanceTables"};
     constexpr string_view InInstanceBuffers{"InstanceBuffers"};
+    constexpr string_view InSceneTlas{"SceneTlas"};
     constexpr string_view InDisocclusionMask{"DisocclusionMask"};
     constexpr string_view InMotionVectors{"MotionVectors"};
 
@@ -144,6 +148,7 @@ namespace oblo::surfels_gi
     constexpr string_view InMeshDatabase{"MeshDatabase"};
     constexpr string_view InInstanceTables{"InstanceTables"};
     constexpr string_view InInstanceBuffers{"InstanceBuffers"};
+    constexpr string_view InSceneTlas{"SceneTlas"};
     constexpr string_view InLightBuffer{"LightDataBuffer"};
     constexpr string_view InLightConfig{"LightConfig"};
     constexpr string_view InSkyboxSettingsBuffer{"SkyboxSettingsBuffer"};

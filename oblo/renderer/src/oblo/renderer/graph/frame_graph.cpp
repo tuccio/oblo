@@ -1701,8 +1701,6 @@ namespace oblo
         bufferDownloads.clear();
 
         ++frameCounter;
-
-        globalTLAS = {};
     }
 
     void frame_graph_impl::free_pin_storage(

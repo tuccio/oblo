@@ -88,6 +88,7 @@ namespace oblo
         // These handles are only valid during a frame for transient resources
         h32<transient_buffer_resource> transientBuffer;
         h32<transient_texture_resource> transientTexture;
+        h32<gpu::acceleration_structure> accelerationStructure;
 
         frame_graph_data_desc typeDesc;
 
@@ -316,9 +317,6 @@ namespace oblo
 
         // Used to send signals to the frame graph (e.g. reset an effect)
         unordered_set<type_id> emptyEvents;
-
-        // Temporary until we make the acceleration structure a proper resource
-        h32<gpu::acceleration_structure> globalTLAS{};
 
     public: // Internals for frame graph execution
         void mark_active_nodes();
