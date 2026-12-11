@@ -195,6 +195,7 @@ namespace oblo::ui
 
                 build_header();
                 build_middle();
+                build_phase1_showcase();
                 build_footer();
             }
 
@@ -236,6 +237,69 @@ namespace oblo::ui
 
             checkbox(m_ui, {showPanelId}, m_showAnimatedPanel, "Show panel"_hsv);
             checkbox(m_ui, {expandPanelId}, m_expandedAnimatedPanel, "Expand"_hsv);
+        }
+
+        void build_phase1_showcase()
+        {
+            m_ui.push_id("phase1_showcase");
+
+            auto p = panel(m_ui,
+                m_ui.make_id("panel"),
+                panel_style{
+                    .backgroundColor = {0.10f, 0.11f, 0.15f, 1.f},
+                    .cornerRadius = 6.f,
+                    .padding = {12.f, 12.f, 8.f, 8.f},
+                    .direction = layout_direction::left_to_right,
+                    .gap = 16.f,
+                    .width = percent_size(1.f),
+                    .height = fit_size(),
+                    .alignment = alignment::center_left(),
+                });
+
+            const text_span spans[] = {
+                {.text = "Phase 1: ", .color = {0.92f, 0.94f, 0.98f, 1.f}},
+                {.text = "Rich ", .color = {0.35f, 0.78f, 0.98f, 1.f}},
+                {.text = "Text ", .color = {0.42f, 0.88f, 0.56f, 1.f}},
+                {.text = "Spans", .color = {0.98f, 0.72f, 0.30f, 1.f}},
+            };
+            rich_label(m_ui, m_ui.make_id("rich"), spans);
+
+            const layout_id canvasId = m_ui.make_id("canvas");
+            {
+                container_scope canvas = container_builder{}
+                                             .id(canvasId)
+                                             .width(fixed_size(220.f))
+                                             .height(fixed_size(44.f))
+                                             .background_color({0.07f, 0.08f, 0.11f, 1.f})
+                                             .corner_radius(6.f)
+                                             .border_color({0.35f, 0.65f, 0.95f, 1.f})
+                                             .border_width(2.f)
+                                             .clip_children(true)
+                                             .build(m_ui.get_layout());
+            }
+
+            rect canvasRect{};
+            if (m_ui.get_last_frame_rect(canvasId, canvasRect))
+            {
+                const vec2 o{canvasRect.x, canvasRect.y};
+                m_ui.draw_line(o + vec2{12.f, 32.f}, o + vec2{68.f, 12.f}, {0.95f, 0.35f, 0.35f, 1.f}, 2.5f, 1.f, &canvasRect);
+                m_ui.draw_cubic_bezier(o + vec2{76.f, 34.f},
+                    o + vec2{106.f, 4.f},
+                    o + vec2{126.f, 40.f},
+                    o + vec2{156.f, 10.f},
+                    {0.35f, 0.85f, 0.55f, 1.f},
+                    2.5f,
+                    1.f,
+                    &canvasRect);
+                m_ui.draw_triangle(o + vec2{176.f, 34.f},
+                    o + vec2{192.f, 10.f},
+                    o + vec2{208.f, 34.f},
+                    {0.98f, 0.75f, 0.28f, 1.f},
+                    1.f,
+                    &canvasRect);
+            }
+
+            m_ui.pop_id();
         }
 
         void build_middle()

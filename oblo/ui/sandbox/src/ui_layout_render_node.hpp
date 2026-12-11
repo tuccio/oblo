@@ -18,21 +18,31 @@ namespace oblo
     // (glyphs) carry the bindless handle of their atlas and a uvRect.
     struct ui_instance
     {
-        vec4 rect;         // x, y, width, height (pixels, top-left origin)
+        vec4 rect;         // rect: x,y,w,h; line/triangle: p0.xy, p1.xy
         vec4 color;        // RGBA in [0, 1]
+        vec4 borderColor;  // RGBA in [0, 1]
         vec4 cornerRadius; // TL, TR, BR, BL
-        vec4 uvRect;       // normalized atlas rect (x, y, w, h); w == 0 for solid rects
-        u32 textureId;     // bindless handle (h32<resident_texture>), or 0 for a solid rect
+        vec4 uvRect;       // textured_rect: u,v,uw,vh; triangle: p2.xy, 0, 0
+        u32 textureId;     // bindless handle (h32<resident_texture>), or 0
+        f32 borderWidth;   // rect: border width; line: thickness
+        u32 flags;         // bit 0: RGBA texture, bit 1: line, bit 2: triangle
         u32 pad0;
-        u32 pad1;
-        u32 pad2;
     };
 
-    static_assert(sizeof(ui_instance) == 80);
+    static_assert(sizeof(ui_instance) == 96);
 
-    // Rasterizes flat lists of ui::draw_command (rectangles + textured glyph quads) into a
-    // texture. Rectangles and glyphs are packed into a single instance buffer and drawn as
-    // triangle fans; atlas textures back the textured quads.
+    struct ui_draw_batch
+    {
+        u32 firstInstance;
+        u32 instanceCount;
+        i32 scissorX;
+        i32 scissorY;
+        u32 scissorW;
+        u32 scissorH;
+    };
+
+    // Rasterizes flat lists of ui::draw_command (rectangles, borders, textured quads, lines,
+    // cubic beziers, filled triangles, scissor clips) into a texture.
     struct ui_layout_render_node
     {
         pin::data<vec2u> inResolution;
@@ -48,6 +58,7 @@ namespace oblo
         h32<render_pass> rasterizePass;
         h32<render_pass_instance> rasterizePassInstance;
         u32 instanceCount{};
+        dynamic_array<ui_draw_batch> batches;
 
         void init(const frame_graph_init_context& ctx);
         void build(const frame_graph_build_context& ctx);

@@ -90,37 +90,156 @@ namespace oblo
                         .primitiveTopology = gpu::primitive_topology::triangle_fan,
                     });
 
-        // Build the per-draw instance data, resolving atlas ids into bindless handles.
+        // Build the per-draw instance data and scissor batches.
         dynamic_array<ui_instance> instances;
         instances.reserve(drawCommands.size());
+        batches.clear();
+
+        constexpr u32 flag_line = 2u;
+        constexpr u32 flag_triangle = 4u;
+
+        i32 curScissorX = 0;
+        i32 curScissorY = 0;
+        u32 curScissorW = width;
+        u32 curScissorH = height;
+
+        auto ensure_batch = [&]()
+        {
+            if (batches.empty() || batches.back().scissorX != curScissorX || batches.back().scissorY != curScissorY ||
+                batches.back().scissorW != curScissorW || batches.back().scissorH != curScissorH)
+            {
+                if (!batches.empty() && batches.back().instanceCount == 0)
+                {
+                    batches.back() = {instances.size32(), 0u, curScissorX, curScissorY, curScissorW, curScissorH};
+                }
+                else
+                {
+                    batches.push_back({instances.size32(), 0u, curScissorX, curScissorY, curScissorW, curScissorH});
+                }
+            }
+        };
+
+        auto push_instance = [&](const ui_instance& inst)
+        {
+            ensure_batch();
+            instances.push_back(inst);
+            ++batches.back().instanceCount;
+        };
 
         for (const auto& cmd : drawCommands)
         {
-            if (cmd.kind == ui::draw_command_kind::rect)
+            switch (cmd.kind)
             {
-                auto& inst = instances.push_back_default();
+            case ui::draw_command_kind::clip:
+                if (cmd.clip.enabled)
+                {
+                    const i32 x0 = max(0, i32(cmd.clip.bounds.x));
+                    const i32 y0 = max(0, i32(cmd.clip.bounds.y));
+                    const i32 x1 = min(i32(width), i32(cmd.clip.bounds.x + cmd.clip.bounds.width + 0.5f));
+                    const i32 y1 = min(i32(height), i32(cmd.clip.bounds.y + cmd.clip.bounds.height + 0.5f));
+                    curScissorX = x0;
+                    curScissorY = y0;
+                    curScissorW = u32(max(0, x1 - x0));
+                    curScissorH = u32(max(0, y1 - y0));
+                }
+                else
+                {
+                    curScissorX = 0;
+                    curScissorY = 0;
+                    curScissorW = width;
+                    curScissorH = height;
+                }
+                break;
 
-                inst.rect = vec4{cmd.rect.bounds.x, cmd.rect.bounds.y, cmd.rect.bounds.width, cmd.rect.bounds.height};
-                inst.color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a};
-                inst.cornerRadius = cmd.rect.cornerRadius;
-                inst.uvRect = {};
-                inst.textureId = 0u;
+            case ui::draw_command_kind::rect:
+                push_instance({
+                    .rect = vec4{cmd.rect.bounds.x, cmd.rect.bounds.y, cmd.rect.bounds.width, cmd.rect.bounds.height},
+                    .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
+                    .borderColor = vec4{cmd.rect.borderColor.r,
+                        cmd.rect.borderColor.g,
+                        cmd.rect.borderColor.b,
+                        cmd.rect.borderColor.a},
+                    .cornerRadius = cmd.rect.cornerRadius,
+                    .uvRect = {},
+                    .textureId = 0u,
+                    .borderWidth = cmd.rect.borderWidth,
+                    .flags = 0u,
+                });
+                break;
+
+            case ui::draw_command_kind::textured_rect:
+            {
+                const h32<resident_texture> textureId = cmd.texturedRect.texture
+                    ? atlasCache->get_resident(ctx, cmd.texturedRect.texture)
+                    : h32<resident_texture>{};
+
+                push_instance({
+                    .rect = vec4{cmd.texturedRect.bounds.x,
+                        cmd.texturedRect.bounds.y,
+                        cmd.texturedRect.bounds.width,
+                        cmd.texturedRect.bounds.height},
+                    .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
+                    .borderColor = {},
+                    .cornerRadius = {},
+                    .uvRect = cmd.texturedRect.uvRect,
+                    .textureId = textureId.value,
+                    .borderWidth = 0.f,
+                    .flags = 0u,
+                });
+                break;
             }
-            else if (cmd.kind == ui::draw_command_kind::textured_rect)
+
+            case ui::draw_command_kind::line:
+                push_instance({
+                    .rect = vec4{cmd.line.p0.x, cmd.line.p0.y, cmd.line.p1.x, cmd.line.p1.y},
+                    .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
+                    .borderColor = {},
+                    .cornerRadius = {},
+                    .uvRect = {},
+                    .textureId = 0u,
+                    .borderWidth = cmd.line.thickness,
+                    .flags = flag_line,
+                });
+                break;
+
+            case ui::draw_command_kind::cubic_bezier:
             {
-                const h32<resident_texture> textureId =
-                    cmd.texturedRect.texture ? atlasCache->get_resident(ctx, cmd.texturedRect.texture) : h32<resident_texture>{};
+                constexpr u32 segments = 16;
+                vec2 prev = cmd.cubicBezier.p0;
+                for (u32 i = 1; i <= segments; ++i)
+                {
+                    const f32 t = f32(i) / f32(segments);
+                    const f32 u = 1.f - t;
+                    const vec2 pt = cmd.cubicBezier.p0 * (u * u * u) + cmd.cubicBezier.p1 * (3.f * u * u * t) +
+                        cmd.cubicBezier.p2 * (3.f * u * t * t) + cmd.cubicBezier.p3 * (t * t * t);
 
-                auto& inst = instances.push_back_default();
+                    push_instance({
+                        .rect = vec4{prev.x, prev.y, pt.x, pt.y},
+                        .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
+                        .borderColor = {},
+                        .cornerRadius = {},
+                        .uvRect = {},
+                        .textureId = 0u,
+                        .borderWidth = cmd.cubicBezier.thickness,
+                        .flags = flag_line,
+                    });
+                    prev = pt;
+                }
+                break;
+            }
 
-                inst.rect = vec4{cmd.texturedRect.bounds.x,
-                    cmd.texturedRect.bounds.y,
-                    cmd.texturedRect.bounds.width,
-                    cmd.texturedRect.bounds.height};
-                inst.color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a};
-                inst.cornerRadius = {};
-                inst.uvRect = cmd.texturedRect.uvRect;
-                inst.textureId = textureId.value;
+            case ui::draw_command_kind::triangle:
+                push_instance({
+                    .rect = vec4{cmd.triangle.p0.x, cmd.triangle.p0.y, cmd.triangle.p1.x, cmd.triangle.p1.y},
+                    .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
+                    .borderColor = {},
+                    .cornerRadius = {},
+                    .uvRect = vec4{cmd.triangle.p2.x, cmd.triangle.p2.y, 0.f, 0.f},
+                    .textureId = 0u,
+                    .borderWidth = 0.f,
+                    .flags = flag_triangle,
+                });
+                break;
             }
         }
 
@@ -185,10 +304,18 @@ namespace oblo
 
             ctx.push_constants(gpu::shader_stage::vertex, 0, as_bytes(span{&pushConstants, 1}));
 
-            ctx.set_scissor(0, 0, resolution.x, resolution.y);
             ctx.set_viewport(resolution.x, resolution.y);
 
-            ctx.draw(4u, instanceCount, 0u, 0u);
+            for (const auto& batch : batches)
+            {
+                if (batch.instanceCount == 0 || batch.scissorW == 0 || batch.scissorH == 0)
+                {
+                    continue;
+                }
+
+                ctx.set_scissor(batch.scissorX, batch.scissorY, batch.scissorW, batch.scissorH);
+                ctx.draw(4u, batch.instanceCount, 0u, batch.firstInstance);
+            }
 
             ctx.end_pass();
         }
