@@ -1681,11 +1681,40 @@ namespace oblo::editor
                                                  .build(uiCtx.get_layout());
                             }
 
+                            string_builder displayName;
+                            const string_view fullName = entry.name.view();
+                            const f32 maxLabelW = cardW - 18.f;
+                            const auto curFont = uiCtx.get_current_font();
+                            if (u::measure_text_width(uiCtx.get_layout(), entry.name.c_str(), curFont.font, curFont.fontSize) > maxLabelW)
+                            {
+                                string_builder probe;
+                                usize bestLen = 0;
+                                for (usize len = 1; len <= fullName.size(); ++len)
+                                {
+                                    probe.clear().append(fullName.substr(0, len)).append("...");
+                                    if (u::measure_text_width(uiCtx.get_layout(), probe.c_str(), curFont.font, curFont.fontSize) <= maxLabelW)
+                                    {
+                                        bestLen = len;
+                                    }
+                                    else
+                                    {
+                                        break;
+                                    }
+                                }
+                                displayName.append(fullName.substr(0, bestLen)).append("...");
+                            }
+                            else
+                            {
+                                displayName.append(fullName);
+                            }
+
                             u::label(uiCtx,
                                 uiCtx.make_id(entryIdx + 9000u),
-                                entry.name.as<hashed_string_view>(),
+                                displayName.as<hashed_string_view>(),
                                 {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
                         }
+
+                        u::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
 
                         if (uiCtx.was_clicked(cardId))
                         {
