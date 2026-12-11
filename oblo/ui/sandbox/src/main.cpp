@@ -193,6 +193,7 @@ namespace oblo::ui
                         .height = percent_size(1.f),
                     });
 
+                build_menu_bar();
                 build_header();
                 build_middle();
                 build_phase1_showcase();
@@ -212,6 +213,48 @@ namespace oblo::ui
             frameGraph.set_input(m_graph, ui_layout_view::InTextures, textures).assert_value();
             frameGraph.set_input(m_graph, ui_layout_view::InTextureCommands, textureCommands).assert_value();
             frameGraph.set_input(m_graph, ui_layout_view::InAtlasCache, &m_atlasCache).assert_value();
+        }
+
+        void build_menu_bar()
+        {
+            m_ui.push_id("menu_bar");
+            if (begin_menu_bar(m_ui, m_ui.make_id("bar")))
+            {
+                if (begin_menu(m_ui, m_ui.make_id("file"), "File"_hsv))
+                {
+                    if (menu_item(m_ui, m_ui.make_id("open_modal"), "About Sandbox..."_hsv, "Ctrl+I"_hsv))
+                    {
+                        open_popup(m_ui, m_ui.make_id("about_modal"));
+                        close_popup(m_ui, m_ui.make_id("file"));
+                    }
+                    end_menu(m_ui);
+                }
+
+                if (begin_menu(m_ui, m_ui.make_id("view"), "View"_hsv))
+                {
+                    if (menu_item(m_ui, m_ui.make_id("toggle_panel"), "Show Animated Panel"_hsv, {}, m_showAnimatedPanel))
+                    {
+                        m_showAnimatedPanel = !m_showAnimatedPanel;
+                        close_popup(m_ui, m_ui.make_id("view"));
+                    }
+                    end_menu(m_ui);
+                }
+
+                end_menu_bar(m_ui);
+            }
+
+            if (begin_popup(m_ui, m_ui.make_id("about_modal"), {}, true))
+            {
+                label(m_ui, m_ui.make_id("modal_title"), "oblo::ui Sandbox"_hsv);
+                label(m_ui, m_ui.make_id("modal_desc"), "Press Escape or Close to dismiss."_hsv);
+                if (button(m_ui, m_ui.make_id("modal_close"), "Close"_hsv))
+                {
+                    close_popup(m_ui, m_ui.make_id("about_modal"));
+                }
+                end_popup(m_ui);
+            }
+
+            m_ui.pop_id();
         }
 
         void build_header()
