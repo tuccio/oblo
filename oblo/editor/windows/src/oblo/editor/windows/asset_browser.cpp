@@ -1495,6 +1495,22 @@ namespace oblo::editor
                         const string_view leafName =
                             (slash != string_view::npos && slash + 1 < display.size()) ? display.substr(slash + 1) : display;
 
+                        u32 depth = 0;
+                        for (const char ch : display)
+                        {
+                            if (ch == '/')
+                            {
+                                ++depth;
+                            }
+                        }
+
+                        auto row = u::container_builder{}
+                                       .direction(u::layout_direction::left_to_right)
+                                       .width(u::percent_size(1.f))
+                                       .height(u::fit_size())
+                                       .padding({f32(depth) * 14.f, 0.f, 0.f, 0.f})
+                                       .build(uiCtx.get_layout());
+
                         if (u::selectable(uiCtx, uiCtx.make_id(dirIdx + 1), hashed_string_view{leafName}, selected))
                         {
                             currentAssetPath = dir.assetPath;
@@ -1604,17 +1620,55 @@ namespace oblo::editor
                                             .id(cardId)
                                             .direction(u::layout_direction::top_to_bottom)
                                             .width(u::fixed_size(cardW))
-                                            .height(u::fixed_size(84.f))
+                                            .height(u::fixed_size(92.f))
                                             .background_color(selected ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg))
                                             .corner_radius(6.f)
                                             .border_color(selected ? t.accent : t.border)
                                             .border_width(selected ? 2.f : 1.f)
-                                            .padding({6.f, 6.f, 6.f, 6.f})
+                                            .padding({8.f, 8.f, 10.f, 8.f})
+                                            .align(u::alignment::center())
                                             .clip_children(true)
                                             .build(uiCtx.get_layout());
 
-                            // Top color accent strip
+                            // Stylized vector icon (folder or asset badge)
+                            if (isDir)
                             {
+                                auto iconBox = u::container_builder{}
+                                                   .direction(u::layout_direction::top_to_bottom)
+                                                   .width(u::fixed_size(44.f))
+                                                   .height(u::fixed_size(36.f))
+                                                   .build(uiCtx.get_layout());
+
+                                {
+                                    auto tab = u::container_builder{}
+                                                   .width(u::fixed_size(20.f))
+                                                   .height(u::fixed_size(7.f))
+                                                   .background_color(accentCol)
+                                                   .corner_radius({3.f, 3.f, 0.f, 0.f})
+                                                   .build(uiCtx.get_layout());
+                                }
+                                {
+                                    auto body = u::container_builder{}
+                                                    .width(u::fixed_size(44.f))
+                                                    .height(u::fixed_size(27.f))
+                                                    .background_color(accentCol)
+                                                    .corner_radius({0.f, 4.f, 4.f, 4.f})
+                                                    .build(uiCtx.get_layout());
+                                }
+                            }
+                            else
+                            {
+                                auto iconBox = u::container_builder{}
+                                                   .direction(u::layout_direction::top_to_bottom)
+                                                   .width(u::fixed_size(34.f))
+                                                   .height(u::fixed_size(40.f))
+                                                   .background_color({0.18f, 0.20f, 0.25f, 1.f})
+                                                   .corner_radius(4.f)
+                                                   .border_color(accentCol)
+                                                   .border_width(1.5f)
+                                                   .padding({4.f, 4.f, 4.f, 4.f})
+                                                   .build(uiCtx.get_layout());
+
                                 auto strip = u::container_builder{}
                                                  .width(u::percent_size(1.f))
                                                  .height(u::fixed_size(4.f))
@@ -1624,14 +1678,9 @@ namespace oblo::editor
                             }
 
                             u::label(uiCtx,
-                                uiCtx.make_id(entryIdx + 5000u),
-                                isDir ? "[Folder]"_hsv : "[Asset]"_hsv,
-                                {.textColor = accentCol, .padding = {0.f, 0.f, 6.f, 2.f}});
-
-                            u::label(uiCtx,
                                 uiCtx.make_id(entryIdx + 9000u),
                                 entry.name.as<hashed_string_view>(),
-                                {.textColor = t.text, .padding = {0.f, 0.f, 2.f, 0.f}});
+                                {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
                         }
 
                         if (uiCtx.was_clicked(cardId))
