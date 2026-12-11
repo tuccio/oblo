@@ -133,7 +133,8 @@ namespace oblo::editor
                 ui::context& u = m_uiHost.ui();
                 const auto& messages = m_logQueue->get_messages();
 
-                auto root = ui::panel(u,
+                {
+                    auto root = ui::panel(u,
                     u.make_id("console_root"),
                     {
                         .backgroundColor = u.get_theme().windowBg,
@@ -226,6 +227,7 @@ namespace oblo::editor
 
                         ui::rich_label(u, u.make_id(u32(i + 1000u)), spans, {.padding = {2.f, 2.f, 1.f, 1.f}});
                     }
+                }
                 }
 
                 m_uiHost.end_frame(m_renderer->get_frame_graph());
