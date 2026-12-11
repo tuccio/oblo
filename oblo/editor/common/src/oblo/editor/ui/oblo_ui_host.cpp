@@ -98,22 +98,43 @@ namespace oblo::editor
 
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
         {
-            for (const ImWchar ch : io.InputQueueCharacters)
+            const auto syncKey = [&](ImGuiKey imKey, keyboard_key obloKey)
             {
-                m_events.push_back({.kind = input_event_kind::text_input, .textInput = {u32(ch)}});
-            }
+                if (ImGui::IsKeyPressed(imKey))
+                {
+                    m_events.push_back({.kind = input_event_kind::keyboard_press, .keyboardPress = {obloKey}});
+                }
+                else if (ImGui::IsKeyReleased(imKey))
+                {
+                    m_events.push_back({.kind = input_event_kind::keyboard_release, .keyboardRelease = {obloKey}});
+                }
+            };
 
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+            syncKey(ImGuiKey_LeftCtrl, keyboard_key::left_ctrl);
+            syncKey(ImGuiKey_RightCtrl, keyboard_key::right_ctrl);
+            syncKey(ImGuiKey_LeftShift, keyboard_key::left_shift);
+            syncKey(ImGuiKey_RightShift, keyboard_key::right_shift);
+            syncKey(ImGuiKey_LeftSuper, keyboard_key::left_super);
+            syncKey(ImGuiKey_RightSuper, keyboard_key::right_super);
+            syncKey(ImGuiKey_Escape, keyboard_key::escape);
+            syncKey(ImGuiKey_Backspace, keyboard_key::backspace);
+            syncKey(ImGuiKey_Delete, keyboard_key::del);
+            syncKey(ImGuiKey_Enter, keyboard_key::enter);
+            syncKey(ImGuiKey_LeftArrow, keyboard_key::left);
+            syncKey(ImGuiKey_RightArrow, keyboard_key::right);
+            syncKey(ImGuiKey_Home, keyboard_key::home);
+            syncKey(ImGuiKey_End, keyboard_key::end);
+            syncKey(ImGuiKey_A, keyboard_key::a);
+            syncKey(ImGuiKey_C, keyboard_key::c);
+            syncKey(ImGuiKey_V, keyboard_key::v);
+            syncKey(ImGuiKey_X, keyboard_key::x);
+
+            if (!io.KeyCtrl && !io.KeySuper)
             {
-                m_events.push_back({.kind = input_event_kind::keyboard_press, .keyboardPress = {keyboard_key::escape}});
-            }
-            if (ImGui::IsKeyPressed(ImGuiKey_Backspace))
-            {
-                m_events.push_back({.kind = input_event_kind::keyboard_press, .keyboardPress = {keyboard_key::backspace}});
-            }
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter))
-            {
-                m_events.push_back({.kind = input_event_kind::keyboard_press, .keyboardPress = {keyboard_key::enter}});
+                for (const ImWchar ch : io.InputQueueCharacters)
+                {
+                    m_events.push_back({.kind = input_event_kind::text_input, .textInput = {u32(ch)}});
+                }
             }
         }
 
