@@ -1635,6 +1635,25 @@ namespace oblo::editor
 
                     u::rect gridRect{};
                     const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 28.f, 120.f) : 600.f;
+
+                    // Dropping onto the empty grid background moves into the current directory
+                    if (uiCtx.begin_drag_drop_target(gridScrollId))
+                    {
+                        if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset); !data.empty() && data.size() >= sizeof(uuid))
+                        {
+                            uuid droppedId;
+                            std::memcpy(&droppedId, data.data(), sizeof(uuid));
+
+                            string_builder assetDir;
+                            registry->get_asset_path(droppedId, assetDir.clear());
+                            assetDir.parent_path();
+
+                            if (assetDir.view() != currentAssetPath.view())
+                            {
+                                move_asset_to_directory(droppedId, currentAssetPath);
+                            }
+                        }
+                    }
                     constexpr f32 cardW = 116.f;
                     constexpr f32 cardGap = 8.f;
                     const u32 cols = max(1u, u32((availW + cardGap) / (cardW + cardGap)));
@@ -1796,6 +1815,52 @@ namespace oblo::editor
                         }
 
                         u::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
+
+                        // Drag and drop: folders accept assets and directories, assets drag themselves
+                        if (isDir)
+                        {
+                            if (uiCtx.begin_drag_drop_target(cardId))
+                            {
+                                if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset);
+                                    !data.empty() && data.size() >= sizeof(uuid))
+                                {
+                                    uuid droppedId;
+                                    std::memcpy(&droppedId, data.data(), sizeof(uuid));
+
+                                    string_builder assetDir;
+                                    registry->get_asset_path(droppedId, assetDir.clear());
+                                    assetDir.parent_path();
+
+                                    if (assetDir.view() != entry.assetPath.view())
+                                    {
+                                        move_asset_to_directory(droppedId, entry.assetPath);
+                                    }
+                                }
+                                else if (const auto dirData = uiCtx.accept_drag_drop_payload(g_PayloadAssetDir); !dirData.empty())
+                                {
+                                    move_directory_to_directory(
+                                        cstring_view{reinterpret_cast<const char*>(dirData.data())}, entry.assetPath);
+                                }
+                            }
+
+                            if (uiCtx.begin_drag_drop_source(cardId))
+                            {
+                                const string_view path = entry.assetPath.view();
+
+                                dynamic_array<byte> buf;
+                                buf.resize_default(path.size() + 1);
+                                std::memcpy(buf.data(), path.data(), path.size());
+                                buf[path.size()] = {};
+
+                                uiCtx.set_drag_drop_payload(g_PayloadAssetDir, buf);
+                            }
+                        }
+                        else if (uiCtx.begin_drag_drop_source(cardId))
+                        {
+                            const uuid assetId = entry.meta.assetId;
+                            uiCtx.set_drag_drop_payload(
+                                g_PayloadAsset, {reinterpret_cast<const byte*>(&assetId), sizeof(uuid)});
+                        }
 
                         if (uiCtx.was_clicked(cardId) && !renameCtx.is_renaming(&entry))
                         {
