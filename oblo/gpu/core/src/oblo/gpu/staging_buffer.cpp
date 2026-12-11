@@ -21,8 +21,9 @@ namespace oblo::gpu
 
             if (subspan.segments[0].begin > subspan.segments[0].end)
             {
+                const u64 overflow = subspan.segments[0].begin - subspan.segments[0].end;
                 subspan.segments[0].begin = subspan.segments[0].end;
-                subspan.segments[1].begin += subspan.segments[0].end - subspan.segments[0].begin;
+                subspan.segments[1].begin += overflow;
 
                 if (subspan.segments[1].begin > subspan.segments[1].end)
                 {
@@ -123,8 +124,7 @@ namespace oblo::gpu
 
     expected<staging_buffer_span> staging_buffer::stage_allocate(u64 size)
     {
-        // Workaround for issue #74
-        return stage_allocate_contiguous_aligned(size, 1);
+        return stage_allocate_internal(size);
     }
 
     expected<staging_buffer_span> staging_buffer::stage_allocate_internal(u64 size)
@@ -231,7 +231,7 @@ namespace oblo::gpu
         const staging_buffer_span subspan = make_subspan(destination, offset);
 
         // Finally try to copy
-        u64 remaining = u32(source.size());
+        u64 remaining = source.size();
         auto* sourcePtr = source.data();
 
         for (u64 segmentIndex = 0; segmentIndex < 2 && remaining > 0; ++segmentIndex)
