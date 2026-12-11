@@ -5,6 +5,7 @@
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/editor/service_context.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/gpu/structs.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
@@ -18,6 +19,7 @@ namespace oblo::editor
     struct frame_graph_window::impl
     {
         frame_graph* frameGraph{};
+        oblo_ui_host uiHost;
 
         deque<h32<frame_graph_subgraph>> subgraphs;
         deque<frame_graph_output_desc> subgraphOutputs;
@@ -34,13 +36,23 @@ namespace oblo::editor
 
     frame_graph_window::frame_graph_window() = default;
 
-    frame_graph_window::~frame_graph_window() = default;
+    frame_graph_window::~frame_graph_window()
+    {
+        if (m_impl && m_impl->frameGraph)
+        {
+            m_impl->uiHost.shutdown(*m_impl->frameGraph);
+        }
+    }
 
     void frame_graph_window::init(const window_update_context& ctx)
     {
         m_impl = allocate_unique<impl>();
         m_impl->frameGraph = ctx.services.find<frame_graph>();
         OBLO_ASSERT(m_impl->frameGraph);
+        if (m_impl->frameGraph)
+        {
+            m_impl->uiHost.init(*m_impl->frameGraph);
+        }
     }
 
     bool frame_graph_window::update(const window_update_context&)
@@ -61,59 +73,61 @@ namespace oblo::editor
 
     void frame_graph_window::impl::draw_left_panel()
     {
-        if (!ImGui::BeginChild("#left_panel", ImVec2{300, 0}, ImGuiChildFlags_ResizeX))
+        if (!ImGui::BeginChild("#left_panel", ImVec2{300, 0}, ImGuiChildFlags_ResizeX, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             ImGui::EndChild();
             return;
         }
 
-        subgraphs.clear();
-        frameGraph->fetch_subgraphs(subgraphs);
-
-        string_builder builder;
-
-        for (auto& sg : subgraphs)
+        if (frameGraph && uiHost.begin_frame(ImGui::GetIO().DeltaTime))
         {
-            constexpr i32 sgNodeFlags =
-                ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen;
+            namespace ui = ::oblo::ui;
+            ui::context& u = uiHost.ui();
 
-            builder.clear().format("Subgraph #{}", sg.value);
-            const bool expanded = ImGui::TreeNodeEx(builder.c_str(), sgNodeFlags);
-
-            if (expanded)
             {
-                subgraphOutputs.clear();
-                frameGraph->fetch_outputs(sg, subgraphOutputs);
+                auto scroll = ui::scroll_area(u,
+                    u.make_id("fg_tree"),
+                    {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
-                for (u32 outputIndex = 0; outputIndex < subgraphOutputs.size32(); ++outputIndex)
+                subgraphs.clear();
+                frameGraph->fetch_subgraphs(subgraphs);
+
+                string_builder builder;
+
+                for (auto& sg : subgraphs)
                 {
-                    i32 outNodeFlags = ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_Leaf;
+                    u.push_id(sg.value);
+                    const ui::layout_id sgId = u.make_id("sg");
 
-                    const bool isSelected = selectedGraph == sg && selectedOutputIndex == outputIndex;
-
-                    if (isSelected)
+                    builder.clear().format("Subgraph #{}", sg.value);
+                    if (ui::tree_node(u, sgId, builder.as<hashed_string_view>()))
                     {
-                        outNodeFlags |= ImGuiTreeNodeFlags_Selected;
+                        subgraphOutputs.clear();
+                        frameGraph->fetch_outputs(sg, subgraphOutputs);
+
+                        for (u32 outputIndex = 0; outputIndex < subgraphOutputs.size32(); ++outputIndex)
+                        {
+                            const bool isSelected = selectedGraph == sg && selectedOutputIndex == outputIndex;
+                            const auto& output = subgraphOutputs[outputIndex];
+
+                            builder = output.name;
+                            if (ui::selectable(u, u.make_id(outputIndex), builder.as<hashed_string_view>(), isSelected))
+                            {
+                                selectedGraph = sg;
+                                selectedOutputIndex = outputIndex;
+                                selectedOutputName = output.name;
+                                selectedOutputType = output.type;
+                            }
+                        }
+
+                        ui::tree_pop(u);
                     }
 
-                    const auto& output = subgraphOutputs[outputIndex];
-
-                    builder = output.name;
-                    ImGui::TreeNodeEx(builder.c_str(), outNodeFlags);
-
-                    if (ImGui::IsItemActivated())
-                    {
-                        selectedGraph = sg;
-                        selectedOutputIndex = outputIndex;
-                        selectedOutputName = output.name;
-                        selectedOutputType = output.type;
-                    }
-
-                    ImGui::TreePop();
+                    u.pop_id();
                 }
-
-                ImGui::TreePop();
             }
+
+            uiHost.end_frame(*frameGraph);
         }
 
         ImGui::EndChild();
