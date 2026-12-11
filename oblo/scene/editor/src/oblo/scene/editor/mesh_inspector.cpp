@@ -7,6 +7,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/resource/resource_ptr.hpp>
@@ -81,6 +82,8 @@ namespace oblo::editor
         resource_ptr<mesh> m_meshPtr{};
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
         unique_ptr<ui::artifact_picker> m_artifactPicker;
+        oblo_ui_host m_uiHost;
+        frame_graph* m_frameGraph{};
         flags<attribute_kind> m_enabledAttributesMask{};
     };
 
@@ -91,6 +94,11 @@ namespace oblo::editor
 
     mesh_inspector_window::~mesh_inspector_window()
     {
+        if (m_frameGraph)
+        {
+            m_uiHost.shutdown(*m_frameGraph);
+        }
+
         if (m_idPool)
         {
             m_idPool->release<mesh_inspector_window>(m_id);
@@ -120,6 +128,12 @@ namespace oblo::editor
 
         m_enabledAttributesMask = flags<attribute_kind>::all();
 
+        m_frameGraph = ctx.services.find<frame_graph>();
+        if (m_frameGraph)
+        {
+            m_uiHost.init(*m_frameGraph);
+        }
+
         return true;
     }
 
@@ -135,177 +149,284 @@ namespace oblo::editor
 
         if (ImGui::Begin(builder.c_str(), &isOpen))
         {
-            if (!m_meshPtr || m_meshPtr.is_invalidated())
+            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_NavHighlight));
-                ImGui::TextUnformatted("The mesh was invalidated, please reload to load the new resource");
-                ImGui::PopStyleColor();
+                namespace u = ::oblo::ui;
+                u::context& uiCtx = m_uiHost.ui();
+                const u::theme& t = uiCtx.get_theme();
 
-                if (ImGui::Button("Reload"))
                 {
-                    m_meshPtr = m_resourceRegistry->get_resource(m_resourceId).as<mesh>();
-                    m_meshPtr.load_start_async();
-                }
-            }
+                    auto root = u::scroll_area(uiCtx,
+                        uiCtx.make_id("mesh_insp_root"),
+                        {
+                            .backgroundColor = t.panelBg,
+                            .borderWidth = 0.f,
+                            .cornerRadius = 0.f,
+                            .padding = {8.f, 16.f, 8.f, 8.f},
+                            .gap = 6.f,
+                            .width = u::percent_size(1.f),
+                            .height = u::percent_size(1.f),
+                        });
 
-            if (m_meshPtr.is_successfully_loaded())
-            {
-                const mesh& mesh = *m_meshPtr;
-
-                if (ImGui::CollapsingHeader("Topology", ImGuiTreeNodeFlags_DefaultOpen))
-                {
-                    constexpr const attribute_kind kinds[] = {
-                        attribute_kind::indices,
-                        attribute_kind::microindices,
-                    };
-
-                    constexpr const char* labels[] = {"Indices", "Microindices"};
-
-                    for (u32 i = 0; i < 2; ++i)
+                    if (!m_meshPtr || m_meshPtr.is_invalidated())
                     {
-                        const auto kind = kinds[i];
+                        u::label(uiCtx,
+                            {},
+                            "The mesh was invalidated, please reload to load the new resource"_hsv,
+                            {.textColor = t.accent});
 
-                        if (!mesh.has_attribute(kind))
+                        if (u::button(uiCtx, uiCtx.make_id("reload_btn"), "Reload"_hsv))
                         {
-                            continue;
+                            m_meshPtr = m_resourceRegistry->get_resource(m_resourceId).as<mesh>();
+                            m_meshPtr.load_start_async();
                         }
+                    }
 
-                        if (ImGui::TreeNode(labels[i]))
+                    if (m_meshPtr.is_successfully_loaded())
+                    {
+                        const mesh& mesh = *m_meshPtr;
+
+                        if (u::collapsing_header(uiCtx, uiCtx.make_id("topology_hdr"), "Topology"_hsv, true))
                         {
-                            const auto bytes = mesh.get_attribute(kind);
-                            const auto format = mesh.get_attribute_format(kind);
-                            const u32 count = mesh.get_elements_count(kind);
+                            constexpr const attribute_kind kinds[] = {
+                                attribute_kind::indices,
+                                attribute_kind::microindices,
+                            };
 
-                            if (ImGui::BeginTable("topology_table",
-                                    2,
-                                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
-                                    ImVec2(0, 150)))
+                            constexpr const char* labels[] = {"Indices", "Microindices"};
+
+                            for (u32 i = 0; i < 2; ++i)
                             {
-                                ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthFixed, 40.0f);
-                                ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-                                ImGui::TableHeadersRow();
+                                const auto kind = kinds[i];
 
-                                ImGuiListClipper clipper;
-                                clipper.Begin(count);
-
-                                while (clipper.Step())
+                                if (!mesh.has_attribute(kind))
                                 {
-                                    for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-                                    {
-                                        ImGui::TableNextRow();
-                                        ImGui::TableSetColumnIndex(0);
-                                        ImGui::TextDisabled("[%d]", row);
-
-                                        ImGui::TableSetColumnIndex(1);
-                                        builder.clear();
-
-                                        format_element(builder, bytes.data(), format, row);
-                                        ImGui::TextUnformatted(builder.c_str());
-                                    }
+                                    continue;
                                 }
 
-                                ImGui::EndTable();
-                            }
+                                uiCtx.push_id(i);
 
-                            ImGui::TreePop();
+                                if (u::tree_node(uiCtx,
+                                        uiCtx.make_id("topo_node"),
+                                        hashed_string_view{labels[i]}))
+                                {
+                                    const auto bytes = mesh.get_attribute(kind);
+                                    const auto format = mesh.get_attribute_format(kind);
+                                    const u32 count = mesh.get_elements_count(kind);
+
+                                    const u::layout_id tblScrollId = uiCtx.make_id("topo_scroll");
+                                    {
+                                        auto tblScroll = u::scroll_area(uiCtx,
+                                            tblScrollId,
+                                            {
+                                                .backgroundColor = t.windowBg,
+                                                .borderColor = t.border,
+                                                .borderWidth = 1.f,
+                                                .padding = {4.f, 14.f, 4.f, 4.f},
+                                                .gap = 0.f,
+                                                .width = u::percent_size(1.f),
+                                                .height = u::fixed_size(160.f),
+                                            });
+
+                                        constexpr f32 rowH = 20.f;
+                                        const f32 scrollY = uiCtx.get_scroll_offset(tblScrollId).y;
+                                        const u32 firstRow = u32(max(0.f, scrollY / rowH));
+                                        const u32 visibleCount = 12u;
+                                        const u32 lastRow = min(count, firstRow + visibleCount);
+
+                                        if (firstRow > 0)
+                                        {
+                                            auto topPad = u::container_builder{}
+                                                              .width(u::percent_size(1.f))
+                                                              .height(u::fixed_size(f32(firstRow) * rowH))
+                                                              .build(uiCtx.get_layout());
+                                        }
+
+                                        if (u::begin_table(uiCtx, uiCtx.make_id("topo_tbl"), 2))
+                                        {
+                                            u::table_setup_column(uiCtx, 0, "Key"_hsv, 0.f, 60.f);
+                                            u::table_setup_column(uiCtx, 1, "Value"_hsv, 1.f);
+                                            if (firstRow == 0)
+                                            {
+                                                u::table_headers_row(uiCtx);
+                                            }
+
+                                            for (u32 row = firstRow; row < lastRow; ++row)
+                                            {
+                                                u::table_next_row(uiCtx);
+                                                u::table_set_column_index(uiCtx, 0);
+                                                builder.clear().format("[{}]", row);
+                                                u::label(uiCtx,
+                                                    {},
+                                                    builder.as<hashed_string_view>(),
+                                                    {.textColor = t.textDisabled});
+
+                                                u::table_set_column_index(uiCtx, 1);
+                                                builder.clear();
+                                                format_element(builder, bytes.data(), format, row);
+                                                u::label(uiCtx, {}, builder.as<hashed_string_view>());
+                                            }
+
+                                            u::end_table(uiCtx);
+                                        }
+
+                                        if (lastRow < count)
+                                        {
+                                            auto botPad = u::container_builder{}
+                                                              .width(u::percent_size(1.f))
+                                                              .height(u::fixed_size(f32(count - lastRow) * rowH))
+                                                              .build(uiCtx.get_layout());
+                                        }
+                                    }
+
+                                    u::tree_pop(uiCtx);
+                                }
+
+                                uiCtx.pop_id();
+                            }
                         }
-                    }
-                }
 
-                if (ImGui::CollapsingHeader("Vertex Attributes", ImGuiTreeNodeFlags_DefaultOpen))
-                {
-                    constexpr const char* labels[] = {
-                        "Indices",
-                        "Microindices",
-                        "Position",
-                        "Normal",
-                        "Tangent",
-                        "Bitangent",
-                        "UV0",
-                        "Joint Indices",
-                        "Joint Weights",
-                    };
-
-                    ImGui::TextUnformatted("Columns:");
-                    ImGui::SameLine();
-
-                    u32 activeColumns = 1;
-
-                    for (const attribute_kind kind : enum_range<attribute_kind>{})
-                    {
-                        if (is_vertex_attribute(kind) && mesh.has_attribute(kind))
+                        if (u::collapsing_header(uiCtx, uiCtx.make_id("vtx_attr_hdr"), "Vertex Attributes"_hsv, true))
                         {
-                            bool isEnabled = m_enabledAttributesMask.contains(kind);
+                            constexpr const char* labels[] = {
+                                "Indices",
+                                "Microindices",
+                                "Position",
+                                "Normal",
+                                "Tangent",
+                                "Bitangent",
+                                "UV0",
+                                "Joint Indices",
+                                "Joint Weights",
+                            };
 
-                            if (ImGui::Checkbox(labels[u8(kind)], &isEnabled))
+                            u32 activeColumns = 1;
+
                             {
-                                m_enabledAttributesMask.assign(kind, isEnabled);
-                            }
+                                auto colBar = u::container_builder{}
+                                                  .direction(u::layout_direction::left_to_right)
+                                                  .width(u::percent_size(1.f))
+                                                  .height(u::fit_size())
+                                                  .gap(8.f)
+                                                  .align_y(u::alignment_y::center)
+                                                  .build(uiCtx.get_layout());
 
-                            if (isEnabled)
-                            {
-                                ++activeColumns;
-                            }
+                                u::label(uiCtx, {}, "Columns:"_hsv, {.textColor = t.textDisabled});
 
-                            ImGui::SameLine();
-                        }
-                    }
-
-                    ImGui::NewLine();
-
-                    if (ImGui::BeginTable("vertex_table",
-                            activeColumns,
-                            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
-                                ImGuiTableFlags_Resizable))
-                    {
-                        ImGui::TableSetupScrollFreeze(0, 1);
-                        ImGui::TableSetupColumn("Vertex", ImGuiTableColumnFlags_WidthFixed, 45.0f);
-
-                        for (const attribute_kind kind : enum_range<attribute_kind>{})
-                        {
-                            if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
-                                m_enabledAttributesMask.contains(kind))
-                            {
-                                ImGui::TableSetupColumn(labels[u8(kind)]);
-                            }
-                        }
-
-                        ImGui::TableHeadersRow();
-
-                        const u32 vertex_count = mesh.get_vertex_count();
-                        ImGuiListClipper clipper;
-                        clipper.Begin(vertex_count);
-
-                        while (clipper.Step())
-                        {
-                            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-                            {
-                                ImGui::TableNextRow();
-                                ImGui::TableSetColumnIndex(0);
-                                ImGui::TextDisabled("%d", row);
-
-                                u32 current_col = 1;
                                 for (const attribute_kind kind : enum_range<attribute_kind>{})
                                 {
-                                    if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
-                                        m_enabledAttributesMask.contains(kind))
+                                    if (is_vertex_attribute(kind) && mesh.has_attribute(kind))
                                     {
-                                        ImGui::TableSetColumnIndex(current_col++);
+                                        bool isEnabled = m_enabledAttributesMask.contains(kind);
+                                        if (u::checkbox(uiCtx,
+                                                uiCtx.make_id(u32(kind) + 100u),
+                                                isEnabled,
+                                                hashed_string_view{labels[u8(kind)]}))
+                                        {
+                                            m_enabledAttributesMask.assign(kind, isEnabled);
+                                        }
 
-                                        const auto bytes = mesh.get_attribute(kind);
-                                        const auto format = mesh.get_attribute_format(kind);
-
-                                        builder.clear();
-                                        format_element(builder, bytes.data(), format, row);
-                                        ImGui::TextUnformatted(builder.c_str());
+                                        if (isEnabled)
+                                        {
+                                            ++activeColumns;
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        ImGui::EndTable();
+                            const u::layout_id vtxScrollId = uiCtx.make_id("vtx_scroll");
+                            {
+                                auto vtxScroll = u::scroll_area(uiCtx,
+                                    vtxScrollId,
+                                    {
+                                        .backgroundColor = t.windowBg,
+                                        .borderColor = t.border,
+                                        .borderWidth = 1.f,
+                                        .padding = {4.f, 14.f, 4.f, 4.f},
+                                        .gap = 0.f,
+                                        .width = u::percent_size(1.f),
+                                        .height = u::fixed_size(260.f),
+                                    });
+
+                                const u32 vertexCount = mesh.get_vertex_count();
+                                constexpr f32 rowH = 20.f;
+                                const f32 scrollY = uiCtx.get_scroll_offset(vtxScrollId).y;
+                                const u32 firstRow = u32(max(0.f, scrollY / rowH));
+                                const u32 visibleCount = 16u;
+                                const u32 lastRow = min(vertexCount, firstRow + visibleCount);
+
+                                if (firstRow > 0)
+                                {
+                                    auto topPad = u::container_builder{}
+                                                      .width(u::percent_size(1.f))
+                                                      .height(u::fixed_size(f32(firstRow) * rowH))
+                                                      .build(uiCtx.get_layout());
+                                }
+
+                                if (u::begin_table(uiCtx, uiCtx.make_id("vtx_tbl"), activeColumns))
+                                {
+                                    u::table_setup_column(uiCtx, 0, "Vertex"_hsv, 0.f, 55.f);
+
+                                    u32 setupCol = 1;
+                                    for (const attribute_kind kind : enum_range<attribute_kind>{})
+                                    {
+                                        if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
+                                            m_enabledAttributesMask.contains(kind))
+                                        {
+                                            u::table_setup_column(
+                                                uiCtx, setupCol++, hashed_string_view{labels[u8(kind)]}, 1.f);
+                                        }
+                                    }
+
+                                    if (firstRow == 0)
+                                    {
+                                        u::table_headers_row(uiCtx);
+                                    }
+
+                                    for (u32 row = firstRow; row < lastRow; ++row)
+                                    {
+                                        u::table_next_row(uiCtx);
+                                        u::table_set_column_index(uiCtx, 0);
+                                        builder.clear().format("{}", row);
+                                        u::label(uiCtx,
+                                            {},
+                                            builder.as<hashed_string_view>(),
+                                            {.textColor = t.textDisabled});
+
+                                        u32 currentCol = 1;
+                                        for (const attribute_kind kind : enum_range<attribute_kind>{})
+                                        {
+                                            if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
+                                                m_enabledAttributesMask.contains(kind))
+                                            {
+                                                u::table_set_column_index(uiCtx, currentCol++);
+
+                                                const auto bytes = mesh.get_attribute(kind);
+                                                const auto format = mesh.get_attribute_format(kind);
+
+                                                builder.clear();
+                                                format_element(builder, bytes.data(), format, row);
+                                                u::label(uiCtx, {}, builder.as<hashed_string_view>());
+                                            }
+                                        }
+                                    }
+
+                                    u::end_table(uiCtx);
+                                }
+
+                                if (lastRow < vertexCount)
+                                {
+                                    auto botPad = u::container_builder{}
+                                                      .width(u::percent_size(1.f))
+                                                      .height(u::fixed_size(f32(vertexCount - lastRow) * rowH))
+                                                      .build(uiCtx.get_layout());
+                                }
+                            }
+                        }
                     }
                 }
+
+                m_uiHost.end_frame(*m_frameGraph);
             }
         }
 
