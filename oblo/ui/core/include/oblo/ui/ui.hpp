@@ -301,11 +301,24 @@ namespace oblo::ui
 
         bool is_popup_open(layout_id id) const
         {
+            const auto it = m_openPopups.find(id);
+            if (it != m_openPopups.end() && it->second)
+            {
+                return true;
+            }
             return ui::is_popup_open(*m_layout, id);
         }
 
         void set_popup_open(layout_id id, bool state)
         {
+            if (state)
+            {
+                m_openPopups[id] = true;
+            }
+            else
+            {
+                m_openPopups.erase(id);
+            }
             ui::set_popup_open(*m_layout, id, state);
         }
 
@@ -525,6 +538,7 @@ namespace oblo::ui
         dynamic_array<layered_draw_command> m_customDrawCommands;
         dynamic_array<layered_draw_command> m_pendingDrawCommands;
         unordered_map<layout_id, vec2> m_scrollOffsets;
+        unordered_map<layout_id, bool> m_openPopups;
         theme m_theme{};
         clipboard_callbacks m_clipboard{};
         cursor_shape m_requestedCursor{cursor_shape::arrow};
@@ -573,6 +587,21 @@ namespace oblo::ui
     };
 
     panel_scope scroll_area(context& ctx, layout_id id, const scroll_area_style& style = {});
+
+    void open_popup(context& ctx, layout_id id);
+    void close_popup(context& ctx, layout_id id);
+    bool begin_popup(context& ctx, layout_id id, vec2 position = {}, bool modal = false);
+    void end_popup(context& ctx);
+
+    bool begin_menu_bar(context& ctx, layout_id id);
+    void end_menu_bar(context& ctx);
+    bool begin_menu(context& ctx, layout_id id, hashed_string_view label);
+    void end_menu(context& ctx);
+    bool menu_item(context& ctx,
+        layout_id id,
+        hashed_string_view label,
+        hashed_string_view shortcut = {},
+        bool checked = false);
 
     bool button(context& ctx, layout_id id, hashed_string_view text, const button_style& style = {});
 

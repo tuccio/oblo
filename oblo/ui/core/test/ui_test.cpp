@@ -587,4 +587,31 @@ namespace oblo::ui
         ASSERT_NE(r1, nullptr);
         EXPECT_LT(r1->y, initialY);
     }
+
+    TEST(ui_game, popup_opens_and_closes_on_escape)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id popupId{77};
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        open_popup(ctx, popupId);
+        ASSERT_TRUE(begin_popup(ctx, popupId, {100.f, 100.f}));
+        label(ctx, {78}, "Hello popup"_hsv);
+        end_popup(ctx);
+        ctx.end_frame();
+
+        EXPECT_TRUE(ctx.is_popup_open(popupId));
+
+        input_event esc{};
+        esc.kind = input_event_kind::keyboard_press;
+        esc.keyboardPress = {.key = keyboard_key::escape};
+
+        ctx.begin_frame({&esc, 1}, time{}, {800, 600});
+        EXPECT_FALSE(begin_popup(ctx, popupId, {100.f, 100.f}));
+        ctx.end_frame();
+
+        EXPECT_FALSE(ctx.is_popup_open(popupId));
+    }
 }
