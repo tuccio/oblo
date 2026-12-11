@@ -10,13 +10,12 @@ target_link_libraries(
     oblo::options
     oblo::renderer
     oblo::ui::core
+    oblo::ui::renderer
     oblo::vulkan::engine
 )
 
-oblo_add_data_folder(oblo::ui_layout_sandbox::data "${CMAKE_CURRENT_SOURCE_DIR}/resources")
-
 oblo_symlink_to_data_folder(
     ui_layout_sandbox
-    oblo::ui_layout_sandbox::data
+    oblo::ui::renderer::data
     "$<TARGET_FILE_DIR:ui_layout_sandbox>/ui_layout"
 )

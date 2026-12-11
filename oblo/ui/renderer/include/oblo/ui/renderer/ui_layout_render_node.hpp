@@ -9,7 +9,7 @@
 #include <oblo/renderer/graph/pins.hpp>
 #include <oblo/ui/ui.hpp>
 
-#include <ui_layout_atlas_cache.hpp>
+#include <oblo/ui/renderer/ui_layout_atlas_cache.hpp>
 
 namespace oblo
 {

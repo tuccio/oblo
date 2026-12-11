@@ -23,9 +23,9 @@
 #include <oblo/ui/ui.hpp>
 #include <oblo/vulkan/vulkan_engine_module.hpp>
 
-#include <ui_layout_atlas_cache.hpp>
-#include <ui_layout_graph.hpp>
-#include <ui_layout_render_node.hpp>
+#include <oblo/ui/renderer/ui_layout_atlas_cache.hpp>
+#include <oblo/ui/renderer/ui_layout_graph.hpp>
+#include <oblo/ui/renderer/ui_layout_render_node.hpp>
 
 namespace oblo::ui
 {
