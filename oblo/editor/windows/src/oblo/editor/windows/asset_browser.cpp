@@ -22,11 +22,13 @@
 #include <oblo/editor/providers/asset_editor_provider.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/properties/serialization/data_document.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -248,6 +250,11 @@ namespace oblo::editor
     {
         asset_registry* registry{};
         asset_editor_manager* assetEditors{};
+        frame_graph* frameGraph{};
+        oblo_ui_host uiHost;
+        char searchBuf[128]{};
+        u32 searchLen{0};
+        ::oblo::ui::text_input_state searchState{};
         string_builder currentAssetPath;
         uuid expandedAsset{};
         deque<create_menu_item> createMenu;
@@ -275,6 +282,7 @@ namespace oblo::editor
         void draw_modals();
         void draw_directory_tree_panel();
         void draw_main_panel(const window_update_context& ctx);
+        void draw_oblo_ui(const window_update_context& ctx);
 
         void find_first_available(string_builder& builder, string_view extension);
 
@@ -288,7 +296,13 @@ namespace oblo::editor
     };
 
     asset_browser::asset_browser() = default;
-    asset_browser::~asset_browser() = default;
+    asset_browser::~asset_browser()
+    {
+        if (m_impl && m_impl->frameGraph)
+        {
+            m_impl->uiHost.shutdown(*m_impl->frameGraph);
+        }
+    }
 
     void asset_browser::init(const window_update_context& ctx)
     {
@@ -299,6 +313,12 @@ namespace oblo::editor
 
         m_impl->assetEditors = ctx.services.find<asset_editor_manager>();
         OBLO_ASSERT(m_impl->assetEditors);
+
+        m_impl->frameGraph = ctx.services.find<frame_graph>();
+        if (m_impl->frameGraph)
+        {
+            m_impl->uiHost.init(*m_impl->frameGraph);
+        }
 
         deque<hashed_string_view> sources;
         m_impl->registry->get_asset_source_names(sources);
@@ -338,7 +358,7 @@ namespace oblo::editor
 
         i32 varsToPop = 1;
 
-        if (ImGui::Begin("Asset Browser", &open))
+        if (ImGui::Begin("Asset Browser", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
             ImGui::PopStyleVar(varsToPop);
 
@@ -367,11 +387,12 @@ namespace oblo::editor
                 m_impl->lastVersionId = vId;
             }
 
-            m_impl->draw_directory_tree_panel();
+            if (m_impl->currentAssetPath.empty() && !m_impl->assetRepositories.empty())
+            {
+                m_impl->currentAssetPath = m_impl->assetRepositories.front().rootAssetPath;
+            }
 
-            ImGui::SameLine();
-
-            m_impl->draw_main_panel(ctx);
+            m_impl->draw_oblo_ui(ctx);
         }
 
         ImGui::End();
@@ -1386,5 +1407,277 @@ namespace oblo::editor
 
             ImGui::EndPopup();
         }
+    }
+
+    void asset_browser::impl::draw_oblo_ui(const window_update_context& ctx)
+    {
+        if (!frameGraph || !uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+        {
+            return;
+        }
+
+        namespace u = ::oblo::ui;
+        u::context& uiCtx = uiHost.ui();
+        const u::theme& t = uiCtx.get_theme();
+
+        auto u32_to_color = [](u32 abgr) -> u::color
+        {
+            return {
+                f32(abgr & 0xFFu) / 255.f,
+                f32((abgr >> 8) & 0xFFu) / 255.f,
+                f32((abgr >> 16) & 0xFFu) / 255.f,
+                f32((abgr >> 24) & 0xFFu) / 255.f,
+            };
+        };
+
+        auto matches_search = [&](string_view name) -> bool
+        {
+            if (searchLen == 0)
+            {
+                return true;
+            }
+            const string_view needle{searchBuf, searchLen};
+            if (needle.size() > name.size())
+            {
+                return false;
+            }
+            for (usize i = 0; i + needle.size() <= name.size(); ++i)
+            {
+                bool ok = true;
+                for (usize j = 0; j < needle.size(); ++j)
+                {
+                    if (std::tolower(u8(name[i + j])) != std::tolower(u8(needle[j])))
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        {
+            auto root = u::panel(uiCtx,
+                uiCtx.make_id("ab_root"),
+                {
+                    .backgroundColor = t.windowBg,
+                    .cornerRadius = 0.f,
+                    .padding = {6.f, 6.f, 6.f, 6.f},
+                    .direction = u::layout_direction::left_to_right,
+                    .gap = 8.f,
+                    .width = u::percent_size(1.f),
+                    .height = u::percent_size(1.f),
+                });
+
+            // Left Sidebar: Directory Tree
+            {
+                auto treeScroll = u::scroll_area(uiCtx,
+                    uiCtx.make_id("ab_tree"),
+                    {
+                        .width = u::fixed_size(220.f),
+                        .height = u::percent_size(1.f),
+                    });
+
+                u32 repoIdx = 0;
+                for (auto& repo : assetRepositories)
+                {
+                    uiCtx.push_id(++repoIdx);
+                    for (u32 dirIdx = 0; dirIdx < repo.directoryTree.size(); ++dirIdx)
+                    {
+                        const auto& dir = repo.directoryTree[dirIdx];
+                        const bool selected = (currentAssetPath.view() == dir.assetPath.view());
+                        const string_view display = dir.assetPath.view();
+                        const usize slash = display.find_last_of('/');
+                        const string_view leafName =
+                            (slash != string_view::npos && slash + 1 < display.size()) ? display.substr(slash + 1) : display;
+
+                        if (u::selectable(uiCtx, uiCtx.make_id(dirIdx + 1), hashed_string_view{leafName}, selected))
+                        {
+                            currentAssetPath = dir.assetPath;
+                            replace_selection(nullptr);
+                        }
+                    }
+                    uiCtx.pop_id();
+                }
+            }
+
+            // Right Main Area: Toolbar + Card Grid
+            {
+                auto rightPane = u::panel(uiCtx,
+                    uiCtx.make_id("ab_right"),
+                    {
+                        .backgroundColor = {0.f, 0.f, 0.f, 0.f},
+                        .padding = {0.f, 0.f, 0.f, 0.f},
+                        .direction = u::layout_direction::top_to_bottom,
+                        .gap = 6.f,
+                        .width = u::percent_size(1.f),
+                        .height = u::percent_size(1.f),
+                    });
+
+                // Top Toolbar: Breadcrumb + Search
+                {
+                    auto toolbar = u::panel(uiCtx,
+                        uiCtx.make_id("ab_toolbar"),
+                        {
+                            .backgroundColor = t.panelBg,
+                            .cornerRadius = 4.f,
+                            .padding = {8.f, 8.f, 4.f, 4.f},
+                            .direction = u::layout_direction::left_to_right,
+                            .gap = 10.f,
+                            .width = u::percent_size(1.f),
+                            .height = u::fit_size(),
+                            .alignment = u::alignment::center_left(),
+                        });
+
+                    const u::text_span pathSpans[] = {
+                        {.text = "Path: ", .color = t.textDisabled},
+                        {.text = currentAssetPath.view(), .color = t.accent},
+                    };
+                    u::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
+
+                    u::text_input(uiCtx,
+                        uiCtx.make_id("ab_search"),
+                        searchBuf,
+                        searchLen,
+                        u32(array_size(searchBuf) - 1),
+                        searchState,
+                        "Filter assets..."_hsv,
+                        {.width = u::fixed_size(200.f)});
+                }
+
+                // Asset Card Grid
+                {
+                    const u::layout_id gridScrollId = uiCtx.make_id("ab_grid");
+                    auto gridScroll = u::scroll_area(uiCtx,
+                        gridScrollId,
+                        {.width = u::percent_size(1.f), .height = u::percent_size(1.f)});
+
+                    u::rect gridRect{};
+                    const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 28.f, 120.f) : 600.f;
+                    constexpr f32 cardW = 116.f;
+                    constexpr f32 cardGap = 8.f;
+                    const u32 cols = max(1u, u32((availW + cardGap) / (cardW + cardGap)));
+
+                    auto& dir = get_or_build(currentAssetPath);
+                    string_builder navigateTarget;
+                    uuid openAssetId{};
+                    uuid openAssetType{};
+
+                    u32 col = 0;
+                    bool rowOpen = false;
+                    u32 entryIdx = 0;
+
+                    for (const auto& entry : dir.entries)
+                    {
+                        ++entryIdx;
+                        if (!matches_search(entry.name.view()))
+                        {
+                            continue;
+                        }
+
+                        if (!rowOpen)
+                        {
+                            u::begin_container(uiCtx.get_layout(),
+                                {
+                                    .direction = u::layout_direction::left_to_right,
+                                    .width = u::percent_size(1.f),
+                                    .height = u::fit_size(),
+                                    .childGap = cardGap,
+                                    .padding = {2.f, 2.f, 2.f, 2.f},
+                                });
+                            rowOpen = true;
+                        }
+
+                        const u::layout_id cardId = uiCtx.make_id(entryIdx + 1000u);
+                        const bool selected = is_selected(&entry);
+                        const bool hovered = uiCtx.is_hovered(cardId);
+                        const bool isDir = entry.kind == asset_browser_entry_kind::directory;
+                        const u::color accentCol =
+                            isDir ? u32_to_color(g_DirectoryColor) : u32_to_color(g_Colors[entry.assetColorIdx % array_size(g_Colors)]);
+
+                        {
+                            auto card = u::container_builder{}
+                                            .id(cardId)
+                                            .direction(u::layout_direction::top_to_bottom)
+                                            .width(u::fixed_size(cardW))
+                                            .height(u::fixed_size(84.f))
+                                            .background_color(selected ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg))
+                                            .corner_radius(6.f)
+                                            .border_color(selected ? t.accent : t.border)
+                                            .border_width(selected ? 2.f : 1.f)
+                                            .padding({6.f, 6.f, 6.f, 6.f})
+                                            .clip_children(true)
+                                            .build(uiCtx.get_layout());
+
+                            // Top color accent strip
+                            {
+                                auto strip = u::container_builder{}
+                                                 .width(u::percent_size(1.f))
+                                                 .height(u::fixed_size(4.f))
+                                                 .background_color(accentCol)
+                                                 .corner_radius(2.f)
+                                                 .build(uiCtx.get_layout());
+                            }
+
+                            u::label(uiCtx,
+                                uiCtx.make_id(entryIdx + 5000u),
+                                isDir ? "[Folder]"_hsv : "[Asset]"_hsv,
+                                {.textColor = accentCol, .padding = {0.f, 0.f, 6.f, 2.f}});
+
+                            u::label(uiCtx,
+                                uiCtx.make_id(entryIdx + 9000u),
+                                entry.name.as<hashed_string_view>(),
+                                {.textColor = t.text, .padding = {0.f, 0.f, 2.f, 0.f}});
+                        }
+
+                        if (uiCtx.was_clicked(cardId))
+                        {
+                            if (isDir)
+                            {
+                                navigateTarget = entry.assetPath;
+                            }
+                            else if (selected)
+                            {
+                                openAssetId = entry.meta.assetId;
+                                openAssetType = entry.meta.nativeAssetType;
+                            }
+                            else
+                            {
+                                replace_selection(&entry);
+                            }
+                        }
+
+                        ++col;
+                        if (col >= cols)
+                        {
+                            u::end_container(uiCtx.get_layout());
+                            rowOpen = false;
+                            col = 0;
+                        }
+                    }
+
+                    if (rowOpen)
+                    {
+                        u::end_container(uiCtx.get_layout());
+                    }
+
+                    if (!navigateTarget.empty())
+                    {
+                        currentAssetPath = navigateTarget;
+                        replace_selection(nullptr);
+                    }
+                    else if (!openAssetId.is_nil())
+                    {
+                        (void) assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType);
+                    }
+                }
+            }
+        }
+
+        uiHost.end_frame(*frameGraph);
     }
 }
