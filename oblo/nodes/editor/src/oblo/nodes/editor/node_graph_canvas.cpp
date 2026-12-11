@@ -20,13 +20,49 @@ namespace oblo
         constexpr f32 pin_row_height = 22.f;
         constexpr f32 pin_radius = 5.f;
         constexpr f32 grid_step = 32.f;
+
+        constexpr ui::color g_CategoryPalette[] = {
+            {0.62f, 0.22f, 0.30f, 1.f},
+            {0.22f, 0.52f, 0.34f, 1.f},
+            {0.24f, 0.36f, 0.64f, 1.f},
+            {0.66f, 0.42f, 0.18f, 1.f},
+            {0.46f, 0.26f, 0.58f, 1.f},
+            {0.20f, 0.52f, 0.52f, 1.f},
+        };
+
+        constexpr ui::color g_PinTypePalette[] = {
+            {0.90f, 0.32f, 0.32f, 1.f},
+            {0.32f, 0.72f, 0.92f, 1.f},
+            {0.96f, 0.74f, 0.26f, 1.f},
+            {0.38f, 0.86f, 0.50f, 1.f},
+            {0.72f, 0.42f, 0.86f, 1.f},
+            {0.96f, 0.52f, 0.26f, 1.f},
+        };
+
+        ui::color category_color(string_view category)
+        {
+            u32 h = 2166136261u;
+            for (const char c : category)
+            {
+                h = (h ^ u8(c)) * 16777619u;
+            }
+            return g_CategoryPalette[h % (sizeof(g_CategoryPalette) / sizeof(g_CategoryPalette[0]))];
+        }
+
+        ui::color pin_type_color(const uuid& typeId)
+        {
+            const usize h = hash<uuid>{}(typeId);
+            return g_PinTypePalette[h % (sizeof(g_PinTypePalette) / sizeof(g_PinTypePalette[0]))];
+        }
     }
 
     void node_graph_canvas::init(node_graph& graph)
     {
         m_graph = &graph;
         m_selectedNode = {};
+        m_multiSelected.clear();
         m_draggingNode = {};
+        m_marqueeActive = false;
         m_wiringFromOut = {};
         m_wiringFromIn = {};
     }
@@ -98,16 +134,63 @@ namespace oblo
             }
         }
 
-        // Delete selected node
-        if (m_selectedNode && ctx.key_pressed_this_frame(keyboard_key::del))
+        // Delete selected node(s)
+        if (ctx.key_pressed_this_frame(keyboard_key::del))
         {
-            m_graph->remove_node(m_selectedNode);
-            m_selectedNode = {};
-            modified = true;
+            if (!m_multiSelected.empty())
+            {
+                for (const auto n : m_multiSelected)
+                {
+                    m_graph->remove_node(n);
+                }
+                m_multiSelected.clear();
+                m_selectedNode = {};
+                modified = true;
+            }
+            else if (m_selectedNode)
+            {
+                m_graph->remove_node(m_selectedNode);
+                m_selectedNode = {};
+                modified = true;
+            }
         }
 
         dynamic_array<h32<node_graph_node>> nodes;
         m_graph->fetch_nodes(nodes);
+
+        // Press 'F' to frame all nodes
+        if (hoveredCanvas && !ctx.want_capture_keyboard() && ctx.key_pressed_this_frame(keyboard_key::f) && !nodes.empty())
+        {
+            vec2 mn{1e9f, 1e9f};
+            vec2 mx{-1e9f, -1e9f};
+            for (const auto n : nodes)
+            {
+                const vec2 p = m_graph->get_ui_position(n);
+                mn.x = min(mn.x, p.x);
+                mn.y = min(mn.y, p.y);
+                mx.x = max(mx.x, p.x + node_width);
+                mx.y = max(mx.y, p.y + 100.f);
+            }
+            const vec2 center = (mn + mx) * 0.5f;
+            m_zoom = 1.f;
+            m_pan = vec2{bounds.width * 0.5f, bounds.height * 0.5f} - center * m_zoom;
+        }
+
+        auto is_node_selected = [&](h32<node_graph_node> n) -> bool
+        {
+            if (m_selectedNode == n)
+            {
+                return true;
+            }
+            for (const auto s : m_multiSelected)
+            {
+                if (s == n)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
 
         const node_graph_registry& registry = m_graph->get_registry();
 
@@ -140,7 +223,7 @@ namespace oblo
                 hoveredNode = nodeId;
             }
 
-            const bool isSelected = (m_selectedNode == nodeId);
+            const bool isSelected = is_node_selected(nodeId);
 
             // Node card
             ui::draw_command card{};
@@ -154,19 +237,21 @@ namespace oblo
             };
             ctx.add_draw_command(card, 10.f, &bounds);
 
+            const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
+            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+            const ui::color headerCol = desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 1.f};
+
             // Title bar
             const ui::rect titleRect{sPos.x, sPos.y, w, title_height * m_zoom};
             ui::draw_command titleBar{};
             titleBar.kind = ui::draw_command_kind::rect;
-            titleBar.fill = {0.20f, 0.24f, 0.34f, 1.f};
+            titleBar.fill = headerCol;
             titleBar.rect = {
                 .bounds = titleRect,
                 .cornerRadius = {6.f * m_zoom, 6.f * m_zoom, 0.f, 0.f},
             };
             ctx.add_draw_command(titleBar, 11.f, &bounds);
 
-            const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
-            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
             const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
             ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, scaledFont, 12.f, &titleRect);
 
@@ -187,9 +272,10 @@ namespace oblo
                     hoveredInPin = pin;
                 }
 
+                const ui::color pCol = pin_type_color(m_graph->get_deduced_type(pin));
                 ui::draw_command dot{};
                 dot.kind = ui::draw_command_kind::rect;
-                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : t.accent;
+                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pCol;
                 dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
                 ctx.add_draw_command(dot, 13.f, &bounds);
 
@@ -220,9 +306,10 @@ namespace oblo
                     hoveredOutPin = pin;
                 }
 
+                const ui::color pCol = pin_type_color(m_graph->get_deduced_type(pin));
                 ui::draw_command dot{};
                 dot.kind = ui::draw_command_kind::rect;
-                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : ui::color{0.42f, 0.88f, 0.56f, 1.f};
+                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pCol;
                 dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
                 ctx.add_draw_command(dot, 13.f, &bounds);
             }
@@ -260,7 +347,14 @@ namespace oblo
             }
         }
 
-        // Handle pin wiring & node dragging
+        // Right-click on an input pin disconnects its wire
+        if (hoveredInPin && ctx.mouse_clicked_this_frame(mouse_key::right))
+        {
+            m_graph->clear_connected_output(hoveredInPin);
+            modified = true;
+        }
+
+        // Handle pin wiring, node dragging, and marquee box selection
         if (hoveredCanvas && ctx.mouse_clicked_this_frame(mouse_key::left))
         {
             if (hoveredOutPin)
@@ -273,13 +367,20 @@ namespace oblo
             }
             else if (hoveredNode)
             {
-                m_selectedNode = hoveredNode;
+                if (!is_node_selected(hoveredNode))
+                {
+                    m_multiSelected.clear();
+                    m_selectedNode = hoveredNode;
+                }
                 m_draggingNode = hoveredNode;
-                m_dragOffset = screen_to_graph(bounds, mp) - m_graph->get_ui_position(hoveredNode);
+                m_dragLastGraphPos = screen_to_graph(bounds, mp);
             }
             else
             {
                 m_selectedNode = {};
+                m_multiSelected.clear();
+                m_marqueeActive = true;
+                m_marqueeStart = mp;
             }
         }
 
@@ -287,11 +388,61 @@ namespace oblo
         {
             if (ctx.mouse_down_this_frame(mouse_key::left))
             {
-                m_graph->set_ui_position(m_draggingNode, screen_to_graph(bounds, mp) - m_dragOffset);
+                const vec2 curGraphPos = screen_to_graph(bounds, mp);
+                const vec2 delta = curGraphPos - m_dragLastGraphPos;
+                m_dragLastGraphPos = curGraphPos;
+
+                if (!m_multiSelected.empty())
+                {
+                    for (const auto n : m_multiSelected)
+                    {
+                        m_graph->set_ui_position(n, m_graph->get_ui_position(n) + delta);
+                    }
+                }
+                else
+                {
+                    m_graph->set_ui_position(m_draggingNode, m_graph->get_ui_position(m_draggingNode) + delta);
+                }
             }
             else
             {
                 m_draggingNode = {};
+            }
+        }
+
+        if (m_marqueeActive)
+        {
+            const f32 x0 = min(m_marqueeStart.x, mp.x);
+            const f32 y0 = min(m_marqueeStart.y, mp.y);
+            const f32 x1 = max(m_marqueeStart.x, mp.x);
+            const f32 y1 = max(m_marqueeStart.y, mp.y);
+            const ui::rect marqueeRect{x0, y0, x1 - x0, y1 - y0};
+
+            ui::draw_command mCmd{};
+            mCmd.kind = ui::draw_command_kind::rect;
+            mCmd.fill = {t.accent.r, t.accent.g, t.accent.b, 0.16f};
+            mCmd.rect = {.bounds = marqueeRect, .borderColor = t.accent, .borderWidth = 1.f};
+            ctx.add_draw_command(mCmd, 25.f, &bounds);
+
+            if (!ctx.mouse_down_this_frame(mouse_key::left))
+            {
+                m_marqueeActive = false;
+                m_multiSelected.clear();
+                for (const auto n : nodes)
+                {
+                    const vec2 sPos = graph_to_screen(bounds, m_graph->get_ui_position(n));
+                    const ui::rect nr{sPos.x, sPos.y, node_width * m_zoom, 60.f * m_zoom};
+                    const bool overlaps = nr.x < marqueeRect.x + marqueeRect.width && nr.x + nr.width > marqueeRect.x &&
+                        nr.y < marqueeRect.y + marqueeRect.height && nr.y + nr.height > marqueeRect.y;
+                    if (overlaps)
+                    {
+                        m_multiSelected.push_back(n);
+                    }
+                }
+                if (!m_multiSelected.empty())
+                {
+                    m_selectedNode = m_multiSelected.front();
+                }
             }
         }
 

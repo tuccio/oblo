@@ -56,8 +56,12 @@ namespace oblo
         f32 m_zoom{1.f};
 
         h32<node_graph_node> m_selectedNode{};
+        dynamic_array<h32<node_graph_node>> m_multiSelected;
         h32<node_graph_node> m_draggingNode{};
-        vec2 m_dragOffset{};
+        vec2 m_dragLastGraphPos{};
+
+        bool m_marqueeActive{false};
+        vec2 m_marqueeStart{};
 
         h32<node_graph_out_pin> m_wiringFromOut{};
         h32<node_graph_in_pin> m_wiringFromIn{};
