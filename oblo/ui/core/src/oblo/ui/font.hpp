@@ -399,11 +399,22 @@ namespace oblo::ui
 
                 const FT_Glyph_Metrics& metrics = face->glyph->metrics;
 
-                it->second.width = narrow_cast<u16>(metrics.width >> 6);
-                it->second.height = narrow_cast<u16>(metrics.height >> 6);
-                it->second.bearingX = narrow_cast<i16>(metrics.horiBearingX >> 6);
-                it->second.bearingY = narrow_cast<i16>(metrics.horiBearingY >> 6);
-                it->second.advanceX = narrow_cast<u16>(metrics.horiAdvance >> 6);
+                if (withFontTexture)
+                {
+                    it->second.width = narrow_cast<u16>(face->glyph->bitmap.width);
+                    it->second.height = narrow_cast<u16>(face->glyph->bitmap.rows);
+                    it->second.bearingX = narrow_cast<i16>(face->glyph->bitmap_left);
+                    it->second.bearingY = narrow_cast<i16>(face->glyph->bitmap_top);
+                }
+                else
+                {
+                    it->second.width = narrow_cast<u16>(metrics.width >> 6);
+                    it->second.height = narrow_cast<u16>(metrics.height >> 6);
+                    it->second.bearingX = narrow_cast<i16>(metrics.horiBearingX >> 6);
+                    it->second.bearingY = narrow_cast<i16>(metrics.horiBearingY >> 6);
+                }
+
+                it->second.advanceX = narrow_cast<u16>((metrics.horiAdvance + 32) >> 6);
 
                 if (withFontTexture)
                 {
