@@ -204,7 +204,7 @@ namespace oblo
 
             case ui::draw_command_kind::cubic_bezier:
             {
-                constexpr u32 segments = 16;
+                constexpr u32 segments = 24;
                 vec2 prev = cmd.cubicBezier.p0;
                 for (u32 i = 1; i <= segments; ++i)
                 {

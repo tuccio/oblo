@@ -65,5 +65,8 @@ namespace oblo
         bool m_panning{false};
         vec2 m_addPopupPos{};
         vec2 m_addPopupGraphPos{};
+        char m_addSearchBuf[128]{};
+        u32 m_addSearchLen{0};
+        ui::text_input_state m_addSearchState{};
     };
 }

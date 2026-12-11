@@ -167,7 +167,8 @@ namespace oblo
 
             const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
             const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
-            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, 0, 12.f, &titleRect);
+            const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
+            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, scaledFont, 12.f, &titleRect);
 
             const f32 pr = pin_radius * m_zoom;
             const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
@@ -199,7 +200,7 @@ namespace oblo
                         pinName.as<string_view>(),
                         t.textDisabled,
                         {},
-                        0,
+                        scaledFont,
                         12.f,
                         &nodeRect);
                 }
@@ -246,13 +247,13 @@ namespace oblo
                 {
                     const vec2 p0 = itA->second;
                     const vec2 p3 = itB->second;
-                    const f32 dx = max(std::abs(p3.x - p0.x) * 0.5f, 40.f * m_zoom);
+                    const f32 dx = min(max(std::abs(p3.x - p0.x) * 0.45f, 36.f * m_zoom), 160.f * m_zoom);
                     ctx.draw_cubic_bezier(p0,
                         p0 + vec2{dx, 0.f},
                         p3 - vec2{dx, 0.f},
                         p3,
                         {0.85f, 0.90f, 0.98f, 0.9f},
-                        2.f * m_zoom,
+                        max(2.f * m_zoom, 1.5f),
                         5.f,
                         &bounds);
                 }
@@ -329,17 +330,35 @@ namespace oblo
             }
         }
 
-        // Right-click "Add Node" popup
+        // Right-click "Add Node" searchable palette popup
         const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
         if (hoveredCanvas && ctx.mouse_released_this_frame(mouse_key::right))
         {
             m_addPopupPos = mp;
             m_addPopupGraphPos = screen_to_graph(bounds, mp);
+            m_addSearchLen = 0;
+            m_addSearchBuf[0] = '\0';
+            m_addSearchState = {.focused = true};
             ui::open_popup(ctx, addPopupId);
         }
 
         if (ui::begin_popup(ctx, addPopupId, m_addPopupPos))
         {
+            ui::text_input(ctx,
+                ctx.make_id("add_search"),
+                m_addSearchBuf,
+                m_addSearchLen,
+                u32(sizeof(m_addSearchBuf) - 1),
+                m_addSearchState,
+                "Search nodes..."_hsv,
+                {.width = ui::fixed_size(220.f)});
+
+            auto listScroll = ui::scroll_area(ctx,
+                ctx.make_id("add_list"),
+                {.width = ui::fixed_size(220.f), .height = ui::fixed_size(220.f)});
+
+            const string_view filter{m_addSearchBuf, m_addSearchLen};
+
             dynamic_array<const node_descriptor*> descs;
             registry.fetch_nodes(descs);
             u32 idx = 0;
@@ -350,6 +369,35 @@ namespace oblo
                     continue;
                 }
                 ++idx;
+                const string_view nameView = desc->name.as<string_view>();
+                if (!filter.empty())
+                {
+                    bool found = false;
+                    if (filter.size() <= nameView.size())
+                    {
+                        for (usize i = 0; i + filter.size() <= nameView.size(); ++i)
+                        {
+                            bool ok = true;
+                            for (usize j = 0; j < filter.size(); ++j)
+                            {
+                                if (std::tolower(u8(nameView[i + j])) != std::tolower(u8(filter[j])))
+                                {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                            if (ok)
+                            {
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!found)
+                    {
+                        continue;
+                    }
+                }
                 if (ui::menu_item(ctx, ctx.make_id(idx), hashed_string_view{desc->name.c_str()}))
                 {
                     const auto newNode = m_graph->add_node(desc->id);
