@@ -23,6 +23,7 @@ namespace oblo
 
             g.connect(sceneDataProvider, scene_data::OutInstanceTables, mainView, main_view::InInstanceTables);
             g.connect(sceneDataProvider, scene_data::OutInstanceBuffers, mainView, main_view::InInstanceBuffers);
+            g.connect(sceneDataProvider, scene_data::OutSceneTlas, mainView, main_view::InSceneTlas);
 
             g.connect(sceneDataProvider, scene_data::OutMeshDatabase, mainView, main_view::InMeshDatabase);
             g.connect(sceneDataProvider, scene_data::OutEcsEntitySetBuffer, mainView, main_view::InEcsEntitySetBuffer);
@@ -49,6 +50,7 @@ namespace oblo
                 surfels_gi::InInstanceBuffers);
 
             g.connect(sceneDataProvider, scene_data::OutInstanceTables, surfelsGIGlobal, surfels_gi::InInstanceTables);
+            g.connect(sceneDataProvider, scene_data::OutSceneTlas, surfelsGIGlobal, surfels_gi::InSceneTlas);
 
             g.connect(sceneDataProvider,
                 scene_data::OutSkyboxSettingsBuffer,

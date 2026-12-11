@@ -247,6 +247,10 @@ namespace oblo
                             scene_data::OutInstanceBuffers,
                             shadowMappingGraph,
                             raytraced_shadow_view::InInstanceBuffers);
+                        frameGraph.connect(sceneDataProvider,
+                            scene_data::OutSceneTlas,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InSceneTlas);
 
                         frameGraph.connect(sceneDataProvider,
                             scene_data::OutMeshDatabase,

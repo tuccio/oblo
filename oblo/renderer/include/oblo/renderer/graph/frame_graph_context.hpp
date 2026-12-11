@@ -86,8 +86,8 @@ namespace oblo
 
         void register_texture(pin::texture resource, h32<gpu::image> externalTexture) const;
 
-        // Temporary solution until the acceleration structure is a proper resource.
-        void register_global_tlas(h32<gpu::acceleration_structure> accelerationStructure) const;
+        void register_acceleration_structure(
+            pin::acceleration_structure resource, h32<gpu::acceleration_structure> accelerationStructure) const;
 
         void acquire(pin::texture texture, gpu::image_resource_state usage) const;
 
@@ -225,7 +225,7 @@ namespace oblo
             return *static_cast<pin::data_sink_container<T>*>(access_storage(h32<frame_graph_pin_storage>{data.value}));
         }
 
-        pin::acceleration_structure get_global_tlas() const;
+        h32<gpu::acceleration_structure> access(pin::acceleration_structure handle) const;
 
         /// @brief Determines whether the pin has an incoming edge.
         bool has_source(pin::buffer buffer) const;

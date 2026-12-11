@@ -27,6 +27,7 @@ namespace oblo
 
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::acceleration_structure inSceneTlas;
 
         void init(const frame_graph_init_context& context);
 

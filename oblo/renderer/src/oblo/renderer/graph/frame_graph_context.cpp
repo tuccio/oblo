@@ -22,9 +22,6 @@ namespace oblo
 {
     namespace
     {
-        // We only support the global TLAS for now, acceleration structures are not proper resources yet
-        constexpr pin::acceleration_structure g_globalTLAS{1u};
-
         gpu::image_usage convert_texture_access(gpu::image_resource_state usage)
         {
             switch (usage)
@@ -323,10 +320,11 @@ namespace oblo
                     switch (r->kind)
                     {
                     case gpu::bindable_resource_kind::acceleration_structure: {
-                        OBLO_ASSERT(r->accelerationStructure == g_globalTLAS,
-                            "Only the global TLAS is supported at the moment");
+                        const auto storageHandle = h32<frame_graph_pin_storage>{r->accelerationStructure.value};
+                        const h32<gpu::acceleration_structure> as =
+                            m_frameGraph.pinStorage.at(storageHandle).accelerationStructure;
 
-                        result = gpu::make_bindable_object(m_frameGraph.globalTLAS);
+                        result = gpu::make_bindable_object(as);
                         return true;
                     }
 
@@ -534,10 +532,11 @@ namespace oblo
         m_frameGraph.add_transient_resource(resource, poolIndex);
     }
 
-    void frame_graph_build_context::register_global_tlas(h32<gpu::acceleration_structure> accelerationStructure) const
+    void frame_graph_build_context::register_acceleration_structure(
+        pin::acceleration_structure resource, h32<gpu::acceleration_structure> accelerationStructure) const
     {
-        OBLO_ASSERT(!m_frameGraph.globalTLAS);
-        m_frameGraph.globalTLAS = accelerationStructure;
+        const auto storageHandle = h32<frame_graph_pin_storage>{resource.value};
+        m_frameGraph.pinStorage.at(storageHandle).accelerationStructure = accelerationStructure;
     }
 
     void frame_graph_build_context::acquire(pin::texture texture, gpu::image_resource_state usage) const
@@ -970,9 +969,10 @@ namespace oblo
         return t.handle;
     }
 
-    pin::acceleration_structure frame_graph_execute_context::get_global_tlas() const
+    h32<gpu::acceleration_structure> frame_graph_execute_context::access(pin::acceleration_structure handle) const
     {
-        return g_globalTLAS;
+        const auto storageHandle = h32<frame_graph_pin_storage>{handle.value};
+        return m_frameGraph.pinStorage.at(storageHandle).accelerationStructure;
     }
 
     bool frame_graph_execute_context::has_source(pin::buffer buffer) const

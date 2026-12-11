@@ -52,6 +52,7 @@ namespace oblo::main_view
         graph.make_input(viewBuffers, &view_buffers_node::inTimeData, InTime);
         graph.make_input(viewBuffers, &view_buffers_node::inInstanceTables, InInstanceTables);
         graph.make_input(viewBuffers, &view_buffers_node::inInstanceBuffers, InInstanceBuffers);
+        graph.make_input(viewBuffers, &view_buffers_node::inSceneTlas, InSceneTlas);
         graph.make_input(viewBuffers, &view_buffers_node::inMeshDatabase, InMeshDatabase);
         graph.make_input(viewBuffers, &view_buffers_node::inMeshDatabase, InMeshDatabase);
 
@@ -117,6 +118,11 @@ namespace oblo::main_view
             if constexpr (requires { &T::inInstanceBuffers; })
             {
                 graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, shadingPass, &T::inInstanceBuffers);
+            }
+
+            if constexpr (requires { &T::inSceneTlas; })
+            {
+                graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, shadingPass, &T::inSceneTlas);
             }
 
             if constexpr (requires { &T::inMeshDatabase; })
@@ -463,6 +469,7 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inMeshDatabase, rtaoNode, &rtao::inMeshDatabase);
             graph.connect(viewBuffers, &view_buffers_node::inInstanceTables, rtaoNode, &rtao::inInstanceTables);
             graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
+            graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
 
             constexpr gaussian_blur_config aoFilterCfg{.kernelSize = 7, .sigma = 1.f};
             const auto aoFilter = graph.add_node<gaussian_blur>();
@@ -662,6 +669,7 @@ namespace oblo::scene_data
         const auto instanceTableNode = graph.add_node<instance_table_node>();
         graph.make_output(instanceTableNode, &instance_table_node::outInstanceTables, OutInstanceTables);
         graph.make_output(instanceTableNode, &instance_table_node::outInstanceBuffers, OutInstanceBuffers);
+        graph.make_output(instanceTableNode, &instance_table_node::outSceneTlas, OutSceneTlas);
         graph.make_output(instanceTableNode, &instance_table_node::outMeshDatabase, OutMeshDatabase);
         graph.connect(renderWorldData,
             &render_world_provider::inOutRenderWorld,
@@ -718,6 +726,7 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(temporal, &shadow_temporal::inDisocclusionMask, InDisocclusionMask);
         graph.make_input(temporal, &shadow_temporal::inMotionVectors, InMotionVectors);
 
+        graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
         graph.connect(shadows, &raytraced_shadows::outShadow, momentFilter, &gaussian_blur::inSource);
 
         graph.connect(shadows, &raytraced_shadows::outShadow, temporal, &shadow_temporal::inShadow);
@@ -990,6 +999,7 @@ namespace oblo::surfels_gi
         graph.connect(update, &surfel_update::inMeshDatabase, rayTracing, &surfel_raytracing::inMeshDatabase);
         graph.connect(update, &surfel_update::inInstanceTables, rayTracing, &surfel_raytracing::inInstanceTables);
         graph.connect(update, &surfel_update::inInstanceBuffers, rayTracing, &surfel_raytracing::inInstanceBuffers);
+        graph.make_input(rayTracing, &surfel_raytracing::inSceneTlas, InSceneTlas);
         graph.connect(initializer, &surfel_initializer::inMaxSurfels, rayTracing, &surfel_raytracing::inMaxSurfels);
         graph.connect(initializer,
             &surfel_initializer::outSurfelsLightEstimatorData,

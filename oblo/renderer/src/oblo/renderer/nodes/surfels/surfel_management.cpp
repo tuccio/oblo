@@ -972,7 +972,7 @@ namespace oblo
                 {"b_TotalRayCount"_hsv, ctx.access(inTotalRayCount)},
             });
 
-            bindingTable.bind("u_SceneTLAS"_hsv, ctx.get_global_tlas());
+            bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
 
             if (ctx.is_recording_metrics())
             {

@@ -24,6 +24,7 @@ namespace oblo
         pin::buffer inMeshDatabase;
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::acceleration_structure inSceneTlas;
 
         pin::data<f32> inBias;
         pin::data<f32> inMaxDistance;
