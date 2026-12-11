@@ -73,6 +73,7 @@ namespace oblo::editor
 
         m_filterLen = 0;
         m_filterBuf[0] = '\0';
+        m_selectedIndex = 0;
         m_filterState = {.focused = true};
 
         m_frameGraph = ctx.services.find<frame_graph>();
@@ -141,7 +142,40 @@ namespace oblo::editor
 
                     if (m_commands)
                     {
+                        // Count matching commands for wrap-around keyboard navigation.
+                        u32 matchCount = 0;
+                        for (const auto& spawnCmd : m_commands->spawnEntityCommands)
+                        {
+                            if (matches_filter(spawnCmd.name, filterView))
+                            {
+                                ++matchCount;
+                            }
+                        }
+
+                        if (matchCount > 0)
+                        {
+                            const bool shift = u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
+                            if (u.key_pressed_this_frame(keyboard_key::down) ||
+                                (!shift && u.key_pressed_this_frame(keyboard_key::tab)))
+                            {
+                                m_selectedIndex = (m_selectedIndex + 1u) % matchCount;
+                            }
+                            else if (u.key_pressed_this_frame(keyboard_key::up) ||
+                                (shift && u.key_pressed_this_frame(keyboard_key::tab)))
+                            {
+                                m_selectedIndex = (m_selectedIndex + matchCount - 1u) % matchCount;
+                            }
+
+                            if (m_selectedIndex >= matchCount)
+                            {
+                                m_selectedIndex = 0;
+                            }
+                        }
+
+                        const bool activateSelected = u.key_pressed_this_frame(keyboard_key::enter);
+
                         u32 idx = 0;
+                        u32 visibleIdx = 0;
                         for (auto& spawnCmd : m_commands->spawnEntityCommands)
                         {
                             ++idx;
@@ -150,7 +184,11 @@ namespace oblo::editor
                                 continue;
                             }
 
-                            if (ui::selectable(u, u.make_id(idx), hashed_string_view{spawnCmd.name}))
+                            const bool isSelected = (visibleIdx == m_selectedIndex);
+                            const bool clicked =
+                                ui::selectable(u, u.make_id(idx), hashed_string_view{spawnCmd.name}, isSelected);
+
+                            if (clicked || (isSelected && activateSelected))
                             {
                                 auto* const entities = m_editorWorld->get_entity_registry();
                                 const auto e = spawnCmd.spawn(*entities);
@@ -170,6 +208,8 @@ namespace oblo::editor
 
                                 isOpen = false;
                             }
+
+                            ++visibleIdx;
                         }
                     }
                 }

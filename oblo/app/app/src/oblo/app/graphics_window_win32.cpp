@@ -133,6 +133,12 @@ namespace oblo
                 return keyboard_key::left;
             case VK_RIGHT:
                 return keyboard_key::right;
+            case VK_UP:
+                return keyboard_key::up;
+            case VK_DOWN:
+                return keyboard_key::down;
+            case VK_TAB:
+                return keyboard_key::tab;
             case VK_HOME:
                 return keyboard_key::home;
             case VK_END:

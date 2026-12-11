@@ -122,6 +122,9 @@ namespace oblo::editor
             syncKey(ImGuiKey_Enter, keyboard_key::enter);
             syncKey(ImGuiKey_LeftArrow, keyboard_key::left);
             syncKey(ImGuiKey_RightArrow, keyboard_key::right);
+            syncKey(ImGuiKey_UpArrow, keyboard_key::up);
+            syncKey(ImGuiKey_DownArrow, keyboard_key::down);
+            syncKey(ImGuiKey_Tab, keyboard_key::tab);
             syncKey(ImGuiKey_Home, keyboard_key::home);
             syncKey(ImGuiKey_End, keyboard_key::end);
             syncKey(ImGuiKey_A, keyboard_key::a);
