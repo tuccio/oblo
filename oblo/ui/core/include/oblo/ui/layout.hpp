@@ -296,6 +296,7 @@ namespace oblo::ui
         animation_config animation;
 
         floating_config floating{};
+        vec2 scrollOffset{};
         bool isFloating{};
         bool clipChildren{};
     };
@@ -353,6 +354,9 @@ namespace oblo::ui
 
     // Returns the previous-frame rect of the element with the given id, or nullptr.
     const rect* get_rect(const layout_state& state, layout_id id);
+
+    // Returns the previous-frame measured content size of the element with the given id, or false.
+    bool get_content_size(const layout_state& state, layout_id id, vec2& out);
 
     bool is_popup_open(const layout_state& state, layout_id id);
     void set_popup_open(layout_state& state, layout_id id, bool open);

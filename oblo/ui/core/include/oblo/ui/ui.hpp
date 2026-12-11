@@ -123,6 +123,27 @@ namespace oblo::ui
     static_assert(std::is_trivially_copyable_v<draw_command>);
     static_assert(sizeof(draw_command) <= 72);
 
+    struct theme
+    {
+        color text{1.f, 1.f, 1.f, 1.f};
+        color textDisabled{0.60f, 0.65f, 0.72f, 1.f};
+        color windowBg{0.08f, 0.09f, 0.10f, 1.f};
+        color panelBg{0.10f, 0.11f, 0.13f, 1.f};
+        color popupBg{0.09f, 0.10f, 0.12f, 1.f};
+        color border{0.18f, 0.20f, 0.25f, 1.f};
+        color accent{0.40f, 0.62f, 0.88f, 1.f};
+        color frameBg{0.12f, 0.13f, 0.15f, 1.f};
+        color frameBgHovered{0.16f, 0.17f, 0.20f, 1.f};
+        color frameBgActive{0.20f, 0.22f, 0.26f, 1.f};
+        color scrollbarTrack{0.06f, 0.06f, 0.08f, 0.8f};
+        color scrollbarThumb{0.24f, 0.26f, 0.32f, 0.9f};
+        color scrollbarThumbHovered{0.34f, 0.38f, 0.46f, 1.f};
+        f32 cornerRadius{4.f};
+        f32 borderWidth{1.f};
+        f32 scrollbarWidth{10.f};
+        u16 fontSize{14};
+    };
+
     struct panel_style
     {
         color backgroundColor{0.15f, 0.15f, 0.18f, 1.f};
@@ -455,6 +476,19 @@ namespace oblo::ui
             m_wantCaptureKeyboard = capture;
         }
 
+        const theme& get_theme() const
+        {
+            return m_theme;
+        }
+
+        void set_theme(const theme& t)
+        {
+            m_theme = t;
+        }
+
+        vec2 get_scroll_offset(layout_id id) const;
+        void set_scroll_offset(layout_id id, vec2 offset);
+
     private:
         struct texture_storage_impl;
 
@@ -490,6 +524,8 @@ namespace oblo::ui
         dynamic_array<draw_command> m_drawCommands;
         dynamic_array<layered_draw_command> m_customDrawCommands;
         dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        unordered_map<layout_id, vec2> m_scrollOffsets;
+        theme m_theme{};
         clipboard_callbacks m_clipboard{};
         cursor_shape m_requestedCursor{cursor_shape::arrow};
         f32 m_dtSeconds{};
@@ -521,6 +557,22 @@ namespace oblo::ui
     };
 
     panel_scope panel(context& ctx, layout_id id, const panel_style& style = {});
+
+    struct scroll_area_style
+    {
+        color backgroundColor{0.09f, 0.10f, 0.12f, 1.f};
+        color borderColor{0.18f, 0.20f, 0.25f, 1.f};
+        f32 borderWidth{1.f};
+        f32 cornerRadius{4.f};
+        padding padding{6.f, 16.f, 6.f, 6.f};
+        layout_direction direction{layout_direction::top_to_bottom};
+        f32 gap{4.f};
+        sizing width{percent_size(1.f)};
+        sizing height{fixed_size(200.f)};
+        f32 scrollSpeed{32.f};
+    };
+
+    panel_scope scroll_area(context& ctx, layout_id id, const scroll_area_style& style = {});
 
     bool button(context& ctx, layout_id id, hashed_string_view text, const button_style& style = {});
 

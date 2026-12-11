@@ -546,4 +546,45 @@ namespace oblo::ui
         }
         EXPECT_TRUE(foundRect);
     }
+
+    TEST(ui_game, scroll_area_scrolls_and_clamps)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id scrollId{50};
+        const layout_id firstChildId{51};
+
+        auto build = [&]()
+        {
+            auto s = scroll_area(ctx, scrollId, scroll_area_style{.width = fixed_size(200.f), .height = fixed_size(60.f)});
+            for (u32 i = 0; i < 10; ++i)
+            {
+                button(ctx, layout_id{firstChildId.value + i}, "Row"_hsv, button_style{.height = fixed_size(24.f)});
+            }
+        };
+
+        // Frame 1: resolve initial geometry.
+        ctx.begin_frame({}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        const rect* const r0 = rect_of(ctx, firstChildId);
+        ASSERT_NE(r0, nullptr);
+        const f32 initialY = r0->y;
+
+        // Frame 2: wheel down over the scroll area.
+        input_event wheel{};
+        wheel.kind = input_event_kind::mouse_wheel;
+        wheel.mouseWheel = {.deltaX = 0.f, .deltaY = -2.f, .x = 20.f, .y = 20.f};
+
+        ctx.begin_frame({&wheel, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        EXPECT_GT(ctx.get_scroll_offset(scrollId).y, 0.f);
+        const rect* const r1 = rect_of(ctx, firstChildId);
+        ASSERT_NE(r1, nullptr);
+        EXPECT_LT(r1->y, initialY);
+    }
 }

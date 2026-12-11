@@ -446,7 +446,8 @@ namespace oblo::ui
                     max(size.y - desc.padding.top - desc.padding.bottom, 0.f),
                 };
 
-                const vec2 childOrigin = element.effectiveRect.position() + vec2{desc.padding.left, desc.padding.top};
+                const vec2 childOrigin =
+                    element.effectiveRect.position() + vec2{desc.padding.left, desc.padding.top} - desc.scrollOffset;
 
                 const bool isHorizontal = desc.direction == layout_direction::left_to_right;
 
@@ -879,6 +880,7 @@ namespace oblo::ui
             .padding = desc.padding,
             .animation = desc.animation,
             .floating = desc.floating,
+            .scrollOffset = desc.scrollOffset,
             .alignment = desc.alignment,
             .direction = desc.direction,
             .isFloating = desc.isFloating,
@@ -1347,6 +1349,23 @@ namespace oblo::ui
         }
 
         return layout_id{};
+    }
+
+    bool get_content_size(const layout_state& state, layout_id id, vec2& out)
+    {
+        if (id == layout_id{})
+        {
+            return false;
+        }
+
+        const auto it = state.previousElementIndex.find(id);
+        if (it == state.previousElementIndex.end())
+        {
+            return false;
+        }
+
+        out = state.previousElements[it->second].contentSize;
+        return true;
     }
 
     const rect* get_rect(const layout_state& state, layout_id id)

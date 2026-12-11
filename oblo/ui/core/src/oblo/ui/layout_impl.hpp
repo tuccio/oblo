@@ -115,6 +115,7 @@ namespace oblo::ui
         animation_config animation;
 
         floating_config floating;
+        vec2 scrollOffset;
 
         alignment alignment;
         layout_direction direction;

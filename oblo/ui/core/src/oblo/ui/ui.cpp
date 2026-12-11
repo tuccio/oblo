@@ -493,6 +493,17 @@ namespace oblo::ui
         return false;
     }
 
+    vec2 context::get_scroll_offset(layout_id id) const
+    {
+        const auto it = m_scrollOffsets.find(id);
+        return it != m_scrollOffsets.end() ? it->second : vec2{};
+    }
+
+    void context::set_scroll_offset(layout_id id, vec2 offset)
+    {
+        m_scrollOffsets[id] = offset;
+    }
+
     void context::add_draw_command(const draw_command& cmd, f32 zIndex, const rect* clip)
     {
         m_customDrawCommands.push_back({
@@ -572,6 +583,84 @@ namespace oblo::ui
         };
 
         ui::begin_container(ctx.get_layout(), desc);
+
+        return panel_scope{ctx};
+    }
+
+    panel_scope scroll_area(context& ctx, layout_id id, const scroll_area_style& style)
+    {
+        vec2 offset = ctx.get_scroll_offset(id);
+        rect bounds{};
+        vec2 contentSize{};
+        const bool hasBounds = ctx.get_last_frame_rect(id, bounds);
+        const bool hasContent = ui::get_content_size(ctx.get_layout(), id, contentSize);
+
+        const f32 innerH = max(bounds.height - style.padding.top - style.padding.bottom, 0.f);
+        const f32 maxScrollY = (hasBounds && hasContent) ? max(contentSize.y - innerH, 0.f) : 0.f;
+
+        if (hasBounds)
+        {
+            const vec2 mp = ctx.mouse_position();
+            const bool inside = mp.x >= bounds.x && mp.x <= bounds.x + bounds.width && mp.y >= bounds.y &&
+                mp.y <= bounds.y + bounds.height;
+
+            if (inside && ctx.mouse_wheel().y != 0.f)
+            {
+                offset.y -= ctx.mouse_wheel().y * style.scrollSpeed;
+            }
+        }
+
+        offset.y = min(max(offset.y, 0.f), maxScrollY);
+        ctx.set_scroll_offset(id, offset);
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = style.direction,
+            .width = style.width,
+            .height = style.height,
+            .backgroundColor = style.backgroundColor,
+            .cornerRadius = vec4::splat(style.cornerRadius),
+            .borderColor = style.borderColor,
+            .borderWidth = style.borderWidth,
+            .childGap = style.gap,
+            .padding = style.padding,
+            .scrollOffset = offset,
+            .clipChildren = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+
+        if (hasBounds && maxScrollY > 0.f)
+        {
+            const theme& t = ctx.get_theme();
+            const f32 sbW = t.scrollbarWidth;
+            const f32 trackX = bounds.x + bounds.width - sbW - 2.f;
+            const f32 trackY = bounds.y + 2.f;
+            const f32 trackH = max(bounds.height - 4.f, 0.f);
+
+            const f32 visibleRatio = min(max(innerH / max(contentSize.y, 1.f), 0.1f), 1.f);
+            const f32 thumbH = max(trackH * visibleRatio, 16.f);
+            const f32 scrollRatio = maxScrollY > 0.f ? (offset.y / maxScrollY) : 0.f;
+            const f32 thumbY = trackY + scrollRatio * max(trackH - thumbH, 0.f);
+
+            draw_command trackCmd{};
+            trackCmd.kind = draw_command_kind::rect;
+            trackCmd.fill = t.scrollbarTrack;
+            trackCmd.rect = {
+                .bounds = {trackX, trackY, sbW, trackH},
+                .cornerRadius = vec4::splat(sbW * 0.5f),
+            };
+            ctx.add_draw_command(trackCmd, 1.f, &bounds);
+
+            draw_command thumbCmd{};
+            thumbCmd.kind = draw_command_kind::rect;
+            thumbCmd.fill = t.scrollbarThumb;
+            thumbCmd.rect = {
+                .bounds = {trackX, thumbY, sbW, thumbH},
+                .cornerRadius = vec4::splat(sbW * 0.5f),
+            };
+            ctx.add_draw_command(thumbCmd, 2.f, &bounds);
+        }
 
         return panel_scope{ctx};
     }
