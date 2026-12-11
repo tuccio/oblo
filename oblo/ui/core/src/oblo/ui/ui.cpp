@@ -1723,9 +1723,43 @@ namespace oblo::ui
 
         const font_state currentFont = resolve_font(ctx, style.font, style.fontSize);
 
+        string_builder truncated;
+        hashed_string_view shown = text;
+
+        rect lastRect{};
+        if (style.ellipsis && id != layout_id{} && ctx.get_last_frame_rect(id, lastRect) && lastRect.width > 8.f)
+        {
+            const f32 maxW = lastRect.width - style.padding.left - style.padding.right;
+            const string_view full = text;
+
+            if (measure_text_width(ctx.get_layout(), string_builder{}.append(full).c_str(), currentFont.font, currentFont.fontSize) >
+                maxW)
+            {
+                usize bestLen = 0;
+                string_builder probe;
+
+                for (usize len = 1; len <= full.size(); ++len)
+                {
+                    probe.clear().append(full.substr(0, len)).append("...");
+
+                    if (measure_text_width(ctx.get_layout(), probe.c_str(), currentFont.font, currentFont.fontSize) <= maxW)
+                    {
+                        bestLen = len;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+
+                truncated.append(full.substr(0, bestLen)).append("...");
+                shown = truncated.as<hashed_string_view>();
+            }
+        }
+
         add_text(ctx.get_layout(),
             {
-                .text = text,
+                .text = shown,
                 .color = style.textColor,
                 .font = currentFont.font,
                 .fontSize = currentFont.fontSize,

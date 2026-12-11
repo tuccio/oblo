@@ -25,7 +25,10 @@ namespace oblo::editor::ui
             namespace u = ::oblo::ui;
             u::table_next_row(*g_uiCtx);
             u::table_set_column_index(*g_uiCtx, 0);
-            u::label(*g_uiCtx, g_uiCtx->make_id(name), hashed_string_view{name});
+            u::label(*g_uiCtx,
+                g_uiCtx->make_id(name),
+                hashed_string_view{name},
+                {.width = u::percent_size(1.f), .ellipsis = true});
             u::table_set_column_index(*g_uiCtx, 1);
         }
 
