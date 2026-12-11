@@ -2,6 +2,7 @@
 
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/uuid.hpp>
+#include <oblo/ui/ui.hpp>
 
 #include <imgui.h>
 
@@ -44,5 +45,7 @@ namespace oblo::editor::ui
         asset_editor_manager* m_assetEditors{};
         uuid m_currentRef{};
         ImGuiTextFilter m_textFilter;
+        ::oblo::ui::text_input_state m_uiFilterState{};
+        u32 m_uiFilterLen{};
     };
 }

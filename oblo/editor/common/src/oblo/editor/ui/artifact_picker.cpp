@@ -220,26 +220,127 @@ namespace oblo::editor::ui
         const u::layout_id btnId = ctx.make_id("picker_btn");
         const u::layout_id popupId = ctx.make_id("picker_popup");
 
-        if (u::button(ctx, btnId, builder.as<hashed_string_view>()))
+        const u::theme& t = ctx.get_theme();
+        const bool hov = ctx.is_hovered(btnId);
+        const bool isOpen = ctx.is_popup_open(popupId);
+
         {
-            u::open_popup(ctx, popupId);
+            auto comboBox = u::container_builder{}
+                                .id(btnId)
+                                .direction(u::layout_direction::left_to_right)
+                                .width(u::percent_size(1.f))
+                                .height(u::fixed_size(24.f))
+                                .background_color((hov || isOpen) ? t.frameBgHovered : t.frameBg)
+                                .border_color(isOpen ? t.accent : t.border)
+                                .border_width(1.f)
+                                .corner_radius(t.cornerRadius)
+                                .padding({6.f, 22.f, 0.f, 0.f})
+                                .align_y(u::alignment_y::center)
+                                .clip_children(true)
+                                .build(ctx.get_layout());
+
+            u::label(ctx,
+                {},
+                builder.as<hashed_string_view>(),
+                {
+                    .textColor = m_currentRef.is_nil() ? t.textDisabled : t.text,
+                });
+
+            // Right-aligned dropdown chevron overlay
+            auto arrowBox = u::container_builder{}
+                                .width(u::fixed_size(18.f))
+                                .height(u::fixed_size(22.f))
+                                .align(u::alignment::center())
+                                .floating({
+                                    .anchorId = btnId,
+                                    .anchorPoint = {u::alignment_x::right, u::alignment_y::center},
+                                    .selfPoint = {u::alignment_x::right, u::alignment_y::center},
+                                    .offset = {-2.f, 0.f},
+                                    .zIndex = 2.f,
+                                })
+                                .build(ctx.get_layout());
+
+            u::label(ctx,
+                {},
+                "v"_hsv,
+                {
+                    .textColor = hov ? t.text : t.textDisabled,
+                });
+        }
+
+        if (ctx.was_clicked(btnId))
+        {
+            if (isOpen)
+            {
+                u::close_popup(ctx, popupId);
+            }
+            else
+            {
+                u::open_popup(ctx, popupId);
+            }
         }
 
         bool selectionChanged = false;
-        u::rect btnRect{};
-        vec2 popupPos{};
-        if (ctx.get_last_frame_rect(btnId, btnRect))
-        {
-            popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
-        }
 
-        if (u::begin_popup(ctx, popupId, popupPos))
+        if (u::begin_popup_anchored(
+                ctx, popupId, btnId, u::alignment::bottom_left(), u::alignment::top_left(), {0.f, 2.f}))
         {
+            const u::text_input_style filterStyle{
+                .backgroundColor = t.frameBg,
+                .focusedBackgroundColor = t.frameBgHovered,
+                .textColor = t.text,
+                .placeholderColor = t.textDisabled,
+                .cornerRadius = 3.f,
+                .padding = {6.f, 6.f, 4.f, 4.f},
+                .width = u::fixed_size(240.f),
+            };
+
+            u::text_input(ctx,
+                ctx.make_id("picker_filter"),
+                m_textFilter.InputBuf,
+                m_uiFilterLen,
+                u32(sizeof(m_textFilter.InputBuf) - 1),
+                m_uiFilterState,
+                "Filter..."_hsv,
+                filterStyle);
+            m_textFilter.InputBuf[m_uiFilterLen] = '\0';
+
+            const string_view filterStr{m_textFilter.InputBuf, m_uiFilterLen};
+            auto matches_filter = [&](string_view name) -> bool
+            {
+                if (filterStr.empty())
+                {
+                    return true;
+                }
+                for (usize i = 0; i + filterStr.size() <= name.size(); ++i)
+                {
+                    bool match = true;
+                    for (usize j = 0; j < filterStr.size(); ++j)
+                    {
+                        const char a = name[i + j];
+                        const char b = filterStr[j];
+                        const char la = (a >= 'A' && a <= 'Z') ? char(a + 32) : a;
+                        const char lb = (b >= 'A' && b <= 'Z') ? char(b + 32) : b;
+                        if (la != lb)
+                        {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if (match)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
             auto scroll = u::scroll_area(ctx,
                 ctx.make_id("picker_scroll"),
                 {.width = u::fixed_size(240.f), .height = u::fixed_size(200.f)});
 
-            if (u::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
+            if (matches_filter("None") &&
+                u::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
             {
                 m_currentRef = {};
                 selectionChanged = true;
@@ -256,7 +357,13 @@ namespace oblo::editor::ui
                         builder.clear();
                         make_artifact_name(builder, artifactId, meta, *m_assetRegistry);
 
-                        if (u::selectable(ctx, ctx.make_id(idx), builder.as<hashed_string_view>(), artifactId == m_currentRef))
+                        if (!matches_filter(builder.view()))
+                        {
+                            return true;
+                        }
+
+                        if (u::selectable(
+                                ctx, ctx.make_id(idx), builder.as<hashed_string_view>(), artifactId == m_currentRef))
                         {
                             m_currentRef = artifactId;
                             selectionChanged = true;
