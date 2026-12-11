@@ -12,6 +12,7 @@
 #include <imgui.h>
 
 #include <cctype>
+#include <unordered_set>
 
 namespace oblo::editor
 {
@@ -80,6 +81,8 @@ namespace oblo::editor
         u32 filterLen{0};
         ::oblo::ui::text_input_state filterInputState{};
         flags<log::severity, g_severityCount> disabledSeverities{};
+        std::unordered_set<u32> selectedMessages{};
+        bool copyRequested{};
     };
 
     console_window::console_window() = default;
@@ -177,6 +180,11 @@ namespace oblo::editor
                         m_state->filterInputState.cursor = 0;
                     }
 
+                    if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
+                    {
+                        m_state->copyRequested = true;
+                    }
+
                     for (u32 s = 0; s < g_severityCount; ++s)
                     {
                         const auto sev = log::severity(s);
@@ -202,9 +210,13 @@ namespace oblo::editor
                     const ui::layout_id scrollId = u.make_id("log_scroll");
                     auto scroll = ui::scroll_area(u, scrollId, {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
+                    const ui::theme& th = u.get_theme();
+
                     const string_view filterView{m_state->filterBuf, m_state->filterLen};
                     const usize maxDisplay = 500;
                     const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
+
+                    usize displayIdx = 0;
 
                     for (usize i = startIdx; i < messages.size(); ++i)
                     {
@@ -222,10 +234,90 @@ namespace oblo::editor
                         const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
                         const ui::text_span spans[] = {
                             {.text = g_severityLabels[sevIdx], .color = g_severityColors[sevIdx]},
-                            {.text = msg.content, .color = u.get_theme().text},
+                            {.text = msg.content, .color = th.text},
                         };
 
-                        ui::rich_label(u, u.make_id(u32(i + 1000u)), spans, {.padding = {2.f, 2.f, 1.f, 1.f}});
+                        const auto rowId = u.make_id(u32(i + 1000u));
+
+                        const bool selected = m_state->selectedMessages.contains(u32(i));
+
+                        // Alternating row background for readability, with a stronger tint for selected rows.
+                        ui::color rowBg{0.f, 0.f, 0.f, 0.f};
+
+                        if (selected)
+                        {
+                            rowBg = {th.accent.r, th.accent.g, th.accent.b, 0.28f};
+                        }
+                        else if (displayIdx % 2 == 1)
+                        {
+                            rowBg = {1.f, 1.f, 1.f, 0.03f};
+                        }
+
+                        ui::rich_label(u,
+                            rowId,
+                            spans,
+                            {
+                                .textColor = th.text,
+                                .backgroundColor = rowBg,
+                                .padding = {4.f, 4.f, 2.f, 2.f},
+                                .width = ui::percent_size(1.f),
+                            });
+
+                        if (u.was_clicked(rowId))
+                        {
+                            if (m_state->selectedMessages.contains(u32(i)))
+                            {
+                                m_state->selectedMessages.erase(u32(i));
+                            }
+                            else
+                            {
+                                m_state->selectedMessages.insert(u32(i));
+                            }
+                        }
+
+                        ++displayIdx;
+                    }
+                }
+
+                if (m_state->copyRequested)
+                {
+                    m_state->copyRequested = false;
+
+                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
+                    const usize maxDisplay = 500;
+                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
+
+                    string_builder copy;
+
+                    for (usize i = startIdx; i < messages.size(); ++i)
+                    {
+                        const auto& msg = messages[i];
+
+                        if (!m_state->selectedMessages.empty() && !m_state->selectedMessages.contains(u32(i)))
+                        {
+                            continue;
+                        }
+
+                        if (m_state->selectedMessages.empty() &&
+                            (m_state->disabledSeverities.contains(msg.severity) ||
+                                !contains_case_insensitive(msg.content, filterView)))
+                        {
+                            continue;
+                        }
+
+                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+
+                        if (copy.size() > 0)
+                        {
+                            copy.append("\n");
+                        }
+
+                        copy.append(g_severityLabels[sevIdx]).append(msg.content);
+                    }
+
+                    if (copy.size() > 0)
+                    {
+                        u.set_clipboard_text(copy.view());
                     }
                 }
                 }

@@ -1718,6 +1718,7 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = style.width,
             .height = style.height,
+            .backgroundColor = style.backgroundColor,
             .padding = style.padding,
         };
 
@@ -1777,6 +1778,7 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = style.width,
             .height = style.height,
+            .backgroundColor = style.backgroundColor,
             .padding = style.padding,
         };
 

@@ -180,6 +180,7 @@ namespace oblo::ui
     struct label_style
     {
         color textColor{1.f, 1.f, 1.f, 1.f};
+        color backgroundColor{0.f, 0.f, 0.f, 0.f};
         padding padding{2.f, 2.f, 2.f, 2.f};
 
         sizing width{fit_size()};
