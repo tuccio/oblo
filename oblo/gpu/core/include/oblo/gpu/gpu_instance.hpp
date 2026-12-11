@@ -95,6 +95,14 @@ namespace oblo::gpu
         virtual h64<device_address> get_device_address(h32<buffer> bufferHandle) = 0;
         virtual h64<device_address> get_device_address(buffer_range bufferWithOffset) = 0;
 
+        virtual acceleration_structure_build_sizes get_acceleration_structure_build_sizes(
+            const acceleration_structure_build_sizes_descriptor& descriptor) = 0;
+
+        virtual usize get_acceleration_structure_instance_size() const = 0;
+
+        virtual void write_acceleration_structure_instances(
+            span<const acceleration_structure_instance> instances, span<byte> dst) const = 0;
+
         virtual result<h32<acceleration_structure>> create_acceleration_structure(
             const acceleration_structure_descriptor& descriptor) = 0;
         virtual void destroy(h32<acceleration_structure> handle) = 0;
@@ -230,6 +238,9 @@ namespace oblo::gpu
 
         virtual void cmd_trace_rays(
             hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPipeline, u32 width, u32 height, u32 depth) = 0;
+
+        virtual void cmd_build_acceleration_structures(
+            hptr<command_buffer> cmd, span<const acceleration_structure_build_descriptor> builds) = 0;
 
         virtual void cmd_set_viewport(hptr<command_buffer> cmd,
             u32 firstViewport,

@@ -195,6 +195,8 @@ namespace oblo::gpu::vk
                 return VK_PIPELINE_STAGE_2_TRANSFER_BIT;
             case pipeline_sync_stage::raytracing:
                 return VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR;
+            case pipeline_sync_stage::acceleration_structure_build:
+                return VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
             case pipeline_sync_stage::all_commands:
                 return VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
             case pipeline_sync_stage::bottom_of_pipeline:

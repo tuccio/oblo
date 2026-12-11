@@ -1,5 +1,7 @@
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
 
+#include <oblo/gpu/structs.hpp>
+
 #include <oblo/core/allocation_helpers.hpp>
 #include <oblo/renderer/data/draw_buffer_data.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
@@ -52,7 +54,7 @@ namespace oblo
 
             drawCallBuffer[i] = ctx.create_dynamic_buffer(
                 {
-                    .size = u32(draw.sourceData.numInstances * sizeof(VkDrawMeshTasksIndirectCommandEXT)),
+                    .size = u32(draw.sourceData.numInstances * sizeof(gpu::draw_mesh_tasks_indirect_command)),
                 },
 
                 buffer_usage::storage_write);

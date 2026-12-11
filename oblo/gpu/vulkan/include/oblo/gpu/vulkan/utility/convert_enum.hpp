@@ -375,6 +375,96 @@ namespace oblo::gpu::vk
         }
     }
 
+    inline VkAccelerationStructureTypeKHR convert_enum(acceleration_structure_type type)
+    {
+        switch (type)
+        {
+        case acceleration_structure_type::top_level:
+            return VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+
+        case acceleration_structure_type::bottom_level:
+            return VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+
+        default:
+            unreachable();
+        }
+    }
+
+    inline VkBuildAccelerationStructureFlagBitsKHR convert_enum(acceleration_structure_build_flag flag)
+    {
+        switch (flag)
+        {
+        case acceleration_structure_build_flag::allow_update:
+            return VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+
+        case acceleration_structure_build_flag::allow_compaction:
+            return VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
+
+        case acceleration_structure_build_flag::prefer_fast_trace:
+            return VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+
+        case acceleration_structure_build_flag::prefer_fast_build:
+            return VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+
+        case acceleration_structure_build_flag::low_memory:
+            return VK_BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR;
+
+        default:
+            unreachable();
+        }
+    }
+
+    inline VkBuildAccelerationStructureModeKHR convert_enum(acceleration_structure_build_mode mode)
+    {
+        switch (mode)
+        {
+        case acceleration_structure_build_mode::build:
+            return VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+
+        case acceleration_structure_build_mode::update:
+            return VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+
+        default:
+            unreachable();
+        }
+    }
+
+    inline VkGeometryFlagBitsKHR convert_enum(acceleration_structure_geometry_flag flag)
+    {
+        switch (flag)
+        {
+        case acceleration_structure_geometry_flag::opaque:
+            return VK_GEOMETRY_OPAQUE_BIT_KHR;
+
+        case acceleration_structure_geometry_flag::no_duplicate_any_hit_invocation:
+            return VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+
+        default:
+            unreachable();
+        }
+    }
+
+    inline VkGeometryInstanceFlagBitsKHR convert_enum(acceleration_structure_instance_flag flag)
+    {
+        switch (flag)
+        {
+        case acceleration_structure_instance_flag::triangle_facing_cull_disable:
+            return VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+
+        case acceleration_structure_instance_flag::triangle_flip_facing:
+            return VK_GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR;
+
+        case acceleration_structure_instance_flag::force_opaque:
+            return VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+
+        case acceleration_structure_instance_flag::force_no_opaque:
+            return VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
+
+        default:
+            unreachable();
+        }
+    }
+
     namespace detail
     {
         template <typename R, typename T>
@@ -414,5 +504,20 @@ namespace oblo::gpu::vk
     inline VkShaderStageFlags convert_enum_flags(flags<shader_stage> r)
     {
         return detail::convert_enum_flags_impl<VkShaderStageFlags>(r);
+    }
+
+    inline VkBuildAccelerationStructureFlagsKHR convert_enum_flags(flags<acceleration_structure_build_flag> r)
+    {
+        return detail::convert_enum_flags_impl<VkBuildAccelerationStructureFlagsKHR>(r);
+    }
+
+    inline VkGeometryFlagsKHR convert_enum_flags(flags<acceleration_structure_geometry_flag> r)
+    {
+        return detail::convert_enum_flags_impl<VkGeometryFlagsKHR>(r);
+    }
+
+    inline VkGeometryInstanceFlagsKHR convert_enum_flags(flags<acceleration_structure_instance_flag> r)
+    {
+        return detail::convert_enum_flags_impl<VkGeometryInstanceFlagsKHR>(r);
     }
 }

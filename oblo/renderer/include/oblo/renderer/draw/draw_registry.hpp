@@ -8,7 +8,6 @@
 #include <oblo/ecs/entity_registry.hpp>
 #include <oblo/ecs/type_registry.hpp>
 #include <oblo/gpu/forward.hpp>
-#include <oblo/gpu/vulkan/vulkan_instance.hpp>
 #include <oblo/renderer/draw/mesh_database.hpp>
 
 #include <array>
@@ -100,18 +99,14 @@ namespace oblo
         struct pending_mesh_upload;
         struct instance_data_type_info;
 
-        struct rt_acceleration_structure;
         struct rt_data;
 
     private:
         void create_instances();
         void defer_upload(const span<const byte> data, const gpu::buffer_range& b);
 
-        void release(rt_acceleration_structure& as);
-
     private:
         gpu::gpu_instance* m_ctx{};
-        gpu::vk::vulkan_instance* m_vk{};
 
         gpu::staging_buffer* m_stagingBuffer{};
         const resource_registry* m_resourceRegistry{};
