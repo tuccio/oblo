@@ -1,3 +1,4 @@
+#include <oblo/ui/docking.hpp>
 #include <oblo/ui/ui.hpp>
 
 #include <oblo/ui/layout_impl.hpp>
@@ -765,5 +766,40 @@ namespace oblo::ui
         ASSERT_NE(tableRect, nullptr);
         EXPECT_GT(tableRect->height, 0.f);
         EXPECT_GT(childRect->x, 0.f);
+    }
+
+    TEST(ui_game, dock_space_split_move_and_prune)
+    {
+        dock_space dock;
+        const u32 rootLeaf = dock.add_panel({200}, "Viewport"_hsv);
+        EXPECT_EQ(dock.count_live_leaves(), 1u);
+
+        const u32 leftLeaf = dock.add_panel({201}, "Hierarchy"_hsv, rootLeaf, dock_zone::left);
+        EXPECT_EQ(dock.count_live_leaves(), 2u);
+        EXPECT_EQ(dock.find_panel_leaf({201}), leftLeaf);
+
+        // Add Inspector as a tab in the same leaf as Hierarchy.
+        const u32 tabLeaf = dock.add_panel({202}, "Inspector"_hsv, leftLeaf, dock_zone::center);
+        EXPECT_EQ(tabLeaf, leftLeaf);
+        EXPECT_EQ(dock.count_live_leaves(), 2u);
+
+        // Move Inspector to the bottom of Viewport.
+        const u32 vpLeaf = dock.find_panel_leaf({200});
+        EXPECT_TRUE(dock.move_panel({202}, vpLeaf, dock_zone::bottom));
+        EXPECT_EQ(dock.count_live_leaves(), 3u);
+
+        // Close Hierarchy -> its leaf becomes empty and is pruned.
+        EXPECT_TRUE(dock.close_panel({201}));
+        EXPECT_EQ(dock.count_live_leaves(), 2u);
+        EXPECT_EQ(dock.find_panel_leaf({201}), invalid_dock_node);
+
+        // Render dock_space and verify visible panels.
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+        ctx.begin_frame({}, time{}, {1000, 600});
+        dock.begin_dock_space(ctx, {0.f, 0.f, 1000.f, 600.f});
+        EXPECT_EQ(dock.get_visible_panels().size(), 2u);
+        dock.end_dock_space(ctx);
+        ctx.end_frame();
     }
 }

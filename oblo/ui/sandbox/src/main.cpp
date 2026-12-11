@@ -19,6 +19,7 @@
 #include <oblo/renderer/graph/frame_graph_registry.hpp>
 #include <oblo/renderer/graph/frame_graph_template.hpp>
 #include <oblo/renderer/renderer.hpp>
+#include <oblo/ui/docking.hpp>
 #include <oblo/ui/ui.hpp>
 #include <oblo/vulkan/vulkan_engine_module.hpp>
 
@@ -123,6 +124,11 @@ namespace oblo::ui
 
             m_app.set_input_queue(&m_inputQueue);
 
+            const u32 vpLeaf = m_dockSpace.add_panel({9001}, "Viewport"_hsv);
+            const u32 leftLeaf = m_dockSpace.add_panel({9002}, "Hierarchy"_hsv, vpLeaf, dock_zone::left);
+            m_dockSpace.add_panel({9003}, "Inspector"_hsv, leftLeaf, dock_zone::center);
+            m_dockSpace.add_panel({9004}, "Console"_hsv, vpLeaf, dock_zone::bottom);
+
             auto& frameGraph = m_renderer->get_frame_graph();
 
             m_graph = frameGraph.instantiate(m_graphTemplate);
@@ -194,10 +200,18 @@ namespace oblo::ui
                     });
 
                 build_menu_bar();
-                build_header();
-                build_middle();
-                build_phase1_showcase();
-                build_footer();
+                if (m_showDockingDemo)
+                {
+                    m_dockSpace.begin_dock_space(m_ui, {16.f, 58.f, max(size.x - 32.f, 0.f), max(size.y - 74.f, 0.f)});
+                    m_dockSpace.end_dock_space(m_ui);
+                }
+                else
+                {
+                    build_header();
+                    build_middle();
+                    build_phase1_showcase();
+                    build_footer();
+                }
             }
 
             m_ui.end_frame();
@@ -235,6 +249,11 @@ namespace oblo::ui
                     if (menu_item(m_ui, m_ui.make_id("toggle_panel"), "Show Animated Panel"_hsv, {}, m_showAnimatedPanel))
                     {
                         m_showAnimatedPanel = !m_showAnimatedPanel;
+                        close_popup(m_ui, m_ui.make_id("view"));
+                    }
+                    if (menu_item(m_ui, m_ui.make_id("toggle_dock"), "Docking Demo"_hsv, {}, m_showDockingDemo))
+                    {
+                        m_showDockingDemo = !m_showDockingDemo;
                         close_popup(m_ui, m_ui.make_id("view"));
                     }
                     end_menu(m_ui);
@@ -472,7 +491,9 @@ namespace oblo::ui
         h32<frame_graph_subgraph> m_graph{};
 
         ui::context m_ui;
+        ui::dock_space m_dockSpace;
         input_queue m_inputQueue;
+        bool m_showDockingDemo{false};
 
         ui_atlas_cache m_atlasCache;
 
