@@ -191,7 +191,13 @@ namespace oblo::editor
                                             .alignment = u::alignment::center_left(),
                                         });
 
-                                    u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
+                                    {
+                                        auto hdrWrap = u::container_builder{}
+                                                           .width(u::percent_size(0.86f))
+                                                           .height(u::fit_size())
+                                                           .build(uiCtx.get_layout());
+                                        u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
+                                    }
 
                                     const u::layout_id menuBtnId = uiCtx.make_id("comp_menu_btn");
                                     const u::layout_id menuPopupId = uiCtx.make_id("comp_menu_popup");
@@ -200,10 +206,10 @@ namespace oblo::editor
                                             menuBtnId,
                                             "..."_hsv,
                                             {
-                                                .idleColor = {0.f, 0.f, 0.f, 0.f},
+                                                .idleColor = uiCtx.get_theme().frameBg,
                                                 .hoverColor = uiCtx.get_theme().frameBgHovered,
                                                 .activeColor = uiCtx.get_theme().frameBgActive,
-                                                .textColor = uiCtx.get_theme().textDisabled,
+                                                .textColor = uiCtx.get_theme().text,
                                                 .padding = {6.f, 6.f, 3.f, 3.f},
                                             }))
                                     {

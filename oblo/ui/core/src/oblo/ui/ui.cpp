@@ -1301,7 +1301,7 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal)
+    bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width)
     {
         const theme& t = ctx.get_theme();
         const bool hovered = ctx.is_hovered(id);
@@ -1333,7 +1333,7 @@ namespace oblo::ui
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::left_to_right,
-            .width = fixed_size(96.f),
+            .width = width,
             .height = fit_size(),
             .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
             .cornerRadius = vec4::splat(t.cornerRadius),

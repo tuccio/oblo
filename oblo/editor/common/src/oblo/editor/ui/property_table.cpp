@@ -240,8 +240,8 @@ namespace oblo::editor::ui
         {
             ui_setup_property(name);
             g_uiCtx->push_id(u32(id));
-            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f);
-            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f);
+            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.48f));
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.48f));
             g_uiCtx->pop_id();
             return r;
         }
@@ -260,9 +260,9 @@ namespace oblo::editor::ui
         {
             ui_setup_property(name);
             g_uiCtx->push_id(u32(id));
-            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f);
-            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f);
-            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.1f);
+            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.32f));
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.32f));
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.32f));
             g_uiCtx->pop_id();
             return r;
         }
@@ -281,10 +281,10 @@ namespace oblo::editor::ui
         {
             ui_setup_property(name);
             g_uiCtx->push_id(u32(id));
-            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f);
-            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f);
-            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.1f);
-            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("w"), v.w, 0.1f);
+            bool r = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.24f));
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.24f));
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.24f));
+            r |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("w"), v.w, 0.1f, 0.f, 0.f, ::oblo::ui::percent_size(0.24f));
             g_uiCtx->pop_id();
             return r;
         }
@@ -334,9 +334,9 @@ namespace oblo::editor::ui
             ui_setup_property(name);
             auto [z, y, x] = quaternion::to_euler_zyx_intrinsic(degrees_tag{}, v);
             g_uiCtx->push_id(u32(id));
-            bool changed = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), x, 0.5f);
-            changed |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), y, 0.5f);
-            changed |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), z, 0.5f);
+            bool changed = ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), x, 0.5f, 0.f, 0.f, ::oblo::ui::percent_size(0.32f));
+            changed |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), y, 0.5f, 0.f, 0.f, ::oblo::ui::percent_size(0.32f));
+            changed |= ::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), z, 0.5f, 0.f, 0.f, ::oblo::ui::percent_size(0.32f));
             g_uiCtx->pop_id();
             if (changed)
             {
