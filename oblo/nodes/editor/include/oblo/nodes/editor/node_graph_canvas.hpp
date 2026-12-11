@@ -1,0 +1,69 @@
+#pragma once
+
+#include <oblo/core/handle.hpp>
+#include <oblo/core/unordered_map.hpp>
+#include <oblo/math/vec2.hpp>
+#include <oblo/nodes/node_graph.hpp>
+#include <oblo/ui/ui.hpp>
+
+namespace oblo
+{
+    // Generic, ImGui-free node graph canvas rendered via oblo::ui::context.
+    // Designed to be shared between oblo's node_editor and external apps (e.g., tonebrix).
+    class node_graph_canvas
+    {
+    public:
+        void init(node_graph& graph);
+
+        // Renders and interacts with the node graph inside `bounds` (logical UI coordinates).
+        // Returns true if the graph structure was modified this frame.
+        bool update(ui::context& ctx, ui::rect bounds);
+
+        h32<node_graph_node> selected_node() const noexcept
+        {
+            return m_selectedNode;
+        }
+
+        void clear_selection() noexcept
+        {
+            m_selectedNode = {};
+        }
+
+        vec2 pan() const noexcept
+        {
+            return m_pan;
+        }
+
+        f32 zoom() const noexcept
+        {
+            return m_zoom;
+        }
+
+    private:
+        vec2 graph_to_screen(ui::rect bounds, vec2 p) const noexcept
+        {
+            return {bounds.x + p.x * m_zoom + m_pan.x, bounds.y + p.y * m_zoom + m_pan.y};
+        }
+
+        vec2 screen_to_graph(ui::rect bounds, vec2 p) const noexcept
+        {
+            return {(p.x - bounds.x - m_pan.x) / m_zoom, (p.y - bounds.y - m_pan.y) / m_zoom};
+        }
+
+    private:
+        node_graph* m_graph{};
+        vec2 m_pan{40.f, 40.f};
+        f32 m_zoom{1.f};
+
+        h32<node_graph_node> m_selectedNode{};
+        h32<node_graph_node> m_draggingNode{};
+        vec2 m_dragOffset{};
+
+        h32<node_graph_out_pin> m_wiringFromOut{};
+        h32<node_graph_in_pin> m_wiringFromIn{};
+
+        bool m_panning{false};
+        vec2 m_addPopupPos{};
+        vec2 m_addPopupGraphPos{};
+    };
+}

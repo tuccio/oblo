@@ -1,0 +1,370 @@
+#include <oblo/nodes/editor/node_graph_canvas.hpp>
+
+#include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/string/string_builder.hpp>
+#include <oblo/core/utility.hpp>
+#include <oblo/core/uuid.hpp>
+#include <oblo/nodes/node_descriptor.hpp>
+#include <oblo/nodes/node_graph_registry.hpp>
+
+#include <cmath>
+
+namespace oblo
+{
+    namespace
+    {
+        constexpr f32 min_zoom = 0.25f;
+        constexpr f32 max_zoom = 2.0f;
+        constexpr f32 node_width = 180.f;
+        constexpr f32 title_height = 24.f;
+        constexpr f32 pin_row_height = 22.f;
+        constexpr f32 pin_radius = 5.f;
+        constexpr f32 grid_step = 32.f;
+    }
+
+    void node_graph_canvas::init(node_graph& graph)
+    {
+        m_graph = &graph;
+        m_selectedNode = {};
+        m_draggingNode = {};
+        m_wiringFromOut = {};
+        m_wiringFromIn = {};
+    }
+
+    bool node_graph_canvas::update(ui::context& ctx, ui::rect bounds)
+    {
+        if (!m_graph || bounds.width <= 1.f || bounds.height <= 1.f)
+        {
+            return false;
+        }
+
+        bool modified = false;
+        const ui::theme& t = ctx.get_theme();
+        const vec2 mp = ctx.mouse_position();
+        const bool hoveredCanvas = bounds.contains(mp);
+
+        // Background rect
+        {
+            ui::draw_command bg{};
+            bg.kind = ui::draw_command_kind::rect;
+            bg.fill = {0.07f, 0.08f, 0.10f, 1.f};
+            bg.rect = {.bounds = bounds};
+            ctx.add_draw_command(bg, 0.f, &bounds);
+        }
+
+        // Background grid
+        {
+            const f32 step = grid_step * m_zoom;
+            if (step >= 8.f)
+            {
+                const ui::color gridCol{0.14f, 0.15f, 0.19f, 1.f};
+                const f32 startX = bounds.x + std::fmod(m_pan.x, step);
+                const f32 startY = bounds.y + std::fmod(m_pan.y, step);
+
+                for (f32 x = startX; x < bounds.x + bounds.width; x += step)
+                {
+                    ctx.draw_line({x, bounds.y}, {x, bounds.y + bounds.height}, gridCol, 1.f, 0.5f, &bounds);
+                }
+                for (f32 y = startY; y < bounds.y + bounds.height; y += step)
+                {
+                    ctx.draw_line({bounds.x, y}, {bounds.x + bounds.width, y}, gridCol, 1.f, 0.5f, &bounds);
+                }
+            }
+        }
+
+        // Zoom with mouse wheel
+        if (hoveredCanvas && ctx.mouse_wheel().y != 0.f)
+        {
+            const vec2 before = screen_to_graph(bounds, mp);
+            m_zoom = min(max(m_zoom + ctx.mouse_wheel().y * 0.1f, min_zoom), max_zoom);
+            const vec2 after = screen_to_graph(bounds, mp);
+            m_pan = m_pan + (after - before) * m_zoom;
+        }
+
+        // Pan with middle mouse button
+        if (hoveredCanvas && ctx.mouse_clicked_this_frame(mouse_key::middle))
+        {
+            m_panning = true;
+        }
+        if (m_panning)
+        {
+            if (ctx.mouse_down_this_frame(mouse_key::middle))
+            {
+                m_pan = m_pan + ctx.mouse_delta();
+            }
+            else
+            {
+                m_panning = false;
+            }
+        }
+
+        // Delete selected node
+        if (m_selectedNode && ctx.key_pressed_this_frame(keyboard_key::del))
+        {
+            m_graph->remove_node(m_selectedNode);
+            m_selectedNode = {};
+            modified = true;
+        }
+
+        dynamic_array<h32<node_graph_node>> nodes;
+        m_graph->fetch_nodes(nodes);
+
+        const node_graph_registry& registry = m_graph->get_registry();
+
+        unordered_map<h32<node_graph_in_pin>, vec2> inPinPos;
+        unordered_map<h32<node_graph_out_pin>, vec2> outPinPos;
+
+        h32<node_graph_in_pin> hoveredInPin{};
+        h32<node_graph_out_pin> hoveredOutPin{};
+        h32<node_graph_node> hoveredNode{};
+
+        dynamic_array<h32<node_graph_in_pin>> inPins;
+        dynamic_array<h32<node_graph_out_pin>> outPins;
+
+        for (const h32<node_graph_node> nodeId : nodes)
+        {
+            const vec2 gPos = m_graph->get_ui_position(nodeId);
+            inPins.clear();
+            outPins.clear();
+            m_graph->fetch_in_pins(nodeId, inPins);
+            m_graph->fetch_out_pins(nodeId, outPins);
+            const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
+
+            const vec2 sPos = graph_to_screen(bounds, gPos);
+            const f32 w = node_width * m_zoom;
+            const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+            const ui::rect nodeRect{sPos.x, sPos.y, w, h};
+
+            if (nodeRect.contains(mp))
+            {
+                hoveredNode = nodeId;
+            }
+
+            const bool isSelected = (m_selectedNode == nodeId);
+
+            // Node card
+            ui::draw_command card{};
+            card.kind = ui::draw_command_kind::rect;
+            card.fill = {0.13f, 0.14f, 0.18f, 0.95f};
+            card.rect = {
+                .bounds = nodeRect,
+                .cornerRadius = vec4::splat(6.f * m_zoom),
+                .borderColor = isSelected ? t.accent : t.border,
+                .borderWidth = isSelected ? 2.f : 1.f,
+            };
+            ctx.add_draw_command(card, 10.f, &bounds);
+
+            // Title bar
+            const ui::rect titleRect{sPos.x, sPos.y, w, title_height * m_zoom};
+            ui::draw_command titleBar{};
+            titleBar.kind = ui::draw_command_kind::rect;
+            titleBar.fill = {0.20f, 0.24f, 0.34f, 1.f};
+            titleBar.rect = {
+                .bounds = titleRect,
+                .cornerRadius = {6.f * m_zoom, 6.f * m_zoom, 0.f, 0.f},
+            };
+            ctx.add_draw_command(titleBar, 11.f, &bounds);
+
+            const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
+            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, 0, 12.f, &titleRect);
+
+            const f32 pr = pin_radius * m_zoom;
+            const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
+
+            // Input pins (left edge)
+            for (u32 i = 0; i < inPins.size(); ++i)
+            {
+                const h32<node_graph_in_pin> pin = inPins[i];
+                const vec2 p{sPos.x, sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f) * m_zoom};
+                inPinPos[pin] = p;
+
+                const vec2 d = mp - p;
+                const bool hov = (d.x * d.x + d.y * d.y) <= hitR2;
+                if (hov)
+                {
+                    hoveredInPin = pin;
+                }
+
+                ui::draw_command dot{};
+                dot.kind = ui::draw_command_kind::rect;
+                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : t.accent;
+                dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
+                ctx.add_draw_command(dot, 13.f, &bounds);
+
+                const cstring_view pinName = m_graph->get_name(pin);
+                if (!pinName.empty())
+                {
+                    ctx.draw_text({p.x + pr + 6.f * m_zoom, p.y - 7.f * m_zoom},
+                        pinName.as<string_view>(),
+                        t.textDisabled,
+                        {},
+                        0,
+                        12.f,
+                        &nodeRect);
+                }
+            }
+
+            // Output pins (right edge)
+            for (u32 i = 0; i < outPins.size(); ++i)
+            {
+                const h32<node_graph_out_pin> pin = outPins[i];
+                const vec2 p{sPos.x + w, sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f) * m_zoom};
+                outPinPos[pin] = p;
+
+                const vec2 d = mp - p;
+                const bool hov = (d.x * d.x + d.y * d.y) <= hitR2;
+                if (hov)
+                {
+                    hoveredOutPin = pin;
+                }
+
+                ui::draw_command dot{};
+                dot.kind = ui::draw_command_kind::rect;
+                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : ui::color{0.42f, 0.88f, 0.56f, 1.f};
+                dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
+                ctx.add_draw_command(dot, 13.f, &bounds);
+            }
+        }
+
+        // Draw existing wires as cubic beziers
+        for (const h32<node_graph_node> nodeId : nodes)
+        {
+            inPins.clear();
+            m_graph->fetch_in_pins(nodeId, inPins);
+            for (const h32<node_graph_in_pin> inPin : inPins)
+            {
+                const h32<node_graph_out_pin> outPin = m_graph->get_connected_output(inPin);
+                if (!outPin)
+                {
+                    continue;
+                }
+
+                const auto itA = outPinPos.find(outPin);
+                const auto itB = inPinPos.find(inPin);
+                if (itA != outPinPos.end() && itB != inPinPos.end())
+                {
+                    const vec2 p0 = itA->second;
+                    const vec2 p3 = itB->second;
+                    const f32 dx = max(std::abs(p3.x - p0.x) * 0.5f, 40.f * m_zoom);
+                    ctx.draw_cubic_bezier(p0,
+                        p0 + vec2{dx, 0.f},
+                        p3 - vec2{dx, 0.f},
+                        p3,
+                        {0.85f, 0.90f, 0.98f, 0.9f},
+                        2.f * m_zoom,
+                        5.f,
+                        &bounds);
+                }
+            }
+        }
+
+        // Handle pin wiring & node dragging
+        if (hoveredCanvas && ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            if (hoveredOutPin)
+            {
+                m_wiringFromOut = hoveredOutPin;
+            }
+            else if (hoveredInPin)
+            {
+                m_wiringFromIn = hoveredInPin;
+            }
+            else if (hoveredNode)
+            {
+                m_selectedNode = hoveredNode;
+                m_draggingNode = hoveredNode;
+                m_dragOffset = screen_to_graph(bounds, mp) - m_graph->get_ui_position(hoveredNode);
+            }
+            else
+            {
+                m_selectedNode = {};
+            }
+        }
+
+        if (m_draggingNode)
+        {
+            if (ctx.mouse_down_this_frame(mouse_key::left))
+            {
+                m_graph->set_ui_position(m_draggingNode, screen_to_graph(bounds, mp) - m_dragOffset);
+            }
+            else
+            {
+                m_draggingNode = {};
+            }
+        }
+
+        if (m_wiringFromOut || m_wiringFromIn)
+        {
+            vec2 p0 = mp;
+            if (m_wiringFromOut)
+            {
+                if (const auto it = outPinPos.find(m_wiringFromOut); it != outPinPos.end())
+                {
+                    p0 = it->second;
+                }
+            }
+            else if (const auto it = inPinPos.find(m_wiringFromIn); it != inPinPos.end())
+            {
+                p0 = it->second;
+            }
+
+            const f32 dx = max(std::abs(mp.x - p0.x) * 0.5f, 40.f * m_zoom);
+            ctx.draw_cubic_bezier(p0, p0 + vec2{dx, 0.f}, mp - vec2{dx, 0.f}, mp, t.accent, 2.f * m_zoom, 20.f, &bounds);
+
+            if (ctx.mouse_released_this_frame(mouse_key::left))
+            {
+                if (m_wiringFromOut && hoveredInPin)
+                {
+                    m_graph->connect(m_wiringFromOut, hoveredInPin);
+                    modified = true;
+                }
+                else if (m_wiringFromIn && hoveredOutPin)
+                {
+                    m_graph->connect(hoveredOutPin, m_wiringFromIn);
+                    modified = true;
+                }
+                m_wiringFromOut = {};
+                m_wiringFromIn = {};
+            }
+        }
+
+        // Right-click "Add Node" popup
+        const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
+        if (hoveredCanvas && ctx.mouse_released_this_frame(mouse_key::right))
+        {
+            m_addPopupPos = mp;
+            m_addPopupGraphPos = screen_to_graph(bounds, mp);
+            ui::open_popup(ctx, addPopupId);
+        }
+
+        if (ui::begin_popup(ctx, addPopupId, m_addPopupPos))
+        {
+            dynamic_array<const node_descriptor*> descs;
+            registry.fetch_nodes(descs);
+            u32 idx = 0;
+            for (const node_descriptor* desc : descs)
+            {
+                if (!desc)
+                {
+                    continue;
+                }
+                ++idx;
+                if (ui::menu_item(ctx, ctx.make_id(idx), hashed_string_view{desc->name.c_str()}))
+                {
+                    const auto newNode = m_graph->add_node(desc->id);
+                    if (newNode)
+                    {
+                        m_graph->set_ui_position(newNode, m_addPopupGraphPos);
+                        m_selectedNode = newNode;
+                        modified = true;
+                    }
+                    ui::close_popup(ctx, addPopupId);
+                }
+            }
+            ui::end_popup(ctx);
+        }
+
+        return modified;
+    }
+}
