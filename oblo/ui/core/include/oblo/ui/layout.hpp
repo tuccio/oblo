@@ -215,6 +215,10 @@ namespace oblo::ui
         bool clipToAnchor{false};
 
         bool ignoreParentClip{false};
+
+        // Anchor to the viewport {0, 0, layoutSize} instead of the immediate parent or anchorId,
+        // so offset is interpreted in screen/viewport coordinates regardless of container nesting.
+        bool anchorToViewport{false};
     };
 
     enum class sizing_kind : u8

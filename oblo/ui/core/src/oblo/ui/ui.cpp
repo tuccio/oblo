@@ -907,6 +907,67 @@ namespace oblo::ui
                     .offset = position,
                     .zIndex = zIndex,
                     .ignoreParentClip = true,
+                    .anchorToViewport = true,
+                },
+            .isFloating = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    bool begin_popup_anchored(context& ctx,
+        layout_id id,
+        layout_id anchorId,
+        alignment anchorPoint,
+        alignment selfPoint,
+        vec2 offset)
+    {
+        if (!ctx.is_popup_open(id))
+        {
+            return false;
+        }
+
+        rect popupRect{};
+        const bool hasRect = ctx.get_last_frame_rect(id, popupRect);
+
+        if (ctx.key_pressed_this_frame(keyboard_key::escape))
+        {
+            ctx.set_popup_open(id, false);
+            return false;
+        }
+
+        if (hasRect && ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
+            if (!popupRect.contains(clickPos))
+            {
+                ctx.set_popup_open(id, false);
+                return false;
+            }
+        }
+
+        const theme& t = ctx.get_theme();
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::top_to_bottom,
+            .width = fit_size(140.f, 0.f),
+            .height = fit_size(),
+            .backgroundColor = t.popupBg,
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = t.border,
+            .borderWidth = t.borderWidth,
+            .childGap = 2.f,
+            .padding = {6.f, 6.f, 6.f, 6.f},
+            .floating =
+                {
+                    .anchorId = anchorId,
+                    .anchorPoint = anchorPoint,
+                    .selfPoint = selfPoint,
+                    .offset = offset,
+                    .zIndex = 200.f,
+                    .ignoreParentClip = true,
                 },
             .isFloating = true,
         };

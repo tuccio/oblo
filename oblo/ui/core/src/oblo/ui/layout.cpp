@@ -637,16 +637,28 @@ namespace oblo::ui
                         childDirection = floatingEl.data.container.direction;
                     }
 
-                    const layout_element* anchor = nullptr;
+                    rect anchorRect{};
 
-                    if (fc.anchorId != layout_id{})
+                    if (fc.anchorToViewport)
                     {
-                        anchor = find_element(state, fc.anchorId);
+                        anchorRect = {0.f, 0.f, state.layoutSize.x, state.layoutSize.y};
                     }
-
-                    if (!anchor)
+                    else
                     {
-                        anchor = &element;
+                        const layout_element* anchor = nullptr;
+
+                        if (fc.anchorId != layout_id{})
+                        {
+                            anchor = find_element(state, fc.anchorId);
+                        }
+
+                        if (!anchor)
+                        {
+                            anchor = &element;
+                        }
+
+                        const animation_properties active = state.animations.get_active_properties(anchor->elementId);
+                        anchorRect = applyAnimated ? effective_rect_of(*anchor, active) : anchor->effectiveRect;
                     }
 
                     const auto attach_x = [](alignment_x ax, f32 size) OBLO_FORCEINLINE_LAMBDA
@@ -654,9 +666,6 @@ namespace oblo::ui
 
                     const auto attach_y = [](alignment_y ay, f32 size) OBLO_FORCEINLINE_LAMBDA
                     { return ay == alignment_y::center ? size * 0.5f : (ay == alignment_y::bottom ? size : 0.f); };
-
-                    const animation_properties active = state.animations.get_active_properties(anchor->elementId);
-                    const rect anchorRect = applyAnimated ? effective_rect_of(*anchor, active) : anchor->effectiveRect;
 
                     const f32 ax = anchorRect.x + attach_x(fc.anchorPoint.x, anchorRect.width);
                     const f32 ay = anchorRect.y + attach_y(fc.anchorPoint.y, anchorRect.height);

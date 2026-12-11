@@ -192,6 +192,7 @@ namespace oblo::editor
                                                          .height(u::fixed_size(20.f))
                                                          .background_color(hovMenu ? uiCtx.get_theme().frameBgHovered : u::color{0.f, 0.f, 0.f, 0.f})
                                                          .corner_radius(3.f)
+                                                         .gap(2.5f)
                                                          .align(u::alignment::center())
                                                          .floating({
                                                              .anchorId = hdrId,
@@ -202,22 +203,15 @@ namespace oblo::editor
                                                          })
                                                          .build(uiCtx.get_layout());
 
-                                    const u::color barCol = hovMenu ? uiCtx.get_theme().text : uiCtx.get_theme().textDisabled;
+                                    const u::color barCol = hovMenu ? uiCtx.get_theme().text : u::color{0.72f, 0.74f, 0.78f, 1.f};
                                     for (u32 b = 0; b < 3; ++b)
                                     {
                                         auto bar = u::container_builder{}
                                                        .width(u::fixed_size(12.f))
-                                                       .height(u::fixed_size(1.5f))
+                                                       .height(u::fixed_size(2.f))
                                                        .background_color(barCol)
-                                                       .corner_radius(0.75f)
+                                                       .corner_radius(1.f)
                                                        .build(uiCtx.get_layout());
-                                        if (b < 2)
-                                        {
-                                            auto spacer = u::container_builder{}
-                                                              .width(u::fixed_size(1.f))
-                                                              .height(u::fixed_size(2.5f))
-                                                              .build(uiCtx.get_layout());
-                                        }
                                     }
                                 }
 
@@ -226,14 +220,12 @@ namespace oblo::editor
                                     u::open_popup(uiCtx, menuPopupId);
                                 }
 
-                                u::rect menuBtnRect{};
-                                vec2 menuPos{};
-                                if (uiCtx.get_last_frame_rect(menuBtnId, menuBtnRect))
-                                {
-                                    menuPos = {max(0.f, menuBtnRect.x - 100.f), menuBtnRect.y + menuBtnRect.height + 2.f};
-                                }
-
-                                if (u::begin_popup(uiCtx, menuPopupId, menuPos))
+                                if (u::begin_popup_anchored(uiCtx,
+                                        menuPopupId,
+                                        menuBtnId,
+                                        u::alignment::bottom_right(),
+                                        u::alignment::top_right(),
+                                        {0.f, 2.f}))
                                 {
                                     if (u::menu_item(uiCtx, uiCtx.make_id("reset"), "Reset"_hsv))
                                     {

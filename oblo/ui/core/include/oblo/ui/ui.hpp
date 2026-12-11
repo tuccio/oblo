@@ -674,6 +674,12 @@ namespace oblo::ui
     void open_popup(context& ctx, layout_id id);
     void close_popup(context& ctx, layout_id id);
     bool begin_popup(context& ctx, layout_id id, vec2 position = {}, bool modal = false);
+    bool begin_popup_anchored(context& ctx,
+        layout_id id,
+        layout_id anchorId,
+        alignment anchorPoint = alignment::bottom_left(),
+        alignment selfPoint = alignment::top_left(),
+        vec2 offset = {0.f, 2.f});
     void end_popup(context& ctx);
 
     bool begin_menu_bar(context& ctx, layout_id id);
