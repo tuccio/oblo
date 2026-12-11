@@ -4,6 +4,7 @@
 #include <oblo/core/string/cstring_view.hpp>
 #include <oblo/ecs/forward.hpp>
 #include <oblo/editor/data/time_stats.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/utility/gizmo_handler.hpp>
 #include <oblo/graphics/services/scene_renderer.hpp>
 #include <oblo/input/utility/fps_camera_controller.hpp>
@@ -56,5 +57,7 @@ namespace oblo::editor
         u32 m_viewportId{};
         gizmo_handler m_gizmoHandler{};
         dynamic_array<cstring_view> m_viewportModes;
+        oblo_ui_host m_uiHost;
+        frame_graph* m_frameGraph{};
     };
 }
