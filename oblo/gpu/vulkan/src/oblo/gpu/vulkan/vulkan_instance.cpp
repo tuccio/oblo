@@ -2937,20 +2937,21 @@ namespace oblo::gpu::vk
 
         for (const auto& build : builds)
         {
+            OBLO_ASSERT(build.geometries.size() == build.ranges.size());
             totalGeometries += build.geometries.size();
             totalRanges += build.ranges.size();
         }
 
-        dynamic_array<VkAccelerationStructureGeometryKHR> vkGeometries;
+        buffered_array<VkAccelerationStructureGeometryKHR, 8> vkGeometries;
         vkGeometries.reserve(totalGeometries);
 
-        dynamic_array<VkAccelerationStructureBuildRangeInfoKHR> vkRanges;
+        buffered_array<VkAccelerationStructureBuildRangeInfoKHR, 8> vkRanges;
         vkRanges.reserve(totalRanges);
 
-        dynamic_array<VkAccelerationStructureBuildGeometryInfoKHR> vkBuildInfos;
+        buffered_array<VkAccelerationStructureBuildGeometryInfoKHR, 8> vkBuildInfos;
         vkBuildInfos.reserve(builds.size());
 
-        dynamic_array<const VkAccelerationStructureBuildRangeInfoKHR*> vkRangePtrs;
+        buffered_array<const VkAccelerationStructureBuildRangeInfoKHR*, 8> vkRangePtrs;
         vkRangePtrs.reserve(builds.size());
 
         for (const auto& build : builds)
