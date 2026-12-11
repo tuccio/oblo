@@ -1752,7 +1752,7 @@ namespace oblo::editor
                             else
                             {
                                 u::label(uiCtx,
-                                    uiCtx.make_id(entryIdx + 9000u),
+                                    {},
                                     displayName.as<hashed_string_view>(),
                                     {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
                             }

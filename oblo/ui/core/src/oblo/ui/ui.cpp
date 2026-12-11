@@ -1266,6 +1266,10 @@ namespace oblo::ui
         }
 
         const theme& t = ctx.get_theme();
+        rect targetRect{};
+        const vec2 offset = ctx.get_last_frame_rect(targetId, targetRect)
+            ? (ctx.mouse_position() - targetRect.position() + vec2{14.f, 18.f})
+            : vec2{0.f, 4.f};
 
         const container_descriptor desc{
             .direction = layout_direction::left_to_right,
@@ -1279,9 +1283,9 @@ namespace oblo::ui
             .floating =
                 {
                     .anchorId = targetId,
-                    .anchorPoint = alignment::bottom_left(),
+                    .anchorPoint = alignment::top_left(),
                     .selfPoint = alignment::top_left(),
-                    .offset = {0.f, 4.f},
+                    .offset = offset,
                     .zIndex = 400.f,
                     .ignoreParentClip = true,
                 },
