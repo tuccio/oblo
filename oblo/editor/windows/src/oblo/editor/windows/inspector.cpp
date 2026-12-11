@@ -178,76 +178,84 @@ namespace oblo::editor
                                 bool wasDeleted = false;
                                 const u::layout_id hdrId = uiCtx.make_id("comp_hdr");
 
+                                u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
+
+                                const u::layout_id menuBtnId = uiCtx.make_id("comp_menu_btn");
+                                const u::layout_id menuPopupId = uiCtx.make_id("comp_menu_popup");
+
                                 {
-                                    auto row = u::panel(uiCtx,
-                                        uiCtx.make_id("hdr_row"),
+                                    const bool hovMenu = uiCtx.is_hovered(menuBtnId);
+                                    auto hamburger = u::container_builder{}
+                                                         .id(menuBtnId)
+                                                         .direction(u::layout_direction::top_to_bottom)
+                                                         .width(u::fixed_size(22.f))
+                                                         .height(u::fixed_size(20.f))
+                                                         .background_color(hovMenu ? uiCtx.get_theme().frameBgHovered : u::color{0.f, 0.f, 0.f, 0.f})
+                                                         .corner_radius(3.f)
+                                                         .align(u::alignment::center())
+                                                         .floating({
+                                                             .anchorId = hdrId,
+                                                             .anchorPoint = {u::alignment_x::right, u::alignment_y::center},
+                                                             .selfPoint = {u::alignment_x::right, u::alignment_y::center},
+                                                             .offset = {-4.f, 0.f},
+                                                             .zIndex = 5.f,
+                                                         })
+                                                         .build(uiCtx.get_layout());
+
+                                    const u::color barCol = hovMenu ? uiCtx.get_theme().text : uiCtx.get_theme().textDisabled;
+                                    for (u32 b = 0; b < 3; ++b)
+                                    {
+                                        auto bar = u::container_builder{}
+                                                       .width(u::fixed_size(12.f))
+                                                       .height(u::fixed_size(1.5f))
+                                                       .background_color(barCol)
+                                                       .corner_radius(0.75f)
+                                                       .build(uiCtx.get_layout());
+                                        if (b < 2)
                                         {
-                                            .backgroundColor = {0.f, 0.f, 0.f, 0.f},
-                                            .padding = {0.f, 0.f, 0.f, 0.f},
-                                            .direction = u::layout_direction::left_to_right,
-                                            .gap = 4.f,
-                                            .width = u::percent_size(1.f),
-                                            .height = u::fit_size(),
-                                            .alignment = u::alignment::center_left(),
-                                        });
-
-                                    {
-                                        auto hdrWrap = u::container_builder{}
-                                                           .width(u::percent_size(0.90f))
-                                                           .height(u::fit_size())
-                                                           .build(uiCtx.get_layout());
-                                        u::collapsing_header(uiCtx, hdrId, builder.as<hashed_string_view>(), true);
-                                    }
-
-                                    const u::layout_id menuBtnId = uiCtx.make_id("comp_menu_btn");
-                                    const u::layout_id menuPopupId = uiCtx.make_id("comp_menu_popup");
-
-                                    if (u::button(uiCtx,
-                                            menuBtnId,
-                                            "..."_hsv,
-                                            {
-                                                .idleColor = uiCtx.get_theme().frameBg,
-                                                .hoverColor = uiCtx.get_theme().frameBgHovered,
-                                                .activeColor = uiCtx.get_theme().frameBgActive,
-                                                .textColor = uiCtx.get_theme().text,
-                                                .padding = {4.f, 4.f, 3.f, 3.f},
-                                                .width = u::percent_size(0.09f),
-                                            }))
-                                    {
-                                        u::open_popup(uiCtx, menuPopupId);
-                                    }
-
-                                    u::rect menuBtnRect{};
-                                    vec2 menuPos{};
-                                    if (uiCtx.get_last_frame_rect(menuBtnId, menuBtnRect))
-                                    {
-                                        menuPos = {max(0.f, menuBtnRect.x - 100.f), menuBtnRect.y + menuBtnRect.height + 2.f};
-                                    }
-
-                                    if (u::begin_popup(uiCtx, menuPopupId, menuPos))
-                                    {
-                                        if (u::menu_item(uiCtx, uiCtx.make_id("reset"), "Reset"_hsv))
-                                        {
-                                            auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
-                                            byte* ptr{};
-                                            entityRegistry->get(e, {&type, 1}, {&ptr, 1});
-                                            typeDesc.destroy(ptr, 1);
-                                            typeDesc.create(ptr, 1);
-                                            entityRegistry->notify(e);
-                                            u::close_popup(uiCtx, menuPopupId);
+                                            auto spacer = u::container_builder{}
+                                                              .width(u::fixed_size(1.f))
+                                                              .height(u::fixed_size(2.5f))
+                                                              .build(uiCtx.get_layout());
                                         }
-
-                                        if (u::menu_item(uiCtx, uiCtx.make_id("delete"), "Delete"_hsv))
-                                        {
-                                            ecs::component_and_tag_sets types{};
-                                            types.components.add(type);
-                                            entityRegistry->remove(e, types);
-                                            wasDeleted = true;
-                                            u::close_popup(uiCtx, menuPopupId);
-                                        }
-
-                                        u::end_popup(uiCtx);
                                     }
+                                }
+
+                                if (uiCtx.was_clicked(menuBtnId))
+                                {
+                                    u::open_popup(uiCtx, menuPopupId);
+                                }
+
+                                u::rect menuBtnRect{};
+                                vec2 menuPos{};
+                                if (uiCtx.get_last_frame_rect(menuBtnId, menuBtnRect))
+                                {
+                                    menuPos = {max(0.f, menuBtnRect.x - 100.f), menuBtnRect.y + menuBtnRect.height + 2.f};
+                                }
+
+                                if (u::begin_popup(uiCtx, menuPopupId, menuPos))
+                                {
+                                    if (u::menu_item(uiCtx, uiCtx.make_id("reset"), "Reset"_hsv))
+                                    {
+                                        auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
+                                        byte* ptr{};
+                                        entityRegistry->get(e, {&type, 1}, {&ptr, 1});
+                                        typeDesc.destroy(ptr, 1);
+                                        typeDesc.create(ptr, 1);
+                                        entityRegistry->notify(e);
+                                        u::close_popup(uiCtx, menuPopupId);
+                                    }
+
+                                    if (u::menu_item(uiCtx, uiCtx.make_id("delete"), "Delete"_hsv))
+                                    {
+                                        ecs::component_and_tag_sets types{};
+                                        types.components.add(type);
+                                        entityRegistry->remove(e, types);
+                                        wasDeleted = true;
+                                        u::close_popup(uiCtx, menuPopupId);
+                                    }
+
+                                    u::end_popup(uiCtx);
                                 }
 
                                 if (uiCtx.is_tree_open(hdrId) && !wasDeleted)
