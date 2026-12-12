@@ -8,6 +8,9 @@
 #include <oblo/core/algorithm/fill.hpp>
 #include <oblo/core/utility.hpp>
 
+#include <charconv>
+#include <cmath>
+
 namespace oblo::ui
 {
     namespace
@@ -17,6 +20,59 @@ namespace oblo::ui
         font_state resolve_font(const context& ctx, font_id id, u16 size)
         {
             return id ? font_state{id, size} : ctx.get_current_font();
+        }
+
+        void format_fixed_2(char* buf, usize size, f64 value)
+        {
+            const i64 scaled = llround(value * 100.0);
+
+            char* it = buf;
+            char* const end = buf + size - 1;
+
+            auto [p, ec] = std::to_chars(it, end, scaled / 100);
+
+            if (ec != std::errc{})
+            {
+                return;
+            }
+
+            it = p;
+
+            const i64 frac = scaled % 100 < 0 ? -(scaled % 100) : scaled % 100;
+
+            *it++ = '.';
+            *it++ = char('0' + frac / 10);
+            *it++ = char('0' + frac % 10);
+            *it = '\0';
+        }
+
+        hashed_string_view truncate_to_width(
+            context& ctx, string_builder& out, string_view full, font_state font, f32 maxWidth)
+        {
+            if (measure_text_width(ctx.get_layout(), full.data(), font.font, font.fontSize) <= maxWidth)
+            {
+                return hashed_string_view{full};
+            }
+
+            usize bestLen = 0;
+
+            for (usize len = 1; len < full.size(); ++len)
+            {
+                out.clear();
+                out.append(full.substr(0, len)).append("...");
+
+                if (measure_text_width(ctx.get_layout(), out.c_str(), font.font, font.fontSize) > maxWidth)
+                {
+                    break;
+                }
+
+                bestLen = len;
+            }
+
+            out.clear();
+            out.append(full.substr(0, bestLen)).append("...");
+
+            return out.as<hashed_string_view>();
         }
     }
 
@@ -1226,6 +1282,18 @@ namespace oblo::ui
         ui::begin_container(ctx.get_layout(), rowDesc);
 
         const font_state currentFont = resolve_font(ctx, {}, 0);
+
+        hashed_string_view shown = labelText;
+        string_builder truncated;
+
+        rect rowRect{};
+        const bool hasRowRect = id != layout_id{} && ctx.get_last_frame_rect(id, rowRect);
+
+        if (hasRowRect && rowRect.width > 32.f)
+        {
+            shown = truncate_to_width(ctx, truncated, labelText, currentFont, rowRect.width - 30.f);
+        }
+
         {
             auto iconSpacer = container_builder{}
                                   .width(fixed_size(12.f))
@@ -1235,7 +1303,7 @@ namespace oblo::ui
 
         add_text(ctx.get_layout(),
             {
-                .text = labelText,
+                .text = shown,
                 .color = ctx.is_disabled() ? t.textDisabled : t.text,
                 .font = currentFont.font,
                 .fontSize = currentFont.fontSize,
@@ -1245,8 +1313,7 @@ namespace oblo::ui
 
         if (!flags.leaf)
         {
-            rect rowRect{};
-            if (ctx.get_last_frame_rect(id, rowRect))
+            if (hasRowRect)
             {
                 const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
                 draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 1.f);
@@ -1479,8 +1546,68 @@ namespace oblo::ui
             }
         }
 
-        char buf[32]{};
-        std::snprintf(buf, sizeof(buf), "%.2f", double(value));
+        char buf[32];
+        format_fixed_2(buf, sizeof(buf), double(value));
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = width,
+            .height = fit_size(),
+            .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = active ? t.accent : t.border,
+            .borderWidth = 1.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .alignment = alignment::center(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = hashed_string_view{buf},
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        return changed;
+    }
+
+    bool drag_int(context& ctx, layout_id id, i64& value, f32 speed, i64 minVal, i64 maxVal, sizing width)
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+        const bool active = ctx.is_active(id);
+
+        if (hovered || active)
+        {
+            ctx.set_cursor(cursor_shape::resize_ew);
+        }
+
+        bool changed = false;
+
+        if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
+        {
+            const f32 dx = ctx.mouse_delta().x;
+
+            if (dx != 0.f)
+            {
+                value += llround(double(dx) * double(speed));
+
+                if (minVal < maxVal)
+                {
+                    value = min(max(value, minVal), maxVal);
+                }
+
+                changed = true;
+            }
+        }
+
+        char buf[32];
+        *std::to_chars(buf, buf + sizeof(buf) - 1, static_cast<long long>(value)).ptr = '\0';
 
         const container_descriptor desc{
             .elementId = id,

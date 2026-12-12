@@ -137,10 +137,10 @@ namespace oblo::editor
         if (g_uiCtx)
         {
             ui_setup_property(name);
-            f32 fv = f32(v);
-            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            i64 iv = v;
+            if (::oblo::ui::drag_int(*g_uiCtx, g_uiCtx->make_id(u32(id)), iv))
             {
-                v = i32(fv);
+                v = i32(iv);
                 return true;
             }
             return false;
@@ -159,10 +159,10 @@ namespace oblo::editor
         if (g_uiCtx)
         {
             ui_setup_property(name);
-            f32 fv = f32(v);
-            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            i64 iv = v;
+            if (::oblo::ui::drag_int(*g_uiCtx, g_uiCtx->make_id(u32(id)), iv))
             {
-                v = i64(fv);
+                v = iv;
                 return true;
             }
             return false;
@@ -181,10 +181,10 @@ namespace oblo::editor
         if (g_uiCtx)
         {
             ui_setup_property(name);
-            f32 fv = f32(v);
-            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            i64 iv = v;
+            if (::oblo::ui::drag_int(*g_uiCtx, g_uiCtx->make_id(u32(id)), iv))
             {
-                v = fv < 0.f ? 0u : u32(fv);
+                v = iv < 0 ? 0u : u32(iv);
                 return true;
             }
             return false;
@@ -203,10 +203,10 @@ namespace oblo::editor
         if (g_uiCtx)
         {
             ui_setup_property(name);
-            f32 fv = f32(v);
-            if (::oblo::ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), fv, 1.f))
+            i64 iv = v;
+            if (::oblo::ui::drag_int(*g_uiCtx, g_uiCtx->make_id(u32(id)), iv))
             {
-                v = fv < 0.f ? 0ull : u64(fv);
+                v = iv < 0 ? 0ull : u64(iv);
                 return true;
             }
             return false;

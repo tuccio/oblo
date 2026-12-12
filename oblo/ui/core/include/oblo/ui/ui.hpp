@@ -729,6 +729,14 @@ namespace oblo::ui
         f32 maxVal = 0.f,
         sizing width = fixed_size(72.f));
 
+    bool drag_int(context& ctx,
+        layout_id id,
+        i64& value,
+        f32 speed = 1.f,
+        i64 minVal = 0,
+        i64 maxVal = 0,
+        sizing width = fixed_size(72.f));
+
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
 
     bool begin_table(context& ctx, layout_id id, u32 columnCount);
