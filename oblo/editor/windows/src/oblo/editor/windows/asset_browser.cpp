@@ -765,7 +765,7 @@ namespace oblo::editor
                         leafName.remove_prefix(asset_path_prefix.size());
                     }
 
-                    const ui::layout_id id = uiCtx.make_id(u32(repoIdx) * 1048576u + dirIdx);
+                    const ui::layout_id id = uiCtx.make_id(dirIdx);
                     const bool isLeaf = dir.firstChild == dir.lastChild;
 
                     const bool open = ui::tree_node(uiCtx,
@@ -779,7 +779,6 @@ namespace oblo::editor
                         replace_selection(nullptr);
                     }
 
-                    // Accept dropped assets and directories
                     if (uiCtx.begin_drag_drop_target(id))
                     {
                         if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset); !data.empty())
@@ -797,7 +796,6 @@ namespace oblo::editor
                         }
                     }
 
-                    // Drag source for directories (payload is NUL-terminated)
                     if (!isLeaf && uiCtx.begin_drag_drop_source(id))
                     {
                         const string_view path = dir.assetPath.view();
@@ -823,7 +821,9 @@ namespace oblo::editor
 
                 for (u32 r = 0; r < u32(assetRepositories.size()); ++r)
                 {
+                    uiCtx.push_id(r);
                     draw_dir_node(draw_dir_node, r, 0);
+                    uiCtx.pop_id();
                 }
             }
 
@@ -881,7 +881,6 @@ namespace oblo::editor
                     ui::rect gridRect{};
                     const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 28.f, 120.f) : 600.f;
 
-                    // Dropping onto the empty grid background moves into the current directory
                     if (uiCtx.begin_drag_drop_target(gridScrollId))
                     {
                         if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset); !data.empty() && data.size() >= sizeof(uuid))
@@ -1061,7 +1060,6 @@ namespace oblo::editor
 
                         ui::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
 
-                        // Drag and drop: folders accept assets and directories, assets drag themselves
                         if (isDir)
                         {
                             if (uiCtx.begin_drag_drop_target(cardId))
@@ -1169,7 +1167,6 @@ namespace oblo::editor
                         contextMenuEntry = ~u32{};
                     }
 
-                    // Right-click context menus (entries and grid background)
                     {
                         const ui::layout_id ctxMenuId = uiCtx.make_id("ab_ctx_menu");
 

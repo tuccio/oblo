@@ -240,7 +240,6 @@ namespace oblo::editor
 
                         const bool selected = m_state->selectedMessages.contains(u32(i));
 
-                        // Alternating row background for readability, with a stronger tint for selected rows.
                         ui::color rowBg{0.f, 0.f, 0.f, 0.f};
 
                         if (selected)
@@ -264,12 +263,20 @@ namespace oblo::editor
 
                         if (u.was_clicked(rowId))
                         {
-                            if (m_state->selectedMessages.contains(u32(i)))
+                            if (u.key_down(keyboard_key::left_ctrl))
                             {
-                                m_state->selectedMessages.erase(u32(i));
+                                if (m_state->selectedMessages.contains(u32(i)))
+                                {
+                                    m_state->selectedMessages.erase(u32(i));
+                                }
+                                else
+                                {
+                                    m_state->selectedMessages.insert(u32(i));
+                                }
                             }
                             else
                             {
+                                m_state->selectedMessages.clear();
                                 m_state->selectedMessages.insert(u32(i));
                             }
                         }

@@ -773,6 +773,18 @@ namespace oblo::ui
         const f32 innerH = max(bounds.height - style.padding.top - style.padding.bottom, 0.f);
         const f32 maxScrollY = (hasBounds && hasContent) ? max(contentSize.y - innerH, 0.f) : 0.f;
 
+        const theme& t = ctx.get_theme();
+        const f32 sbW = t.scrollbarWidth;
+
+        const f32 trackY = bounds.y + 2.f;
+        const f32 trackH = max(bounds.height - 4.f, 0.f);
+
+        ctx.push_id(id.value);
+        const layout_id trackId = ctx.make_id("scrollbar_track");
+        ctx.pop_id();
+
+        const bool hasBar = hasBounds && maxScrollY > 0.f;
+
         if (hasBounds)
         {
             const vec2 mp = ctx.mouse_position();
@@ -783,6 +795,14 @@ namespace oblo::ui
             {
                 offset.y -= ctx.mouse_wheel().y * style.scrollSpeed;
             }
+        }
+
+        if (hasBar && ctx.is_active(trackId))
+        {
+            const f32 visibleRatio = min(max(innerH / max(contentSize.y, 1.f), 0.1f), 1.f);
+            const f32 thumbH = max(trackH * visibleRatio, 16.f);
+
+            offset.y = (ctx.mouse_position().y - thumbH * 0.5f - trackY) / max(trackH - thumbH, 1.f) * maxScrollY;
         }
 
         offset.y = min(max(offset.y, 0.f), maxScrollY);
@@ -805,36 +825,46 @@ namespace oblo::ui
 
         ui::begin_container(ctx.get_layout(), desc);
 
-        if (hasBounds && maxScrollY > 0.f)
+        if (hasBar)
         {
-            const theme& t = ctx.get_theme();
-            const f32 sbW = t.scrollbarWidth;
-            const f32 trackX = bounds.x + bounds.width - sbW - 2.f;
-            const f32 trackY = bounds.y + 2.f;
-            const f32 trackH = max(bounds.height - 4.f, 0.f);
-
             const f32 visibleRatio = min(max(innerH / max(contentSize.y, 1.f), 0.1f), 1.f);
             const f32 thumbH = max(trackH * visibleRatio, 16.f);
-            const f32 scrollRatio = maxScrollY > 0.f ? (offset.y / maxScrollY) : 0.f;
+            const f32 scrollRatio = offset.y / maxScrollY;
             const f32 thumbY = trackY + scrollRatio * max(trackH - thumbH, 0.f);
 
-            draw_command trackCmd{};
-            trackCmd.kind = draw_command_kind::rect;
-            trackCmd.fill = t.scrollbarTrack;
-            trackCmd.rect = {
-                .bounds = {trackX, trackY, sbW, trackH},
-                .cornerRadius = vec4::splat(sbW * 0.5f),
-            };
-            ctx.add_draw_command(trackCmd, 1.f, &bounds);
+            const bool trackActive = ctx.is_active(trackId);
+            const bool trackHovered = ctx.is_hovered(trackId);
 
-            draw_command thumbCmd{};
-            thumbCmd.kind = draw_command_kind::rect;
-            thumbCmd.fill = t.scrollbarThumb;
-            thumbCmd.rect = {
-                .bounds = {trackX, thumbY, sbW, thumbH},
-                .cornerRadius = vec4::splat(sbW * 0.5f),
-            };
-            ctx.add_draw_command(thumbCmd, 2.f, &bounds);
+            {
+                auto track = container_builder{}
+                                 .id(trackId)
+                                 .width(fixed_size(sbW))
+                                 .height(fixed_size(trackH))
+                                 .background_color(t.scrollbarTrack)
+                                 .corner_radius(sbW * 0.5f)
+                                 .floating(floating_config{
+                                     .anchorId = id,
+                                     .anchorPoint = alignment::top_right(),
+                                     .selfPoint = alignment::top_right(),
+                                     .offset = {-2.f, 2.f},
+                                     .zIndex = 50.f,
+                                 })
+                                 .build(ctx.get_layout());
+
+                auto thumb = container_builder{}
+                                 .width(fixed_size(sbW))
+                                 .height(fixed_size(thumbH))
+                                 .background_color(trackActive || trackHovered ? t.scrollbarThumbHovered : t.scrollbarThumb)
+                                 .corner_radius(sbW * 0.5f)
+                                 .floating(floating_config{
+                                     .anchorId = trackId,
+                                     .anchorPoint = alignment::top_left(),
+                                     .selfPoint = alignment::top_left(),
+                                     .offset = {0.f, thumbY - trackY},
+                                     .zIndex = 1.f,
+                                 })
+                                 .build(ctx.get_layout());
+            }
         }
 
         return panel_scope{ctx};
@@ -1037,7 +1067,13 @@ namespace oblo::ui
             popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
         }
 
-        const layout_id popupId{id.value ^ 0x5A5A5A5Au};
+        const layout_id popupId = [&]
+        {
+            ctx.push_id(id.value);
+            const layout_id popup = ctx.make_id("popup");
+            ctx.pop_id();
+            return popup;
+        }();
         ctx.set_popup_open(popupId, true);
 
         if (ctx.key_pressed_this_frame(keyboard_key::escape))
@@ -1097,13 +1133,11 @@ namespace oblo::ui
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::left_to_right,
-            // Fills the popup width so the hover highlight covers the entire row, while still
-            // contributing its content width to the popup's fit sizing.
             .width = fill_size(),
             .height = fit_size(),
             .backgroundColor = hovered ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
             .cornerRadius = vec4::splat(3.f),
-            .childGap = 12.f,
+            .childGap = 8.f,
             .padding = {8.f, 8.f, 4.f, 4.f},
             .alignment = alignment::center_left(),
         };
@@ -1111,15 +1145,31 @@ namespace oblo::ui
         ui::begin_container(ctx.get_layout(), desc);
 
         const font_state currentFont = resolve_font(ctx, {}, 0);
+
+        const f32 checkSlot = f32(currentFont.fontSize);
+
+        {
+            auto slot = container_builder{}
+                            .width(fixed_size(checkSlot))
+                            .height(fixed_size(checkSlot))
+                            .build(ctx.get_layout());
+        }
+
         if (checked)
         {
-            add_text(ctx.get_layout(),
-                {
-                    .text = "*"_hsv,
-                    .color = t.accent,
-                    .font = currentFont.font,
-                    .fontSize = currentFont.fontSize,
-                });
+            rect itemRect{};
+
+            if (ctx.get_last_frame_rect(id, itemRect))
+            {
+                const f32 s = checkSlot;
+                const f32 x = itemRect.x + 8.f;
+                const f32 y = itemRect.y + (itemRect.height - s) * 0.5f;
+
+                const f32 thickness = max(1.5f, s * 0.11f);
+
+                ctx.draw_line({x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, t.accent, thickness, 250.f);
+                ctx.draw_line({x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, t.accent, thickness, 250.f);
+            }
         }
 
         add_text(ctx.get_layout(),
@@ -1476,7 +1526,13 @@ namespace oblo::ui
         ui::begin_container(ctx.get_layout(), swatchDesc);
         ui::end_container(ctx.get_layout());
 
-        const layout_id popupId{id.value ^ 0xC010C010u};
+        ctx.push_id(id.value);
+        const layout_id popupId = ctx.make_id("popup");
+        const layout_id rId = ctx.make_id("r");
+        const layout_id gId = ctx.make_id("g");
+        const layout_id bId = ctx.make_id("b");
+        ctx.pop_id();
+
         if (!ctx.is_disabled() && ctx.was_clicked(id))
         {
             open_popup(ctx, popupId);
@@ -1492,9 +1548,9 @@ namespace oblo::ui
 
         if (begin_popup(ctx, popupId, popupPos))
         {
-            changed |= slider(ctx, layout_id{id.value ^ 0x11u}, rgb[0], {.fillColor = {0.9f, 0.25f, 0.25f, 1.f}}, 0.f, 1.f);
-            changed |= slider(ctx, layout_id{id.value ^ 0x22u}, rgb[1], {.fillColor = {0.25f, 0.85f, 0.35f, 1.f}}, 0.f, 1.f);
-            changed |= slider(ctx, layout_id{id.value ^ 0x33u}, rgb[2], {.fillColor = {0.30f, 0.55f, 0.95f, 1.f}}, 0.f, 1.f);
+            changed |= slider(ctx, rId, rgb[0], {.fillColor = {0.9f, 0.25f, 0.25f, 1.f}}, 0.f, 1.f);
+            changed |= slider(ctx, gId, rgb[1], {.fillColor = {0.25f, 0.85f, 0.35f, 1.f}}, 0.f, 1.f);
+            changed |= slider(ctx, bId, rgb[2], {.fillColor = {0.30f, 0.55f, 0.95f, 1.f}}, 0.f, 1.f);
             end_popup(ctx);
         }
 

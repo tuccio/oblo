@@ -207,7 +207,6 @@ namespace oblo::editor
                                     .align_y(ui::alignment_y::center)
                                     .build(uiCtx.get_layout());
 
-                    // Spacer reserving room for the app icon drawn on top of the UI image
                     {
                         auto iconSpacer = ui::container_builder{}
                                               .width(ui::fixed_size(32.f))
@@ -308,7 +307,6 @@ namespace oblo::editor
                                     profiling))
                             {
                                 renderer->set_profiling_enabled(!profiling);
-                                ui::close_popup(uiCtx, devId);
                             }
 
                             if (ui::menu_item(uiCtx, uiCtx.make_id("d_gi"), "Reset GI"_hsv))
@@ -446,8 +444,6 @@ namespace oblo::editor
                 m_uiHost.end_frame(*m_frameGraph);
             }
 
-            // The app icon is drawn after the oblo::ui overlay image so it composites on top of the
-            // menu bar background instead of the empty reserved area behind it.
             constexpr f32 logoSize = 16.f;
             constexpr f32 logoMargin = 8.f;
 
