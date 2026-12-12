@@ -141,6 +141,7 @@ namespace oblo::editor
         deque<create_menu_item> createMenu;
         u32 contextMenuEntry{~u32{}};
         bool contextMenuGrid{};
+        vec2 contextMenuPos{};
 
         dynamic_array<asset_source_entry> assetRepositories;
 
@@ -1134,6 +1135,7 @@ namespace oblo::editor
                         {
                             contextMenuEntry = entryIdx;
                             contextMenuGrid = false;
+                            contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                             replace_selection(&entry);
                         }
 
@@ -1165,6 +1167,7 @@ namespace oblo::editor
                     {
                         contextMenuGrid = true;
                         contextMenuEntry = ~u32{};
+                        contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                     }
 
                     {
@@ -1179,9 +1182,8 @@ namespace oblo::editor
                         {
                             auto& entry = dir.entries[contextMenuEntry];
                             const bool isDir = entry.kind == asset_browser_entry_kind::directory;
-                            const auto cardId = uiCtx.make_id(contextMenuEntry + 1000u);
 
-                            if (ui::begin_popup_anchored(uiCtx, ctxMenuId, cardId))
+                            if (ui::begin_popup(uiCtx, ctxMenuId, contextMenuPos))
                             {
                                 if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_rename"), "Rename"_hsv))
                                 {
@@ -1261,7 +1263,7 @@ namespace oblo::editor
                         }
                         else if (contextMenuGrid)
                         {
-                            if (ui::begin_popup_anchored(uiCtx, ctxMenuId, gridScrollId))
+                            if (ui::begin_popup(uiCtx, ctxMenuId, contextMenuPos))
                             {
                                 if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_import"), "Import..."_hsv))
                                 {
