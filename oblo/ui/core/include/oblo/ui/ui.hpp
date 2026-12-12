@@ -14,6 +14,8 @@
 #include <oblo/ui/layout.hpp>
 #include <oblo/ui/texture.hpp>
 
+#include <unordered_map>
+
 namespace oblo::ui
 {
     struct font;

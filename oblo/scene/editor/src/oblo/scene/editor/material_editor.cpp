@@ -52,7 +52,7 @@ namespace oblo::editor
         any_asset m_asset;
         resource_ptr<material> m_resource;
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
-        unique_ptr<ui::artifact_picker> m_artifactPicker;
+        unique_ptr<artifact_picker> m_artifactPicker;
         oblo_ui_host m_uiHost;
         frame_graph* m_frameGraph{};
         bool m_isResourceOnly{};
@@ -131,11 +131,11 @@ namespace oblo::editor
 
         if (m_assetRegistry)
         {
-            m_artifactPicker = allocate_unique<ui::artifact_picker>(*m_assetRegistry, assetEditors);
+            m_artifactPicker = allocate_unique<artifact_picker>(*m_assetRegistry, assetEditors);
         }
         else
         {
-            m_artifactPicker = allocate_unique<ui::artifact_picker>(*m_resourceRegistry, assetEditors);
+            m_artifactPicker = allocate_unique<artifact_picker>(*m_resourceRegistry, assetEditors);
         }
 
         m_frameGraph = ctx.services.find<frame_graph>();

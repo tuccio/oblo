@@ -28,7 +28,7 @@ namespace oblo::editor
             inspector.init(&reflection, &picker);
         }
 
-        ui::artifact_picker picker;
+        artifact_picker picker;
         data_inspector inspector;
         frame_graph* frameGraph{};
         oblo_ui_host uiHost;

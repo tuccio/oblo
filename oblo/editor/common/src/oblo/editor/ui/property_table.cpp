@@ -251,7 +251,7 @@ namespace oblo::editor
         setup_property(name);
 
         ImGui::PushID(id);
-        const bool r = ui::dragfloat_n_xyzw("", &v.x, 2, .1f);
+        const bool r = dragfloat_n_xyzw("", &v.x, 2, .1f);
         ImGui::PopID();
         return r;
     }
@@ -272,7 +272,7 @@ namespace oblo::editor
         setup_property(name);
 
         ImGui::PushID(id);
-        const bool r = ui::dragfloat_n_xyzw("", &v.x, 3, .1f);
+        const bool r = dragfloat_n_xyzw("", &v.x, 3, .1f);
         ImGui::PopID();
         return r;
     }
@@ -294,7 +294,7 @@ namespace oblo::editor
         setup_property(name);
 
         ImGui::PushID(id);
-        const bool r = ui::dragfloat_n_xyzw("", &v.x, 4, .1f);
+        const bool r = dragfloat_n_xyzw("", &v.x, 4, .1f);
         ImGui::PopID();
         return r;
     }
@@ -320,7 +320,7 @@ namespace oblo::editor
         {
             ImGui::PushID(i);
             setup_property_width();
-            const bool r = ui::dragfloat_n_xyzw("", &t.columns[i].x, 4, .1f);
+            const bool r = dragfloat_n_xyzw("", &t.columns[i].x, 4, .1f);
             modified |= r;
             ImGui::PopID();
         }
@@ -356,7 +356,7 @@ namespace oblo::editor
         bool anyChange{false};
 
         ImGui::PushID(id);
-        anyChange |= ui::dragfloat_n_xyzw("", values, 3, .1f);
+        anyChange |= dragfloat_n_xyzw("", values, 3, .1f);
         ImGui::PopID();
 
         if (anyChange)

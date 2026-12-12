@@ -81,7 +81,7 @@ namespace oblo::editor
         uuid m_resourceId{};
         resource_ptr<mesh> m_meshPtr{};
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
-        unique_ptr<ui::artifact_picker> m_artifactPicker;
+        unique_ptr<artifact_picker> m_artifactPicker;
         oblo_ui_host m_uiHost;
         frame_graph* m_frameGraph{};
         flags<attribute_kind> m_enabledAttributesMask{};

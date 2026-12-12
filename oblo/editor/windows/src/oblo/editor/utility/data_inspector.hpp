@@ -30,7 +30,7 @@ namespace oblo::editor
     class data_inspector
     {
     public:
-        void init(const reflection::reflection_registry* reflection, ui::artifact_picker* picker)
+        void init(const reflection::reflection_registry* reflection, artifact_picker* picker)
         {
             m_reflection = reflection;
             m_artifactPicker = picker;
@@ -53,7 +53,7 @@ namespace oblo::editor
 
             usize nextStringBufferIdx = 0;
 
-            if (ui::property_table::begin())
+            if (property_table::begin())
             {
                 buffered_array<usize, 8> arrayIndices;
 
@@ -90,7 +90,7 @@ namespace oblo::editor
                             {
                                 auto* const v = new (ptr) mat4;
                                 modified |=
-                                    ui::property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *v);
+                                    property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *v);
                                 return visit_result::sibling;
                             }
 
@@ -98,7 +98,7 @@ namespace oblo::editor
                             {
                                 auto* const r = new (ptr) radians;
                                 modified |=
-                                    ui::property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
+                                    property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
                                 return visit_result::sibling;
                             }
 
@@ -106,7 +106,7 @@ namespace oblo::editor
                             {
                                 auto* const r = new (ptr) degrees;
                                 modified |=
-                                    ui::property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
+                                    property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
                                 return visit_result::sibling;
                             }
 
@@ -131,7 +131,7 @@ namespace oblo::editor
 
                                         ImGui::BeginDisabled();
 
-                                        ui::property_table::add(int(hash_mix(node.offset, 0)),
+                                        property_table::add(int(hash_mix(node.offset, 0)),
                                             nameBuilder.c_str(),
                                             value.u32);
 
@@ -144,7 +144,7 @@ namespace oblo::editor
 
                                         ImGui::BeginDisabled();
 
-                                        ui::property_table::add(int(hash_mix(node.offset, 0)),
+                                        property_table::add(int(hash_mix(node.offset, 0)),
                                             nameBuilder.c_str(),
                                             value.u64);
 
@@ -188,7 +188,7 @@ namespace oblo::editor
                         },
                         [this, &ptr, &tree, &modified, &nextStringBufferIdx](const property& property)
                         {
-                            const auto makeId = [&property]() -> ui::property_table::id_t
+                            const auto makeId = [&property]() -> property_table::id_t
                             {
                                 struct hash_data
                                 {
@@ -203,14 +203,14 @@ namespace oblo::editor
                                     .parent = property.parent,
                                 };
 
-                                return std::bit_cast<ui::property_table::id_t>(hash_xxh32(&h, sizeof(h)));
+                                return std::bit_cast<property_table::id_t>(hash_xxh32(&h, sizeof(h)));
                             };
 
                             byte* const propertyPtr = ptr + property.offset;
 
                             if (property.isEnum)
                             {
-                                modified |= ui::property_table::add_enum(makeId(),
+                                modified |= property_table::add_enum(makeId(),
                                     property.name,
                                     propertyPtr,
                                     property.type,
@@ -247,7 +247,7 @@ namespace oblo::editor
                                 };
 
                                 modified |=
-                                    ui::property_table::add_human_readable_bytes(makeId(), property.name, bytes);
+                                    property_table::add_human_readable_bytes(makeId(), property.name, bytes);
 
                                 return visit_result::recurse;
                             }
@@ -255,27 +255,27 @@ namespace oblo::editor
                             switch (property.kind)
                             {
                             case property_kind::f32:
-                                modified |= ui::property_table::add(makeId(), property.name, *new (propertyPtr) f32);
+                                modified |= property_table::add(makeId(), property.name, *new (propertyPtr) f32);
                                 break;
 
                             case property_kind::i32:
-                                modified |= ui::property_table::add(makeId(), property.name, *new (propertyPtr) i32);
+                                modified |= property_table::add(makeId(), property.name, *new (propertyPtr) i32);
                                 break;
 
                             case property_kind::i64:
-                                modified |= ui::property_table::add(makeId(), property.name, *new (propertyPtr) i64);
+                                modified |= property_table::add(makeId(), property.name, *new (propertyPtr) i64);
                                 break;
 
                             case property_kind::u32:
-                                modified |= ui::property_table::add(makeId(), property.name, *new (propertyPtr) u32);
+                                modified |= property_table::add(makeId(), property.name, *new (propertyPtr) u32);
                                 break;
 
                             case property_kind::u64:
-                                modified |= ui::property_table::add(makeId(), property.name, *new (propertyPtr) u64);
+                                modified |= property_table::add(makeId(), property.name, *new (propertyPtr) u64);
                                 break;
 
                             case property_kind::boolean:
-                                modified |= ui::property_table::add(makeId(), property.name, *new (propertyPtr) bool);
+                                modified |= property_table::add(makeId(), property.name, *new (propertyPtr) bool);
                                 break;
 
                             case property_kind::uuid: {
@@ -285,7 +285,7 @@ namespace oblo::editor
                                         m_reflection->find_concept<reflection::resource_type>(parentType);
                                     m_artifactPicker && resourceRef)
                                 {
-                                    modified |= ui::property_table::add(makeId(),
+                                    modified |= property_table::add(makeId(),
                                         tree.nodes[property.parent].name,
                                         *new (propertyPtr) uuid,
                                         *m_artifactPicker,
@@ -294,7 +294,7 @@ namespace oblo::editor
                                 else
                                 {
                                     modified |=
-                                        ui::property_table::add(makeId(), property.name, *new (propertyPtr) uuid);
+                                        property_table::add(makeId(), property.name, *new (propertyPtr) uuid);
                                 }
                             }
 
@@ -317,7 +317,7 @@ namespace oblo::editor
                                 std::memcpy(stringBuffer.buffer, src.data(), numChars);
                                 stringBuffer.buffer[numChars] = '\0';
 
-                                modified |= ui::property_table::add_input_text(makeId(),
+                                modified |= property_table::add_input_text(makeId(),
                                     property.name,
                                     stringBuffer.buffer,
                                     sizeof(string_buffer));
@@ -332,7 +332,7 @@ namespace oblo::editor
                             }
 
                             default:
-                                ui::property_table::add_empty(property.name);
+                                property_table::add_empty(property.name);
                                 break;
                             }
 
@@ -340,7 +340,7 @@ namespace oblo::editor
                         },
                     });
 
-                ui::property_table::end();
+                property_table::end();
             }
 
             return modified;
@@ -350,19 +350,19 @@ namespace oblo::editor
         bool build_quaternion_editor(const property_node& node, std::byte* const data, const char* name)
         {
             auto* const q = new (data) quaternion;
-            return ui::property_table::add(int(hash_mix(node.offset, 0)), name, *q);
+            return property_table::add(int(hash_mix(node.offset, 0)), name, *q);
         }
 
         bool build_vec3_editor(const property_node& node, std::byte* const data, const char* name)
         {
             auto* const v = new (data) vec3;
-            return ui::property_table::add(int(hash_mix(node.offset, 0)), name, *v);
+            return property_table::add(int(hash_mix(node.offset, 0)), name, *v);
         }
 
         bool build_linear_color_editor(const property_node& node, std::byte* const data, const char* name)
         {
             auto* const v = new (data) vec3;
-            return ui::property_table::add_color(int(hash_mix(node.offset, 0)), name, *v);
+            return property_table::add_color(int(hash_mix(node.offset, 0)), name, *v);
         }
 
     private:
@@ -373,7 +373,7 @@ namespace oblo::editor
 
     private:
         const reflection::reflection_registry* m_reflection{};
-        ui::artifact_picker* m_artifactPicker{};
+        artifact_picker* m_artifactPicker{};
         deque<string_buffer> m_stringBuffers;
     };
 }
