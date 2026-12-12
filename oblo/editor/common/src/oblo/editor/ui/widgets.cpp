@@ -10,11 +10,11 @@ namespace oblo::editor
 {
     namespace
     {
-        static constexpr ImU32 g_xyzwColors[] = {
-            colors::red,
-            colors::green,
-            colors::blue,
-            colors::yellow,
+        static const ImU32 g_xyzwColors[] = {
+            ImGui::ColorConvertFloat4ToU32({colors::red.r, colors::red.g, colors::red.b, colors::red.a}),
+            ImGui::ColorConvertFloat4ToU32({colors::green.r, colors::green.g, colors::green.b, colors::green.a}),
+            ImGui::ColorConvertFloat4ToU32({colors::blue.r, colors::blue.g, colors::blue.b, colors::blue.a}),
+            ImGui::ColorConvertFloat4ToU32({colors::yellow.r, colors::yellow.g, colors::yellow.b, colors::yellow.a}),
         };
     }
 

@@ -219,7 +219,7 @@ namespace oblo::editor
 
                 if (toolbar_button(ICON_FA_PLAY,
                         m_editorMode != editor_mode::editing,
-                        colors::green,
+                        ImGui::ColorConvertFloat4ToU32({colors::green.r, colors::green.g, colors::green.b, colors::green.a}),
                         disabledButtonColor))
                 {
                     start_simulation();
@@ -229,7 +229,7 @@ namespace oblo::editor
 
                 if (toolbar_button(ICON_FA_STOP,
                         m_editorMode == editor_mode::editing,
-                        colors::red,
+                        ImGui::ColorConvertFloat4ToU32({colors::red.r, colors::red.g, colors::red.b, colors::red.a}),
                         disabledButtonColor))
                 {
                     stop_simulation();

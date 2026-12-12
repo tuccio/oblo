@@ -62,16 +62,17 @@ namespace oblo::editor
         constexpr ImU32 ViewRingColor = IM_COL32(255, 255, 255, 160);
         constexpr u32 PlaneAlpha = 0x50u;
 
-        constexpr ImU32 axis_color(u32 axis)
+        ImU32 axis_color(u32 axis)
         {
             switch (axis)
             {
             case 0:
-                return colors::red;
+                return ImGui::ColorConvertFloat4ToU32({colors::red.r, colors::red.g, colors::red.b, colors::red.a});
             case 1:
-                return colors::green;
+                return ImGui::ColorConvertFloat4ToU32(
+                    {colors::green.r, colors::green.g, colors::green.b, colors::green.a});
             case 2:
-                return colors::blue;
+                return ImGui::ColorConvertFloat4ToU32({colors::blue.r, colors::blue.g, colors::blue.b, colors::blue.a});
             default:
                 unreachable();
             }

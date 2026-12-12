@@ -1505,7 +1505,7 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width)
+    bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
     {
         const theme& t = ctx.get_theme();
         const bool hovered = ctx.is_hovered(id);
@@ -1563,6 +1563,16 @@ namespace oblo::ui
                 .fontSize = currentFont.fontSize,
             });
         ui::end_container(ctx.get_layout());
+
+        if (accent.a > 0.f)
+        {
+            rect r{};
+
+            if (ctx.get_last_frame_rect(id, r))
+            {
+                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f, 250.f);
+            }
+        }
 
         return changed;
     }

@@ -738,7 +738,8 @@ namespace oblo::ui
         f32 speed = 0.1f,
         f32 minVal = 0.f,
         f32 maxVal = 0.f,
-        sizing width = fixed_size(72.f));
+        sizing width = fixed_size(72.f),
+        color accent = {});
 
     bool drag_int(context& ctx,
         layout_id id,
