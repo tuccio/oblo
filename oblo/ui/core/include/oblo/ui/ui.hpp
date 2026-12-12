@@ -339,6 +339,29 @@ namespace oblo::ui
             return m_popupOpenedThisFrame.contains(id);
         }
 
+        void set_submenu_owner(layout_id popupId, layout_id ownerId)
+        {
+            m_submenuOwners[popupId] = ownerId;
+        }
+
+        bool is_inside_submenu(layout_id ownerId, vec2 p) const
+        {
+            for (const auto& [popupId, owner] : m_submenuOwners)
+            {
+                if (owner == ownerId)
+                {
+                    rect r{};
+
+                    if (get_last_frame_rect(popupId, r) && r.contains(p))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         void add_fallback_font(font_id primary, font_id fallback)
         {
             ui::add_fallback_font(*m_layout, primary, fallback);
@@ -636,6 +659,7 @@ namespace oblo::ui
         unordered_map<layout_id, vec2> m_scrollOffsets;
         unordered_map<layout_id, bool> m_openPopups;
         unordered_map<layout_id, bool> m_popupOpenedThisFrame;
+        unordered_map<layout_id, layout_id> m_submenuOwners;
         unordered_map<layout_id, bool> m_openTrees;
         dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};
@@ -702,7 +726,16 @@ namespace oblo::ui
 
     bool begin_menu_bar(context& ctx, layout_id id);
     void end_menu_bar(context& ctx);
-    bool begin_menu(context& ctx, layout_id id, hashed_string_view label);
+
+    enum class menu_placement : u8
+    {
+        below,
+        right,
+    };
+
+    bool begin_menu(
+        context& ctx, layout_id id, hashed_string_view label, menu_placement placement = menu_placement::below);
+    void end_menu(context& ctx);
     void end_menu(context& ctx);
     bool menu_item(context& ctx,
         layout_id id,

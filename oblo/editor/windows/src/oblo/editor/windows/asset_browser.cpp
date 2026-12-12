@@ -1292,54 +1292,53 @@ namespace oblo::editor
                                     ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
-                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_newfolder"), "New Folder"_hsv))
+                                if (ui::begin_menu(uiCtx, uiCtx.make_id("ctx_new"), "New"_hsv, ui::menu_placement::right))
                                 {
-                                    string_builder directory;
-                                    registry->resolve_asset_path(directory, currentAssetPath.view());
-                                    directory.append_path("New Folder");
-                                    find_first_available(directory, "");
-
-                                    if (!filesystem::create_directories(directory))
+                                    if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_newfolder"), "Folder"_hsv))
                                     {
-                                        log::error("Failed to create new directory \"{}\"", directory);
-                                    }
+                                        string_builder directory;
+                                        registry->resolve_asset_path(directory, currentAssetPath.view());
+                                        directory.append_path("New Folder");
+                                        find_first_available(directory, "");
 
-                                    ui::close_popup(uiCtx, ctxMenuId);
-                                }
-
-                                uiCtx.push_id("ctx_new");
-
-                                u32 newItemIdx = 0;
-
-                                for (const auto& item : createMenu)
-                                {
-                                    string_builder label;
-                                    label.append("New ").append(item.name);
-
-                                    if (ui::menu_item(uiCtx, uiCtx.make_id(newItemIdx++), label.as<hashed_string_view>()))
-                                    {
-                                        string_builder available;
-                                        registry->resolve_asset_path(available, currentAssetPath.view());
-                                        available.append_path("New ").append(item.name);
-                                        find_first_available(available, AssetMetaExtension);
-
-                                        const auto* desc = registry->find_native_asset_type(item.assetTypeId);
-                                        OBLO_ASSERT(desc);
-
-                                        const auto r = registry->create_asset(desc->create(desc->userdata),
-                                            currentAssetPath.view(),
-                                            filesystem::stem(filesystem::filename(available.view())));
-
-                                        if (!r)
+                                        if (!filesystem::create_directories(directory))
                                         {
-                                            log::error("Failed to create new asset \"{}\"", item.name);
+                                            log::error("Failed to create new directory \"{}\"", directory);
                                         }
 
                                         ui::close_popup(uiCtx, ctxMenuId);
                                     }
-                                }
 
-                                uiCtx.pop_id();
+                                    u32 newItemIdx = 0;
+
+                                    for (const auto& item : createMenu)
+                                    {
+                                        if (ui::menu_item(uiCtx, uiCtx.make_id(newItemIdx++), hashed_string_view{item.name}))
+                                        {
+                                            string_builder available;
+                                            registry->resolve_asset_path(available, currentAssetPath.view());
+                                            available.append_path("New ").append(item.name);
+                                            find_first_available(available, AssetMetaExtension);
+
+                                            const auto* desc = registry->find_native_asset_type(item.assetTypeId);
+                                            OBLO_ASSERT(desc);
+
+                                            const auto r = registry->create_asset(
+                                                desc->create(desc->userdata),
+                                                currentAssetPath.view(),
+                                                filesystem::stem(filesystem::filename(available.view())));
+
+                                            if (!r)
+                                            {
+                                                log::error("Failed to create new asset \"{}\"", item.name);
+                                            }
+
+                                            ui::close_popup(uiCtx, ctxMenuId);
+                                        }
+                                    }
+
+                                    ui::end_menu(uiCtx);
+                                }
 
                                 if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_explore2"), "Open in Explorer"_hsv))
                                 {

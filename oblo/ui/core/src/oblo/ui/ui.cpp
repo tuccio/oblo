@@ -933,7 +933,7 @@ namespace oblo::ui
         if (!modal && hasRect && ctx.mouse_clicked_this_frame(mouse_key::left))
         {
             const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
-            if (!popupRect.contains(clickPos))
+            if (!popupRect.contains(clickPos) && !ctx.is_inside_submenu(id, clickPos))
             {
                 ctx.set_popup_open(id, false);
                 return false;
@@ -941,7 +941,8 @@ namespace oblo::ui
         }
 
         if (!modal && !ctx.popup_opened_this_frame(id) && ctx.mouse_clicked_this_frame(mouse_key::right) &&
-            !popupRect.contains(ctx.mouse_click_position(mouse_key::right)))
+            !popupRect.contains(ctx.mouse_click_position(mouse_key::right)) &&
+            !ctx.is_inside_submenu(id, ctx.mouse_click_position(mouse_key::right)))
         {
             ctx.set_popup_open(id, false);
             return false;
@@ -1077,11 +1078,103 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    bool begin_menu(context& ctx, layout_id id, hashed_string_view labelText)
+    bool begin_menu(context& ctx, layout_id id, hashed_string_view labelText, menu_placement placement)
     {
         const theme& t = ctx.get_theme();
-        const bool open = ctx.is_popup_open(id);
 
+        const layout_id popupId = [&]
+        {
+            ctx.push_id(id.value);
+            const layout_id popup = ctx.make_id("popup");
+            ctx.pop_id();
+            return popup;
+        }();
+
+        if (placement == menu_placement::right)
+        {
+            const bool hovered = ctx.is_hovered(id);
+
+            rect popupRect{};
+            const bool hasPopupRect = ctx.get_last_frame_rect(popupId, popupRect);
+            const bool popupHovered = hasPopupRect && popupRect.contains(ctx.mouse_position());
+            const bool open = hovered || popupHovered;
+
+            const container_descriptor desc{
+                .elementId = id,
+                .direction = layout_direction::left_to_right,
+                .width = fill_size(),
+                .height = fit_size(),
+                .backgroundColor = hovered || open ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
+                .cornerRadius = vec4::splat(3.f),
+                .childGap = 8.f,
+                .padding = {8.f, 8.f, 4.f, 4.f},
+                .alignment = alignment::center_left(),
+            };
+
+            ui::begin_container(ctx.get_layout(), desc);
+
+            const font_state currentFont = resolve_font(ctx, {}, 0);
+
+            add_text(ctx.get_layout(),
+                {
+                    .text = labelText,
+                    .color = t.text,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+
+            ui::end_container(ctx.get_layout());
+
+            if (!open)
+            {
+                return false;
+            }
+
+            {
+                rect r{};
+
+                if (ctx.get_last_frame_rect(id, r))
+                {
+                    const f32 s = f32(currentFont.fontSize) * 0.5f;
+                    const f32 x = r.max().x - 6.f - s;
+                    const f32 y = r.y + r.height * 0.5f;
+                    const f32 thickness = max(1.5f, s * 0.22f);
+
+                    ctx.draw_line({x, y - s}, {x + s, y}, t.text, thickness, 250.f);
+                    ctx.draw_line({x + s, y}, {x, y + s}, t.text, thickness, 250.f);
+                }
+            }
+
+            const container_descriptor popupDesc{
+                .elementId = popupId,
+                .direction = layout_direction::top_to_bottom,
+                .width = fit_size(140.f, 0.f),
+                .height = fit_size(),
+                .backgroundColor = t.popupBg,
+                .cornerRadius = vec4::splat(t.cornerRadius),
+                .borderColor = t.border,
+                .borderWidth = t.borderWidth,
+                .childGap = 2.f,
+                .padding = {6.f, 6.f, 6.f, 6.f},
+                .floating =
+                    {
+                        .anchorId = id,
+                        .anchorPoint = {alignment_x::right, alignment_y::top},
+                        .selfPoint = alignment::top_left(),
+                        .offset = {2.f, -2.f},
+                        .zIndex = 220.f,
+                        .ignoreParentClip = true,
+                    },
+                .isFloating = true,
+            };
+
+            ctx.set_submenu_owner(popupId, id);
+
+            ui::begin_container(ctx.get_layout(), popupDesc);
+            return true;
+        }
+
+        const bool open = ctx.is_popup_open(id);
         const button_style btnStyle{
             .idleColor = open ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
             .hoverColor = t.frameBgHovered,
@@ -1107,15 +1200,6 @@ namespace oblo::ui
         {
             popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
         }
-
-        const layout_id popupId = [&]
-        {
-            ctx.push_id(id.value);
-            const layout_id popup = ctx.make_id("popup");
-            ctx.pop_id();
-            return popup;
-        }();
-        ctx.set_popup_open(popupId, true);
 
         if (ctx.key_pressed_this_frame(keyboard_key::escape))
         {
