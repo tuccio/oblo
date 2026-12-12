@@ -22,30 +22,6 @@ namespace oblo::ui
             return id ? font_state{id, size} : ctx.get_current_font();
         }
 
-        void format_fixed_2(char* buf, usize size, f64 value)
-        {
-            const i64 scaled = llround(value * 100.0);
-
-            char* it = buf;
-            char* const end = buf + size - 1;
-
-            auto [p, ec] = std::to_chars(it, end, scaled / 100);
-
-            if (ec != std::errc{})
-            {
-                return;
-            }
-
-            it = p;
-
-            const i64 frac = scaled % 100 < 0 ? -(scaled % 100) : scaled % 100;
-
-            *it++ = '.';
-            *it++ = char('0' + frac / 10);
-            *it++ = char('0' + frac % 10);
-            *it = '\0';
-        }
-
         hashed_string_view truncate_to_width(
             context& ctx, string_builder& out, string_view full, font_state font, f32 maxWidth)
         {
@@ -1547,7 +1523,13 @@ namespace oblo::ui
         }
 
         char buf[32];
-        format_fixed_2(buf, sizeof(buf), double(value));
+
+        auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), double(value), std::chars_format::fixed, 2);
+
+        if (ec == std::errc{})
+        {
+            *ptr = '\0';
+        }
 
         const container_descriptor desc{
             .elementId = id,
