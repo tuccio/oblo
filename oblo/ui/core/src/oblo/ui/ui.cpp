@@ -1115,6 +1115,15 @@ namespace oblo::ui
 
             const font_state currentFont = resolve_font(ctx, {}, 0);
 
+            const f32 checkSlot = f32(currentFont.fontSize);
+
+            {
+                auto slot = container_builder{}
+                                .width(fixed_size(checkSlot))
+                                .height(fixed_size(checkSlot))
+                                .build(ctx.get_layout());
+            }
+
             add_text(ctx.get_layout(),
                 {
                     .text = labelText,
@@ -1125,24 +1134,24 @@ namespace oblo::ui
 
             ui::end_container(ctx.get_layout());
 
-            if (!open)
-            {
-                return false;
-            }
-
             {
                 rect r{};
 
                 if (ctx.get_last_frame_rect(id, r))
                 {
-                    const f32 s = f32(currentFont.fontSize) * 0.5f;
-                    const f32 x = r.max().x - 6.f - s;
+                    const f32 s = checkSlot * 0.25f;
+                    const f32 x = r.max().x - 8.f - s;
                     const f32 y = r.y + r.height * 0.5f;
-                    const f32 thickness = max(1.5f, s * 0.22f);
+                    const f32 thickness = max(1.5f, checkSlot * 0.1f);
 
                     ctx.draw_line({x, y - s}, {x + s, y}, t.text, thickness, 250.f);
                     ctx.draw_line({x + s, y}, {x, y + s}, t.text, thickness, 250.f);
                 }
+            }
+
+            if (!open)
+            {
+                return false;
             }
 
             const container_descriptor popupDesc{
