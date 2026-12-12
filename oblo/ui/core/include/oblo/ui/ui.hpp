@@ -344,6 +344,21 @@ namespace oblo::ui
             m_submenuOwners[popupId] = ownerId;
         }
 
+        void push_popup(layout_id id)
+        {
+            m_popupStack.push_back(id);
+        }
+
+        void pop_popup()
+        {
+            m_popupStack.pop_back();
+        }
+
+        layout_id current_popup() const
+        {
+            return m_popupStack.empty() ? layout_id{} : m_popupStack.back();
+        }
+
         bool is_inside_submenu(layout_id ownerId, vec2 p) const
         {
             for (const auto& [popupId, owner] : m_submenuOwners)
@@ -660,6 +675,7 @@ namespace oblo::ui
         unordered_map<layout_id, bool> m_openPopups;
         unordered_map<layout_id, bool> m_popupOpenedThisFrame;
         unordered_map<layout_id, layout_id> m_submenuOwners;
+        dynamic_array<layout_id> m_popupStack;
         unordered_map<layout_id, bool> m_openTrees;
         dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};

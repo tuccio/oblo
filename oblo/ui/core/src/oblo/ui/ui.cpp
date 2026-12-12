@@ -984,6 +984,8 @@ namespace oblo::ui
             .isFloating = true,
         };
 
+        ctx.push_popup(id);
+
         ui::begin_container(ctx.get_layout(), desc);
         return true;
     }
@@ -1050,6 +1052,7 @@ namespace oblo::ui
 
     void end_popup(context& ctx)
     {
+        ctx.pop_popup();
         ui::end_container(ctx.get_layout());
     }
 
@@ -1177,7 +1180,14 @@ namespace oblo::ui
                 .isFloating = true,
             };
 
-            ctx.set_submenu_owner(popupId, id);
+            const layout_id ownerId = ctx.current_popup();
+
+            if (ownerId != layout_id{})
+            {
+                ctx.set_submenu_owner(popupId, ownerId);
+            }
+
+            ctx.push_popup(popupId);
 
             ui::begin_container(ctx.get_layout(), popupDesc);
             return true;
@@ -1250,12 +1260,15 @@ namespace oblo::ui
             .isFloating = true,
         };
 
+        ctx.push_popup(popupId);
+
         ui::begin_container(ctx.get_layout(), desc);
         return true;
     }
 
     void end_menu(context& ctx)
     {
+        ctx.pop_popup();
         ui::end_container(ctx.get_layout());
     }
 
