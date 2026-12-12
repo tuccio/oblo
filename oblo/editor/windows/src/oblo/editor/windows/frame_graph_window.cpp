@@ -81,7 +81,6 @@ namespace oblo::editor
 
         if (frameGraph && uiHost.begin_frame(ImGui::GetIO().DeltaTime))
         {
-            namespace ui = ::oblo::ui;
             ui::context& u = uiHost.ui();
 
             {

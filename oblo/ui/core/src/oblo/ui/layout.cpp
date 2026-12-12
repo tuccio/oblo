@@ -34,6 +34,10 @@ namespace oblo::ui
                 const f32 maxSize = s.sizing.fit.max <= 0.f ? std::numeric_limits<f32>::max() : s.sizing.fit.max;
                 return min(maxSize, max(content, minSize));
             }
+            case sizing_kind::fill:
+                // While measuring a fit parent, parentSize is 0 and the element contributes its
+                // content size; once resolved it stretches to the parent's inner extent.
+                return parentSize > 0.f ? parentSize : content;
             default:
                 return 0.f;
             }

@@ -148,7 +148,7 @@ namespace oblo
             oblo::data_document& propertiesDoc, const u32 propertyChild, hashed_string_view propertyName, T& value)
         {
             const bool modified =
-                editor::ui::property_table::add(ImGui::GetID(propertyName.begin(), propertyName.end()),
+                editor::property_table::add(ImGui::GetID(propertyName.begin(), propertyName.end()),
                     propertyName,
                     value);
 
@@ -174,7 +174,7 @@ namespace oblo
             oblo::data_document& propertiesDoc, const u32 propertyChild, hashed_string_view propertyName, vec3& value)
         {
             const bool modified =
-                editor::ui::property_table::add(ImGui::GetID(propertyName.begin(), propertyName.end()),
+                editor::property_table::add(ImGui::GetID(propertyName.begin(), propertyName.end()),
                     propertyName,
                     value);
 
@@ -792,7 +792,7 @@ namespace oblo
                         GImGui->Style.ScaleAllSizes(zoom);
                         ImGui::SetWindowFontScale(zoom);
 
-                        if (editor::ui::property_table::begin({nodeScreenSize.x - 2.f * pinTextMargin, 0.f},
+                        if (editor::property_table::begin({nodeScreenSize.x - 2.f * pinTextMargin, 0.f},
                                 g_DefaultRowHeight * zoom))
                         {
                             bool modified = false;
@@ -814,7 +814,7 @@ namespace oblo
                                 graph->load(node, propertiesDoc, propertiesDoc.get_root());
                             }
 
-                            editor::ui::property_table::end();
+                            editor::property_table::end();
                         }
 
                         GImGui->Style = styleCopy;

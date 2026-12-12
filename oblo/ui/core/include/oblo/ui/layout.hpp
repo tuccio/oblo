@@ -226,6 +226,9 @@ namespace oblo::ui
         fit,
         fixed,
         percentage,
+        // Stretches to fill the parent's inner extent on that axis. While the parent is being
+        // measured (fit sizing), the element contributes its content size instead.
+        fill,
     };
 
     struct fit_sizing
@@ -268,6 +271,11 @@ namespace oblo::ui
     constexpr sizing percent_size(f32 s) noexcept
     {
         return {sizing_kind::percentage, {.percentage = {s}}};
+    }
+
+    constexpr sizing fill_size() noexcept
+    {
+        return {sizing_kind::fill, {.fit = {}}};
     }
 
     struct padding

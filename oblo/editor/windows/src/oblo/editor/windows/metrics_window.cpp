@@ -63,59 +63,58 @@ namespace oblo::editor
                 return;
             }
 
-            namespace u = ::oblo::ui;
-            u::context& ctx = uiHost.ui();
+            ui::context& ctx = uiHost.ui();
 
             {
-                auto root = u::panel(ctx,
+                auto root = ui::panel(ctx,
                     ctx.make_id("metrics_root"),
                     {
                         .backgroundColor = ctx.get_theme().windowBg,
                         .cornerRadius = 0.f,
                         .padding = {8.f, 8.f, 8.f, 8.f},
-                        .direction = u::layout_direction::top_to_bottom,
+                        .direction = ui::layout_direction::top_to_bottom,
                         .gap = 8.f,
-                        .width = u::percent_size(1.f),
-                        .height = u::percent_size(1.f),
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
                     });
 
                 {
-                    auto bar = u::panel(ctx,
+                    auto bar = ui::panel(ctx,
                         ctx.make_id("toolbar"),
                         {
                             .backgroundColor = ctx.get_theme().panelBg,
                             .padding = {6.f, 6.f, 4.f, 4.f},
-                            .direction = u::layout_direction::left_to_right,
+                            .direction = ui::layout_direction::left_to_right,
                             .gap = 10.f,
-                            .width = u::percent_size(1.f),
-                            .height = u::fit_size(),
-                            .alignment = u::alignment::center_left(),
+                            .width = ui::percent_size(1.f),
+                            .height = ui::fit_size(),
+                            .alignment = ui::alignment::center_left(),
                         });
 
                     if (state == metrics_state::idle)
                     {
-                        if (u::button(ctx, ctx.make_id("rec"), "Record Metrics"_hsv))
+                        if (ui::button(ctx, ctx.make_id("rec"), "Record Metrics"_hsv))
                         {
                             request_metrics();
                         }
                     }
                     else
                     {
-                        if (u::button(ctx, ctx.make_id("cancel"), "Cancel"_hsv))
+                        if (ui::button(ctx, ctx.make_id("cancel"), "Cancel"_hsv))
                         {
                             metricsModule->stop_collecting();
                             state = metrics_state::idle;
                         }
                     }
 
-                    u::checkbox(ctx, ctx.make_id("cont"), keepRecording, "Continuous recording"_hsv);
+                    ui::checkbox(ctx, ctx.make_id("cont"), keepRecording, "Continuous recording"_hsv);
                 }
 
-                auto scroll = u::scroll_area(ctx,
+                auto scroll = ui::scroll_area(ctx,
                     ctx.make_id("metrics_scroll"),
-                    {.width = u::percent_size(1.f), .height = u::percent_size(1.f)});
+                    {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
-                ui::property_table::set_ui_context(&ctx);
+                property_table::set_ui_context(&ctx);
                 inspector.begin();
                 string_builder builder;
 
@@ -125,8 +124,8 @@ namespace oblo::editor
                     ctx.push_id(++idx);
                     builder = metricEntry.entry.type.name;
 
-                    const u::layout_id hdrId = ctx.make_id("hdr");
-                    if (u::collapsing_header(ctx, hdrId, builder.as<hashed_string_view>(), true))
+                    const ui::layout_id hdrId = ctx.make_id("hdr");
+                    if (ui::collapsing_header(ctx, hdrId, builder.as<hashed_string_view>(), true))
                     {
                         ctx.begin_disabled();
                         inspector.build_property_table(metricEntry.tree, metricEntry.entry.data.data());
@@ -136,7 +135,7 @@ namespace oblo::editor
                 }
 
                 inspector.end();
-                ui::property_table::set_ui_context(nullptr);
+                property_table::set_ui_context(nullptr);
             }
 
             uiHost.end_frame(*frameGraph);

@@ -2,7 +2,7 @@
 
 #include <imgui.h>
 
-namespace oblo::editor::ui
+namespace oblo::editor
 {
     bool dragfloat_n_xyzw(const char* label,
         float* v,

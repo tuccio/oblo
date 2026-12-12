@@ -151,12 +151,11 @@ namespace oblo::editor
         {
             if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                namespace u = ::oblo::ui;
-                u::context& uiCtx = m_uiHost.ui();
-                const u::theme& t = uiCtx.get_theme();
+                ui::context& uiCtx = m_uiHost.ui();
+                const ui::theme& t = uiCtx.get_theme();
 
                 {
-                    auto root = u::scroll_area(uiCtx,
+                    auto root = ui::scroll_area(uiCtx,
                         uiCtx.make_id("mesh_insp_root"),
                         {
                             .backgroundColor = t.panelBg,
@@ -164,18 +163,18 @@ namespace oblo::editor
                             .cornerRadius = 0.f,
                             .padding = {8.f, 16.f, 8.f, 8.f},
                             .gap = 6.f,
-                            .width = u::percent_size(1.f),
-                            .height = u::percent_size(1.f),
+                            .width = ui::percent_size(1.f),
+                            .height = ui::percent_size(1.f),
                         });
 
                     if (!m_meshPtr || m_meshPtr.is_invalidated())
                     {
-                        u::label(uiCtx,
+                        ui::label(uiCtx,
                             {},
                             "The mesh was invalidated, please reload to load the new resource"_hsv,
                             {.textColor = t.accent});
 
-                        if (u::button(uiCtx, uiCtx.make_id("reload_btn"), "Reload"_hsv))
+                        if (ui::button(uiCtx, uiCtx.make_id("reload_btn"), "Reload"_hsv))
                         {
                             m_meshPtr = m_resourceRegistry->get_resource(m_resourceId).as<mesh>();
                             m_meshPtr.load_start_async();
@@ -186,7 +185,7 @@ namespace oblo::editor
                     {
                         const mesh& mesh = *m_meshPtr;
 
-                        if (u::collapsing_header(uiCtx, uiCtx.make_id("topology_hdr"), "Topology"_hsv, true))
+                        if (ui::collapsing_header(uiCtx, uiCtx.make_id("topology_hdr"), "Topology"_hsv, true))
                         {
                             constexpr const attribute_kind kinds[] = {
                                 attribute_kind::indices,
@@ -206,7 +205,7 @@ namespace oblo::editor
 
                                 uiCtx.push_id(i);
 
-                                if (u::tree_node(uiCtx,
+                                if (ui::tree_node(uiCtx,
                                         uiCtx.make_id("topo_node"),
                                         hashed_string_view{labels[i]}))
                                 {
@@ -214,9 +213,9 @@ namespace oblo::editor
                                     const auto format = mesh.get_attribute_format(kind);
                                     const u32 count = mesh.get_elements_count(kind);
 
-                                    const u::layout_id tblScrollId = uiCtx.make_id("topo_scroll");
+                                    const ui::layout_id tblScrollId = uiCtx.make_id("topo_scroll");
                                     {
-                                        auto tblScroll = u::scroll_area(uiCtx,
+                                        auto tblScroll = ui::scroll_area(uiCtx,
                                             tblScrollId,
                                             {
                                                 .backgroundColor = t.windowBg,
@@ -224,8 +223,8 @@ namespace oblo::editor
                                                 .borderWidth = 1.f,
                                                 .padding = {4.f, 14.f, 4.f, 4.f},
                                                 .gap = 0.f,
-                                                .width = u::percent_size(1.f),
-                                                .height = u::fixed_size(160.f),
+                                                .width = ui::percent_size(1.f),
+                                                .height = ui::fixed_size(160.f),
                                             });
 
                                         constexpr f32 rowH = 20.f;
@@ -236,57 +235,57 @@ namespace oblo::editor
 
                                         if (firstRow > 0)
                                         {
-                                            auto topPad = u::container_builder{}
-                                                              .width(u::percent_size(1.f))
-                                                              .height(u::fixed_size(f32(firstRow) * rowH))
+                                            auto topPad = ui::container_builder{}
+                                                              .width(ui::percent_size(1.f))
+                                                              .height(ui::fixed_size(f32(firstRow) * rowH))
                                                               .build(uiCtx.get_layout());
                                         }
 
-                                        if (u::begin_table(uiCtx, uiCtx.make_id("topo_tbl"), 2))
+                                        if (ui::begin_table(uiCtx, uiCtx.make_id("topo_tbl"), 2))
                                         {
-                                            u::table_setup_column(uiCtx, 0, "Key"_hsv, 0.f, 60.f);
-                                            u::table_setup_column(uiCtx, 1, "Value"_hsv, 1.f);
+                                            ui::table_setup_column(uiCtx, 0, "Key"_hsv, 0.f, 60.f);
+                                            ui::table_setup_column(uiCtx, 1, "Value"_hsv, 1.f);
                                             if (firstRow == 0)
                                             {
-                                                u::table_headers_row(uiCtx);
+                                                ui::table_headers_row(uiCtx);
                                             }
 
                                             for (u32 row = firstRow; row < lastRow; ++row)
                                             {
-                                                u::table_next_row(uiCtx);
-                                                u::table_set_column_index(uiCtx, 0);
+                                                ui::table_next_row(uiCtx);
+                                                ui::table_set_column_index(uiCtx, 0);
                                                 builder.clear().format("[{}]", row);
-                                                u::label(uiCtx,
+                                                ui::label(uiCtx,
                                                     {},
                                                     builder.as<hashed_string_view>(),
                                                     {.textColor = t.textDisabled});
 
-                                                u::table_set_column_index(uiCtx, 1);
+                                                ui::table_set_column_index(uiCtx, 1);
                                                 builder.clear();
                                                 format_element(builder, bytes.data(), format, row);
-                                                u::label(uiCtx, {}, builder.as<hashed_string_view>());
+                                                ui::label(uiCtx, {}, builder.as<hashed_string_view>());
                                             }
 
-                                            u::end_table(uiCtx);
+                                            ui::end_table(uiCtx);
                                         }
 
                                         if (lastRow < count)
                                         {
-                                            auto botPad = u::container_builder{}
-                                                              .width(u::percent_size(1.f))
-                                                              .height(u::fixed_size(f32(count - lastRow) * rowH))
+                                            auto botPad = ui::container_builder{}
+                                                              .width(ui::percent_size(1.f))
+                                                              .height(ui::fixed_size(f32(count - lastRow) * rowH))
                                                               .build(uiCtx.get_layout());
                                         }
                                     }
 
-                                    u::tree_pop(uiCtx);
+                                    ui::tree_pop(uiCtx);
                                 }
 
                                 uiCtx.pop_id();
                             }
                         }
 
-                        if (u::collapsing_header(uiCtx, uiCtx.make_id("vtx_attr_hdr"), "Vertex Attributes"_hsv, true))
+                        if (ui::collapsing_header(uiCtx, uiCtx.make_id("vtx_attr_hdr"), "Vertex Attributes"_hsv, true))
                         {
                             constexpr const char* labels[] = {
                                 "Indices",
@@ -303,22 +302,22 @@ namespace oblo::editor
                             u32 activeColumns = 1;
 
                             {
-                                auto colBar = u::container_builder{}
-                                                  .direction(u::layout_direction::left_to_right)
-                                                  .width(u::percent_size(1.f))
-                                                  .height(u::fit_size())
+                                auto colBar = ui::container_builder{}
+                                                  .direction(ui::layout_direction::left_to_right)
+                                                  .width(ui::percent_size(1.f))
+                                                  .height(ui::fit_size())
                                                   .gap(8.f)
-                                                  .align_y(u::alignment_y::center)
+                                                  .align_y(ui::alignment_y::center)
                                                   .build(uiCtx.get_layout());
 
-                                u::label(uiCtx, {}, "Columns:"_hsv, {.textColor = t.textDisabled});
+                                ui::label(uiCtx, {}, "Columns:"_hsv, {.textColor = t.textDisabled});
 
                                 for (const attribute_kind kind : enum_range<attribute_kind>{})
                                 {
                                     if (is_vertex_attribute(kind) && mesh.has_attribute(kind))
                                     {
                                         bool isEnabled = m_enabledAttributesMask.contains(kind);
-                                        if (u::checkbox(uiCtx,
+                                        if (ui::checkbox(uiCtx,
                                                 uiCtx.make_id(u32(kind) + 100u),
                                                 isEnabled,
                                                 hashed_string_view{labels[u8(kind)]}))
@@ -334,9 +333,9 @@ namespace oblo::editor
                                 }
                             }
 
-                            const u::layout_id vtxScrollId = uiCtx.make_id("vtx_scroll");
+                            const ui::layout_id vtxScrollId = uiCtx.make_id("vtx_scroll");
                             {
-                                auto vtxScroll = u::scroll_area(uiCtx,
+                                auto vtxScroll = ui::scroll_area(uiCtx,
                                     vtxScrollId,
                                     {
                                         .backgroundColor = t.windowBg,
@@ -344,8 +343,8 @@ namespace oblo::editor
                                         .borderWidth = 1.f,
                                         .padding = {4.f, 14.f, 4.f, 4.f},
                                         .gap = 0.f,
-                                        .width = u::percent_size(1.f),
-                                        .height = u::fixed_size(260.f),
+                                        .width = ui::percent_size(1.f),
+                                        .height = ui::fixed_size(260.f),
                                     });
 
                                 const u32 vertexCount = mesh.get_vertex_count();
@@ -357,15 +356,15 @@ namespace oblo::editor
 
                                 if (firstRow > 0)
                                 {
-                                    auto topPad = u::container_builder{}
-                                                      .width(u::percent_size(1.f))
-                                                      .height(u::fixed_size(f32(firstRow) * rowH))
+                                    auto topPad = ui::container_builder{}
+                                                      .width(ui::percent_size(1.f))
+                                                      .height(ui::fixed_size(f32(firstRow) * rowH))
                                                       .build(uiCtx.get_layout());
                                 }
 
-                                if (u::begin_table(uiCtx, uiCtx.make_id("vtx_tbl"), activeColumns))
+                                if (ui::begin_table(uiCtx, uiCtx.make_id("vtx_tbl"), activeColumns))
                                 {
-                                    u::table_setup_column(uiCtx, 0, "Vertex"_hsv, 0.f, 55.f);
+                                    ui::table_setup_column(uiCtx, 0, "Vertex"_hsv, 0.f, 55.f);
 
                                     u32 setupCol = 1;
                                     for (const attribute_kind kind : enum_range<attribute_kind>{})
@@ -373,22 +372,22 @@ namespace oblo::editor
                                         if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
                                             m_enabledAttributesMask.contains(kind))
                                         {
-                                            u::table_setup_column(
+                                            ui::table_setup_column(
                                                 uiCtx, setupCol++, hashed_string_view{labels[u8(kind)]}, 1.f);
                                         }
                                     }
 
                                     if (firstRow == 0)
                                     {
-                                        u::table_headers_row(uiCtx);
+                                        ui::table_headers_row(uiCtx);
                                     }
 
                                     for (u32 row = firstRow; row < lastRow; ++row)
                                     {
-                                        u::table_next_row(uiCtx);
-                                        u::table_set_column_index(uiCtx, 0);
+                                        ui::table_next_row(uiCtx);
+                                        ui::table_set_column_index(uiCtx, 0);
                                         builder.clear().format("{}", row);
-                                        u::label(uiCtx,
+                                        ui::label(uiCtx,
                                             {},
                                             builder.as<hashed_string_view>(),
                                             {.textColor = t.textDisabled});
@@ -399,26 +398,26 @@ namespace oblo::editor
                                             if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
                                                 m_enabledAttributesMask.contains(kind))
                                             {
-                                                u::table_set_column_index(uiCtx, currentCol++);
+                                                ui::table_set_column_index(uiCtx, currentCol++);
 
                                                 const auto bytes = mesh.get_attribute(kind);
                                                 const auto format = mesh.get_attribute_format(kind);
 
                                                 builder.clear();
                                                 format_element(builder, bytes.data(), format, row);
-                                                u::label(uiCtx, {}, builder.as<hashed_string_view>());
+                                                ui::label(uiCtx, {}, builder.as<hashed_string_view>());
                                             }
                                         }
                                     }
 
-                                    u::end_table(uiCtx);
+                                    ui::end_table(uiCtx);
                                 }
 
                                 if (lastRow < vertexCount)
                                 {
-                                    auto botPad = u::container_builder{}
-                                                      .width(u::percent_size(1.f))
-                                                      .height(u::fixed_size(f32(vertexCount - lastRow) * rowH))
+                                    auto botPad = ui::container_builder{}
+                                                      .width(ui::percent_size(1.f))
+                                                      .height(ui::fixed_size(f32(vertexCount - lastRow) * rowH))
                                                       .build(uiCtx.get_layout());
                                 }
                             }

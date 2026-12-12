@@ -23,7 +23,7 @@ namespace oblo
     }
 }
 
-namespace oblo::editor::ui
+namespace oblo::editor
 {
     class artifact_picker
     {

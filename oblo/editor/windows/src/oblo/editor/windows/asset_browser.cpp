@@ -667,9 +667,8 @@ namespace oblo::editor
             return;
         }
 
-        namespace u = ::oblo::ui;
-        u::context& uiCtx = uiHost.ui();
-        const u::theme& t = uiCtx.get_theme();
+        ui::context& uiCtx = uiHost.ui();
+        const ui::theme& t = uiCtx.get_theme();
 
         if (doubleClickTimer > 0.f)
         {
@@ -687,7 +686,7 @@ namespace oblo::editor
             renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
         }
 
-        auto u32_to_color = [](u32 abgr) -> u::color
+        auto u32_to_color = [](u32 abgr) -> ui::color
         {
             return {
                 f32(abgr & 0xFFu) / 255.f,
@@ -728,25 +727,25 @@ namespace oblo::editor
         };
 
         {
-            auto root = u::panel(uiCtx,
+            auto root = ui::panel(uiCtx,
                 uiCtx.make_id("ab_root"),
                 {
                     .backgroundColor = t.windowBg,
                     .cornerRadius = 0.f,
                     .padding = {6.f, 6.f, 6.f, 6.f},
-                    .direction = u::layout_direction::left_to_right,
+                    .direction = ui::layout_direction::left_to_right,
                     .gap = 8.f,
-                    .width = u::percent_size(1.f),
-                    .height = u::percent_size(1.f),
+                    .width = ui::percent_size(1.f),
+                    .height = ui::percent_size(1.f),
                 });
 
             // Left Sidebar: Directory Tree
             {
-                auto treeScroll = u::scroll_area(uiCtx,
+                auto treeScroll = ui::scroll_area(uiCtx,
                     uiCtx.make_id("ab_tree"),
                     {
-                        .width = u::fixed_size(220.f),
-                        .height = u::percent_size(1.f),
+                        .width = ui::fixed_size(220.f),
+                        .height = ui::percent_size(1.f),
                     });
 
                 auto draw_dir_node = [&](auto&& self, u32 repoIdx, u32 dirIdx) -> void
@@ -766,10 +765,10 @@ namespace oblo::editor
                         leafName.remove_prefix(asset_path_prefix.size());
                     }
 
-                    const u::layout_id id = uiCtx.make_id(u32(repoIdx) * 1048576u + dirIdx);
+                    const ui::layout_id id = uiCtx.make_id(u32(repoIdx) * 1048576u + dirIdx);
                     const bool isLeaf = dir.firstChild == dir.lastChild;
 
-                    const bool open = u::tree_node(uiCtx,
+                    const bool open = ui::tree_node(uiCtx,
                         id,
                         hashed_string_view{leafName},
                         {.leaf = isLeaf, .selected = selected, .defaultOpen = dirIdx == 0});
@@ -818,7 +817,7 @@ namespace oblo::editor
                             self(self, repoIdx, i);
                         }
 
-                        u::tree_pop(uiCtx);
+                        ui::tree_pop(uiCtx);
                     }
                 };
 
@@ -830,56 +829,56 @@ namespace oblo::editor
 
             // Right Main Area: Toolbar + Card Grid
             {
-                auto rightPane = u::panel(uiCtx,
+                auto rightPane = ui::panel(uiCtx,
                     uiCtx.make_id("ab_right"),
                     {
                         .backgroundColor = {0.f, 0.f, 0.f, 0.f},
                         .padding = {0.f, 0.f, 0.f, 0.f},
-                        .direction = u::layout_direction::top_to_bottom,
+                        .direction = ui::layout_direction::top_to_bottom,
                         .gap = 6.f,
-                        .width = u::percent_size(1.f),
-                        .height = u::percent_size(1.f),
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
                     });
 
                 // Top Toolbar: Breadcrumb + Search
                 {
-                    auto toolbar = u::panel(uiCtx,
+                    auto toolbar = ui::panel(uiCtx,
                         uiCtx.make_id("ab_toolbar"),
                         {
                             .backgroundColor = t.panelBg,
                             .cornerRadius = 4.f,
                             .padding = {8.f, 8.f, 4.f, 4.f},
-                            .direction = u::layout_direction::left_to_right,
+                            .direction = ui::layout_direction::left_to_right,
                             .gap = 10.f,
-                            .width = u::percent_size(1.f),
-                            .height = u::fit_size(),
-                            .alignment = u::alignment::center_left(),
+                            .width = ui::percent_size(1.f),
+                            .height = ui::fit_size(),
+                            .alignment = ui::alignment::center_left(),
                         });
 
-                    u::text_input(uiCtx,
+                    ui::text_input(uiCtx,
                         uiCtx.make_id("ab_search"),
                         searchBuf,
                         searchLen,
                         u32(array_size(searchBuf) - 1),
                         searchState,
                         "Filter assets..."_hsv,
-                        {.width = u::fixed_size(200.f)});
+                        {.width = ui::fixed_size(200.f)});
 
-                    const u::text_span pathSpans[] = {
+                    const ui::text_span pathSpans[] = {
                         {.text = "Path: ", .color = t.textDisabled},
                         {.text = currentAssetPath.view(), .color = t.accent},
                     };
-                    u::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
+                    ui::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
                 }
 
                 // Asset Card Grid
                 {
-                    const u::layout_id gridScrollId = uiCtx.make_id("ab_grid");
-                    auto gridScroll = u::scroll_area(uiCtx,
+                    const ui::layout_id gridScrollId = uiCtx.make_id("ab_grid");
+                    auto gridScroll = ui::scroll_area(uiCtx,
                         gridScrollId,
-                        {.width = u::percent_size(1.f), .height = u::percent_size(1.f)});
+                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
-                    u::rect gridRect{};
+                    ui::rect gridRect{};
                     const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 28.f, 120.f) : 600.f;
 
                     // Dropping onto the empty grid background moves into the current directory
@@ -923,60 +922,60 @@ namespace oblo::editor
 
                         if (!rowOpen)
                         {
-                            u::begin_container(uiCtx.get_layout(),
+                            ui::begin_container(uiCtx.get_layout(),
                                 {
-                                    .direction = u::layout_direction::left_to_right,
-                                    .width = u::percent_size(1.f),
-                                    .height = u::fit_size(),
+                                    .direction = ui::layout_direction::left_to_right,
+                                    .width = ui::percent_size(1.f),
+                                    .height = ui::fit_size(),
                                     .childGap = cardGap,
                                     .padding = {2.f, 2.f, 2.f, 2.f},
                                 });
                             rowOpen = true;
                         }
 
-                        const u::layout_id cardId = uiCtx.make_id(entryIdx + 1000u);
+                        const ui::layout_id cardId = uiCtx.make_id(entryIdx + 1000u);
                         const bool selected = is_selected(&entry);
                         const bool hovered = uiCtx.is_hovered(cardId);
                         const bool isDir = entry.kind == asset_browser_entry_kind::directory;
-                        const u::color accentCol =
+                        const ui::color accentCol =
                             isDir ? u32_to_color(g_DirectoryColor) : u32_to_color(g_Colors[entry.assetColorIdx % array_size(g_Colors)]);
 
                         {
-                            auto card = u::container_builder{}
+                            auto card = ui::container_builder{}
                                             .id(cardId)
-                                            .direction(u::layout_direction::top_to_bottom)
-                                            .width(u::fixed_size(cardW))
-                                            .height(u::fixed_size(92.f))
+                                            .direction(ui::layout_direction::top_to_bottom)
+                                            .width(ui::fixed_size(cardW))
+                                            .height(ui::fixed_size(92.f))
                                             .background_color(selected ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg))
                                             .corner_radius(6.f)
                                             .border_color(selected ? t.accent : t.border)
                                             .border_width(selected ? 2.f : 1.f)
                                             .padding({8.f, 8.f, 10.f, 8.f})
-                                            .align(u::alignment::center())
+                                            .align(ui::alignment::center())
                                             .clip_children(true)
                                             .build(uiCtx.get_layout());
 
                             // Stylized vector icon (folder or asset badge)
                             if (isDir)
                             {
-                                auto iconBox = u::container_builder{}
-                                                   .direction(u::layout_direction::top_to_bottom)
-                                                   .width(u::fixed_size(44.f))
-                                                   .height(u::fixed_size(36.f))
+                                auto iconBox = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::fixed_size(44.f))
+                                                   .height(ui::fixed_size(36.f))
                                                    .build(uiCtx.get_layout());
 
                                 {
-                                    auto tab = u::container_builder{}
-                                                   .width(u::fixed_size(20.f))
-                                                   .height(u::fixed_size(7.f))
+                                    auto tab = ui::container_builder{}
+                                                   .width(ui::fixed_size(20.f))
+                                                   .height(ui::fixed_size(7.f))
                                                    .background_color(accentCol)
                                                    .corner_radius({3.f, 3.f, 0.f, 0.f})
                                                    .build(uiCtx.get_layout());
                                 }
                                 {
-                                    auto body = u::container_builder{}
-                                                    .width(u::fixed_size(44.f))
-                                                    .height(u::fixed_size(27.f))
+                                    auto body = ui::container_builder{}
+                                                    .width(ui::fixed_size(44.f))
+                                                    .height(ui::fixed_size(27.f))
                                                     .background_color(accentCol)
                                                     .corner_radius({0.f, 4.f, 4.f, 4.f})
                                                     .build(uiCtx.get_layout());
@@ -984,10 +983,10 @@ namespace oblo::editor
                             }
                             else
                             {
-                                auto iconBox = u::container_builder{}
-                                                   .direction(u::layout_direction::top_to_bottom)
-                                                   .width(u::fixed_size(34.f))
-                                                   .height(u::fixed_size(40.f))
+                                auto iconBox = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::fixed_size(34.f))
+                                                   .height(ui::fixed_size(40.f))
                                                    .background_color({0.18f, 0.20f, 0.25f, 1.f})
                                                    .corner_radius(4.f)
                                                    .border_color(accentCol)
@@ -995,9 +994,9 @@ namespace oblo::editor
                                                    .padding({4.f, 4.f, 4.f, 4.f})
                                                    .build(uiCtx.get_layout());
 
-                                auto strip = u::container_builder{}
-                                                 .width(u::percent_size(1.f))
-                                                 .height(u::fixed_size(4.f))
+                                auto strip = ui::container_builder{}
+                                                 .width(ui::percent_size(1.f))
+                                                 .height(ui::fixed_size(4.f))
                                                  .background_color(accentCol)
                                                  .corner_radius(2.f)
                                                  .build(uiCtx.get_layout());
@@ -1007,14 +1006,14 @@ namespace oblo::editor
                             const string_view fullName = entry.name.view();
                             const f32 maxLabelW = cardW - 18.f;
                             const auto curFont = uiCtx.get_current_font();
-                            if (u::measure_text_width(uiCtx.get_layout(), entry.name.c_str(), curFont.font, curFont.fontSize) > maxLabelW)
+                            if (ui::measure_text_width(uiCtx.get_layout(), entry.name.c_str(), curFont.font, curFont.fontSize) > maxLabelW)
                             {
                                 string_builder probe;
                                 usize bestLen = 0;
                                 for (usize len = 1; len <= fullName.size(); ++len)
                                 {
                                     probe.clear().append(fullName.substr(0, len)).append("...");
-                                    if (u::measure_text_width(uiCtx.get_layout(), probe.c_str(), curFont.font, curFont.fontSize) <= maxLabelW)
+                                    if (ui::measure_text_width(uiCtx.get_layout(), probe.c_str(), curFont.font, curFont.fontSize) <= maxLabelW)
                                     {
                                         bestLen = len;
                                     }
@@ -1032,14 +1031,14 @@ namespace oblo::editor
 
                             if (renameCtx.is_renaming(&entry))
                             {
-                                u::text_input(uiCtx,
+                                ui::text_input(uiCtx,
                                     uiCtx.make_id(entryIdx + 12000u),
                                     renameCtx.buffer,
                                     renameLen,
                                     u32(array_size(renameCtx.buffer) - 1),
                                     renameInputState,
                                     {},
-                                    {.width = u::percent_size(1.f)});
+                                    {.width = ui::percent_size(1.f)});
                                 renameCtx.buffer[renameLen] = '\0';
 
                                 if (uiCtx.key_pressed_this_frame(keyboard_key::enter))
@@ -1053,14 +1052,14 @@ namespace oblo::editor
                             }
                             else
                             {
-                                u::label(uiCtx,
+                                ui::label(uiCtx,
                                     {},
                                     displayName.as<hashed_string_view>(),
                                     {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
                             }
                         }
 
-                        u::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
+                        ui::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
 
                         // Drag and drop: folders accept assets and directories, assets drag themselves
                         if (isDir)
@@ -1143,7 +1142,7 @@ namespace oblo::editor
                         ++col;
                         if (col >= cols)
                         {
-                            u::end_container(uiCtx.get_layout());
+                            ui::end_container(uiCtx.get_layout());
                             rowOpen = false;
                             col = 0;
                         }
@@ -1151,7 +1150,7 @@ namespace oblo::editor
 
                     if (rowOpen)
                     {
-                        u::end_container(uiCtx.get_layout());
+                        ui::end_container(uiCtx.get_layout());
                     }
 
                     if (!navigateTarget.empty())
@@ -1172,11 +1171,11 @@ namespace oblo::editor
 
                     // Right-click context menus (entries and grid background)
                     {
-                        const u::layout_id ctxMenuId = uiCtx.make_id("ab_ctx_menu");
+                        const ui::layout_id ctxMenuId = uiCtx.make_id("ab_ctx_menu");
 
                         if (contextMenuGrid || contextMenuEntry != ~u32{})
                         {
-                            u::open_popup(uiCtx, ctxMenuId);
+                            ui::open_popup(uiCtx, ctxMenuId);
                         }
 
                         if (contextMenuEntry != ~u32{} && contextMenuEntry < dir.entries.size())
@@ -1185,35 +1184,35 @@ namespace oblo::editor
                             const bool isDir = entry.kind == asset_browser_entry_kind::directory;
                             const auto cardId = uiCtx.make_id(contextMenuEntry + 1000u);
 
-                            if (u::begin_popup_anchored(uiCtx, ctxMenuId, cardId))
+                            if (ui::begin_popup_anchored(uiCtx, ctxMenuId, cardId))
                             {
-                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_rename"), "Rename"_hsv))
+                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_rename"), "Rename"_hsv))
                                 {
                                     renameCtx.start_renaming(*registry, &entry);
                                     renameLen = u32(std::strlen(renameCtx.buffer));
                                     renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
-                                    u::close_popup(uiCtx, ctxMenuId);
+                                    ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
-                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_delete"), "Delete"_hsv))
+                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_delete"), "Delete"_hsv))
                                 {
                                     delete_entry(entry);
-                                    u::close_popup(uiCtx, ctxMenuId);
+                                    ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
                                 if (!isDir)
                                 {
-                                    if (u::menu_item(uiCtx, uiCtx.make_id("ctx_reimport"), "Reimport"_hsv))
+                                    if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_reimport"), "Reimport"_hsv))
                                     {
                                         if (!registry->process(entry.meta.assetId))
                                         {
                                             log::error("Failed to reimport {}", entry.meta.assetId);
                                         }
 
-                                        u::close_popup(uiCtx, ctxMenuId);
+                                        ui::close_popup(uiCtx, ctxMenuId);
                                     }
 
-                                    if (u::menu_item(uiCtx, uiCtx.make_id("ctx_src"), "Open Source in Explorer"_hsv))
+                                    if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_src"), "Open Source in Explorer"_hsv))
                                     {
                                         string_builder sourcePath;
 
@@ -1222,10 +1221,10 @@ namespace oblo::editor
                                             platform::open_folder(sourcePath.view());
                                         }
 
-                                        u::close_popup(uiCtx, ctxMenuId);
+                                        ui::close_popup(uiCtx, ctxMenuId);
                                     }
 
-                                    if (u::menu_item(
+                                    if (ui::menu_item(
                                             uiCtx, uiCtx.make_id("ctx_art"), "Open Artifact Directory in Explorer"_hsv))
                                     {
                                         buffered_array<uuid, 16> artifacts;
@@ -1246,28 +1245,28 @@ namespace oblo::editor
                                             }
                                         }
 
-                                        u::close_popup(uiCtx, ctxMenuId);
+                                        ui::close_popup(uiCtx, ctxMenuId);
                                     }
                                 }
                                 else
                                 {
-                                    if (u::menu_item(uiCtx, uiCtx.make_id("ctx_explore"), "Open in Explorer"_hsv))
+                                    if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_explore"), "Open in Explorer"_hsv))
                                     {
                                         string_builder fileSystemPath;
                                         registry->resolve_asset_path(fileSystemPath, entry.assetPath.view());
                                         platform::open_folder(fileSystemPath.view());
-                                        u::close_popup(uiCtx, ctxMenuId);
+                                        ui::close_popup(uiCtx, ctxMenuId);
                                     }
                                 }
 
-                                u::end_popup(uiCtx);
+                                ui::end_popup(uiCtx);
                             }
                         }
                         else if (contextMenuGrid)
                         {
-                            if (u::begin_popup_anchored(uiCtx, ctxMenuId, gridScrollId))
+                            if (ui::begin_popup_anchored(uiCtx, ctxMenuId, gridScrollId))
                             {
-                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_import"), "Import..."_hsv))
+                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_import"), "Import..."_hsv))
                                 {
                                     string_builder file;
 
@@ -1291,10 +1290,10 @@ namespace oblo::editor
                                         }
                                     }
 
-                                    u::close_popup(uiCtx, ctxMenuId);
+                                    ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
-                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_newfolder"), "New Folder"_hsv))
+                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_newfolder"), "New Folder"_hsv))
                                 {
                                     string_builder directory;
                                     registry->resolve_asset_path(directory, currentAssetPath.view());
@@ -1306,18 +1305,18 @@ namespace oblo::editor
                                         log::error("Failed to create new directory \"{}\"", directory);
                                     }
 
-                                    u::close_popup(uiCtx, ctxMenuId);
+                                    ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
-                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_explore2"), "Open in Explorer"_hsv))
+                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_explore2"), "Open in Explorer"_hsv))
                                 {
                                     string_builder fileSystemPath;
                                     registry->resolve_asset_path(fileSystemPath, currentAssetPath.view());
                                     platform::open_folder(fileSystemPath.view());
-                                    u::close_popup(uiCtx, ctxMenuId);
+                                    ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
-                                u::end_popup(uiCtx);
+                                ui::end_popup(uiCtx);
                             }
                         }
 

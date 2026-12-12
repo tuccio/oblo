@@ -49,7 +49,6 @@ namespace oblo::editor
         {
             if (m_frameGraph && m_editorWorld && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                namespace ui = ::oblo::ui;
                 ui::context& u = m_uiHost.ui();
 
                 auto* const entityRegistry = m_editorWorld->get_entity_registry();

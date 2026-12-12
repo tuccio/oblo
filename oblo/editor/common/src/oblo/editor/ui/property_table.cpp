@@ -13,7 +13,7 @@
 #include <oblo/reflection/reflection_registry.hpp>
 #include <oblo/ui/ui.hpp>
 
-namespace oblo::editor::ui
+namespace oblo::editor
 {
     namespace
     {
@@ -22,14 +22,13 @@ namespace oblo::editor::ui
 
         void ui_setup_property(string_view name)
         {
-            namespace u = ::oblo::ui;
-            u::table_next_row(*g_uiCtx);
-            u::table_set_column_index(*g_uiCtx, 0);
-            u::label(*g_uiCtx,
+            ui::table_next_row(*g_uiCtx);
+            ui::table_set_column_index(*g_uiCtx, 0);
+            ui::label(*g_uiCtx,
                 g_uiCtx->make_id(name),
                 hashed_string_view{name},
-                {.width = u::percent_size(1.f), .ellipsis = true});
-            u::table_set_column_index(*g_uiCtx, 1);
+                {.width = ui::percent_size(1.f), .ellipsis = true});
+            ui::table_set_column_index(*g_uiCtx, 1);
         }
 
         void setup_property_width()
@@ -106,7 +105,7 @@ namespace oblo::editor::ui
         ImGui::EndTable();
     }
 
-    void editor::ui::property_table::add_empty(string_view name)
+    void property_table::add_empty(string_view name)
     {
         if (g_uiCtx)
         {

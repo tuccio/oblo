@@ -43,7 +43,6 @@ namespace oblo::editor
         {
             if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                namespace ui = ::oblo::ui;
                 ui::context& u = m_uiHost.ui();
                 auto editorLayer = m_options->get_highest_layer();
 

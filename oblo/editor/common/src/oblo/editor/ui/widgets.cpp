@@ -6,7 +6,7 @@
 
 #include <imgui_internal.h>
 
-namespace oblo::editor::ui
+namespace oblo::editor
 {
     namespace
     {

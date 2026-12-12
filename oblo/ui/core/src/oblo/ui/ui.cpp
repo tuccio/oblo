@@ -1097,9 +1097,9 @@ namespace oblo::ui
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::left_to_right,
-            // Full popup width so the hover highlight covers the entire row.
-            // Percentage children do not drive the fit-sized popup, which falls back to its min width.
-            .width = percent_size(1.f),
+            // Fills the popup width so the hover highlight covers the entire row, while still
+            // contributing its content width to the popup's fit sizing.
+            .width = fill_size(),
             .height = fit_size(),
             .backgroundColor = hovered ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
             .cornerRadius = vec4::splat(3.f),

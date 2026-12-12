@@ -179,11 +179,10 @@ namespace oblo::editor
 
             if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                namespace u = ::oblo::ui;
-                u::context& uiCtx = m_uiHost.ui();
+                ui::context& uiCtx = m_uiHost.ui();
 
                 {
-                    auto root = u::scroll_area(uiCtx,
+                    auto root = ui::scroll_area(uiCtx,
                         uiCtx.make_id("mat_scroll"),
                         {
                             .backgroundColor = uiCtx.get_theme().panelBg,
@@ -191,13 +190,13 @@ namespace oblo::editor
                             .cornerRadius = 0.f,
                             .padding = {6.f, 14.f, 6.f, 6.f},
                             .gap = 4.f,
-                            .width = u::percent_size(1.f),
-                            .height = u::percent_size(1.f),
+                            .width = ui::percent_size(1.f),
+                            .height = ui::percent_size(1.f),
                         });
 
-                    ui::property_table::set_ui_context(&uiCtx);
+                    property_table::set_ui_context(&uiCtx);
 
-                    if (readOnlyMaterial && ui::property_table::begin())
+                    if (readOnlyMaterial && property_table::begin())
                     {
                         if (!mutableMaterial)
                         {
@@ -230,7 +229,7 @@ namespace oblo::editor
 
                                     if (r)
                                     {
-                                        if (ui::property_table::add(id, propertyName, *r) && mutableMaterial)
+                                        if (property_table::add(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
@@ -246,7 +245,7 @@ namespace oblo::editor
 
                                     if (r)
                                     {
-                                        if (ui::property_table::add_color(id, propertyName, *r) && mutableMaterial)
+                                        if (property_table::add_color(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::linear_color>(property.name, *r);
@@ -262,7 +261,7 @@ namespace oblo::editor
 
                                     if (r)
                                     {
-                                        if (ui::property_table::add(id, propertyName, *r) && mutableMaterial)
+                                        if (property_table::add(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
@@ -278,7 +277,7 @@ namespace oblo::editor
 
                                     if (r)
                                     {
-                                        if (ui::property_table::add(id, propertyName, *r) && mutableMaterial)
+                                        if (property_table::add(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
@@ -294,7 +293,7 @@ namespace oblo::editor
 
                                     if (r)
                                     {
-                                        if (ui::property_table::add(id,
+                                        if (property_table::add(id,
                                                 propertyName,
                                                 r->id,
                                                 *m_artifactPicker,
@@ -318,7 +317,7 @@ namespace oblo::editor
                             }
                         }
 
-                        ui::property_table::end();
+                        property_table::end();
 
                         if (!mutableMaterial)
                         {
@@ -334,7 +333,7 @@ namespace oblo::editor
                         }
                     }
 
-                    ui::property_table::set_ui_context(nullptr);
+                    property_table::set_ui_context(nullptr);
                 }
 
                 m_uiHost.end_frame(*m_frameGraph);
