@@ -182,14 +182,6 @@ namespace oblo::editor
 
         if (ImGui::Begin("##main_bar_overlay", nullptr, overlayFlags))
         {
-            constexpr f32 logoSize = 16.f;
-            constexpr f32 logoMargin = 8.f;
-
-            ImGui::SetCursorPos({logoMargin, (barHeight - logoSize) * .5f});
-            ImGui::Image(m_appIconId, {logoSize, logoSize});
-
-            ImGui::SetCursorPos({logoMargin * 2 + logoSize, 0.f});
-
             const f32 originX = ImGui::GetCursorScreenPos().x - x;
 
             if (m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
@@ -215,6 +207,14 @@ namespace oblo::editor
                                     .gap(2.f)
                                     .align_y(u::alignment_y::center)
                                     .build(uiCtx.get_layout());
+
+                    // Spacer reserving room for the app icon drawn on top of the UI image
+                    {
+                        auto iconSpacer = u::container_builder{}
+                                              .width(u::fixed_size(32.f))
+                                              .height(u::fixed_size(barHeight))
+                                              .build(uiCtx.get_layout());
+                    }
 
                     const u::layout_id fileId = uiCtx.make_id("menu_file");
                     const u::layout_id windowsId = uiCtx.make_id("menu_windows");
@@ -446,6 +446,14 @@ namespace oblo::editor
 
                 m_uiHost.end_frame(*m_frameGraph);
             }
+
+            // The app icon is drawn after the oblo::ui overlay image so it composites on top of the
+            // menu bar background instead of the empty reserved area behind it.
+            constexpr f32 logoSize = 16.f;
+            constexpr f32 logoMargin = 8.f;
+
+            ImGui::SetCursorPos({logoMargin, (barHeight - logoSize) * .5f});
+            ImGui::Image(m_appIconId, {logoSize, logoSize});
         }
 
         ImGui::End();
