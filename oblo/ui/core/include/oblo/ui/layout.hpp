@@ -381,6 +381,7 @@ namespace oblo::ui
 
     // Measures the width of a text string in pixels for the given font.
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);
+    f32 measure_text_width(layout_state& state, string_view text, font_id font, u16 fontSize);
 
     class container_scope
     {

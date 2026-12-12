@@ -22,13 +22,13 @@ namespace oblo::editor
         bool begin_frame(f32 dt);
         void end_frame(frame_graph& fg);
 
-        ::oblo::ui::context& ui()
+        ui::context& ui()
         {
             return m_ui;
         }
 
     private:
-        ::oblo::ui::context m_ui;
+        ui::context m_ui;
         ui_atlas_cache m_atlasCache;
         frame_graph_template m_graphTemplate;
         h32<frame_graph_subgraph> m_subgraph{};

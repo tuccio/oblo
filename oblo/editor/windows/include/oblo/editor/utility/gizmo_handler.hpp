@@ -45,7 +45,7 @@ namespace oblo::editor
 
         void init();
         void set_id(u32 id);
-        void set_ui_context(::oblo::ui::context* ctx);
+        void set_ui_context(ui::context* ctx);
 
         operation get_operation() const;
         void set_operation(operation op);

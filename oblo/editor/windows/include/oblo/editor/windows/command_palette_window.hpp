@@ -31,6 +31,6 @@ namespace oblo::editor
         char m_filterBuf[256]{};
         u32 m_filterLen{0};
         u32 m_selectedIndex{0};
-        ::oblo::ui::text_input_state m_filterState{.focused = true};
+        ui::text_input_state m_filterState{.focused = true};
     };
 }

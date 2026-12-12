@@ -304,6 +304,8 @@ namespace oblo::ui
         bool is_hovered(layout_id id) const;
         bool was_clicked(layout_id id) const;
 
+        bool tooltip_ready(layout_id targetId, f32 delay = 0.4f);
+
         bool get_last_frame_rect(layout_id id, rect& out) const;
 
         bool is_popup_open(layout_id id) const
@@ -438,12 +440,7 @@ namespace oblo::ui
 
         void add_draw_command(const draw_command& cmd, f32 zIndex = 0.f, const rect* clip = nullptr);
 
-        void draw_line(vec2 p0,
-            vec2 p1,
-            color c,
-            f32 thickness = 1.f,
-            f32 zIndex = 0.f,
-            const rect* clip = nullptr);
+        void draw_line(vec2 p0, vec2 p1, color c, f32 thickness = 1.f, f32 zIndex = 0.f, const rect* clip = nullptr);
 
         void draw_cubic_bezier(vec2 p0,
             vec2 p1,
@@ -652,6 +649,8 @@ namespace oblo::ui
         flags<keyboard_key> m_keysDown{};
         flags<keyboard_key> m_keysPressedThisFrame{};
         layout_id m_hoveredId{};
+        layout_id m_tooltipCandidate{};
+        f32 m_tooltipHoverTime{};
         layout_id m_pressedId{};
         layout_id m_rightPressedId{};
         layout_id m_activeId{};
@@ -753,11 +752,8 @@ namespace oblo::ui
         context& ctx, layout_id id, hashed_string_view label, menu_placement placement = menu_placement::below);
     void end_menu(context& ctx);
     void end_menu(context& ctx);
-    bool menu_item(context& ctx,
-        layout_id id,
-        hashed_string_view label,
-        hashed_string_view shortcut = {},
-        bool checked = false);
+    bool menu_item(
+        context& ctx, layout_id id, hashed_string_view label, hashed_string_view shortcut = {}, bool checked = false);
 
     struct tree_node_flags
     {
@@ -801,7 +797,8 @@ namespace oblo::ui
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
 
     bool begin_table(context& ctx, layout_id id, u32 columnCount);
-    void table_setup_column(context& ctx, u32 colIndex, hashed_string_view label, f32 widthWeight = 1.f, f32 fixedWidth = 0.f);
+    void table_setup_column(
+        context& ctx, u32 colIndex, hashed_string_view label, f32 widthWeight = 1.f, f32 fixedWidth = 0.f);
     void table_headers_row(context& ctx);
     void table_next_row(context& ctx);
     void table_set_column_index(context& ctx, u32 colIndex);
@@ -885,6 +882,7 @@ namespace oblo::ui
         font_id font{};
         u16 fontSize{0};
         f32 zIndex{0.f};
+        bool centerText{false};
     };
 
     struct text_input_state

@@ -3,6 +3,7 @@
 #include <oblo/core/array_size.hpp>
 #include <oblo/core/flags.hpp>
 #include <oblo/core/string/string_builder.hpp>
+#include <oblo/core/unordered_set.hpp>
 #include <oblo/core/utility.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/log_queue.hpp>
@@ -11,9 +12,6 @@
 #include <oblo/renderer/graph/frame_graph.hpp>
 
 #include <imgui.h>
-
-#include <cctype>
-#include <unordered_set>
 
 namespace oblo::editor
 {
@@ -35,12 +33,58 @@ namespace oblo::editor
             "Error"_hsv,
         };
 
-        constexpr ::oblo::ui::color g_severityColors[g_severityCount]{
+        constexpr ui::color g_severityColors[g_severityCount]{
             colors::blue,   // Debug
             colors::green,  // Info
             colors::yellow, // Warn
             colors::red,    // Error
         };
+
+        // Decodes one UTF-8 codepoint at `p`, advancing `consumed`. Invalid/truncated bytes are consumed as-is.
+        u32 decode_utf8(const char* p, usize remaining, usize& consumed)
+        {
+            const u32 b0 = static_cast<u8>(p[0]);
+
+            usize len = 1;
+            u32 cp = b0;
+
+            if ((b0 & 0x80u) != 0x00u && (b0 & 0xE0u) == 0xC0u && remaining >= 2u)
+            {
+                len = 2;
+                cp = (b0 & 0x1Fu) << 6 | (static_cast<u8>(p[1]) & 0x3Fu);
+            }
+            else if ((b0 & 0xF0u) == 0xE0u && remaining >= 3u)
+            {
+                len = 3;
+                cp = (b0 & 0x0Fu) << 12 | (static_cast<u8>(p[1]) & 0x3Fu) << 6 | (static_cast<u8>(p[2]) & 0x3Fu);
+            }
+            else if ((b0 & 0xF8u) == 0xF0u && remaining >= 4u)
+            {
+                len = 4;
+                cp = (b0 & 0x07u) << 18 | (static_cast<u8>(p[1]) & 0x3Fu) << 12 |
+                    (static_cast<u8>(p[2]) & 0x3Fu) << 6 | (static_cast<u8>(p[3]) & 0x3Fu);
+            }
+
+            consumed = len;
+            return cp;
+        }
+
+        u32 fold_case(u32 cp)
+        {
+            // ASCII case folding plus the Latin-1 supplement (covers most European accented letters).
+            // Other codepoints (Cyrillic, Greek, ...) are compared as-is.
+            if (cp >= 'A' && cp <= 'Z')
+            {
+                return cp + ('a' - 'A');
+            }
+
+            if (cp >= 0xC0u && cp <= 0xDEu && cp != 0xD7u)
+            {
+                return cp + 0x20u;
+            }
+
+            return cp;
+        }
 
         bool contains_case_insensitive(string_view haystack, string_view needle)
         {
@@ -54,21 +98,51 @@ namespace oblo::editor
                 return false;
             }
 
-            for (usize i = 0; i + needle.size() <= haystack.size(); ++i)
+            usize needleConsumed = 0;
+            const u32 firstCp = fold_case(decode_utf8(needle.data(), needle.size(), needleConsumed));
+
+            for (usize i = 0; i < haystack.size();)
             {
-                bool match = true;
-                for (usize j = 0; j < needle.size(); ++j)
+                usize consumed = 0;
+                const u32 cp = decode_utf8(haystack.data() + i, haystack.size() - i, consumed);
+
+                if (fold_case(cp) == firstCp)
                 {
-                    if (std::tolower(u8(haystack[i + j])) != std::tolower(u8(needle[j])))
+                    // First codepoint matches; compare the rest of the needle codepoint-wise.
+                    bool match = true;
+                    usize h = i + consumed;
+                    usize n = needleConsumed;
+
+                    while (n < needle.size())
                     {
-                        match = false;
-                        break;
+                        if (h >= haystack.size())
+                        {
+                            match = false;
+                            break;
+                        }
+
+                        usize nc = 0;
+                        usize hc = 0;
+                        const u32 nCp = decode_utf8(needle.data() + n, needle.size() - n, nc);
+                        const u32 hCp = decode_utf8(haystack.data() + h, haystack.size() - h, hc);
+
+                        if (fold_case(nCp) != fold_case(hCp))
+                        {
+                            match = false;
+                            break;
+                        }
+
+                        h += hc;
+                        n += nc;
+                    }
+
+                    if (match)
+                    {
+                        return true;
                     }
                 }
-                if (match)
-                {
-                    return true;
-                }
+
+                i += consumed > 0u ? consumed : 1u;
             }
 
             return false;
@@ -80,9 +154,9 @@ namespace oblo::editor
     public:
         char filterBuf[256]{};
         u32 filterLen{0};
-        ::oblo::ui::text_input_state filterInputState{};
+        ui::text_input_state filterInputState{};
         flags<log::severity, g_severityCount> disabledSeverities{};
-        std::unordered_set<u32> selectedMessages{};
+        unordered_set<u32> selectedMessages{};
         bool copyRequested{};
     };
 
@@ -209,6 +283,13 @@ namespace oblo::editor
                     // Scrollable log list (tail up to 500 matching messages for snappy performance)
                     {
                         const ui::layout_id scrollId = u.make_id("log_scroll");
+
+                        if (m_autoScroll)
+                        {
+                            // scroll_area clamps the offset to the content size computed last frame.
+                            u.set_scroll_offset(scrollId, {0.f, 1e6f});
+                        }
+
                         auto scroll = ui::scroll_area(u,
                             scrollId,
                             {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});

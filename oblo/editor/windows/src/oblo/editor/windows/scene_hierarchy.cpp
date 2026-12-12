@@ -1,5 +1,6 @@
 #include <oblo/editor/windows/scene_hierarchy.hpp>
 
+#include <oblo/core/array_size.hpp>
 #include <oblo/core/deque.hpp>
 #include <oblo/core/finally.hpp>
 #include <oblo/core/iterator/reverse_range.hpp>
@@ -15,8 +16,11 @@
 #include <oblo/math/vec3.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/scene/components/children_component.hpp>
+#include <oblo/scene/components/name_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
 #include <oblo/scene/utility/ecs_utility.hpp>
+
+#include <cstring>
 
 #include <imgui.h>
 
@@ -65,7 +69,47 @@ namespace oblo::editor
                     ui::open_popup(u, ctxPopupId);
                 }
 
-                if (u.key_pressed_this_frame(keyboard_key::del) && !u.is_popup_open(ctxPopupId))
+                const bool isRenaming = bool{m_renameEntity};
+
+                auto startRename = [&]()
+                {
+                    if (isRenaming)
+                    {
+                        return;
+                    }
+
+                    const auto selectedEntities = selection->get();
+
+                    if (selectedEntities.size() != 1u)
+                    {
+                        return;
+                    }
+
+                    const ecs::entity e = selectedEntities[0];
+                    m_renameEntity = e;
+
+                    cstring_view currentName;
+
+                    if (const auto* nameComponent = entityRegistry->try_get<name_component>(e))
+                    {
+                        currentName = nameComponent->value;
+                    }
+
+                    m_renameLength = min(u32(currentName.size()), u32(array_size(m_renameBuffer) - 1u));
+                    std::memcpy(m_renameBuffer, currentName.data(), m_renameLength);
+                    m_renameBuffer[m_renameLength] = '\0';
+                    m_renameInputState = {.cursor = m_renameLength,
+                        .blinkTimer = 0.f,
+                        .focused = true,
+                        .selectAll = true};
+                };
+
+                if (u.key_pressed_this_frame(keyboard_key::f2) && !u.is_popup_open(ctxPopupId))
+                {
+                    startRename();
+                }
+
+                if (u.key_pressed_this_frame(keyboard_key::del) && !u.is_popup_open(ctxPopupId) && !isRenaming)
                 {
                     for (const auto e : selection->get())
                     {
@@ -76,9 +120,8 @@ namespace oblo::editor
 
                 {
                     const ui::layout_id scrollId = u.make_id("hierarchy_scroll");
-                    auto scroll = ui::scroll_area(u,
-                        scrollId,
-                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                    auto scroll =
+                        ui::scroll_area(u, scrollId, {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                     ecs::entity entityToSelect{};
                     if (const auto eventId = selection->get_last_refresh_event_id(); m_lastRefreshEvent != eventId)
@@ -136,15 +179,83 @@ namespace oblo::editor
                                     hashed_string_view{name ? name : "Entity"},
                                     {.leaf = !hasChildren, .selected = isSelected});
 
-                                if (u.was_clicked(nodeId))
+                                if (u.was_clicked(nodeId) && !isRenaming)
                                 {
-                                    const bool ctrl = u.key_down(keyboard_key::left_ctrl) ||
-                                        u.key_down(keyboard_key::right_ctrl);
+                                    const bool ctrl =
+                                        u.key_down(keyboard_key::left_ctrl) || u.key_down(keyboard_key::right_ctrl);
                                     if (!ctrl)
                                     {
                                         selection->clear();
                                     }
                                     selection->add(e);
+                                }
+
+                                if (m_renameEntity == e)
+                                {
+                                    // Floating inline edit box on top of the row being renamed.
+                                    ui::rect rowRect{};
+
+                                    if (u.get_last_frame_rect(nodeId, rowRect))
+                                    {
+                                        const ui::container_descriptor editDesc{
+                                            .elementId = u.make_id("rename_edit"),
+                                            .direction = ui::layout_direction::left_to_right,
+                                            .width = ui::fixed_size(max(rowRect.width, 120.f)),
+                                            .height = ui::fit_size(),
+                                            .backgroundColor = u.get_theme().popupBg,
+                                            .cornerRadius = vec4::splat(3.f),
+                                            .floating =
+                                                ui::floating_config{
+                                                    .anchorId = nodeId,
+                                                    .anchorPoint = ui::alignment::center_left(),
+                                                    .selfPoint = ui::alignment::center_left(),
+                                                    .offset = {},
+                                                    .zIndex = 150.f,
+                                                    .ignoreParentClip = true,
+                                                },
+                                            .isFloating = true,
+                                        };
+
+                                        ui::begin_container(u.get_layout(), editDesc);
+
+                                        ui::text_input(u,
+                                            u.make_id("rename_input"),
+                                            m_renameBuffer,
+                                            m_renameLength,
+                                            u32(array_size(m_renameBuffer) - 1u),
+                                            m_renameInputState,
+                                            {},
+                                            {.width = ui::percent_size(1.f)});
+
+                                        ui::end_container(u.get_layout());
+
+                                        if (u.key_pressed_this_frame(keyboard_key::enter))
+                                        {
+                                            auto* nameComponent = entityRegistry->try_get<name_component>(e);
+
+                                            if (!nameComponent)
+                                            {
+                                                entityRegistry->add<name_component>(e);
+                                                nameComponent = entityRegistry->try_get<name_component>(e);
+                                            }
+
+                                            if (nameComponent)
+                                            {
+                                                nameComponent->value = string_view{m_renameBuffer, m_renameLength};
+                                            }
+
+                                            m_renameEntity = {};
+                                        }
+                                        else if (!m_renameInputState.focused)
+                                        {
+                                            // Escape or click-outside cancels the rename.
+                                            m_renameEntity = {};
+                                        }
+                                    }
+                                    else
+                                    {
+                                        m_renameEntity = {};
+                                    }
                                 }
 
                                 if (u.begin_drag_drop_source(nodeId))
@@ -177,7 +288,8 @@ namespace oblo::editor
                                     {
                                         stack.push_back({
                                             .id = children[ci - 1],
-                                            .ancestorsToPop = (ci == children.size32()) ? (info.ancestorsToPop + 1u) : 0u,
+                                            .ancestorsToPop =
+                                                (ci == children.size32()) ? (info.ancestorsToPop + 1u) : 0u,
                                             .forceExpand = info.forceExpand,
                                         });
                                     }
@@ -212,6 +324,12 @@ namespace oblo::editor
                         const span selectedEntities = selection->get();
                         if (!selectedEntities.empty())
                         {
+                            if (ui::menu_item(u, u.make_id("rename_ent"), "Rename Entity"_hsv, "F2"_hsv))
+                            {
+                                startRename();
+                                ui::close_popup(u, ctxPopupId);
+                            }
+
                             if (ui::menu_item(u,
                                     u.make_id("delete_ent"),
                                     selectedEntities.size() == 1 ? "Delete Entity"_hsv : "Delete Entities"_hsv))

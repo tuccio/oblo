@@ -1720,12 +1720,16 @@ namespace oblo::ui
 
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize)
     {
-        if (!text || !text[0] || !font || fontSize == 0)
+        return text ? measure_text_width(state, string_view{text}, font, fontSize) : 0.f;
+    }
+
+    f32 measure_text_width(layout_state& state, string_view sv, font_id font, u16 fontSize)
+    {
+        if (sv.empty() || !font || fontSize == 0)
         {
             return 0.f;
         }
 
-        const string_view sv{text};
         f32 width = 0.f;
 
         for (const char *it = sv.data(), *end = sv.data() + sv.size(); it != end;)

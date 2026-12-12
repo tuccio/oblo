@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/types.hpp>
+#include <oblo/ecs/forward.hpp>
 #include <oblo/editor/ui/oblo_ui_host.hpp>
 
 namespace oblo
@@ -27,5 +28,10 @@ namespace oblo::editor
         oblo_ui_host m_uiHost;
         u32 m_lastRefreshEvent{};
         vec2 m_contextMenuPos{};
+
+        ecs::entity m_renameEntity{};
+        char m_renameBuffer[128]{};
+        u32 m_renameLength{};
+        ui::text_input_state m_renameInputState{};
     };
 }

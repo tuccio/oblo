@@ -127,7 +127,7 @@ namespace oblo::ui
         ctx.begin_frame({frame3, 2}, time{}, layoutSize);
         {
             auto p = panel(ctx, {1});
-            EXPECT_TRUE(button(ctx, {2}, "OK"));
+            EXPECT_FALSE(button(ctx, {2}, "OK"));
         }
         ctx.end_frame();
     }

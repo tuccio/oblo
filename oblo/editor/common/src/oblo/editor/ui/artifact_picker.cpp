@@ -199,7 +199,7 @@ namespace oblo::editor
         m_windowManager = wm;
     }
 
-    bool artifact_picker::draw(::oblo::ui::context& ctx, int uiId, const uuid& type, const uuid& ref)
+    bool artifact_picker::draw(ui::context& ctx, int uiId, const uuid& type, const uuid& ref)
     {
         m_currentRef = ref;
 

@@ -206,10 +206,10 @@ namespace oblo::editor
 
         struct gizmo_canvas
         {
-            ::oblo::ui::context* uiCtx{};
+            ui::context* uiCtx{};
             ImDrawList* drawList{};
 
-            static ::oblo::ui::color to_color(ImU32 abgr) noexcept
+            static ui::color to_color(ImU32 abgr) noexcept
             {
                 return {
                     f32(abgr & 0xFFu) / 255.f,
@@ -265,8 +265,8 @@ namespace oblo::editor
             {
                 if (uiCtx)
                 {
-                    ::oblo::ui::draw_command cmd{};
-                    cmd.kind = ::oblo::ui::draw_command_kind::rect;
+                    ui::draw_command cmd{};
+                    cmd.kind = ui::draw_command_kind::rect;
                     cmd.fill = to_color(color);
                     cmd.rect = {.bounds = {mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
                     uiCtx->add_draw_command(cmd, 50.f);
@@ -1249,7 +1249,7 @@ namespace oblo::editor
     {
         u32 id{};
         operation op{};
-        ::oblo::ui::context* uiCtx{};
+        ui::context* uiCtx{};
         gizmo_drag_state drag{};
         gizmo_handle_type hovered{};
 
@@ -1273,7 +1273,7 @@ namespace oblo::editor
         m_impl->id = id;
     }
 
-    void gizmo_handler::set_ui_context(::oblo::ui::context* ctx)
+    void gizmo_handler::set_ui_context(ui::context* ctx)
     {
         m_impl->uiCtx = ctx;
     }

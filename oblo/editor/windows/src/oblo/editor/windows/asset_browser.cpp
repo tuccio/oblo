@@ -31,7 +31,6 @@
 
 #include <imgui.h>
 
-
 #include <filesystem>
 
 namespace oblo::editor
@@ -98,18 +97,17 @@ namespace oblo::editor
             }
         };
 
+        constexpr ui::color g_DirectoryColor = {0.9020f, 0.7882f, 0.4863f, 1.0f};
 
-        constexpr u32 g_DirectoryColor = 0xFF7CC9E6;
-
-        constexpr u32 g_Colors[] = {
-            0xFF82DC59,
-            0xFFF87574,
-            0xFF58B5E1,
-            0xFF2CC0A1,
-            0xFFF4BB8F,
-            0xFFEBC30E,
-            0xFFBF83F8,
-            0xFFF79302,
+        constexpr ui::color g_Colors[] = {
+            {0.3490f, 0.8627f, 0.5098f, 1.0f},
+            {0.4549f, 0.4588f, 0.9725f, 1.0f},
+            {0.8824f, 0.7098f, 0.3451f, 1.0f},
+            {0.6314f, 0.7529f, 0.1725f, 1.0f},
+            {0.5608f, 0.7333f, 0.9569f, 1.0f},
+            {0.0549f, 0.7647f, 0.9216f, 1.0f},
+            {0.9725f, 0.5137f, 0.7490f, 1.0f},
+            {0.0078f, 0.5765f, 0.9686f, 1.0f},
         };
 
         constexpr hashed_string_view g_PayloadAsset = "oblo::asset"_hsv;
@@ -131,10 +129,10 @@ namespace oblo::editor
         oblo_ui_host uiHost;
         char searchBuf[128]{};
         u32 searchLen{0};
-        ::oblo::ui::text_input_state searchState{};
-        ::oblo::ui::text_input_state renameInputState{};
+        ui::text_input_state searchState{};
+        ui::text_input_state renameInputState{};
         u32 renameLen{0};
-        ::oblo::ui::layout_id lastClickedCard{};
+        ui::layout_id lastClickedCard{};
         f32 doubleClickTimer{0.f};
         string_builder currentAssetPath;
         uuid expandedAsset{};
@@ -145,12 +143,13 @@ namespace oblo::editor
 
         dynamic_array<asset_source_entry> assetRepositories;
 
-        std::unordered_map<string_builder, asset_browser_directory, hash<string_builder>> assetBrowserEntries;
+        unordered_map<string_builder, asset_browser_directory, hash<string_builder>> assetBrowserEntries;
 
         u64 lastVersionId;
 
-        const asset_browser_entry* selectedEntry{};
         const asset_browser_entry* activeRenameEntry{};
+        uuid selectedEntryUuid{};
+        uuid pendingSelectionAssetId{};
 
         string requestedDelete;
         asset_browser_entry_kind requestedDeleteEntryKind{};
@@ -286,7 +285,6 @@ namespace oblo::editor
     void asset_browser::impl::build_directory_tree(asset_source_entry& repo)
     {
         renameCtx.stop_renaming(*registry, false);
-        replace_selection(nullptr);
         repo.directoryTree.clear();
 
         std::error_code ec;
@@ -484,7 +482,6 @@ namespace oblo::editor
         }
     }
 
-
     void asset_browser::impl::find_first_available(string_builder& builder, string_view extension)
     {
         constexpr u32 maxTries = 100;
@@ -516,14 +513,18 @@ namespace oblo::editor
 
     bool asset_browser::impl::is_selected(const asset_browser_entry* other) const
     {
-        return selectedEntry == other;
+        return !selectedEntryUuid.is_nil() && other->meta.assetId == selectedEntryUuid;
     }
 
     void asset_browser::impl::replace_selection(const asset_browser_entry* newSelection)
     {
-        if (selectedEntry != newSelection)
+        if (newSelection)
         {
-            selectedEntry = newSelection;
+            selectedEntryUuid = newSelection->meta.assetId;
+        }
+        else
+        {
+            selectedEntryUuid = {};
         }
     }
 
@@ -680,22 +681,21 @@ namespace oblo::editor
             }
         }
 
-        if (selectedEntry && !renameCtx.is_renaming() && uiCtx.key_pressed_this_frame(keyboard_key::f2))
+        if (!selectedEntryUuid.is_nil() && !renameCtx.is_renaming() && uiCtx.key_pressed_this_frame(keyboard_key::f2))
         {
-            renameCtx.start_renaming(*registry, selectedEntry);
-            renameLen = u32(std::strlen(renameCtx.buffer));
-            renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
-        }
+            auto& dir = get_or_build(currentAssetPath);
 
-        auto u32_to_color = [](u32 abgr) -> ui::color
-        {
-            return {
-                f32(abgr & 0xFFu) / 255.f,
-                f32((abgr >> 8) & 0xFFu) / 255.f,
-                f32((abgr >> 16) & 0xFFu) / 255.f,
-                f32((abgr >> 24) & 0xFFu) / 255.f,
-            };
-        };
+            for (auto& entry : dir.entries)
+            {
+                if (entry.meta.assetId == selectedEntryUuid)
+                {
+                    renameCtx.start_renaming(*registry, &entry);
+                    renameLen = u32(std::strlen(renameCtx.buffer));
+                    renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
+                    break;
+                }
+            }
+        }
 
         auto matches_search = [&](string_view name) -> bool
         {
@@ -758,8 +758,9 @@ namespace oblo::editor
 
                     const string_view display = dir.assetPath.view();
                     const usize slash = display.find_last_of('/');
-                    string_view leafName =
-                        (slash != string_view::npos && slash + 1 < display.size()) ? display.substr(slash + 1) : display;
+                    string_view leafName = (slash != string_view::npos && slash + 1 < display.size())
+                        ? display.substr(slash + 1)
+                        : display;
 
                     if (dirIdx == 0 && leafName.starts_with(asset_path_prefix))
                     {
@@ -793,7 +794,8 @@ namespace oblo::editor
                         }
                         else if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAssetDir); !data.empty())
                         {
-                            move_directory_to_directory(cstring_view{reinterpret_cast<const char*>(data.data())}, dir.assetPath);
+                            move_directory_to_directory(cstring_view{reinterpret_cast<const char*>(data.data())},
+                                dir.assetPath);
                         }
                     }
 
@@ -865,9 +867,16 @@ namespace oblo::editor
                         "Filter assets..."_hsv,
                         {.width = ui::fixed_size(200.f)});
 
+                    string_view crumbPath = currentAssetPath.view();
+
+                    if (crumbPath.starts_with(asset_path_prefix))
+                    {
+                        crumbPath.remove_prefix(asset_path_prefix.size());
+                    }
+
                     const ui::text_span pathSpans[] = {
                         {.text = "Path: ", .color = t.textDisabled},
-                        {.text = currentAssetPath.view(), .color = t.accent},
+                        {.text = crumbPath, .color = t.accent},
                     };
                     ui::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
                 }
@@ -880,11 +889,13 @@ namespace oblo::editor
                         {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                     ui::rect gridRect{};
-                    const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 28.f, 120.f) : 600.f;
+                    const f32 availW =
+                        uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 28.f, 120.f) : 600.f;
 
                     if (uiCtx.begin_drag_drop_target(gridScrollId))
                     {
-                        if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset); !data.empty() && data.size() >= sizeof(uuid))
+                        if (const auto data = uiCtx.accept_drag_drop_payload(g_PayloadAsset);
+                            !data.empty() && data.size() >= sizeof(uuid))
                         {
                             uuid droppedId;
                             std::memcpy(&droppedId, data.data(), sizeof(uuid));
@@ -934,11 +945,18 @@ namespace oblo::editor
                         }
 
                         const ui::layout_id cardId = uiCtx.make_id(entryIdx + 1000u);
+
+                        if (pendingSelectionAssetId != uuid{} && entry.meta.assetId == pendingSelectionAssetId)
+                        {
+                            replace_selection(&entry);
+                            pendingSelectionAssetId = {};
+                        }
+
                         const bool selected = is_selected(&entry);
                         const bool hovered = uiCtx.is_hovered(cardId);
                         const bool isDir = entry.kind == asset_browser_entry_kind::directory;
                         const ui::color accentCol =
-                            isDir ? u32_to_color(g_DirectoryColor) : u32_to_color(g_Colors[entry.assetColorIdx % array_size(g_Colors)]);
+                            isDir ? g_DirectoryColor : g_Colors[entry.assetColorIdx % array_size(g_Colors)];
 
                         {
                             auto card = ui::container_builder{}
@@ -946,7 +964,8 @@ namespace oblo::editor
                                             .direction(ui::layout_direction::top_to_bottom)
                                             .width(ui::fixed_size(cardW))
                                             .height(ui::fixed_size(92.f))
-                                            .background_color(selected ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg))
+                                            .background_color(
+                                                selected ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg))
                                             .corner_radius(6.f)
                                             .border_color(selected ? t.accent : t.border)
                                             .border_width(selected ? 2.f : 1.f)
@@ -1006,14 +1025,20 @@ namespace oblo::editor
                             const string_view fullName = entry.name.view();
                             const f32 maxLabelW = cardW - 18.f;
                             const auto curFont = uiCtx.get_current_font();
-                            if (ui::measure_text_width(uiCtx.get_layout(), entry.name.c_str(), curFont.font, curFont.fontSize) > maxLabelW)
+                            if (ui::measure_text_width(uiCtx.get_layout(),
+                                    entry.name.c_str(),
+                                    curFont.font,
+                                    curFont.fontSize) > maxLabelW)
                             {
                                 string_builder probe;
                                 usize bestLen = 0;
                                 for (usize len = 1; len <= fullName.size(); ++len)
                                 {
                                     probe.clear().append(fullName.substr(0, len)).append("...");
-                                    if (ui::measure_text_width(uiCtx.get_layout(), probe.c_str(), curFont.font, curFont.fontSize) <= maxLabelW)
+                                    if (ui::measure_text_width(uiCtx.get_layout(),
+                                            probe.c_str(),
+                                            curFont.font,
+                                            curFont.fontSize) <= maxLabelW)
                                     {
                                         bestLen = len;
                                     }
@@ -1038,14 +1063,23 @@ namespace oblo::editor
                                     u32(array_size(renameCtx.buffer) - 1),
                                     renameInputState,
                                     {},
-                                    {.width = ui::percent_size(1.f)});
+                                    // Centered so the text stays where the (centered) label was when
+                                    // entering rename mode.
+                                    {.width = ui::percent_size(1.f), .centerText = true});
                                 renameCtx.buffer[renameLen] = '\0';
 
                                 if (uiCtx.key_pressed_this_frame(keyboard_key::enter))
                                 {
+                                    if (renameCtx.activeRenameEntry)
+                                    {
+                                        string_builder renamedPath = renameCtx.activeRenameEntry->assetPath;
+                                        renamedPath.parent_path().append_path(renameCtx.buffer);
+                                    }
+
                                     renameCtx.stop_renaming(*registry, true);
                                 }
-                                else if (uiCtx.key_pressed_this_frame(keyboard_key::escape) || !renameInputState.focused)
+                                else if (uiCtx.key_pressed_this_frame(keyboard_key::escape) ||
+                                    !renameInputState.focused)
                                 {
                                     renameCtx.stop_renaming(*registry, false);
                                 }
@@ -1080,10 +1114,12 @@ namespace oblo::editor
                                         move_asset_to_directory(droppedId, entry.assetPath);
                                     }
                                 }
-                                else if (const auto dirData = uiCtx.accept_drag_drop_payload(g_PayloadAssetDir); !dirData.empty())
+                                else if (const auto dirData = uiCtx.accept_drag_drop_payload(g_PayloadAssetDir);
+                                    !dirData.empty())
                                 {
                                     move_directory_to_directory(
-                                        cstring_view{reinterpret_cast<const char*>(dirData.data())}, entry.assetPath);
+                                        cstring_view{reinterpret_cast<const char*>(dirData.data())},
+                                        entry.assetPath);
                                 }
                             }
 
@@ -1102,8 +1138,8 @@ namespace oblo::editor
                         else if (uiCtx.begin_drag_drop_source(cardId))
                         {
                             const uuid assetId = entry.meta.assetId;
-                            uiCtx.set_drag_drop_payload(
-                                g_PayloadAsset, {reinterpret_cast<const byte*>(&assetId), sizeof(uuid)});
+                            uiCtx.set_drag_drop_payload(g_PayloadAsset,
+                                {reinterpret_cast<const byte*>(&assetId), sizeof(uuid)});
                         }
 
                         if (uiCtx.was_clicked(cardId) && !renameCtx.is_renaming(&entry))
@@ -1160,7 +1196,10 @@ namespace oblo::editor
                     }
                     else if (!openAssetId.is_nil())
                     {
-                        (void) assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType);
+                        if (!assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType))
+                        {
+                            log::error("Failed to open asset editor for asset {}", openAssetId);
+                        }
                     }
 
                     if (uiCtx.right_pressed_id() == gridScrollId)
@@ -1223,8 +1262,9 @@ namespace oblo::editor
                                         ui::close_popup(uiCtx, ctxMenuId);
                                     }
 
-                                    if (ui::menu_item(
-                                            uiCtx, uiCtx.make_id("ctx_art"), "Open Artifact Directory in Explorer"_hsv))
+                                    if (ui::menu_item(uiCtx,
+                                            uiCtx.make_id("ctx_art"),
+                                            "Open Artifact Directory in Explorer"_hsv))
                                     {
                                         buffered_array<uuid, 16> artifacts;
 
@@ -1292,7 +1332,10 @@ namespace oblo::editor
                                     ui::close_popup(uiCtx, ctxMenuId);
                                 }
 
-                                if (ui::begin_menu(uiCtx, uiCtx.make_id("ctx_new"), "New"_hsv, ui::menu_placement::right))
+                                if (ui::begin_menu(uiCtx,
+                                        uiCtx.make_id("ctx_new"),
+                                        "New"_hsv,
+                                        ui::menu_placement::right))
                                 {
                                     if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_newfolder"), "Folder"_hsv))
                                     {
@@ -1313,7 +1356,9 @@ namespace oblo::editor
 
                                     for (const auto& item : createMenu)
                                     {
-                                        if (ui::menu_item(uiCtx, uiCtx.make_id(newItemIdx++), hashed_string_view{item.name}))
+                                        if (ui::menu_item(uiCtx,
+                                                uiCtx.make_id(newItemIdx++),
+                                                hashed_string_view{item.name}))
                                         {
                                             string_builder available;
                                             registry->resolve_asset_path(available, currentAssetPath.view());
@@ -1323,14 +1368,18 @@ namespace oblo::editor
                                             const auto* desc = registry->find_native_asset_type(item.assetTypeId);
                                             OBLO_ASSERT(desc);
 
-                                            const auto r = registry->create_asset(
-                                                desc->create(desc->userdata),
+                                            const auto r = registry->create_asset(desc->create(desc->userdata),
                                                 currentAssetPath.view(),
                                                 filesystem::stem(filesystem::filename(available.view())));
 
                                             if (!r)
                                             {
                                                 log::error("Failed to create new asset \"{}\"", item.name);
+                                            }
+                                            else
+                                            {
+                                                // Select the freshly created asset once it shows up in the grid.
+                                                pendingSelectionAssetId = *r;
                                             }
 
                                             ui::close_popup(uiCtx, ctxMenuId);

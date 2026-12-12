@@ -321,7 +321,11 @@ namespace oblo::ui
 
         if (mouse_released_this_frame(mouse_key::left) && m_activeId != layout_id{})
         {
-            m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
+            if (ui::hit_test(*m_layout, m_mousePosition) == m_activeId)
+            {
+                m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
+            }
+
             m_activeId = layout_id{};
         }
     }
@@ -509,6 +513,26 @@ namespace oblo::ui
     bool context::was_clicked(layout_id id) const
     {
         return m_itemClickedThisFrame[u32(mouse_key::left)] == id;
+    }
+
+    bool context::tooltip_ready(layout_id targetId, f32 delay)
+    {
+        if (!is_hovered(targetId))
+        {
+            m_tooltipCandidate = layout_id{};
+            m_tooltipHoverTime = 0.f;
+            return false;
+        }
+
+        if (m_tooltipCandidate != targetId)
+        {
+            m_tooltipCandidate = targetId;
+            m_tooltipHoverTime = 0.f;
+            return false;
+        }
+
+        m_tooltipHoverTime += m_dtSeconds;
+        return m_tooltipHoverTime >= delay;
     }
 
     span<const texture_command> context::get_texture_commands() const
@@ -1572,6 +1596,12 @@ namespace oblo::ui
             return;
         }
 
+        // Require the pointer to rest on the element for a short while before showing the tooltip.
+        if (!ctx.tooltip_ready(targetId))
+        {
+            return;
+        }
+
         const theme& t = ctx.get_theme();
         rect targetRect{};
         const vec2 offset = ctx.get_last_frame_rect(targetId, targetRect)
@@ -1676,7 +1706,9 @@ namespace oblo::ui
 
             if (ctx.get_last_frame_rect(id, r))
             {
-                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f, 250.f);
+                // Keep the accent below popups/menus (which use zIndex >= 100) so it does not
+                // render on top of context menus opened elsewhere.
+                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f, 10.f);
             }
         }
 
@@ -2233,6 +2265,10 @@ namespace oblo::ui
         const bool headerHovered = ctx.is_hovered(id);
         const color hdrBg = headerActive ? style.activeColor : (headerHovered ? style.hoverColor : style.idleColor);
 
+        // Reserve space for the chevron drawn on the right side of the header.
+        padding hdrPadding = style.padding;
+        hdrPadding.right += 16.f;
+
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::top_to_bottom,
@@ -2241,7 +2277,7 @@ namespace oblo::ui
             .backgroundColor = hdrBg,
             .cornerRadius = vec4::splat(style.cornerRadius),
             .childGap = 0.f,
-            .padding = style.padding,
+            .padding = hdrPadding,
         };
 
         ui::begin_container(ctx.get_layout(), desc);
@@ -2265,9 +2301,22 @@ namespace oblo::ui
 
         if (m_popupOpen)
         {
+            // Make the popup at least as wide as the combo box itself when the width is fit-sized.
+            sizing popupWidth = style.width;
+
+            if (style.width.kind == sizing_kind::fit)
+            {
+                rect hdrRect{};
+
+                if (ctx.get_last_frame_rect(id, hdrRect) && hdrRect.width > 0.f)
+                {
+                    popupWidth = fixed_size(hdrRect.width);
+                }
+            }
+
             const container_descriptor popupDesc{
                 .direction = layout_direction::top_to_bottom,
-                .width = style.width,
+                .width = popupWidth,
                 .height = fit_size(),
                 .backgroundColor = style.popupColor,
                 .cornerRadius = vec4::splat(style.cornerRadius),
@@ -2339,6 +2388,15 @@ namespace oblo::ui
         m_ctx->set_popup_open(m_id, m_open);
 
         end_container(m_ctx->get_layout());
+
+        // Chevron indicator on the right side of the header.
+        rect hdrRect{};
+        if (m_ctx->get_last_frame_rect(m_id, hdrRect) && hdrRect.width > 0.f)
+        {
+            const vec2 chevronCenter{
+                hdrRect.max().x - m_style.padding.right - 4.f, hdrRect.position().y + hdrRect.height * 0.5f};
+            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f, 2.f);
+        }
     }
 
     bool slider(context& ctx, layout_id id, f32& value, const slider_style& style, f32 min, f32 max)
@@ -2747,19 +2805,21 @@ namespace oblo::ui
         const font_state font = resolve_font(ctx, style.font, style.fontSize);
 
         {
-            const auto box = container_builder{}
-                                 .id(id)
-                                 .direction(layout_direction::left_to_right)
-                                 .width(style.width)
-                                 .height(style.height)
-                                 .padding(style.padding)
-                                 .align_y(alignment_y::center)
-                                 .background_color(state.focused ? style.focusedBackgroundColor : style.backgroundColor)
-                                 .corner_radius(style.cornerRadius)
-                                 .border_color(state.focused ? style.focusedBorderColor : style.borderColor)
-                                 .border_width(style.borderWidth)
-                                 .clip_children(true)
-                                 .build(ctx.get_layout());
+            // NOTE: keep the returned scope alive until the end of this block; the container
+            // (and thus the text added below) is only closed when it is destroyed.
+            const auto box = container_builder{}                                       //
+                                .id(id)                                                 //
+                                .direction(layout_direction::left_to_right)             //
+                                .width(style.width)                                     //
+                                .height(style.height)                                   //
+                                .padding(style.padding)                                 //
+                                .align(style.centerText ? alignment::center() : alignment::center_left()) //
+                                .background_color(state.focused ? style.focusedBackgroundColor : style.backgroundColor) //
+                                .corner_radius(style.cornerRadius)                      //
+                                .border_color(state.focused ? style.focusedBorderColor : style.borderColor) //
+                                .border_width(style.borderWidth)                        //
+                                .clip_children(true)                                    //
+                                .build(ctx.get_layout());
 
             const bool isEmpty = (length == 0u);
             const hashed_string_view displayText =
@@ -2776,19 +2836,22 @@ namespace oblo::ui
 
         if (state.focused && hasBoxRect && boxRect.width > 0.f && boxRect.height > 0.f)
         {
-            const f32 textStartX = boxRect.x + style.padding.left;
+            f32 textStartX = boxRect.x + style.padding.left;
+
+            if (style.centerText)
+            {
+                const string_view displaySV = length > 0u ? string_view{buffer, length} : placeholder;
+                const f32 textW = measure_text_width(ctx.get_layout(), displaySV, font.font, font.fontSize);
+                const f32 innerW = boxRect.width - style.padding.left - style.padding.right;
+                textStartX += max(0.f, (innerW - textW) * 0.5f);
+            }
+
             const f32 topY = boxRect.y + style.padding.top;
             const f32 botY = boxRect.y + boxRect.height - style.padding.bottom;
 
             if (state.selectAll && length > 0u)
             {
-                char tmp[128]{};
-                const u32 copyLen = length < 127u ? length : 127u;
-                for (u32 i = 0u; i < copyLen; ++i)
-                {
-                    tmp[i] = buffer[i];
-                }
-                const f32 fullW = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
+                const f32 fullW = measure_text_width(ctx.get_layout(), string_view{buffer, length}, font.font, font.fontSize);
                 const f32 maxW = boxRect.width - style.padding.left - style.padding.right;
                 const f32 selW = fullW < maxW ? fullW : maxW;
 
@@ -2803,17 +2866,9 @@ namespace oblo::ui
             }
             else if (state.blinkTimer < 0.53f)
             {
-                f32 cursorOffsetX = 0.f;
-                if (state.cursor > 0u)
-                {
-                    char tmp[128]{};
-                    const u32 copyLen = state.cursor < 127u ? state.cursor : 127u;
-                    for (u32 i = 0u; i < copyLen; ++i)
-                    {
-                        tmp[i] = buffer[i];
-                    }
-                    cursorOffsetX = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
-                }
+                const f32 cursorOffsetX = state.cursor > 0u
+                    ? measure_text_width(ctx.get_layout(), string_view{buffer, state.cursor}, font.font, font.fontSize)
+                    : 0.f;
 
                 const f32 caretX = textStartX + cursorOffsetX + 0.5f;
                 ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 1.f, &boxRect);
