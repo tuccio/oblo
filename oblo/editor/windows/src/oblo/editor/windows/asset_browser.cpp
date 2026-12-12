@@ -263,6 +263,8 @@ namespace oblo::editor
         string_builder currentAssetPath;
         uuid expandedAsset{};
         deque<create_menu_item> createMenu;
+        u32 contextMenuEntry{~u32{}};
+        bool contextMenuGrid{};
 
         dynamic_array<asset_source_entry> assetRepositories;
 
@@ -1887,6 +1889,13 @@ namespace oblo::editor
                             }
                         }
 
+                        if (uiCtx.right_pressed_id() == cardId)
+                        {
+                            contextMenuEntry = entryIdx;
+                            contextMenuGrid = false;
+                            replace_selection(&entry);
+                        }
+
                         ++col;
                         if (col >= cols)
                         {
@@ -1909,6 +1918,170 @@ namespace oblo::editor
                     else if (!openAssetId.is_nil())
                     {
                         (void) assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType);
+                    }
+
+                    if (uiCtx.right_pressed_id() == gridScrollId)
+                    {
+                        contextMenuGrid = true;
+                        contextMenuEntry = ~u32{};
+                    }
+
+                    // Right-click context menus (entries and grid background)
+                    {
+                        const u::layout_id ctxMenuId = uiCtx.make_id("ab_ctx_menu");
+
+                        if (contextMenuGrid || contextMenuEntry != ~u32{})
+                        {
+                            u::open_popup(uiCtx, ctxMenuId);
+                        }
+
+                        if (contextMenuEntry != ~u32{} && contextMenuEntry < dir.entries.size())
+                        {
+                            auto& entry = dir.entries[contextMenuEntry];
+                            const bool isDir = entry.kind == asset_browser_entry_kind::directory;
+                            const auto cardId = uiCtx.make_id(contextMenuEntry + 1000u);
+
+                            if (u::begin_popup_anchored(uiCtx, ctxMenuId, cardId))
+                            {
+                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_rename"), "Rename"_hsv))
+                                {
+                                    renameCtx.start_renaming(*registry, &entry);
+                                    renameLen = u32(std::strlen(renameCtx.buffer));
+                                    renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
+                                    u::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_delete"), "Delete"_hsv))
+                                {
+                                    delete_entry(entry);
+                                    u::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                if (!isDir)
+                                {
+                                    if (u::menu_item(uiCtx, uiCtx.make_id("ctx_reimport"), "Reimport"_hsv))
+                                    {
+                                        if (!registry->process(entry.meta.assetId))
+                                        {
+                                            log::error("Failed to reimport {}", entry.meta.assetId);
+                                        }
+
+                                        u::close_popup(uiCtx, ctxMenuId);
+                                    }
+
+                                    if (u::menu_item(uiCtx, uiCtx.make_id("ctx_src"), "Open Source in Explorer"_hsv))
+                                    {
+                                        string_builder sourcePath;
+
+                                        if (registry->get_source_directory(entry.meta.assetId, sourcePath))
+                                        {
+                                            platform::open_folder(sourcePath.view());
+                                        }
+
+                                        u::close_popup(uiCtx, ctxMenuId);
+                                    }
+
+                                    if (u::menu_item(
+                                            uiCtx, uiCtx.make_id("ctx_art"), "Open Artifact Directory in Explorer"_hsv))
+                                    {
+                                        buffered_array<uuid, 16> artifacts;
+
+                                        if (!registry->find_asset_artifacts(entry.meta.assetId, artifacts) ||
+                                            artifacts.empty())
+                                        {
+                                            log::error("Can't open artifact directory: no artifact found");
+                                        }
+                                        else
+                                        {
+                                            string_builder artifactPath;
+
+                                            if (registry->get_artifact_path(artifacts.front(), artifactPath))
+                                            {
+                                                artifactPath.parent_path();
+                                                platform::open_folder(artifactPath.view());
+                                            }
+                                        }
+
+                                        u::close_popup(uiCtx, ctxMenuId);
+                                    }
+                                }
+                                else
+                                {
+                                    if (u::menu_item(uiCtx, uiCtx.make_id("ctx_explore"), "Open in Explorer"_hsv))
+                                    {
+                                        string_builder fileSystemPath;
+                                        registry->resolve_asset_path(fileSystemPath, entry.assetPath.view());
+                                        platform::open_folder(fileSystemPath.view());
+                                        u::close_popup(uiCtx, ctxMenuId);
+                                    }
+                                }
+
+                                u::end_popup(uiCtx);
+                            }
+                        }
+                        else if (contextMenuGrid)
+                        {
+                            if (u::begin_popup_anchored(uiCtx, ctxMenuId, gridScrollId))
+                            {
+                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_import"), "Import..."_hsv))
+                                {
+                                    string_builder file;
+
+                                    if (platform::open_file_dialog(file))
+                                    {
+                                        const auto filename = filesystem::stem(filesystem::filename(file.view()));
+
+                                        string_builder available;
+                                        registry->resolve_asset_path(available, currentAssetPath.view());
+                                        available.append_path(filename);
+                                        find_first_available(available, AssetMetaExtension);
+
+                                        const auto r = registry->import(file.view(),
+                                            currentAssetPath.view(),
+                                            filesystem::stem(filesystem::filename(available.view())),
+                                            data_document{});
+
+                                        if (!r)
+                                        {
+                                            log::error("No importer was found for \"{}\"", file);
+                                        }
+                                    }
+
+                                    u::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_newfolder"), "New Folder"_hsv))
+                                {
+                                    string_builder directory;
+                                    registry->resolve_asset_path(directory, currentAssetPath.view());
+                                    directory.append_path("New Folder");
+                                    find_first_available(directory, "");
+
+                                    if (!filesystem::create_directories(directory))
+                                    {
+                                        log::error("Failed to create new directory \"{}\"", directory);
+                                    }
+
+                                    u::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                if (u::menu_item(uiCtx, uiCtx.make_id("ctx_explore2"), "Open in Explorer"_hsv))
+                                {
+                                    string_builder fileSystemPath;
+                                    registry->resolve_asset_path(fileSystemPath, currentAssetPath.view());
+                                    platform::open_folder(fileSystemPath.view());
+                                    u::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                u::end_popup(uiCtx);
+                            }
+                        }
+
+                        if (!uiCtx.is_popup_open(ctxMenuId))
+                        {
+                            contextMenuGrid = false;
+                            contextMenuEntry = ~u32{};
+                        }
                     }
                 }
             }
