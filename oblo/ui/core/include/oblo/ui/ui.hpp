@@ -329,6 +329,16 @@ namespace oblo::ui
             ui::set_popup_open(*m_layout, id, state);
         }
 
+        void mark_popup_opened(layout_id id)
+        {
+            m_popupOpenedThisFrame[id] = true;
+        }
+
+        bool popup_opened_this_frame(layout_id id) const
+        {
+            return m_popupOpenedThisFrame.contains(id);
+        }
+
         void add_fallback_font(font_id primary, font_id fallback)
         {
             ui::add_fallback_font(*m_layout, primary, fallback);
@@ -625,6 +635,7 @@ namespace oblo::ui
 
         unordered_map<layout_id, vec2> m_scrollOffsets;
         unordered_map<layout_id, bool> m_openPopups;
+        unordered_map<layout_id, bool> m_popupOpenedThisFrame;
         unordered_map<layout_id, bool> m_openTrees;
         dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};

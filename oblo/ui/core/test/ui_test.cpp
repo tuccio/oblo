@@ -49,6 +49,13 @@ namespace oblo::ui
             e.mouseRelease = {mouse_key::left, x, y};
             return e;
         }
+    input_event ev_rpress(f32 x, f32 y)
+        {
+            input_event e{};
+            e.kind = input_event_kind::mouse_press;
+            e.mousePress = {mouse_key::right, x, y};
+            return e;
+        }
     }
 
     TEST(ui_game, button_click)
@@ -801,5 +808,50 @@ namespace oblo::ui
         EXPECT_EQ(dock.get_visible_panels().size(), 2u);
         dock.end_dock_space(ctx);
         ctx.end_frame();
+    }
+
+    TEST(ui_game, card_grid_right_click_hits_each_card)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const vec2 layoutSize{800, 600};
+
+        auto draw = [&](span<const input_event> events) {
+            ctx.begin_frame(events, time{}, layoutSize);
+            {
+                auto p = panel(ctx, {1}, {.width = percent_size(1.f), .height = percent_size(1.f)});
+
+                auto scroll = scroll_area(ctx, {10}, {.height = percent_size(1.f)});
+
+                for (u32 i = 1; i <= 5; ++i)
+                {
+                    auto card = container_builder{}
+                                    .id(ctx.make_id(i + 1000u))
+                                    .width(fixed_size(116.f))
+                                    .height(fixed_size(92.f))
+                                    .background_color({0.2f, 0.2f, 0.2f, 1.f})
+                                    .build(ctx.get_layout());
+                }
+            }
+            ctx.end_frame();
+        };
+
+        draw({});
+
+        for (u32 i = 1; i <= 5; ++i)
+        {
+            const rect* const card = rect_of(ctx, ctx.make_id(i + 1000u));
+            ASSERT_NE(card, nullptr) << "card " << i;
+
+            const rect cardRect = *card;
+            const f32 cx = cardRect.x + cardRect.width * 0.5f;
+            const f32 cy = cardRect.y + cardRect.height * 0.5f;
+
+            const input_event events[] = {ev_move(cx, cy), ev_rpress(cx, cy)};
+            draw({events, 2});
+
+            EXPECT_EQ(ctx.right_pressed_id(), ctx.make_id(i + 1000u)) << "card " << i;
+        }
     }
 }

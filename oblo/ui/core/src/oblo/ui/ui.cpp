@@ -226,6 +226,7 @@ namespace oblo::ui
         m_clickedThisFrame = {};
         m_releasedThisFrame = {};
         m_keysPressedThisFrame = {};
+        m_popupOpenedThisFrame.clear();
         m_mouseWheel = {};
         m_customDrawCommands.clear();
         m_dtSeconds = to_f32_seconds(dt);
@@ -905,6 +906,7 @@ namespace oblo::ui
     void open_popup(context& ctx, layout_id id)
     {
         ctx.set_popup_open(id, true);
+        ctx.mark_popup_opened(id);
     }
 
     void close_popup(context& ctx, layout_id id)
@@ -936,6 +938,13 @@ namespace oblo::ui
                 ctx.set_popup_open(id, false);
                 return false;
             }
+        }
+
+        if (!modal && !ctx.popup_opened_this_frame(id) && ctx.mouse_clicked_this_frame(mouse_key::right) &&
+            !popupRect.contains(ctx.mouse_click_position(mouse_key::right)))
+        {
+            ctx.set_popup_open(id, false);
+            return false;
         }
 
         const theme& t = ctx.get_theme();

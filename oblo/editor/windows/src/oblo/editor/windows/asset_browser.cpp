@@ -1133,7 +1133,7 @@ namespace oblo::editor
 
                         if (uiCtx.right_pressed_id() == cardId)
                         {
-                            contextMenuEntry = entryIdx;
+                            contextMenuEntry = entryIdx - 1;
                             contextMenuGrid = false;
                             contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                             replace_selection(&entry);
@@ -1306,6 +1306,40 @@ namespace oblo::editor
 
                                     ui::close_popup(uiCtx, ctxMenuId);
                                 }
+
+                                uiCtx.push_id("ctx_new");
+
+                                u32 newItemIdx = 0;
+
+                                for (const auto& item : createMenu)
+                                {
+                                    string_builder label;
+                                    label.append("New ").append(item.name);
+
+                                    if (ui::menu_item(uiCtx, uiCtx.make_id(newItemIdx++), label.as<hashed_string_view>()))
+                                    {
+                                        string_builder available;
+                                        registry->resolve_asset_path(available, currentAssetPath.view());
+                                        available.append_path("New ").append(item.name);
+                                        find_first_available(available, AssetMetaExtension);
+
+                                        const auto* desc = registry->find_native_asset_type(item.assetTypeId);
+                                        OBLO_ASSERT(desc);
+
+                                        const auto r = registry->create_asset(desc->create(desc->userdata),
+                                            currentAssetPath.view(),
+                                            filesystem::stem(filesystem::filename(available.view())));
+
+                                        if (!r)
+                                        {
+                                            log::error("Failed to create new asset \"{}\"", item.name);
+                                        }
+
+                                        ui::close_popup(uiCtx, ctxMenuId);
+                                    }
+                                }
+
+                                uiCtx.pop_id();
 
                                 if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_explore2"), "Open in Explorer"_hsv))
                                 {
