@@ -37,7 +37,6 @@ namespace oblo::editor
         [[maybe_unused]] asset_editor_manager* m_assetEditors{};
         uuid m_currentRef{};
         char m_filterBuf[256]{};
-        ui::text_input_state m_uiFilterState{};
         u32 m_uiFilterLen{};
     };
 }

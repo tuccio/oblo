@@ -25,6 +25,6 @@ namespace oblo::editor
         ecs::entity m_renameEntity{};
         char m_renameBuffer[128]{};
         u32 m_renameLength{};
-        ui::text_input_state m_renameInputState{};
+        bool m_renameNeedsFocus{false};
     };
 }

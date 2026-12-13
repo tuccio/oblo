@@ -159,7 +159,6 @@ namespace oblo::editor
                 m_filterBuf,
                 m_uiFilterLen,
                 u32(sizeof(m_filterBuf) - 1),
-                m_uiFilterState,
                 "Filter..."_hsv,
                 filterStyle);
             m_filterBuf[m_uiFilterLen] = '\0';

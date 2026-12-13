@@ -489,7 +489,7 @@ namespace oblo
             m_addPopupGraphPos = screen_to_graph(bounds, mp);
             m_addSearchLen = 0;
             m_addSearchBuf[0] = '\0';
-            m_addSearchState = {.focused = true};
+            ctx.focus_text_input(ctx.make_id("add_search"));
             ui::open_popup(ctx, addPopupId);
         }
 
@@ -500,7 +500,6 @@ namespace oblo
                 m_addSearchBuf,
                 m_addSearchLen,
                 u32(sizeof(m_addSearchBuf) - 1),
-                m_addSearchState,
                 "Search nodes..."_hsv,
                 {.width = ui::fixed_size(220.f)});
 

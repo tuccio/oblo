@@ -319,12 +319,39 @@ namespace oblo::ui
             layout_id id{};
             char buffer[64]{};
             u32 length{};
-            text_input_state inputState{};
         };
 
         drag_edit_state& drag_edit()
         {
             return m_dragEdit;
+        }
+
+        text_input_state& text_input_state_for(layout_id id)
+        {
+            return m_textInputs[id];
+        }
+
+        void focus_text_input(layout_id id, bool selectAll = false)
+        {
+            for (auto& [otherId, st] : m_textInputs)
+            {
+                if (otherId != id)
+                {
+                    st.focused = false;
+                    st.selectAll = false;
+                }
+            }
+            auto& st = m_textInputs[id];
+            st.focused = true;
+            st.selectAll = selectAll;
+            st.cursor = ~u32{};
+            st.blinkTimer = 0.f;
+        }
+
+        bool is_text_input_focused(layout_id id) const
+        {
+            const auto it = m_textInputs.find(id);
+            return it != m_textInputs.end() && it->second.focused;
         }
 
         bool tooltip_ready(layout_id targetId, f32 delay = 0.4f);
@@ -714,6 +741,7 @@ namespace oblo::ui
         flat_hash_map<layout_id, layout_id> m_submenuOwners;
         dynamic_array<layout_id> m_popupStack;
         flat_hash_map<layout_id, bool> m_openTrees;
+        flat_hash_map<layout_id, text_input_state> m_textInputs;
         dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};
         theme m_theme{};
@@ -928,7 +956,6 @@ namespace oblo::ui
         char* buffer,
         u32& length,
         u32 capacity,
-        text_input_state& state,
         hashed_string_view placeholder = {},
         const text_input_style& style = {});
 }

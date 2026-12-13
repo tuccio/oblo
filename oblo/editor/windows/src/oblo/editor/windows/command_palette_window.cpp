@@ -42,7 +42,7 @@ namespace oblo::editor
         m_filterLen = 0;
         m_filterBuf[0] = '\0';
         m_selectedIndex = 0;
-        m_filterState = {.focused = true};
+        m_focusSearch = true;
     }
 
     bool command_palette_window::update(const window_update_context& ctx)
@@ -100,12 +100,18 @@ namespace oblo::editor
                             .height = ui::percent_size(1.f),
                         });
 
+                    const ui::layout_id searchId = u.make_id("search");
+                    if (m_focusSearch)
+                    {
+                        u.focus_text_input(searchId);
+                        m_focusSearch = false;
+                    }
+
                     ui::text_input(u,
-                        u.make_id("search"),
+                        searchId,
                         m_filterBuf,
                         m_filterLen,
                         u32(array_size(m_filterBuf) - 1),
-                        m_filterState,
                         "Search commands..."_hsv);
 
                     auto scroll = ui::scroll_area(u,

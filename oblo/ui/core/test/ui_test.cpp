@@ -701,7 +701,7 @@ namespace oblo::ui
 
         char buf[64]{};
         u32 len = 0;
-        text_input_state state{.focused = true};
+        ctx.focus_text_input({90});
 
         input_event chars[2]{};
         chars[0].kind = input_event_kind::text_input;
@@ -710,7 +710,7 @@ namespace oblo::ui
         chars[1].textInput.codepoint = 'i';
 
         ctx.begin_frame({chars, 2}, time{}, {800, 600});
-        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1, state));
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1));
         EXPECT_TRUE(ctx.want_capture_keyboard());
         ctx.end_frame();
 
@@ -724,7 +724,7 @@ namespace oblo::ui
         pasteEv[1].keyboardPress.key = keyboard_key::v;
 
         ctx.begin_frame({pasteEv, 2}, time{}, {800, 600});
-        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1, state));
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1));
         ctx.end_frame();
 
         EXPECT_EQ(string_view(buf, len), "HiWorld");

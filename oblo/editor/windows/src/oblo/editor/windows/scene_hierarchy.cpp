@@ -87,10 +87,7 @@ namespace oblo::editor
                     m_renameLength = min(u32(currentName.size()), u32(array_size(m_renameBuffer) - 1u));
                     std::memcpy(m_renameBuffer, currentName.data(), m_renameLength);
                     m_renameBuffer[m_renameLength] = '\0';
-                    m_renameInputState = {.cursor = m_renameLength,
-                        .blinkTimer = 0.f,
-                        .focused = true,
-                        .selectAll = true};
+                    m_renameNeedsFocus = true;
                 };
 
                 if (u.key_pressed_this_frame(keyboard_key::f2) && !u.is_popup_open(ctxPopupId))
@@ -207,12 +204,18 @@ namespace oblo::editor
 
                                         ui::begin_container(u.get_layout(), editDesc);
 
+                                        const ui::layout_id renameId = u.make_id("rename_input");
+                                        if (m_renameNeedsFocus)
+                                        {
+                                            u.focus_text_input(renameId, true);
+                                            m_renameNeedsFocus = false;
+                                        }
+
                                         ui::text_input(u,
-                                            u.make_id("rename_input"),
+                                            renameId,
                                             m_renameBuffer,
                                             m_renameLength,
                                             u32(array_size(m_renameBuffer) - 1u),
-                                            m_renameInputState,
                                             {},
                                             {.padding = {4.f, 4.f, 2.f, 2.f}, .width = ui::percent_size(1.f)});
 
@@ -235,7 +238,7 @@ namespace oblo::editor
 
                                             m_renameEntity = {};
                                         }
-                                        else if (!m_renameInputState.focused)
+                                        else if (!u.is_text_input_focused(renameId))
                                         {
                                             // Escape or click-outside cancels the rename.
                                             m_renameEntity = {};

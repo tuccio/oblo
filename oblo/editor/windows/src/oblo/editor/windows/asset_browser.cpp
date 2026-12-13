@@ -127,8 +127,7 @@ namespace oblo::editor
         ui_shell* shell{};
         char searchBuf[128]{};
         u32 searchLen{0};
-        ui::text_input_state searchState{};
-        ui::text_input_state renameInputState{};
+        bool renameNeedsFocus{false};
         u32 renameLen{0};
         ui::layout_id lastClickedCard{};
         f32 doubleClickTimer{0.f};
@@ -673,7 +672,7 @@ namespace oblo::editor
                 {
                     renameCtx.start_renaming(*registry, &entry);
                     renameLen = u32(std::strlen(renameCtx.buffer));
-                    renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
+                    renameNeedsFocus = true;
                     break;
                 }
             }
@@ -820,7 +819,6 @@ namespace oblo::editor
                         searchBuf,
                         searchLen,
                         u32(array_size(searchBuf) - 1),
-                        searchState,
                         "Filter assets..."_hsv,
                         {.width = ui::fixed_size(200.f)});
 
@@ -1013,12 +1011,18 @@ namespace oblo::editor
 
                             if (renameCtx.is_renaming(&entry))
                             {
+                                const ui::layout_id renameId = uiCtx.make_id(entryIdx + 12000u);
+                                if (renameNeedsFocus)
+                                {
+                                    uiCtx.focus_text_input(renameId, true);
+                                    renameNeedsFocus = false;
+                                }
+
                                 ui::text_input(uiCtx,
-                                    uiCtx.make_id(entryIdx + 12000u),
+                                    renameId,
                                     renameCtx.buffer,
                                     renameLen,
                                     u32(array_size(renameCtx.buffer) - 1),
-                                    renameInputState,
                                     {},
                                     // Centered so the text stays where the (centered) label was when
                                     // entering rename mode.
@@ -1030,7 +1034,7 @@ namespace oblo::editor
                                     renameCtx.stop_renaming(*registry, true);
                                 }
                                 else if (uiCtx.key_pressed_this_frame(keyboard_key::escape) ||
-                                    !renameInputState.focused)
+                                    !uiCtx.is_text_input_focused(renameId))
                                 {
                                     renameCtx.stop_renaming(*registry, false);
                                 }
@@ -1179,7 +1183,7 @@ namespace oblo::editor
                                 {
                                     renameCtx.start_renaming(*registry, &entry);
                                     renameLen = u32(std::strlen(renameCtx.buffer));
-                                    renameInputState = {.cursor = renameLen, .focused = true, .selectAll = true};
+                                    renameNeedsFocus = true;
                                     ui::close_popup(uiCtx, ctxMenuId);
                                 }
 

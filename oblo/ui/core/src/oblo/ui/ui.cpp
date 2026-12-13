@@ -1711,7 +1711,7 @@ namespace oblo::ui
                 edit.buffer[0] = '\0';
             }
             edit.id = id;
-            edit.inputState = {.cursor = edit.length, .blinkTimer = 0.f, .focused = true, .selectAll = true};
+            ctx.focus_text_input(id, true);
         }
 
         if (edit.id == id)
@@ -1724,7 +1724,6 @@ namespace oblo::ui
                 edit.buffer,
                 edit.length,
                 u32(sizeof(edit.buffer) - 1),
-                edit.inputState,
                 {},
                 {
                     .backgroundColor = t.frameBgActive,
@@ -1742,7 +1741,7 @@ namespace oblo::ui
                 return false;
             }
 
-            if (entered || !edit.inputState.focused)
+            if (entered || !ctx.is_text_input_focused(id))
             {
                 edit.buffer[edit.length] = '\0';
                 double parsed = 0.0;
@@ -2636,10 +2635,10 @@ namespace oblo::ui
         char* buffer,
         u32& length,
         u32 capacity,
-        text_input_state& state,
         hashed_string_view placeholder,
         const text_input_style& style)
     {
+        auto& state = ctx.text_input_state_for(id);
         bool changed = false;
 
         if (state.cursor > length)

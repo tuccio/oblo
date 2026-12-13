@@ -44,7 +44,6 @@ namespace oblo::editor
     public:
         char filterBuf[256]{};
         u32 filterLen{0};
-        ui::text_input_state filterInputState{};
         flags<log::severity, g_severityCount> disabledSeverities{};
         unordered_set<u32> selectedMessages{};
         bool copyRequested{};
@@ -107,13 +106,12 @@ namespace oblo::editor
                             });
 
                         const ui::layout_id filterId = u.make_id("filter");
-                        const bool filterWasFocused = m_state->filterInputState.focused;
+                        const bool filterWasFocused = u.is_text_input_focused(filterId);
                         ui::text_input(u,
                             filterId,
                             m_state->filterBuf,
                             m_state->filterLen,
                             u32(array_size(m_state->filterBuf) - 1),
-                            m_state->filterInputState,
                             "Filter logs..."_hsv,
                             {.padding = {8.f, 22.f, 4.f, 4.f}, .width = ui::fixed_size(220.f)});
 
@@ -121,8 +119,7 @@ namespace oblo::editor
                         {
                             m_state->filterLen = 0;
                             m_state->filterBuf[0] = '\0';
-                            m_state->filterInputState.cursor = 0;
-                            m_state->filterInputState.selectAll = false;
+                            u.focus_text_input(filterId);
                         }
 
                         if (m_state->filterLen > 0)
@@ -152,8 +149,7 @@ namespace oblo::editor
                             {
                                 m_state->filterLen = 0;
                                 m_state->filterBuf[0] = '\0';
-                                m_state->filterInputState.cursor = 0;
-                                m_state->filterInputState.selectAll = false;
+                                u.focus_text_input(filterId);
                             }
                         }
 
