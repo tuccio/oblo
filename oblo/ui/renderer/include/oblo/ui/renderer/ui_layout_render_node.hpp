@@ -41,6 +41,28 @@ namespace oblo
         u32 scissorH;
     };
 
+    struct ui_external_image
+    {
+        pin::texture texture;
+        u32 slot;
+    };
+
+    constexpr u32 ui_external_texture_bit = 0x80000000u;
+
+    constexpr h32<ui::texture> make_external_texture_id(u32 slot)
+    {
+        return h32<ui::texture>{ui_external_texture_bit | slot};
+    }
+
+    struct ui_external_image_push_node
+    {
+        pin::data<u32> inSlot;
+        pin::texture inTexture;
+        pin::data_sink<ui_external_image> outImageSink;
+
+        void build(const frame_graph_build_context& ctx);
+    };
+
     // Rasterizes flat lists of ui::draw_command (rectangles, borders, textured quads, lines,
     // cubic beziers, filled triangles, scissor clips) into a texture.
     struct ui_layout_render_node
@@ -50,6 +72,7 @@ namespace oblo
         pin::data<span<const ui::texture>> inTextures;
         pin::data<span<const ui::texture_command>> inTextureCommands;
         pin::data<ui_atlas_cache*> inAtlasCache;
+        pin::data_sink<ui_external_image> inExternalImages;
 
         pin::texture outImage;
 

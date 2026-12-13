@@ -14,6 +14,14 @@
 
 namespace oblo
 {
+    void ui_external_image_push_node::build(const frame_graph_build_context& ctx)
+    {
+        if (ctx.has_source(inTexture))
+        {
+            ctx.push(outImageSink, {inTexture, ctx.access(inSlot)});
+        }
+    }
+
     void ui_layout_render_node::init(const frame_graph_init_context& ctx)
     {
         rasterizePass = ctx.register_render_pass({
@@ -54,6 +62,17 @@ namespace oblo
         // Apply the per-frame atlas changes (creates/updates/destroys) and keep the
         // resident GPU textures in sync with the CPU-side atlases.
         atlasCache->sync(ctx, textures, textureCommands);
+
+        // Acquire any external frame-graph textures (e.g. 3D viewports) pushed this frame.
+        dynamic_array<h32<resident_texture>> externalTextures;
+        for (const auto& ext : ctx.access(inExternalImages))
+        {
+            if (ext.slot >= externalTextures.size())
+            {
+                externalTextures.resize(ext.slot + 1);
+            }
+            externalTextures[ext.slot] = ctx.acquire_bindless(ext.texture, texture_usage::shader_read);
+        }
 
         rasterizePassInstance =
             ctx
@@ -169,9 +188,22 @@ namespace oblo
 
             case ui::draw_command_kind::textured_rect:
             {
-                const h32<resident_texture> textureId = cmd.texturedRect.texture
-                    ? atlasCache->get_resident(ctx, cmd.texturedRect.texture)
-                    : h32<resident_texture>{};
+                h32<resident_texture> textureId{};
+                u32 flags = 0u;
+
+                if ((cmd.texturedRect.texture.value & ui_external_texture_bit) != 0u)
+                {
+                    const u32 slot = cmd.texturedRect.texture.value & ~ui_external_texture_bit;
+                    if (slot < externalTextures.size())
+                    {
+                        textureId = externalTextures[slot];
+                    }
+                    flags = 1u; // flag_rgba
+                }
+                else if (cmd.texturedRect.texture)
+                {
+                    textureId = atlasCache->get_resident(ctx, cmd.texturedRect.texture);
+                }
 
                 push_instance({
                     .rect = vec4{cmd.texturedRect.bounds.x,
@@ -184,7 +216,7 @@ namespace oblo
                     .uvRect = cmd.texturedRect.uvRect,
                     .textureId = textureId.value,
                     .borderWidth = 0.f,
-                    .flags = 0u,
+                    .flags = flags,
                 });
                 break;
             }
