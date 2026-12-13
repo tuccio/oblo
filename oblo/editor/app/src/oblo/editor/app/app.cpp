@@ -409,6 +409,12 @@ namespace oblo::editor
             return;
         }
 
+        string_builder layoutPath;
+        layoutPath.assign(m_impl->m_runConfig.appDir).append_path("ui");
+        (void) filesystem::create_directories(layoutPath.view());
+        layoutPath.append_path("editor.layout");
+        uiShell.load_layout_from_file(layoutPath.c_str());
+
         app.set_output(uiShell.get_subgraph(), ui_layout_view::OutLayoutImage);
 
         m_impl->startup_ui(uiShell);
@@ -538,11 +544,13 @@ namespace oblo::editor
                 break;
 
             case editor_window_event::close:
+                uiShell.save_layout_to_file(layoutPath.c_str());
                 uiShell.shutdown(frameGraph);
                 return;
             }
         }
 
+        uiShell.save_layout_to_file(layoutPath.c_str());
         uiShell.shutdown(frameGraph);
     }
 

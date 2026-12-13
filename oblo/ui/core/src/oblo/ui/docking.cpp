@@ -1,5 +1,7 @@
 #include <oblo/ui/docking.hpp>
 
+#include <charconv>
+
 #include <oblo/core/utility.hpp>
 
 namespace oblo::ui
@@ -541,5 +543,152 @@ namespace oblo::ui
                 m_draggingTab = {};
             }
         }
+    }
+
+    void dock_space::set_panel_info(layout_id panelId, hashed_string_view title, bool closable)
+    {
+        m_panels[panelId] = {title, closable};
+    }
+
+    void dock_space::save_layout(string_builder& out) const
+    {
+        out.format("oblo_dock_v1 {} {}\n", m_root, m_nodes.size());
+        for (const auto& n : m_nodes)
+        {
+            out.format("N {} {} {} {} {} {:.4f} {} {}",
+                n.alive ? 1u : 0u,
+                n.parent,
+                n.childA,
+                n.childB,
+                u32(n.axis),
+                n.splitRatio,
+                n.activeTab,
+                n.tabs.size());
+            for (const layout_id tab : n.tabs)
+            {
+                out.format(" {}", tab.value);
+            }
+            out.append("\n");
+        }
+    }
+
+    bool dock_space::load_layout(string_view data)
+    {
+        auto nextToken = [](string_view& s) -> string_view
+        {
+            while (!s.empty() && (s[0] == ' ' || s[0] == '\t' || s[0] == '\r' || s[0] == '\n'))
+            {
+                s = s.substr(1);
+            }
+            usize i = 0;
+            while (i < s.size() && s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n')
+            {
+                ++i;
+            }
+            const string_view tok = s.substr(0, i);
+            s = s.substr(i);
+            return tok;
+        };
+
+        auto parseU32 = [&](u32& out) -> bool
+        {
+            const string_view tok = nextToken(data);
+            if (tok.empty())
+            {
+                return false;
+            }
+            u32 v = 0;
+            auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), v);
+            if (ec != std::errc{} || ptr != tok.data() + tok.size())
+            {
+                return false;
+            }
+            out = v;
+            return true;
+        };
+
+        auto parseF32 = [&](f32& out) -> bool
+        {
+            const string_view tok = nextToken(data);
+            if (tok.empty())
+            {
+                return false;
+            }
+            double v = 0.0;
+            auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), v);
+            if (ec != std::errc{} || ptr != tok.data() + tok.size())
+            {
+                return false;
+            }
+            out = f32(v);
+            return true;
+        };
+
+        if (nextToken(data) != "oblo_dock_v1")
+        {
+            return false;
+        }
+
+        u32 rootIdx = invalid_dock_node;
+        u32 nodeCount = 0;
+        if (!parseU32(rootIdx) || !parseU32(nodeCount) || nodeCount == 0 || nodeCount > 1024)
+        {
+            return false;
+        }
+
+        dynamic_array<dock_node> loaded;
+        loaded.reserve(nodeCount);
+
+        for (u32 i = 0; i < nodeCount; ++i)
+        {
+            if (nextToken(data) != "N")
+            {
+                return false;
+            }
+
+            dock_node n{};
+            u32 alive = 0;
+            u32 axis = 0;
+            u32 tabCount = 0;
+
+            if (!parseU32(alive) || !parseU32(n.parent) || !parseU32(n.childA) || !parseU32(n.childB) ||
+                !parseU32(axis) || !parseF32(n.splitRatio) || !parseU32(n.activeTab) || !parseU32(tabCount) ||
+                tabCount > 256)
+            {
+                return false;
+            }
+
+            n.alive = alive != 0;
+            n.axis = axis == 1 ? dock_split_axis::vertical : dock_split_axis::horizontal;
+            n.splitRatio = min(max(n.splitRatio, 0.1f), 0.9f);
+
+            for (u32 t = 0; t < tabCount; ++t)
+            {
+                u32 tabVal = 0;
+                if (!parseU32(tabVal))
+                {
+                    return false;
+                }
+                n.tabs.push_back(layout_id{tabVal});
+            }
+
+            if (!n.tabs.empty() && n.activeTab >= n.tabs.size())
+            {
+                n.activeTab = 0;
+            }
+
+            loaded.push_back(std::move(n));
+        }
+
+        if (rootIdx != invalid_dock_node && rootIdx >= loaded.size())
+        {
+            return false;
+        }
+
+        m_nodes = std::move(loaded);
+        m_root = rootIdx;
+        m_draggingSplitter = invalid_dock_node;
+        m_draggingTab = {};
+        return true;
     }
 }

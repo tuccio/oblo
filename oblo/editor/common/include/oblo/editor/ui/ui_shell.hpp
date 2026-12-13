@@ -22,6 +22,9 @@ namespace oblo::editor
         bool init(frame_graph& fg);
         void shutdown(frame_graph& fg);
 
+        bool load_layout_from_file(cstring_view path);
+        bool save_layout_to_file(cstring_view path) const;
+
         void begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution);
         void end_frame(frame_graph& fg);
 

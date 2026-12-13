@@ -2,6 +2,7 @@
 
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
+#include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/unordered_map.hpp>
 #include <oblo/ui/ui.hpp>
 
@@ -76,7 +77,13 @@ namespace oblo::ui
 
         u32 find_panel_leaf(layout_id panelId) const;
 
+        void set_panel_info(layout_id panelId, hashed_string_view title, bool closable = true);
+
         u32 count_live_leaves() const;
+
+        // Serializes/deserializes the dock tree structure (splits, ratios, tab order, active tabs).
+        void save_layout(string_builder& out) const;
+        bool load_layout(string_view data);
 
         // Renders the dockspace (splitters, tab bars, drag-to-dock overlays) and invokes
         // drawPanel(layout_id panelId, rect contentRect) for each leaf's active tab.

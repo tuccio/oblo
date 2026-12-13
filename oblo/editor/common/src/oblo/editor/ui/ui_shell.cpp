@@ -5,6 +5,8 @@
 #include <oblo/ui/renderer/ui_layout_graph.hpp>
 #include <oblo/ui/renderer/ui_layout_render_node.hpp>
 
+#include <cstdio>
+
 namespace oblo::editor
 {
     bool ui_shell::init(frame_graph& fg)
@@ -52,6 +54,46 @@ namespace oblo::editor
         m_atlasCache.clear();
         m_ui.shutdown();
         m_initialized = false;
+    }
+
+    bool ui_shell::load_layout_from_file(cstring_view path)
+    {
+        FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f)
+        {
+            return false;
+        }
+        std::fseek(f, 0, SEEK_END);
+        const long sz = std::ftell(f);
+        std::fseek(f, 0, SEEK_SET);
+        if (sz <= 0 || sz > 1024 * 1024)
+        {
+            std::fclose(f);
+            return false;
+        }
+        dynamic_array<char> content;
+        content.resize(usize(sz));
+        const usize readBytes = std::fread(content.data(), 1, usize(sz), f);
+        std::fclose(f);
+        if (readBytes != usize(sz))
+        {
+            return false;
+        }
+        return m_dockSpace.load_layout(string_view{content.data(), content.size()});
+    }
+
+    bool ui_shell::save_layout_to_file(cstring_view path) const
+    {
+        string_builder out;
+        m_dockSpace.save_layout(out);
+        FILE* f = std::fopen(path.c_str(), "wb");
+        if (!f)
+        {
+            return false;
+        }
+        const usize written = std::fwrite(out.data(), 1, out.size(), f);
+        std::fclose(f);
+        return written == out.size();
     }
 
     void ui_shell::begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution)
@@ -107,6 +149,12 @@ namespace oblo::editor
             auto [it, _] = m_panelTitles.emplace(id, string{title});
             const u32 rootLeaf = m_dockSpace.root();
             m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
+        }
+        else if (!m_panelTitles.contains(id))
+        {
+            // Panel was restored from a saved layout file; bind its title now.
+            auto [it, _] = m_panelTitles.emplace(id, string{title});
+            m_dockSpace.set_panel_info(id, hashed_string_view{string_view{it->second}}, pOpen != nullptr);
         }
 
         for (const auto& vis : m_dockSpace.get_visible_panels())
