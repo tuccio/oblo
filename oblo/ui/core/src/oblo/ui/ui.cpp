@@ -1129,7 +1129,7 @@ namespace oblo::ui
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::top_to_bottom,
-            .width = fit_size(140.f, 0.f),
+            .width = fit_size(180.f, 0.f),
             .height = fit_size(),
             .backgroundColor = t.popupBg,
             .cornerRadius = vec4::splat(t.cornerRadius),
@@ -1147,6 +1147,7 @@ namespace oblo::ui
                     .ignoreParentClip = true,
                 },
             .isFloating = true,
+            .clipChildren = true,
         };
 
         ui::begin_container(ctx.get_layout(), desc);

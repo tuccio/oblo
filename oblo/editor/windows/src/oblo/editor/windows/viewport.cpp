@@ -234,9 +234,7 @@ namespace oblo::editor
                                            .build(uiCtx.get_layout());
 
                         ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
-                    }
 
-                    {
                         ui::rect btnRect{};
                         if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
                         {
