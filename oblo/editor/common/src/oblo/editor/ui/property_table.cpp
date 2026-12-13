@@ -101,7 +101,7 @@ namespace oblo::editor
 
         ui_setup_property(name);
         f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f))
+        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 0.f, ui::percent_size(1.f)))
         {
             v = i32(f);
             return true;
@@ -118,7 +118,7 @@ namespace oblo::editor
 
         ui_setup_property(name);
         f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f))
+        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 0.f, ui::percent_size(1.f)))
         {
             v = i64(f);
             return true;
@@ -135,7 +135,7 @@ namespace oblo::editor
 
         ui_setup_property(name);
         f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 1e9f))
+        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 1e9f, ui::percent_size(1.f)))
         {
             v = u32(max(0.f, f));
             return true;
@@ -152,7 +152,7 @@ namespace oblo::editor
 
         ui_setup_property(name);
         f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 1e12f))
+        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 1e12f, ui::percent_size(1.f)))
         {
             v = u64(max(0.f, f));
             return true;
@@ -168,7 +168,7 @@ namespace oblo::editor
         }
 
         ui_setup_property(name);
-        return ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), v, 0.05f);
+        return ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), v, 0.05f, 0.f, 0.f, ui::percent_size(1.f));
     }
 
     bool property_table::add(id_t id, string_view name, vec2& v)
@@ -425,7 +425,7 @@ namespace oblo::editor
         }
 
         ui_setup_property(name);
-        return ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), v.value, 0.5f);
+        return ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), v.value, 0.5f, 0.f, 0.f, ui::percent_size(1.f));
     }
 
     bool property_table::add(id_t id, string_view name, radians& v)
@@ -437,7 +437,7 @@ namespace oblo::editor
 
         ui_setup_property(name);
         degrees d{v};
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), d.value, 0.5f))
+        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), d.value, 0.5f, 0.f, 0.f, ui::percent_size(1.f)))
         {
             v = radians{d};
             return true;
