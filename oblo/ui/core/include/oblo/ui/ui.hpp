@@ -199,7 +199,7 @@ namespace oblo::ui
     struct checkbox_style
     {
         color boxColor{0.25f, 0.25f, 0.30f, 1.f};
-        color checkColor{0.40f, 0.50f, 0.90f, 1.f};
+        color checkColor{1.f, 1.f, 1.f, 1.f};
         color textColor{1.f, 1.f, 1.f, 1.f};
         f32 cornerRadius{3.f};
         f32 boxSize{18.f};

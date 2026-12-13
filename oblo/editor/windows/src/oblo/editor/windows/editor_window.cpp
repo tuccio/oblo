@@ -44,23 +44,6 @@ namespace oblo::editor
     void editor_window::init(const window_update_context& ctx)
     {
         m_assetEditorManager = ctx.services.find<asset_editor_manager>();
-
-        auto* const resources = ctx.services.find<const resource_registry>();
-        auto* const shell = ctx.services.find<ui_shell>();
-        if (resources && shell)
-        {
-            constexpr resource_ref<texture> logo16{"a4bd2040-ab3e-13d5-a632-a5165705279d"_uuid};
-            if (auto tex = resources->get_resource(logo16))
-            {
-                tex.load_sync();
-                if (tex.is_successfully_loaded())
-                {
-                    const auto desc = tex->get_description();
-                    const auto data = tex->get_data(0, 0, 0);
-                    m_appIconTex = shell->ui().create_rgba_texture(desc.width, desc.height, data);
-                }
-            }
-        }
     }
 
     bool editor_window::update(const window_update_context& ctx)
@@ -71,6 +54,24 @@ namespace oblo::editor
         if (!shell)
         {
             return true;
+        }
+
+        if (!m_appIconTex)
+        {
+            if (auto* const resources = ctx.services.find<const resource_registry>())
+            {
+                constexpr resource_ref<texture> logo16{"a4bd2040-ab3e-13d5-a632-a5165705279d"_uuid};
+                if (auto tex = resources->get_resource(logo16))
+                {
+                    tex.load_sync();
+                    if (tex.is_successfully_loaded())
+                    {
+                        const auto desc = tex->get_description();
+                        const auto data = tex->get_data(0, 0, 0);
+                        m_appIconTex = shell->ui().create_rgba_texture(desc.width, desc.height, data);
+                    }
+                }
+            }
         }
 
         namespace u = ::oblo::ui;
