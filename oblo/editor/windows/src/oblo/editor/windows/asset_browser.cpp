@@ -1151,9 +1151,9 @@ namespace oblo::editor
                                     const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
                                     ui::draw_command badgeBg{};
                                     badgeBg.kind = ui::draw_command_kind::rect;
-                                    badgeBg.fill = isExpanded
-                                        ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
-                                        : (hovBadge ? ui::color{1.f, 1.f, 1.f, t.subtleTintAlpha} : t.badgeBg);
+                                    badgeBg.fill = isExpanded ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
+                                                              : (hovBadge ? ui::color{1.f, 1.f, 1.f, t.subtleTintAlpha}
+                                                                          : ui::color{0.f, 0.f, 0.f, 0.35f});
                                     badgeBg.rect = {.bounds = badgeRect,
                                         .cornerRadius = vec4::splat(t.smallCornerRadius)};
                                     uiCtx.add_draw_command(badgeBg);
