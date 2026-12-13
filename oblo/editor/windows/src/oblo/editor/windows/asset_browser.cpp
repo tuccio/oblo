@@ -1296,32 +1296,49 @@ namespace oblo::editor
                                                        .direction(ui::layout_direction::top_to_bottom)
                                                        .width(ui::fixed_size(cardW))
                                                        .height(ui::fit_size())
-                                                       .background_color(artHov ? t.frameBgHovered : t.panelBg)
+                                                       .background_color(artHov ? t.frameBgHovered : t.windowBg)
                                                        .border_color(artHov ? t.accent : t.border)
                                                        .border_width(1.f)
                                                        .corner_radius(6.f)
-                                                       .padding({8.f, 8.f, 14.f, 10.f})
+                                                       .padding({10.f, 8.f, 10.f, 8.f})
                                                        .align(ui::alignment::center())
                                                        .clip_children(true)
                                                        .build(uiCtx.get_layout());
 
+                                    ui::rect artRect{};
+                                    if (uiCtx.get_last_frame_rect(artCardId, artRect))
                                     {
-                                        auto iconBox = ui::container_builder{}
-                                                           .direction(ui::layout_direction::top_to_bottom)
-                                                           .width(ui::fixed_size(34.f))
-                                                           .height(ui::fixed_size(40.f))
-                                                           .background_color(t.frameBg)
-                                                           .border_color(artAccent)
-                                                           .border_width(1.5f)
-                                                           .corner_radius(4.f)
-                                                           .padding({4.f, 4.f, 4.f, 4.f})
-                                                           .build(uiCtx.get_layout());
+                                        ui::draw_command bar{};
+                                        bar.kind = ui::draw_command_kind::rect;
+                                        bar.fill = artAccent;
+                                        bar.rect = {
+                                            .bounds = {artRect.x + 1.f,
+                                                artRect.y + 6.f,
+                                                2.5f,
+                                                max(0.f, artRect.height - 12.f)},
+                                            .cornerRadius = vec4::splat(1.f),
+                                        };
+                                        uiCtx.add_draw_command(bar);
+                                    }
+
+                                    {
+                                        auto iconBox =
+                                            ui::container_builder{}
+                                                .direction(ui::layout_direction::top_to_bottom)
+                                                .width(ui::fixed_size(26.f))
+                                                .height(ui::fixed_size(30.f))
+                                                .background_color({artAccent.r, artAccent.g, artAccent.b, 0.14f})
+                                                .border_color(artAccent)
+                                                .border_width(1.2f)
+                                                .corner_radius(4.f)
+                                                .padding({3.f, 3.f, 3.f, 3.f})
+                                                .build(uiCtx.get_layout());
 
                                         auto strip = ui::container_builder{}
                                                          .width(ui::percent_size(1.f))
-                                                         .height(ui::fixed_size(4.f))
+                                                         .height(ui::fixed_size(3.f))
                                                          .background_color(artAccent)
-                                                         .corner_radius(2.f)
+                                                         .corner_radius(1.5f)
                                                          .build(uiCtx.get_layout());
                                     }
 
@@ -1330,8 +1347,8 @@ namespace oblo::editor
                                         hashed_string_view{artName},
                                         {
                                             .textColor = t.text,
-                                            .padding = {0.f, 0.f, 8.f, 0.f},
-                                            .width = ui::fixed_size(cardW - 16.f),
+                                            .padding = {0.f, 0.f, 6.f, 0.f},
+                                            .width = ui::fixed_size(cardW - 20.f),
                                             .ellipsis = true,
                                         });
                                 }
