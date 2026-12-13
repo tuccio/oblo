@@ -819,18 +819,99 @@ namespace oblo::editor
                         "Filter assets..."_hsv,
                         {.width = ui::fixed_size(200.f)});
 
-                    string_view crumbPath = currentAssetPath.view();
-
-                    if (crumbPath.starts_with(asset_path_prefix))
                     {
-                        crumbPath.remove_prefix(asset_path_prefix.size());
-                    }
+                        auto crumbs = ui::container_builder{}
+                                          .direction(ui::layout_direction::left_to_right)
+                                          .width(ui::fit_size())
+                                          .height(ui::fit_size())
+                                          .gap(2.f)
+                                          .align_y(ui::alignment_y::center)
+                                          .build(uiCtx.get_layout());
 
-                    const ui::text_span pathSpans[] = {
-                        {.text = "Path: ", .color = t.textDisabled},
-                        {.text = crumbPath, .color = t.accent},
-                    };
-                    ui::rich_label(uiCtx, uiCtx.make_id("breadcrumb"), pathSpans);
+                        const string_view fullPath = currentAssetPath.view();
+                        usize pos = 0;
+                        u32 segIdx = 0;
+                        string_builder clickedPath;
+
+                        while (pos < fullPath.size())
+                        {
+                            while (pos < fullPath.size() && (fullPath[pos] == '/' || fullPath[pos] == '\\'))
+                            {
+                                ++pos;
+                            }
+                            if (pos >= fullPath.size())
+                            {
+                                break;
+                            }
+
+                            usize end = pos;
+                            while (end < fullPath.size() && fullPath[end] != '/' && fullPath[end] != '\\')
+                            {
+                                ++end;
+                            }
+
+                            const string_view seg = fullPath.substr(pos, end - pos);
+                            const bool isLast = (end >= fullPath.size());
+
+                            if (segIdx > 0)
+                            {
+                                const ui::layout_id sepId = uiCtx.make_id(2000u + segIdx);
+                                auto sep = ui::container_builder{}
+                                               .id(sepId)
+                                               .width(ui::fixed_size(12.f))
+                                               .height(ui::fixed_size(16.f))
+                                               .build(uiCtx.get_layout());
+                                ui::rect sepRect{};
+                                if (uiCtx.get_last_frame_rect(sepId, sepRect))
+                                {
+                                    const vec2 c{sepRect.x + sepRect.width * 0.5f, sepRect.y + sepRect.height * 0.5f};
+                                    ui::draw_chevron(uiCtx, c, 3.f, false, t.textDisabled, 1.3f);
+                                }
+                            }
+
+                            string_view displaySeg = seg;
+                            if (segIdx == 0 && !displaySeg.empty() && displaySeg[0] == '$')
+                            {
+                                displaySeg.remove_prefix(1);
+                            }
+
+                            const ui::layout_id segId = uiCtx.make_id(2100u + segIdx);
+                            const bool hov = uiCtx.is_hovered(segId);
+
+                            {
+                                auto btn = ui::container_builder{}
+                                               .id(segId)
+                                               .width(ui::fit_size())
+                                               .height(ui::fit_size())
+                                               .background_color(hov ? ui::color{1.f, 1.f, 1.f, 0.06f}
+                                                                     : ui::color{0.f, 0.f, 0.f, 0.f})
+                                               .corner_radius(5.f)
+                                               .padding({6.f, 6.f, 2.f, 2.f})
+                                               .build(uiCtx.get_layout());
+
+                                ui::label(uiCtx,
+                                    {},
+                                    hashed_string_view{displaySeg},
+                                    {
+                                        .textColor = (isLast || hov) ? t.text : t.textDisabled,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
+                            }
+
+                            if (!isLast && uiCtx.was_clicked(segId))
+                            {
+                                clickedPath.assign(fullPath.substr(0, end));
+                            }
+
+                            pos = end;
+                            ++segIdx;
+                        }
+
+                        if (!clickedPath.empty())
+                        {
+                            currentAssetPath.assign(clickedPath.view());
+                        }
+                    }
                 }
 
                 // Asset Card Grid

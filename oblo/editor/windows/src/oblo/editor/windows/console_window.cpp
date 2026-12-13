@@ -122,11 +122,6 @@ namespace oblo::editor
                         "Filter logs..."_hsv,
                         {.width = ui::fixed_size(240.f)});
 
-                    if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
-                    {
-                        m_state->copyRequested = true;
-                    }
-
                     string_builder pillText;
                     for (u32 s = 0; s < g_severityCount; ++s)
                     {
@@ -337,6 +332,17 @@ namespace oblo::editor
                                 });
                         }
 
+                        if (u.right_pressed_id() == rowId)
+                        {
+                            if (!m_state->selectedMessages.contains(u32(i)))
+                            {
+                                m_state->selectedMessages.clear();
+                                m_state->selectedMessages.insert(u32(i));
+                                m_state->lastSelectedIdx = i;
+                            }
+                            ui::open_popup(u, u.make_id("console_ctx"));
+                        }
+
                         if (u.was_clicked(rowId))
                         {
                             const bool primaryMod = u.primary_mod_down();
@@ -420,6 +426,17 @@ namespace oblo::editor
                     {
                         u.set_clipboard_text(copy.view());
                     }
+                }
+
+                const ui::layout_id ctxMenuId = u.make_id("console_ctx");
+                if (ui::begin_popup(u, ctxMenuId, u.mouse_click_position(mouse_key::right)))
+                {
+                    if (ui::menu_item(u, u.make_id("ctx_copy"), "Copy"_hsv))
+                    {
+                        m_state->copyRequested = true;
+                        ui::close_popup(u, ctxMenuId);
+                    }
+                    ui::end_popup(u);
                 }
             }
 
