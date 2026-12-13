@@ -468,40 +468,52 @@ namespace oblo::ui
                 .borderColor = t.border,
                 .borderWidth = 1.f,
             };
-            ctx.add_draw_command(frameCmd, baseZ);
+            ctx.add_layer_draw_command(frameCmd, baseZ);
 
             draw_command titleCmd{};
             titleCmd.kind = draw_command_kind::rect;
             titleCmd.fill = t.panelBg;
             titleCmd.rect = {.bounds = titleBar, .cornerRadius = {8.f, 8.f, 0.f, 0.f}};
-            ctx.add_draw_command(titleCmd, baseZ + 0.5f, &r);
+            ctx.add_layer_draw_command(titleCmd, baseZ, &r);
 
             const bool closable = infoIt->second.closable;
             const rect titleClip{titleBar.x + 8.f, titleBar.y, max(0.f, titleBar.width - (closable ? 30.f : 12.f)), titleBar.height};
-            ctx.draw_text({titleBar.x + 8.f, titleBar.y + 5.f}, infoIt->second.title, t.text, {}, 0, baseZ + 0.8f, &titleClip);
+            {
+                const container_descriptor titleScope{
+                    .width = fixed_size(0.f),
+                    .height = fixed_size(0.f),
+                    .floating = {.zIndex = baseZ, .ignoreParentClip = true, .anchorToViewport = true},
+                    .isFloating = true,
+                };
+                begin_container(ctx.get_layout(), titleScope);
+                ctx.draw_text({titleBar.x + 8.f, titleBar.y + 5.f}, infoIt->second.title, t.text, {}, 0, &titleClip);
+
+                const bool hoveredClose = closable && closeRect.contains(mp);
+                if (closable)
+                {
+                    if (hoveredClose)
+                    {
+                        draw_command closeBg{};
+                        closeBg.kind = draw_command_kind::rect;
+                        closeBg.fill = {1.f, 1.f, 1.f, 0.12f};
+                        closeBg.rect = {.bounds = closeRect, .cornerRadius = vec4::splat(3.f)};
+                        ctx.add_draw_command(closeBg, &r);
+                    }
+                    const f32 cx = closeRect.x + closeRect.width * 0.5f;
+                    const f32 cy = closeRect.y + closeRect.height * 0.5f;
+                    constexpr f32 half = 3.5f;
+                    const color xCol = hoveredClose ? t.text : t.textDisabled;
+                    ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, &r);
+                    ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, &r);
+                    if (hoveredClose && mouseClicked)
+                    {
+                        floatingToClose = fp.panelId;
+                    }
+                }
+                end_container(ctx.get_layout());
+            }
 
             const bool hoveredClose = closable && closeRect.contains(mp);
-            if (closable)
-            {
-                if (hoveredClose)
-                {
-                    draw_command closeBg{};
-                    closeBg.kind = draw_command_kind::rect;
-                    closeBg.fill = {1.f, 1.f, 1.f, 0.12f};
-                    closeBg.rect = {.bounds = closeRect, .cornerRadius = vec4::splat(3.f)};
-                    ctx.add_draw_command(closeBg, baseZ + 0.7f, &r);
-                }
-                const f32 cx = closeRect.x + closeRect.width * 0.5f;
-                const f32 cy = closeRect.y + closeRect.height * 0.5f;
-                constexpr f32 half = 3.5f;
-                const color xCol = hoveredClose ? t.text : t.textDisabled;
-                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, baseZ + 0.9f, &r);
-                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, baseZ + 0.9f, &r);
-                if (hoveredClose && mouseClicked)
-                {
-                    floatingToClose = fp.panelId;
-                }
-            }
 
             if (mouseClicked && !hoveredClose && titleBar.contains(mp))
             {
@@ -603,7 +615,7 @@ namespace oblo::ui
             splitCmd.kind = draw_command_kind::rect;
             splitCmd.fill = (hoveredSplitter || m_draggingSplitter == nodeHandle) ? t.accent : t.windowBg;
             splitCmd.rect = {.bounds = splitterRect};
-            ctx.add_draw_command(splitCmd, 5.f);
+            ctx.add_draw_command(splitCmd);
 
             resolve_node(ctx, node.childA, rectA);
             resolve_node(ctx, node.childB, rectB);
@@ -619,7 +631,7 @@ namespace oblo::ui
             .borderColor = t.border,
             .borderWidth = 1.f,
         };
-        ctx.add_draw_command(bgCmd, 0.f);
+        ctx.add_draw_command(bgCmd);
 
         // Check if any tabs in this leaf are currently registered (live). Saved layouts may
         // contain placeholder tabs for panels that aren't open yet (e.g. before a scene loads).
@@ -650,14 +662,14 @@ namespace oblo::ui
         tabBarCmd.kind = draw_command_kind::rect;
         tabBarCmd.fill = t.windowBg;
         tabBarCmd.rect = {.bounds = tabBarRect};
-        ctx.add_draw_command(tabBarCmd, 1.f, &bounds);
+        ctx.add_draw_command(tabBarCmd, &bounds);
 
         // Subtle 1px hairline separating the tab strip from panel content.
         draw_command tabBorderCmd{};
         tabBorderCmd.kind = draw_command_kind::rect;
         tabBorderCmd.fill = t.border;
         tabBorderCmd.rect = {.bounds = {tabBarRect.x, tabBarRect.y + tabBarRect.height - 1.f, tabBarRect.width, 1.f}};
-        ctx.add_draw_command(tabBorderCmd, 1.5f, &bounds);
+        ctx.add_draw_command(tabBorderCmd, &bounds);
 
         // Render live tabs along tabBarRect.
         f32 tabX = tabBarRect.x + 2.f;
@@ -684,7 +696,7 @@ namespace oblo::ui
                 tabCmd.kind = draw_command_kind::rect;
                 tabCmd.fill = t.panelBg;
                 tabCmd.rect = {.bounds = tabRect, .cornerRadius = {6.f, 6.f, 0.f, 0.f}};
-                ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
+                ctx.add_draw_command(tabCmd, &tabBarRect);
             }
             else if (hoveredTab)
             {
@@ -695,7 +707,7 @@ namespace oblo::ui
                     .bounds = {tabRect.x, tabRect.y, tabRect.width, tabRect.height - 1.f},
                     .cornerRadius = {6.f, 6.f, 0.f, 0.f},
                 };
-                ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
+                ctx.add_draw_command(tabCmd, &tabBarRect);
             }
 
             const rect titleClip{
@@ -710,7 +722,6 @@ namespace oblo::ui
                 isActive ? t.text : (hoveredTab ? t.text : t.textDisabled),
                 {},
                 0,
-                3.5f,
                 &titleClip);
 
             if (hoveredTab && ctx.mouse_clicked_this_frame(mouse_key::left))
@@ -736,15 +747,15 @@ namespace oblo::ui
                     closeBg.kind = draw_command_kind::rect;
                     closeBg.fill = {1.f, 1.f, 1.f, 0.12f};
                     closeBg.rect = {.bounds = closeRect, .cornerRadius = vec4::splat(3.f)};
-                    ctx.add_draw_command(closeBg, 3.2f, &tabRect);
+                    ctx.add_draw_command(closeBg, &tabRect);
                 }
 
                 const f32 cx = closeRect.x + closeRect.width * 0.5f;
                 const f32 cy = closeRect.y + closeRect.height * 0.5f;
                 constexpr f32 half = 3.5f;
                 const color xCol = hoveredClose ? t.text : t.textDisabled;
-                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, 3.5f, &tabRect);
-                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, 3.5f, &tabRect);
+                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, &tabRect);
+                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, &tabRect);
 
                 if (hoveredClose && ctx.mouse_clicked_this_frame(mouse_key::left))
                 {
@@ -813,7 +824,7 @@ namespace oblo::ui
                         .borderColor = t.accent,
                         .borderWidth = 2.f,
                     };
-                    ctx.add_draw_command(previewCmd, draw_layer::overlay);
+                    ctx.add_layer_draw_command(previewCmd, draw_layer::overlay);
 
                     if (m_draggingTab && ctx.mouse_released_this_frame(mouse_key::left))
                     {

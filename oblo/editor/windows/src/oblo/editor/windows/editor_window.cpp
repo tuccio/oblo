@@ -123,7 +123,7 @@ namespace oblo::editor
                         .uvRect = {0.f, 0.f, 1.f, 1.f},
                         .texture = m_appIconTex,
                     };
-                    uiCtx.add_draw_command(iconCmd, 5.f);
+                    uiCtx.add_draw_command(iconCmd);
                 }
             }
 
@@ -267,7 +267,7 @@ namespace oblo::editor
         if (uiCtx.get_last_frame_rect(minId, r))
         {
             const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
-            uiCtx.draw_line({c.x - 5.f, c.y + .5f}, {c.x + 5.f, c.y + .5f}, glyphColor(minId), 1.f, 60.f);
+            uiCtx.draw_line({c.x - 5.f, c.y + .5f}, {c.x + 5.f, c.y + .5f}, glyphColor(minId), 1.f);
         }
 
         if (uiCtx.get_last_frame_rect(maxId, r))
@@ -278,17 +278,17 @@ namespace oblo::editor
             const auto box = [&](f32 ox, f32 oy, f32 size)
             {
                 const f32 l = c.x + ox, t0 = c.y + oy, rr = l + size, b = t0 + size;
-                uiCtx.draw_line({l, t0}, {rr, t0}, col, 1.f, 60.f);
-                uiCtx.draw_line({rr, t0}, {rr, b}, col, 1.f, 60.f);
-                uiCtx.draw_line({rr, b}, {l, b}, col, 1.f, 60.f);
-                uiCtx.draw_line({l, b}, {l, t0}, col, 1.f, 60.f);
+                uiCtx.draw_line({l, t0}, {rr, t0}, col, 1.f);
+                uiCtx.draw_line({rr, t0}, {rr, b}, col, 1.f);
+                uiCtx.draw_line({rr, b}, {l, b}, col, 1.f);
+                uiCtx.draw_line({l, b}, {l, t0}, col, 1.f);
             };
 
             if (m_isMaximized)
             {
                 box(-4.f, -2.f, 7.f);
-                uiCtx.draw_line({c.x - 2.f, c.y - 4.f}, {c.x + 5.f, c.y - 4.f}, col, 1.f, 60.f);
-                uiCtx.draw_line({c.x + 5.f, c.y - 4.f}, {c.x + 5.f, c.y + 3.f}, col, 1.f, 60.f);
+                uiCtx.draw_line({c.x - 2.f, c.y - 4.f}, {c.x + 5.f, c.y - 4.f}, col, 1.f);
+                uiCtx.draw_line({c.x + 5.f, c.y - 4.f}, {c.x + 5.f, c.y + 3.f}, col, 1.f);
             }
             else
             {
@@ -303,8 +303,8 @@ namespace oblo::editor
         {
             const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
             const ui::color col = glyphColor(closeId);
-            uiCtx.draw_line({c.x - 5.f, c.y - 5.f}, {c.x + 5.f, c.y + 5.f}, col, 1.f, 60.f);
-            uiCtx.draw_line({c.x - 5.f, c.y + 5.f}, {c.x + 5.f, c.y - 5.f}, col, 1.f, 60.f);
+            uiCtx.draw_line({c.x - 5.f, c.y - 5.f}, {c.x + 5.f, c.y + 5.f}, col, 1.f);
+            uiCtx.draw_line({c.x - 5.f, c.y + 5.f}, {c.x + 5.f, c.y - 5.f}, col, 1.f);
         }
 
         if (uiCtx.was_clicked(minId))

@@ -129,7 +129,7 @@ namespace oblo::editor
                         .uvRect = {0.f, 0.f, 1.f, 1.f},
                         .texture = texId,
                     };
-                    u.add_draw_command(imgCmd, 4.f, &panelRect);
+                    u.add_draw_command(imgCmd, &panelRect);
                 }
             }
 

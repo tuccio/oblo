@@ -85,7 +85,7 @@ namespace oblo
             bg.kind = ui::draw_command_kind::rect;
             bg.fill = {0.07f, 0.08f, 0.10f, 1.f};
             bg.rect = {.bounds = bounds};
-            ctx.add_draw_command(bg, 0.f, &bounds);
+            ctx.add_draw_command(bg, &bounds);
         }
 
         // Background grid
@@ -99,11 +99,11 @@ namespace oblo
 
                 for (f32 x = startX; x < bounds.x + bounds.width; x += step)
                 {
-                    ctx.draw_line({x, bounds.y}, {x, bounds.y + bounds.height}, gridCol, 1.f, 0.5f, &bounds);
+                    ctx.draw_line({x, bounds.y}, {x, bounds.y + bounds.height}, gridCol, 1.f, &bounds);
                 }
                 for (f32 y = startY; y < bounds.y + bounds.height; y += step)
                 {
-                    ctx.draw_line({bounds.x, y}, {bounds.x + bounds.width, y}, gridCol, 1.f, 0.5f, &bounds);
+                    ctx.draw_line({bounds.x, y}, {bounds.x + bounds.width, y}, gridCol, 1.f, &bounds);
                 }
             }
         }
@@ -235,7 +235,7 @@ namespace oblo
                 .borderColor = isSelected ? t.accent : t.border,
                 .borderWidth = isSelected ? 2.f : 1.f,
             };
-            ctx.add_draw_command(card, 10.f, &bounds);
+            ctx.add_draw_command(card, &bounds);
 
             const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
             const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
@@ -250,10 +250,10 @@ namespace oblo
                 .bounds = titleRect,
                 .cornerRadius = {6.f * m_zoom, 6.f * m_zoom, 0.f, 0.f},
             };
-            ctx.add_draw_command(titleBar, 11.f, &bounds);
+            ctx.add_draw_command(titleBar, &bounds);
 
             const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
-            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, scaledFont, 12.f, &titleRect);
+            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, scaledFont, &titleRect);
 
             const f32 pr = pin_radius * m_zoom;
             const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
@@ -277,7 +277,7 @@ namespace oblo
                 dot.kind = ui::draw_command_kind::rect;
                 dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pCol;
                 dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
-                ctx.add_draw_command(dot, 13.f, &bounds);
+                ctx.add_draw_command(dot, &bounds);
 
                 const cstring_view pinName = m_graph->get_name(pin);
                 if (!pinName.empty())
@@ -287,7 +287,6 @@ namespace oblo
                         t.textDisabled,
                         {},
                         scaledFont,
-                        12.f,
                         &nodeRect);
                 }
             }
@@ -311,7 +310,7 @@ namespace oblo
                 dot.kind = ui::draw_command_kind::rect;
                 dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pCol;
                 dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
-                ctx.add_draw_command(dot, 13.f, &bounds);
+                ctx.add_draw_command(dot, &bounds);
             }
         }
 
@@ -341,7 +340,6 @@ namespace oblo
                         p3,
                         {0.85f, 0.90f, 0.98f, 0.9f},
                         max(2.f * m_zoom, 1.5f),
-                        5.f,
                         &bounds);
                 }
             }
@@ -422,7 +420,7 @@ namespace oblo
             mCmd.kind = ui::draw_command_kind::rect;
             mCmd.fill = {t.accent.r, t.accent.g, t.accent.b, 0.16f};
             mCmd.rect = {.bounds = marqueeRect, .borderColor = t.accent, .borderWidth = 1.f};
-            ctx.add_draw_command(mCmd, 25.f, &bounds);
+            ctx.add_draw_command(mCmd, &bounds);
 
             if (!ctx.mouse_down_this_frame(mouse_key::left))
             {
@@ -462,7 +460,7 @@ namespace oblo
             }
 
             const f32 dx = max(std::abs(mp.x - p0.x) * 0.5f, 40.f * m_zoom);
-            ctx.draw_cubic_bezier(p0, p0 + vec2{dx, 0.f}, mp - vec2{dx, 0.f}, mp, t.accent, 2.f * m_zoom, 20.f, &bounds);
+            ctx.draw_cubic_bezier(p0, p0 + vec2{dx, 0.f}, mp - vec2{dx, 0.f}, mp, t.accent, 2.f * m_zoom, &bounds);
 
             if (ctx.mouse_released_this_frame(mouse_key::left))
             {

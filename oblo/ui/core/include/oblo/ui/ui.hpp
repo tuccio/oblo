@@ -499,9 +499,10 @@ namespace oblo::ui
             return m_keysPressedThisFrame.contains(key);
         }
 
-        void add_draw_command(const draw_command& cmd, f32 zIndex = 0.f, const rect* clip = nullptr);
+        void add_draw_command(const draw_command& cmd, const rect* clip = nullptr);
+        void add_layer_draw_command(const draw_command& cmd, f32 layerZ, const rect* clip = nullptr);
 
-        void draw_line(vec2 p0, vec2 p1, color c, f32 thickness = 1.f, f32 zIndex = 0.f, const rect* clip = nullptr);
+        void draw_line(vec2 p0, vec2 p1, color c, f32 thickness = 1.f, const rect* clip = nullptr);
 
         void draw_cubic_bezier(vec2 p0,
             vec2 p1,
@@ -509,17 +510,15 @@ namespace oblo::ui
             vec2 p3,
             color c,
             f32 thickness = 2.f,
-            f32 zIndex = 0.f,
             const rect* clip = nullptr);
 
-        void draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, f32 zIndex = 0.f, const rect* clip = nullptr);
+        void draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, const rect* clip = nullptr);
 
         void draw_text(vec2 pos,
             string_view text,
             color c,
             font_id font = {},
             u16 fontSize = 0,
-            f32 zIndex = 0.f,
             const rect* clip = nullptr);
 
         bool mouse_clicked_this_frame(mouse_key key) const
@@ -839,7 +838,6 @@ namespace oblo::ui
         bool down,
         color c,
         f32 thickness = 1.5f,
-        f32 zIndex = 1.f,
         const rect* clip = nullptr);
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text);
 
@@ -947,7 +945,6 @@ namespace oblo::ui
         sizing height{fit_size()};
         font_id font{};
         u16 fontSize{0};
-        f32 zIndex{0.f};
         bool centerText{false};
     };
 

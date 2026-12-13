@@ -425,20 +425,18 @@ namespace oblo::ui
             if (m_ui.get_last_frame_rect(canvasId, canvasRect))
             {
                 const vec2 o{canvasRect.x, canvasRect.y};
-                m_ui.draw_line(o + vec2{12.f, 32.f}, o + vec2{68.f, 12.f}, {0.95f, 0.35f, 0.35f, 1.f}, 2.5f, 1.f, &canvasRect);
+                m_ui.draw_line(o + vec2{12.f, 32.f}, o + vec2{68.f, 12.f}, {0.95f, 0.35f, 0.35f, 1.f}, 2.5f, &canvasRect);
                 m_ui.draw_cubic_bezier(o + vec2{76.f, 34.f},
                     o + vec2{106.f, 4.f},
                     o + vec2{126.f, 40.f},
                     o + vec2{156.f, 10.f},
                     {0.35f, 0.85f, 0.55f, 1.f},
                     2.5f,
-                    1.f,
                     &canvasRect);
                 m_ui.draw_triangle(o + vec2{176.f, 34.f},
                     o + vec2{192.f, 10.f},
                     o + vec2{208.f, 34.f},
                     {0.98f, 0.75f, 0.28f, 1.f},
-                    1.f,
                     &canvasRect);
             }
 

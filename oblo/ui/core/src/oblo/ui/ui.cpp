@@ -692,7 +692,7 @@ namespace oblo::ui
             .borderColor = m_theme.accent,
             .borderWidth = 2.f,
         };
-        add_draw_command(highlight, 250.f);
+        add_layer_draw_command(highlight, draw_layer::overlay);
         return true;
     }
 
@@ -707,9 +707,14 @@ namespace oblo::ui
         return m_dragDrop.data;
     }
 
-    void context::add_draw_command(const draw_command& cmd, f32 zOffset, const rect* clip)
+    void context::add_draw_command(const draw_command& cmd, const rect* clip)
     {
         const f32 baseZ = m_layout ? get_current_z_index(*m_layout) : 0.f;
+        add_layer_draw_command(cmd, baseZ, clip);
+    }
+
+    void context::add_layer_draw_command(const draw_command& cmd, f32 layerZ, const rect* clip)
+    {
         rect effectiveClip{};
         bool hasClip = m_layout && get_current_clip_rect(*m_layout, effectiveClip);
 
@@ -733,12 +738,12 @@ namespace oblo::ui
         m_customDrawCommands.push_back({
             .cmd = cmd,
             .clipRect = effectiveClip,
-            .zIndex = baseZ + zOffset,
+            .zIndex = layerZ,
             .hasClipRect = hasClip,
         });
     }
 
-    void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, f32 zIndex, const rect* clip)
+    void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, const rect* clip)
     {
         draw_command cmd{};
         cmd.kind = draw_command_kind::line;
@@ -749,11 +754,11 @@ namespace oblo::ui
             .thickness = thickness,
         };
 
-        add_draw_command(cmd, zIndex, clip);
+        add_draw_command(cmd, clip);
     }
 
     void context::draw_cubic_bezier(
-        vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, f32 zIndex, const rect* clip)
+        vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, const rect* clip)
     {
         draw_command cmd{};
         cmd.kind = draw_command_kind::cubic_bezier;
@@ -766,10 +771,10 @@ namespace oblo::ui
             .thickness = thickness,
         };
 
-        add_draw_command(cmd, zIndex, clip);
+        add_draw_command(cmd, clip);
     }
 
-    void context::draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, f32 zIndex, const rect* clip)
+    void context::draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, const rect* clip)
     {
         draw_command cmd{};
         cmd.kind = draw_command_kind::triangle;
@@ -780,11 +785,11 @@ namespace oblo::ui
             .p2 = p2,
         };
 
-        add_draw_command(cmd, zIndex, clip);
+        add_draw_command(cmd, clip);
     }
 
     void context::draw_text(
-        vec2 pos, string_view text, color c, font_id font, u16 fontSize, f32 zIndex, const rect* clip)
+        vec2 pos, string_view text, color c, font_id font, u16 fontSize, const rect* clip)
     {
         const font_state current = get_current_font();
         const font_id resolvedFont = font ? font : current.font;
@@ -860,7 +865,7 @@ namespace oblo::ui
                     },
                 .texture = rendered->atlas,
             };
-            add_draw_command(cmd, zIndex, clip);
+            add_draw_command(cmd, clip);
             penX += rendered->advanceX;
         }
     }
@@ -1055,7 +1060,7 @@ namespace oblo::ui
             dimCmd.kind = draw_command_kind::rect;
             dimCmd.fill = {0.f, 0.f, 0.f, 0.5f};
             dimCmd.rect = {.bounds = {0.f, 0.f, 10000.f, 10000.f}};
-            ctx.add_draw_command(dimCmd, zIndex - 1.f);
+            ctx.add_layer_draw_command(dimCmd, zIndex - 1.f);
         }
 
         const container_descriptor desc{
@@ -1245,8 +1250,8 @@ namespace oblo::ui
                     const f32 y = r.y + r.height * 0.5f;
                     const f32 thickness = max(1.5f, checkSlot * 0.1f);
 
-                    ctx.draw_line({x, y - s}, {x + s, y}, t.text, thickness, 250.f);
-                    ctx.draw_line({x + s, y}, {x, y + s}, t.text, thickness, 250.f);
+                    ctx.draw_line({x, y - s}, {x + s, y}, t.text, thickness);
+                    ctx.draw_line({x + s, y}, {x, y + s}, t.text, thickness);
                 }
             }
 
@@ -1412,8 +1417,8 @@ namespace oblo::ui
 
                 const f32 thickness = max(1.5f, s * 0.11f);
 
-                ctx.draw_line({x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, t.accent, thickness, 250.f);
-                ctx.draw_line({x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, t.accent, thickness, 250.f);
+                ctx.draw_line({x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, t.accent, thickness);
+                ctx.draw_line({x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, t.accent, thickness);
             }
         }
 
@@ -1505,7 +1510,7 @@ namespace oblo::ui
             if (hasRowRect)
             {
                 const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 0.5f);
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
             }
         }
 
@@ -1576,12 +1581,12 @@ namespace oblo::ui
             if (ctx.get_last_frame_rect(id, hdrRect))
             {
                 const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 0.5f);
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
                 draw_command hairline{};
                 hairline.kind = draw_command_kind::rect;
                 hairline.fill = t.border;
                 hairline.rect = {.bounds = {hdrRect.x, hdrRect.y + hdrRect.height - 1.f, hdrRect.width, 1.f}};
-                ctx.add_draw_command(hairline, 0.4f);
+                ctx.add_draw_command(hairline);
             }
         }
 
@@ -1648,23 +1653,23 @@ namespace oblo::ui
     }
 
     void draw_chevron(
-        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, f32 zIndex, const rect* clip)
+        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, const rect* clip)
     {
         if (down)
         {
             const vec2 p0{center.x - halfSize, center.y - halfSize * 0.45f};
             const vec2 p1{center.x, center.y + halfSize * 0.55f};
             const vec2 p2{center.x + halfSize, center.y - halfSize * 0.45f};
-            ctx.draw_line(p0, p1, c, thickness, zIndex, clip);
-            ctx.draw_line(p1, p2, c, thickness, zIndex, clip);
+            ctx.draw_line(p0, p1, c, thickness, clip);
+            ctx.draw_line(p1, p2, c, thickness, clip);
         }
         else
         {
             const vec2 p0{center.x - halfSize * 0.45f, center.y - halfSize};
             const vec2 p1{center.x + halfSize * 0.55f, center.y};
             const vec2 p2{center.x - halfSize * 0.45f, center.y + halfSize};
-            ctx.draw_line(p0, p1, c, thickness, zIndex, clip);
-            ctx.draw_line(p1, p2, c, thickness, zIndex, clip);
+            ctx.draw_line(p0, p1, c, thickness, clip);
+            ctx.draw_line(p1, p2, c, thickness, clip);
         }
     }
 
@@ -1857,7 +1862,7 @@ namespace oblo::ui
             {
                 // Keep the accent below popups/menus (which use zIndex >= 100) so it does not
                 // render on top of context menus opened elsewhere.
-                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f, 10.f);
+                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f);
             }
         }
 
@@ -2330,8 +2335,8 @@ namespace oblo::ui
                 const vec2 p1{bx + s * 0.42f, by + s * 0.72f};
                 const vec2 p2{bx + s * 0.78f, by + s * 0.28f};
 
-                ctx.draw_line(p0, p1, mark, thickness, 0.5f);
-                ctx.draw_line(p1, p2, mark, thickness, 0.5f);
+                ctx.draw_line(p0, p1, mark, thickness);
+                ctx.draw_line(p1, p2, mark, thickness);
             }
         }
 
@@ -2563,7 +2568,7 @@ namespace oblo::ui
         {
             const vec2 chevronCenter{
                 hdrRect.max().x - m_style.padding.right - 4.f, hdrRect.position().y + hdrRect.height * 0.5f};
-            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f, 0.5f);
+            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f);
         }
     }
 
@@ -3065,13 +3070,13 @@ namespace oblo::ui
                     selCmd.kind = draw_command_kind::rect;
                     selCmd.fill = style.selectionColor;
                     selCmd.rect.bounds = rect{textStartX, topY, selW, botY - topY};
-                    ctx.add_draw_command(selCmd, style.zIndex + 0.5f, &boxRect);
+                    ctx.add_draw_command(selCmd, &boxRect);
                 }
             }
             else if (state.blinkTimer < 0.53f)
             {
                 const f32 caretX = textStartX + cursorOffsetX + 0.5f;
-                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 0.5f, &boxRect);
+                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, &boxRect);
             }
         }
 
@@ -3119,7 +3124,6 @@ namespace oblo::ui
                     btnSize,
                 };
                 const bool hovered = clearRect.contains(ctx.mouse_position());
-                const f32 z = s.zIndex + 1.f;
                 const theme& t = ctx.get_theme();
 
                 if (hovered)
@@ -3128,15 +3132,15 @@ namespace oblo::ui
                     bg.kind = draw_command_kind::rect;
                     bg.fill = {1.f, 1.f, 1.f, 0.12f};
                     bg.rect = {.bounds = clearRect, .cornerRadius = vec4::splat(3.f)};
-                    ctx.add_draw_command(bg, z - 0.1f, &boxRect);
+                    ctx.add_draw_command(bg, &boxRect);
                 }
 
                 const f32 cx = clearRect.x + clearRect.width * 0.5f;
                 const f32 cy = clearRect.y + clearRect.height * 0.5f;
                 constexpr f32 half = 3.5f;
                 const color xCol = hovered ? t.text : t.textDisabled;
-                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, z, &boxRect);
-                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, z, &boxRect);
+                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, &boxRect);
+                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, &boxRect);
 
                 if (hovered && ctx.mouse_clicked_this_frame(mouse_key::left))
                 {

@@ -241,7 +241,7 @@ namespace oblo::editor
                         if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
                         {
                             const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
-                            ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f, 21.f);
+                            ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f);
                         }
                     }
 
