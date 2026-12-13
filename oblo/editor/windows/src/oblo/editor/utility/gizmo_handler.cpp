@@ -55,63 +55,39 @@ namespace oblo::editor
         constexpr u32 RingSegments = 48;
         constexpr f32 ScaleBoxSizePixels = 7.f;
 
-        using ImU32 = u32;
-
-        constexpr u8 IM_COL32_R_SHIFT = 0;
-        constexpr u8 IM_COL32_G_SHIFT = 8;
-        constexpr u8 IM_COL32_B_SHIFT = 16;
-
-        constexpr u32 make_col32(u32 r, u32 g, u32 b, u32 a)
+        constexpr ui::color rgba8(u8 r, u8 g, u8 b, u8 a = 255)
         {
-            return (r & 0xFFu) | ((g & 0xFFu) << 8u) | ((b & 0xFFu) << 16u) | ((a & 0xFFu) << 24u);
+            return {f32(r) / 255.f, f32(g) / 255.f, f32(b) / 255.f, f32(a) / 255.f};
         }
 
-        constexpr u32 IM_COL32(u32 r, u32 g, u32 b, u32 a)
-        {
-            return make_col32(r, g, b, a);
-        }
+        constexpr ui::color ActiveColor = rgba8(255, 200, 60, 255);
+        constexpr ui::color HoverColor = rgba8(255, 255, 255, 255);
+        constexpr ui::color ViewRingColor = rgba8(255, 255, 255, 160);
+        constexpr f32 PlaneAlpha = 80.f / 255.f;
 
-        constexpr u32 color_to_u32(ui::color c)
-        {
-            return make_col32(u32(c.r * 255.f + 0.5f), u32(c.g * 255.f + 0.5f), u32(c.b * 255.f + 0.5f), u32(c.a * 255.f + 0.5f));
-        }
-
-        constexpr ImU32 ActiveColor = make_col32(255, 200, 60, 255);
-        constexpr ImU32 HoverColor = make_col32(255, 255, 255, 255);
-        constexpr ImU32 ViewRingColor = make_col32(255, 255, 255, 160);
-        constexpr u32 PlaneAlpha = 0x50u;
-
-        ImU32 axis_color(u32 axis)
+        ui::color axis_color(u32 axis)
         {
             switch (axis)
             {
             case 0:
-                return color_to_u32(colors::red);
+                return colors::red;
             case 1:
-                return color_to_u32(colors::green);
+                return colors::green;
             case 2:
-                return color_to_u32(colors::blue);
+                return colors::blue;
             default:
                 unreachable();
             }
         }
 
-        constexpr ImU32 with_alpha(ImU32 rgb, u32 alpha)
+        constexpr ui::color with_alpha(ui::color c, f32 alpha)
         {
-            return (rgb & 0x00FFFFFFu) | (alpha << 24u);
+            return {c.r, c.g, c.b, alpha};
         }
 
-        constexpr u32 color_channel(ImU32 c, u8 shift)
+        constexpr ui::color blend_colors(ui::color a, ui::color b)
         {
-            return (c >> shift) & 0xFFu;
-        }
-
-        ImU32 blend_colors(ImU32 a, ImU32 b)
-        {
-            return IM_COL32((color_channel(a, IM_COL32_R_SHIFT) + color_channel(b, IM_COL32_R_SHIFT)) / 2,
-                (color_channel(a, IM_COL32_G_SHIFT) + color_channel(b, IM_COL32_G_SHIFT)) / 2,
-                (color_channel(a, IM_COL32_B_SHIFT) + color_channel(b, IM_COL32_B_SHIFT)) / 2,
-                255);
+            return {(a.r + b.r) * 0.5f, (a.g + b.g) * 0.5f, (a.b + b.b) * 0.5f, 1.f};
         }
 
         vec2 world_to_screen(const mat4& viewProj, vec2 origin, vec2 size, const vec3& p)
@@ -226,72 +202,60 @@ namespace oblo::editor
         {
             ui::context* uiCtx{};
 
-            static ui::color to_color(ImU32 abgr) noexcept
-            {
-                return {
-                    f32(abgr & 0xFFu) / 255.f,
-                    f32((abgr >> 8) & 0xFFu) / 255.f,
-                    f32((abgr >> 16) & 0xFFu) / 255.f,
-                    f32((abgr >> 24) & 0xFFu) / 255.f,
-                };
-            }
-
-            void add_line(vec2 from, vec2 to, ImU32 color, f32 thickness) const
+            void add_line(vec2 from, vec2 to, ui::color color, f32 thickness) const
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_line(from, to, to_color(color), thickness, 50.f);
+                    uiCtx->draw_line(from, to, color, thickness, 50.f);
                 }
             }
 
-            void add_triangle_filled(vec2 p0, vec2 p1, vec2 p2, ImU32 color) const
+            void add_triangle_filled(vec2 p0, vec2 p1, vec2 p2, ui::color color) const
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_triangle(p0, p1, p2, to_color(color), 50.f);
+                    uiCtx->draw_triangle(p0, p1, p2, color, 50.f);
                 }
             }
 
-            void add_quad_filled(const vec2 (&corners)[4], ImU32 color) const
+            void add_quad_filled(const vec2 (&corners)[4], ui::color color) const
             {
                 if (uiCtx)
                 {
-                    const auto c = to_color(color);
-                    uiCtx->draw_triangle(corners[0], corners[1], corners[2], c, 50.f);
-                    uiCtx->draw_triangle(corners[0], corners[2], corners[3], c, 50.f);
+                    uiCtx->draw_triangle(corners[0], corners[1], corners[2], color, 50.f);
+                    uiCtx->draw_triangle(corners[0], corners[2], corners[3], color, 50.f);
                 }
             }
 
-            void add_rect_filled(vec2 mn, vec2 mx, ImU32 color) const
+            void add_rect_filled(vec2 mn, vec2 mx, ui::color color) const
             {
                 if (uiCtx)
                 {
                     ui::draw_command cmd{};
                     cmd.kind = ui::draw_command_kind::rect;
-                    cmd.fill = to_color(color);
+                    cmd.fill = color;
                     cmd.rect = {.bounds = {mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
                     uiCtx->add_draw_command(cmd, 50.f);
                 }
             }
 
-            void add_polyline_closed(span<const vec2> pts, ImU32 color, f32 thickness) const
+            void add_polyline_closed(span<const vec2> pts, ui::color color, f32 thickness) const
             {
                 if (pts.size() < 2 || !uiCtx)
                 {
                     return;
                 }
-                const auto c = to_color(color);
                 for (usize i = 0; i < pts.size(); ++i)
                 {
-                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], c, thickness, 50.f);
+                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], color, thickness, 50.f);
                 }
             }
 
-            void add_text(vec2 pos, ImU32 color, string_view text) const
+            void add_text(vec2 pos, ui::color color, string_view text) const
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_text(pos, text, to_color(color), {}, 0, 51.f);
+                    uiCtx->draw_text(pos, text, color, {}, 0, 51.f);
                 }
             }
 
@@ -311,7 +275,7 @@ namespace oblo::editor
             }
         };
 
-        void draw_arrow(const gizmo_canvas& canvas, vec2 from, vec2 to, ImU32 color, f32 thickness, f32 headSize)
+        void draw_arrow(const gizmo_canvas& canvas, vec2 from, vec2 to, ui::color color, f32 thickness, f32 headSize)
         {
             canvas.add_line(from, to, color, thickness);
 
@@ -339,7 +303,7 @@ namespace oblo::editor
             const vec3& center,
             const vec3& normal,
             f32 radius,
-            ImU32 color,
+            ui::color color,
             f32 thickness,
             u32 segments)
         {
@@ -367,7 +331,7 @@ namespace oblo::editor
             canvas.add_polyline_closed({points, segments}, color, thickness);
         }
 
-        void draw_quad(const gizmo_canvas& canvas, const vec2 (&corners)[4], ImU32 color)
+        void draw_quad(const gizmo_canvas& canvas, const vec2 (&corners)[4], ui::color color)
         {
             canvas.add_quad_filled(corners, color);
         }
@@ -993,8 +957,8 @@ namespace oblo::editor
 
                 const bool highlighted = active == handle || hovered == handle;
 
-                const ImU32 color = highlighted ? with_alpha(ActiveColor, PlaneAlpha)
-                                                : with_alpha(blend_colors(axis_color(i), axis_color(j)), PlaneAlpha);
+                const ui::color color = highlighted ? with_alpha(ActiveColor, PlaneAlpha)
+                                                    : with_alpha(blend_colors(axis_color(i), axis_color(j)), PlaneAlpha);
 
                 draw_quad(frame.drawList, corners, color);
             }
@@ -1003,7 +967,7 @@ namespace oblo::editor
             {
                 const auto handle = gizmo_handle_type(u32(gizmo_handle_type::axis_x) + i);
                 const bool highlighted = active == handle || hovered == handle;
-                const ImU32 color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
+                const ui::color color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
 
                 draw_arrow(frame.drawList,
                     project_point(frame, frame.pivot),
@@ -1022,7 +986,7 @@ namespace oblo::editor
             {
                 const auto handle = gizmo_handle_type(u32(gizmo_handle_type::ring_x) + i);
                 const bool highlighted = active == handle || hovered == handle;
-                const ImU32 color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
+                const ui::color color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
 
                 draw_ring(frame.drawList,
                     frame.viewProj,
@@ -1038,7 +1002,7 @@ namespace oblo::editor
 
             const vec3 viewDir = normalize(frame.cameraPosition - frame.pivot);
             const bool highlighted = active == gizmo_handle_type::ring_view || hovered == gizmo_handle_type::ring_view;
-            const ImU32 color =
+            const ui::color color =
                 highlighted ? (active == gizmo_handle_type::ring_view ? ActiveColor : HoverColor) : ViewRingColor;
 
             draw_ring(frame.drawList,
@@ -1059,7 +1023,7 @@ namespace oblo::editor
             {
                 const auto handle = gizmo_handle_type(u32(gizmo_handle_type::axis_x) + i);
                 const bool highlighted = active == handle || hovered == handle;
-                const ImU32 color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
+                const ui::color color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
 
                 draw_arrow(frame.drawList,
                     project_point(frame, frame.pivot),
@@ -1076,8 +1040,8 @@ namespace oblo::editor
 
             const vec2 center = project_point(frame, frame.pivot);
             const bool highlighted = active == gizmo_handle_type::center || hovered == gizmo_handle_type::center;
-            const ImU32 color = highlighted ? (active == gizmo_handle_type::center ? ActiveColor : HoverColor)
-                                            : IM_COL32(120, 120, 120, 220);
+            const ui::color color = highlighted ? (active == gizmo_handle_type::center ? ActiveColor : HoverColor)
+                                                : rgba8(120, 120, 120, 220);
 
             frame.drawList.add_rect_filled({center.x - ScaleBoxSizePixels, center.y - ScaleBoxSizePixels},
                 {center.x + ScaleBoxSizePixels, center.y + ScaleBoxSizePixels},
@@ -1190,20 +1154,20 @@ namespace oblo::editor
 
                     constexpr f32 jointThickness = 4.f;
 
-                    static constexpr ImU32 colors[13] = {
-                        IM_COL32(99, 110, 250, 255),  // Blue (#636EFA)
-                        IM_COL32(239, 85, 59, 255),   // Red (#EF553B)
-                        IM_COL32(0, 204, 150, 255),   // Green (#00CC96)
-                        IM_COL32(171, 99, 250, 255),  // Purple (#AB63FA)
-                        IM_COL32(255, 161, 90, 255),  // Orange (#FFA15A)
-                        IM_COL32(25, 211, 243, 255),  // Cyan (#19D3F3)
-                        IM_COL32(255, 102, 146, 255), // Pink (#FF6692)
-                        IM_COL32(182, 232, 128, 255), // Light Green (#B6E880)
-                        IM_COL32(255, 151, 255, 255), // Light Pink (#FF97FF)
-                        IM_COL32(254, 203, 82, 255),  // Yellow (#FECB52)
-                        IM_COL32(31, 119, 180, 255),  // Dark Blue (#1F77B4)
-                        IM_COL32(23, 190, 207, 255),  // Teal (#17BECF)
-                        IM_COL32(157, 0, 255, 255)    // Violet (#9D00FF)
+                    static constexpr ui::color colors[13] = {
+                        rgba8(99, 110, 250, 255),
+                        rgba8(239, 85, 59, 255),
+                        rgba8(0, 204, 150, 255),
+                        rgba8(171, 99, 250, 255),
+                        rgba8(255, 161, 90, 255),
+                        rgba8(25, 211, 243, 255),
+                        rgba8(255, 102, 146, 255),
+                        rgba8(182, 232, 128, 255),
+                        rgba8(255, 151, 255, 255),
+                        rgba8(254, 203, 82, 255),
+                        rgba8(31, 119, 180, 255),
+                        rgba8(23, 190, 207, 255),
+                        rgba8(157, 0, 255, 255),
                     };
 
                     const auto jointColor = colors[jointIndex % array_size(colors)];
