@@ -1132,10 +1132,10 @@ namespace oblo::editor
                                 {
                                     const bool isExpanded = (expandedAsset == entry.meta.assetId);
                                     const ui::rect badgeRect{
-                                        cardRect.x + cardRect.width - 34.f,
-                                        cardRect.y + 6.f,
-                                        28.f,
-                                        16.f,
+                                        cardRect.x + cardRect.width - 30.f,
+                                        cardRect.y + 4.f,
+                                        26.f,
+                                        15.f,
                                     };
                                     const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
                                     ui::draw_command badgeBg{};
@@ -1146,17 +1146,17 @@ namespace oblo::editor
                                     badgeBg.rect = {.bounds = badgeRect, .cornerRadius = vec4::splat(4.f)};
                                     uiCtx.add_draw_command(badgeBg);
 
-                                    const vec2 chevCenter{badgeRect.x + 7.f, badgeRect.y + badgeRect.height * 0.5f};
+                                    const vec2 chevCenter{badgeRect.x + 6.5f, badgeRect.y + badgeRect.height * 0.5f};
                                     ui::draw_chevron(uiCtx,
                                         chevCenter,
-                                        2.8f,
+                                        2.5f,
                                         isExpanded,
                                         (isExpanded || hovBadge) ? t.text : t.textDisabled,
                                         1.3f);
 
                                     string_builder countStr;
                                     countStr.format("{}", entry.artifacts.size());
-                                    uiCtx.draw_text({badgeRect.x + 13.f, badgeRect.y + 1.f},
+                                    uiCtx.draw_text({badgeRect.x + 12.5f, badgeRect.y + 1.f},
                                         countStr.view(),
                                         (isExpanded || hovBadge) ? t.text : t.textDisabled,
                                         {},
@@ -1289,28 +1289,45 @@ namespace oblo::editor
                                                        .id(artCardId)
                                                        .direction(ui::layout_direction::top_to_bottom)
                                                        .width(ui::fixed_size(cardW))
-                                                       .height(ui::fixed_size(104.f))
-                                                       .background_color(artHov ? t.frameBgHovered : t.frameBg)
-                                                       .border_color(artHov ? t.accent : artAccent)
+                                                       .height(ui::fit_size())
+                                                       .background_color(artHov ? t.frameBgHovered : t.panelBg)
+                                                       .border_color(artHov ? t.accent : t.border)
                                                        .border_width(1.f)
                                                        .corner_radius(6.f)
-                                                       .padding({8.f, 8.f, 8.f, 8.f})
+                                                       .padding({8.f, 8.f, 14.f, 10.f})
                                                        .align(ui::alignment::center())
+                                                       .clip_children(true)
                                                        .build(uiCtx.get_layout());
 
                                     {
+                                        auto iconBox = ui::container_builder{}
+                                                           .direction(ui::layout_direction::top_to_bottom)
+                                                           .width(ui::fixed_size(34.f))
+                                                           .height(ui::fixed_size(40.f))
+                                                           .background_color(t.frameBg)
+                                                           .border_color(artAccent)
+                                                           .border_width(1.5f)
+                                                           .corner_radius(4.f)
+                                                           .padding({4.f, 4.f, 4.f, 4.f})
+                                                           .build(uiCtx.get_layout());
+
                                         auto strip = ui::container_builder{}
                                                          .width(ui::percent_size(1.f))
-                                                         .height(ui::fixed_size(3.f))
+                                                         .height(ui::fixed_size(4.f))
                                                          .background_color(artAccent)
                                                          .corner_radius(2.f)
                                                          .build(uiCtx.get_layout());
                                     }
 
                                     ui::label(uiCtx,
-                                        {},
+                                        uiCtx.make_id(entryIdx * 1000u + artIdx + 60000u),
                                         hashed_string_view{artName},
-                                        {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}, .ellipsis = true});
+                                        {
+                                            .textColor = t.text,
+                                            .padding = {0.f, 0.f, 8.f, 0.f},
+                                            .width = ui::fixed_size(cardW - 16.f),
+                                            .ellipsis = true,
+                                        });
                                 }
 
                                 ui::tooltip(uiCtx, artCardId, hashed_string_view{artName});
