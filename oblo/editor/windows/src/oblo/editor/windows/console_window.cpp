@@ -77,11 +77,19 @@ namespace oblo::editor
             ui::context& u = shell->ui();
             const auto& messages = m_logQueue->get_messages();
 
+                const ui::theme& th = u.get_theme();
+
+                u32 severityCounts[g_severityCount]{};
+                for (const auto& msg : messages)
+                {
+                    ++severityCounts[min(u32(msg.severity), g_severityCount - 1u)];
+                }
+
                 {
                     auto root = ui::panel(u,
                         u.make_id("console_root"),
                         {
-                            .backgroundColor = u.get_theme().panelBg,
+                            .backgroundColor = th.panelBg,
                             .cornerRadius = 0.f,
                             .padding = {8.f, 8.f, 6.f, 6.f},
                             .direction = ui::layout_direction::top_to_bottom,
@@ -90,14 +98,15 @@ namespace oblo::editor
                             .height = ui::percent_size(1.f),
                         });
 
-                    // Toolbar: filter input, Clear, severity toggles, Auto-scroll
+                    // Toolbar: filter input, Copy, severity toggle pills with counts, Auto-scroll pill
                     {
+                        const ui::layout_id barId = u.make_id("toolbar");
                         auto bar = ui::panel(u,
-                            u.make_id("toolbar"),
+                            barId,
                             {
-                                .backgroundColor = u.get_theme().panelBg,
-                                .cornerRadius = 4.f,
-                                .padding = {6.f, 6.f, 4.f, 4.f},
+                                .backgroundColor = th.panelBg,
+                                .cornerRadius = 0.f,
+                                .padding = {2.f, 2.f, 2.f, 6.f},
                                 .direction = ui::layout_direction::left_to_right,
                                 .gap = 6.f,
                                 .width = ui::percent_size(1.f),
@@ -111,31 +120,114 @@ namespace oblo::editor
                             m_state->filterLen,
                             u32(array_size(m_state->filterBuf) - 1),
                             "Filter logs..."_hsv,
-                            {.width = ui::fixed_size(220.f)});
+                            {.width = ui::fixed_size(240.f)});
 
                         if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
                         {
                             m_state->copyRequested = true;
                         }
 
+                        string_builder pillText;
                         for (u32 s = 0; s < g_severityCount; ++s)
                         {
                             const auto sev = log::severity(s);
-                            bool enabled = !m_state->disabledSeverities.contains(sev);
-                            if (ui::checkbox(u, u.make_id(100u + s), enabled, g_severityNames[s]))
+                            const bool enabled = !m_state->disabledSeverities.contains(sev);
+                            const ui::layout_id pillId = u.make_id(100u + s);
+                            const bool hov = u.is_hovered(pillId);
+                            const ui::color sevCol = g_severityColors[s];
+
+                            const ui::color bg = enabled
+                                ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : 0.14f}
+                                : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
+
+                            {
+                                auto pill = ui::container_builder{}
+                                                .id(pillId)
+                                                .direction(ui::layout_direction::left_to_right)
+                                                .width(ui::fit_size())
+                                                .height(ui::fit_size())
+                                                .background_color(bg)
+                                                .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f} : th.border)
+                                                .border_width(1.f)
+                                                .corner_radius(6.f)
+                                                .padding({8.f, 8.f, 3.f, 3.f})
+                                                .gap(5.f)
+                                                .align_y(ui::alignment_y::center)
+                                                .build(u.get_layout());
+
+                                {
+                                    auto dot = ui::container_builder{}
+                                                   .width(ui::fixed_size(6.f))
+                                                   .height(ui::fixed_size(6.f))
+                                                   .background_color(enabled ? sevCol : th.textDisabled)
+                                                   .corner_radius(3.f)
+                                                   .build(u.get_layout());
+                                }
+
+                                pillText.clear().format("{} {}", g_severityNames[s].as<string_view>(), severityCounts[s]);
+                                ui::label(u,
+                                    {},
+                                    hashed_string_view{pillText.view()},
+                                    {
+                                        .textColor = enabled ? th.text : th.textDisabled,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
+                            }
+
+                            if (u.was_clicked(pillId))
                             {
                                 if (enabled)
                                 {
-                                    m_state->disabledSeverities.unset(sev);
+                                    m_state->disabledSeverities.set(sev);
                                 }
                                 else
                                 {
-                                    m_state->disabledSeverities.set(sev);
+                                    m_state->disabledSeverities.unset(sev);
                                 }
                             }
                         }
 
-                        ui::checkbox(u, u.make_id("autoscroll"), m_autoScroll, "Auto-scroll"_hsv);
+                        {
+                            const ui::layout_id autoId = u.make_id("autoscroll");
+                            const bool hov = u.is_hovered(autoId);
+                            const ui::color bg = m_autoScroll
+                                ? ui::color{th.accent.r, th.accent.g, th.accent.b, hov ? 0.24f : 0.16f}
+                                : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
+                            {
+                                auto pill = ui::container_builder{}
+                                                .id(autoId)
+                                                .width(ui::fit_size())
+                                                .height(ui::fit_size())
+                                                .background_color(bg)
+                                                .border_color(m_autoScroll ? ui::color{th.accent.r, th.accent.g, th.accent.b, 0.4f} : th.border)
+                                                .border_width(1.f)
+                                                .corner_radius(6.f)
+                                                .padding({8.f, 8.f, 3.f, 3.f})
+                                                .build(u.get_layout());
+
+                                ui::label(u,
+                                    {},
+                                    "Auto-scroll"_hsv,
+                                    {
+                                        .textColor = m_autoScroll ? th.text : th.textDisabled,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
+                            }
+                            if (u.was_clicked(autoId))
+                            {
+                                m_autoScroll = !m_autoScroll;
+                            }
+                        }
+
+                        ui::rect barRect{};
+                        if (u.get_last_frame_rect(barId, barRect))
+                        {
+                            ui::draw_command hairline{};
+                            hairline.kind = ui::draw_command_kind::rect;
+                            hairline.fill = th.border;
+                            hairline.rect = {.bounds = {barRect.x, barRect.y + barRect.height - 1.f, barRect.width, 1.f}};
+                            u.add_draw_command(hairline);
+                        }
                     }
 
                     // Scrollable log list (tail up to 500 matching messages for snappy performance)
@@ -158,9 +250,7 @@ namespace oblo::editor
 
                         auto scroll = ui::scroll_area(u,
                             scrollId,
-                            {.gap = 0.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
-
-                        const ui::theme& th = u.get_theme();
+                            {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                         const string_view filterView{m_state->filterBuf, m_state->filterLen};
                         const usize maxDisplay = 500;
@@ -184,17 +274,24 @@ namespace oblo::editor
                             const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
                             const auto rowId = u.make_id(u32(i + 1000u));
                             const bool selected = m_state->selectedMessages.contains(u32(i));
+                            const bool hoveredRow = u.is_hovered(rowId);
 
                             ui::color rowBg{0.f, 0.f, 0.f, 0.f};
 
                             if (selected)
                             {
-                                rowBg = {th.accent.r, th.accent.g, th.accent.b, 0.28f};
+                                rowBg = {th.accent.r, th.accent.g, th.accent.b, 0.18f};
+                            }
+                            else if (hoveredRow)
+                            {
+                                rowBg = {1.f, 1.f, 1.f, 0.04f};
                             }
                             else if (displayIdx % 2 == 1)
                             {
-                                rowBg = {1.f, 1.f, 1.f, 0.03f};
+                                rowBg = {1.f, 1.f, 1.f, 0.02f};
                             }
+
+                            const ui::color sevCol = g_severityColors[sevIdx];
 
                             {
                                 auto row = ui::container_builder{}
@@ -203,19 +300,30 @@ namespace oblo::editor
                                                .width(ui::percent_size(1.f))
                                                .height(ui::fit_size())
                                                .background_color(rowBg)
-                                               .padding({4.f, 4.f, 3.f, 3.f})
-                                               .gap(6.f)
+                                               .corner_radius(4.f)
+                                               .padding({6.f, 6.f, 3.f, 3.f})
+                                               .gap(8.f)
                                                .align_y(ui::alignment_y::center)
                                                .build(u.get_layout());
 
-                                ui::label(u,
-                                    {},
-                                    hashed_string_view{g_severityLabels[sevIdx]},
-                                    {
-                                        .textColor = g_severityColors[sevIdx],
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                        .width = ui::fixed_size(64.f),
-                                    });
+                                {
+                                    auto badge = ui::container_builder{}
+                                                     .width(ui::fixed_size(52.f))
+                                                     .height(ui::fit_size())
+                                                     .background_color({sevCol.r, sevCol.g, sevCol.b, 0.14f})
+                                                     .corner_radius(4.f)
+                                                     .padding({4.f, 4.f, 1.f, 1.f})
+                                                     .align(ui::alignment::center())
+                                                     .build(u.get_layout());
+
+                                    ui::label(u,
+                                        {},
+                                        g_severityNames[sevIdx],
+                                        {
+                                            .textColor = sevCol,
+                                            .padding = {0.f, 0.f, 0.f, 0.f},
+                                        });
+                                }
 
                                 ui::label(u,
                                     {},
