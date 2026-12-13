@@ -63,17 +63,6 @@ namespace oblo
         // resident GPU textures in sync with the CPU-side atlases.
         atlasCache->sync(ctx, textures, textureCommands);
 
-        // Acquire any external frame-graph textures (e.g. 3D viewports) pushed this frame.
-        dynamic_array<h32<resident_texture>> externalTextures;
-        for (const auto& ext : ctx.access(inExternalImages))
-        {
-            if (ext.slot >= externalTextures.size())
-            {
-                externalTextures.resize(ext.slot + 1);
-            }
-            externalTextures[ext.slot] = ctx.acquire_bindless(ext.texture, texture_usage::shader_read);
-        }
-
         rasterizePassInstance =
             ctx
                 .render_pass(rasterizePass,
@@ -108,6 +97,17 @@ namespace oblo
                             },
                         .primitiveTopology = gpu::primitive_topology::triangle_fan,
                     });
+
+        // Acquire any external frame-graph textures (e.g. 3D viewports) pushed this frame.
+        dynamic_array<h32<resident_texture>> externalTextures;
+        for (const auto& ext : ctx.access(inExternalImages))
+        {
+            if (ext.slot >= externalTextures.size())
+            {
+                externalTextures.resize(ext.slot + 1);
+            }
+            externalTextures[ext.slot] = ctx.acquire_bindless(ext.texture, texture_usage::shader_read);
+        }
 
         // Build the per-draw instance data and scissor batches.
         dynamic_array<ui_instance> instances;
@@ -186,8 +186,7 @@ namespace oblo
                 });
                 break;
 
-            case ui::draw_command_kind::textured_rect:
-            {
+            case ui::draw_command_kind::textured_rect: {
                 h32<resident_texture> textureId{};
                 u32 flags = 0u;
 
@@ -203,6 +202,14 @@ namespace oblo
                 else if (cmd.texturedRect.texture)
                 {
                     textureId = atlasCache->get_resident(ctx, cmd.texturedRect.texture);
+                    for (const auto& t : textures)
+                    {
+                        if (t.id == cmd.texturedRect.texture && t.format == ui::texture_format::rgba8_srgb)
+                        {
+                            flags = 1u; // flag_rgba
+                            break;
+                        }
+                    }
                 }
 
                 push_instance({
@@ -234,8 +241,7 @@ namespace oblo
                 });
                 break;
 
-            case ui::draw_command_kind::cubic_bezier:
-            {
+            case ui::draw_command_kind::cubic_bezier: {
                 constexpr u32 segments = 24;
                 vec2 prev = cmd.cubicBezier.p0;
                 for (u32 i = 1; i <= segments; ++i)

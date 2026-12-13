@@ -15,6 +15,10 @@
 #include <oblo/renderer/events/gi_reset_event.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/renderer/renderer.hpp>
+#include <oblo/resource/resource_ptr.hpp>
+#include <oblo/resource/resource_ref.hpp>
+#include <oblo/resource/resource_registry.hpp>
+#include <oblo/scene/resources/texture.hpp>
 #include <oblo/ui/ui.hpp>
 
 #include <sstream>
@@ -40,6 +44,23 @@ namespace oblo::editor
     void editor_window::init(const window_update_context& ctx)
     {
         m_assetEditorManager = ctx.services.find<asset_editor_manager>();
+
+        auto* const resources = ctx.services.find<const resource_registry>();
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (resources && shell)
+        {
+            constexpr resource_ref<texture> logo16{"a4bd2040-ab3e-13d5-a632-a5165705279d"_uuid};
+            if (auto tex = resources->get_resource(logo16))
+            {
+                tex.load_sync();
+                if (tex.is_successfully_loaded())
+                {
+                    const auto desc = tex->get_description();
+                    const auto data = tex->get_data(0, 0, 0);
+                    m_appIconTex = shell->ui().create_rgba_texture(desc.width, desc.height, data);
+                }
+            }
+        }
     }
 
     bool editor_window::update(const window_update_context& ctx)
@@ -77,14 +98,33 @@ namespace oblo::editor
                             .align_y(u::alignment_y::center)
                             .build(uiCtx.get_layout());
 
-            // App emblem
+            // App icon
+            const u::layout_id iconId = uiCtx.make_id("app_icon");
             {
-                auto emblem = u::container_builder{}
-                                  .width(u::fixed_size(14.f))
-                                  .height(u::fixed_size(14.f))
-                                  .background_color(t.accent)
-                                  .corner_radius(3.f)
-                                  .build(uiCtx.get_layout());
+                auto iconBox = u::container_builder{}
+                                   .id(iconId)
+                                   .width(u::fixed_size(16.f))
+                                   .height(u::fixed_size(16.f))
+                                   .background_color(m_appIconTex ? u::color{0.f, 0.f, 0.f, 0.f} : t.accent)
+                                   .corner_radius(m_appIconTex ? 0.f : 3.f)
+                                   .build(uiCtx.get_layout());
+            }
+
+            if (m_appIconTex)
+            {
+                u::rect iconRect{};
+                if (uiCtx.get_last_frame_rect(iconId, iconRect))
+                {
+                    u::draw_command iconCmd{};
+                    iconCmd.kind = u::draw_command_kind::textured_rect;
+                    iconCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                    iconCmd.texturedRect = {
+                        .bounds = iconRect,
+                        .uvRect = {0.f, 0.f, 1.f, 1.f},
+                        .texture = m_appIconTex,
+                    };
+                    uiCtx.add_draw_command(iconCmd, 5.f);
+                }
             }
 
             {

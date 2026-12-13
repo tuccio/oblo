@@ -562,6 +562,40 @@ namespace oblo::ui
         return m_textureStorage->get_textures();
     }
 
+    h32<texture> context::create_rgba_texture(u32 width, u32 height, span<const byte> rgbaPixels)
+    {
+        if (width == 0 || height == 0 || rgbaPixels.size() < usize(width) * usize(height) * 4u)
+        {
+            return {};
+        }
+
+        const h32<texture> id = m_textureStorage->create_texture(width, height, texture_format::rgba8_srgb);
+        texture* const tex = m_textureStorage->find_texture(id);
+        if (!tex)
+        {
+            return {};
+        }
+
+        const u32 srcPitch = width * 4u;
+        for (u32 y = 0; y < height; ++y)
+        {
+            std::memcpy(tex->data.data() + usize(y) * tex->rowPitch,
+                rgbaPixels.data() + usize(y) * srcPitch,
+                srcPitch);
+        }
+
+        m_textureStorage->commands.push_back({
+            .kind = texture_command_kind::create,
+            .create = {.id = id, .width = width, .height = height, .format = texture_format::rgba8_srgb},
+        });
+        m_textureStorage->commands.push_back({
+            .kind = texture_command_kind::update,
+            .update = {.id = id, .x = 0, .y = 0, .width = width, .height = height},
+        });
+
+        return id;
+    }
+
     span<const draw_command> context::get_draw_commands() const
     {
         return m_drawCommands;

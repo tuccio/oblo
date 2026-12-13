@@ -1,6 +1,12 @@
 #pragma once
 
+#include <oblo/core/handle.hpp>
 #include <oblo/math/vec2u.hpp>
+
+namespace oblo::ui
+{
+    struct texture;
+}
 
 namespace oblo::editor
 {
@@ -36,6 +42,7 @@ namespace oblo::editor
         vec2u m_draggableAreaMax{};
         vec2u m_maxButtonMin{};
         vec2u m_maxButtonMax{};
+        h32<ui::texture> m_appIconTex{};
 
         bool m_isMaximized{};
     };

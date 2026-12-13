@@ -20,9 +20,16 @@ namespace oblo
             {
             case ui::texture_format::r8_unorm:
                 return gpu::image_format::r8_unorm;
+            case ui::texture_format::rgba8_srgb:
+                return gpu::image_format::r8g8b8a8_srgb;
             default:
                 return gpu::image_format::r8_unorm;
             }
+        }
+
+        u32 bytes_per_pixel(ui::texture_format format)
+        {
+            return format == ui::texture_format::rgba8_srgb ? 4u : 1u;
         }
 
         const ui::texture* find_texture(span<const ui::texture> textures, h32<ui::texture> id)
@@ -95,19 +102,20 @@ namespace oblo
 
                 ctx.acquire(resource, texture_usage::transfer_destination);
 
+                const u32 bpp = bytes_per_pixel(texturePtr->format);
                 const u32 rowPitch = texturePtr->rowPitch;
                 const auto* const src = texturePtr->data.data();
 
                 dynamic_array<u8> subRect;
-                subRect.resize_default(w * h);
+                subRect.resize_default(w * h * bpp);
 
                 for (u32 row = 0; row < h; ++row)
                 {
-                    const u8* const srcRow = &src[(y + row) * rowPitch + x];
-                    std::memcpy(&subRect[row * w], srcRow, w);
+                    const u8* const srcRow = &src[(y + row) * rowPitch + x * bpp];
+                    std::memcpy(&subRect[row * w * bpp], srcRow, w * bpp);
                 }
 
-                const auto staged = ctx.stage_upload_image(as_bytes(span{subRect}), 1);
+                const auto staged = ctx.stage_upload_image(as_bytes(span{subRect}), bpp);
 
                 m_uploads.push_back({resource, staged, x, y, w, h});
             }

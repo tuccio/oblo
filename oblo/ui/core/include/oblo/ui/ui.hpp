@@ -414,6 +414,8 @@ namespace oblo::ui
         // Valid for as long as the context is alive.
         span<const texture> get_textures() const;
 
+        h32<texture> create_rgba_texture(u32 width, u32 height, span<const byte> rgbaPixels);
+
         // Draw commands generated from the layout at end_frame, in paint order.
         span<const draw_command> get_draw_commands() const;
 
