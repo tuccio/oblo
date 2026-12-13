@@ -202,9 +202,15 @@ namespace oblo
                     }
 
                     auto* const minMaxInfo = reinterpret_cast<MINMAXINFO*>(lParam);
+                    const UINT dpi = GetDpiForWindow(hWnd);
+                    const i32 pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    const i32 frameX = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + pad;
+                    const i32 frameY = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + pad;
 
-                    minMaxInfo->ptMaxSize.x = invisibleBorderSize + rect.right - rect.left;
-                    minMaxInfo->ptMaxSize.y = invisibleBorderSize + rect.bottom - rect.top;
+                    minMaxInfo->ptMaxPosition.x = rect.left - monitorInfo.rcMonitor.left - frameX;
+                    minMaxInfo->ptMaxPosition.y = rect.top - monitorInfo.rcMonitor.top - frameY;
+                    minMaxInfo->ptMaxSize.x = (rect.right - rect.left) + frameX * 2;
+                    minMaxInfo->ptMaxSize.y = (rect.bottom - rect.top) + frameY * 2;
                     return 0;
                 }
 
