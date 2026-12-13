@@ -113,7 +113,7 @@ void main()
     if (in_Data.borderWidth > 0.0)
     {
         const float borderMix = smoothstep(-in_Data.borderWidth - aa, -in_Data.borderWidth + aa, d);
-        finalColor = mix(in_Data.color, in_Data.borderColor, borderMix);
+        finalColor = mix(finalColor, in_Data.borderColor, borderMix);
     }
 
     out_Color = vec4(finalColor.rgb, finalColor.a * alpha);
