@@ -1,5 +1,7 @@
 #include <oblo/ui/docking.hpp>
 
+#include <oblo/core/string/string_builder.hpp>
+
 #include <charconv>
 
 #include <oblo/core/utility.hpp>

@@ -2170,7 +2170,8 @@ namespace oblo::ui
 
         const font_state currentFont = resolve_font(ctx, style.font, style.fontSize);
 
-        string_builder truncated;
+        char stackTrunc[256];
+        string_builder heapTrunc;
         hashed_string_view shown = text;
 
         rect lastRect{};
@@ -2179,28 +2180,48 @@ namespace oblo::ui
             const f32 maxW = lastRect.width - style.padding.left - style.padding.right;
             const string_view full = text;
 
-            if (measure_text_width(ctx.get_layout(), string_builder{}.append(full).c_str(), currentFont.font, currentFont.fontSize) >
-                maxW)
+            if (measure_text_width(ctx.get_layout(), full, currentFont.font, currentFont.fontSize) > maxW)
             {
-                usize bestLen = 0;
-                string_builder probe;
+                const f32 dotsW = measure_text_width(ctx.get_layout(), "...", currentFont.font, currentFont.fontSize);
+                const f32 budget = max(0.f, maxW - dotsW);
 
-                for (usize len = 1; len <= full.size(); ++len)
+                usize lo = 0;
+                usize hi = full.size();
+                while (lo < hi)
                 {
-                    probe.clear().append(full.substr(0, len)).append("...");
-
-                    if (measure_text_width(ctx.get_layout(), probe.c_str(), currentFont.font, currentFont.fontSize) <= maxW)
+                    usize mid = lo + (hi - lo + 1) / 2;
+                    while (mid > lo && (u8(full[mid]) & 0xC0u) == 0x80u)
                     {
-                        bestLen = len;
+                        --mid;
                     }
-                    else
+                    if (mid == lo)
                     {
                         break;
                     }
+                    if (measure_text_width(ctx.get_layout(), full.substr(0, mid), currentFont.font, currentFont.fontSize) <= budget)
+                    {
+                        lo = mid;
+                    }
+                    else
+                    {
+                        hi = mid - 1;
+                    }
                 }
 
-                truncated.append(full.substr(0, bestLen)).append("...");
-                shown = truncated.as<hashed_string_view>();
+                if (lo + 3 <= sizeof(stackTrunc))
+                {
+                    if (lo > 0)
+                    {
+                        std::memcpy(stackTrunc, full.data(), lo);
+                    }
+                    std::memcpy(stackTrunc + lo, "...", 3);
+                    shown = hashed_string_view{string_view{stackTrunc, lo + 3}};
+                }
+                else
+                {
+                    heapTrunc.append(full.substr(0, lo)).append("...");
+                    shown = heapTrunc.as<hashed_string_view>();
+                }
             }
         }
 

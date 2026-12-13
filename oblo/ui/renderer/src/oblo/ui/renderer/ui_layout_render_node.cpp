@@ -99,7 +99,7 @@ namespace oblo
                     });
 
         // Acquire any external frame-graph textures (e.g. 3D viewports) pushed this frame.
-        dynamic_array<h32<resident_texture>> externalTextures;
+        externalTextures.clear();
         for (const auto& ext : ctx.access(inExternalImages))
         {
             if (ext.slot >= externalTextures.size())
@@ -110,7 +110,7 @@ namespace oblo
         }
 
         // Build the per-draw instance data and scissor batches.
-        dynamic_array<ui_instance> instances;
+        instances.clear();
         instances.reserve(drawCommands.size());
         batches.clear();
 

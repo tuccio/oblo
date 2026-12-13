@@ -81,6 +81,8 @@ namespace oblo
         h32<render_pass> rasterizePass;
         h32<render_pass_instance> rasterizePassInstance;
         u32 instanceCount{};
+        dynamic_array<ui_instance> instances;
+        dynamic_array<h32<resident_texture>> externalTextures;
         dynamic_array<ui_draw_batch> batches;
 
         void init(const frame_graph_init_context& ctx);

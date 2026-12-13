@@ -2,9 +2,13 @@
 
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
-#include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/unordered_map.hpp>
 #include <oblo/ui/ui.hpp>
+
+namespace oblo
+{
+    class string_builder;
+}
 
 namespace oblo::ui
 {
