@@ -1300,7 +1300,7 @@ namespace oblo::editor
                                                        .border_color(artHov ? t.accent : t.border)
                                                        .border_width(1.f)
                                                        .corner_radius(6.f)
-                                                       .padding({10.f, 8.f, 18.f, 12.f})
+                                                       .padding({10.f, 8.f, 14.f, 10.f})
                                                        .align(ui::alignment::center())
                                                        .clip_children(true)
                                                        .build(uiCtx.get_layout());
@@ -1325,20 +1325,20 @@ namespace oblo::editor
                                         auto iconBox =
                                             ui::container_builder{}
                                                 .direction(ui::layout_direction::top_to_bottom)
-                                                .width(ui::fixed_size(26.f))
-                                                .height(ui::fixed_size(30.f))
+                                                .width(ui::fixed_size(34.f))
+                                                .height(ui::fixed_size(40.f))
                                                 .background_color({artAccent.r, artAccent.g, artAccent.b, 0.14f})
                                                 .border_color(artAccent)
-                                                .border_width(1.2f)
+                                                .border_width(1.5f)
                                                 .corner_radius(4.f)
-                                                .padding({3.f, 3.f, 3.f, 3.f})
+                                                .padding({4.f, 4.f, 4.f, 4.f})
                                                 .build(uiCtx.get_layout());
 
                                         auto strip = ui::container_builder{}
                                                          .width(ui::percent_size(1.f))
-                                                         .height(ui::fixed_size(3.f))
+                                                         .height(ui::fixed_size(4.f))
                                                          .background_color(artAccent)
-                                                         .corner_radius(1.5f)
+                                                         .corner_radius(2.f)
                                                          .build(uiCtx.get_layout());
                                     }
 
@@ -1347,7 +1347,7 @@ namespace oblo::editor
                                         hashed_string_view{artName},
                                         {
                                             .textColor = t.text,
-                                            .padding = {0.f, 0.f, 6.f, 0.f},
+                                            .padding = {0.f, 0.f, 8.f, 0.f},
                                             .width = ui::fixed_size(cardW - 20.f),
                                             .ellipsis = true,
                                         });
