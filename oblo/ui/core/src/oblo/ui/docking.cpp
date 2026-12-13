@@ -594,7 +594,8 @@ namespace oblo::ui
 
     void dock_space::save_layout(string_builder& out) const
     {
-        out.format("oblo_dock_v2 {} {}\n", m_root.value, m_nodes.size());
+        constexpr u32 layout_version = 2;
+        out.format("oblo_dock {} {} {}\n", layout_version, m_root.value, m_nodes.size());
         for (const auto& n : m_nodes)
         {
             out.format("N {} {} {} {} {} {:.4f} {} {}",
@@ -666,14 +667,16 @@ namespace oblo::ui
             return true;
         };
 
-        if (nextToken(data) != "oblo_dock_v2")
+        if (nextToken(data) != "oblo_dock")
         {
             return false;
         }
 
+        u32 version = 0;
         u32 rootVal = 0;
         u32 nodeCount = 0;
-        if (!parseU32(rootVal) || !parseU32(nodeCount) || nodeCount == 0 || nodeCount > 1024)
+        if (!parseU32(version) || version != 2 || !parseU32(rootVal) || !parseU32(nodeCount) || nodeCount == 0 ||
+            nodeCount > 1024)
         {
             return false;
         }
