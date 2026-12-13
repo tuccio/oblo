@@ -681,32 +681,7 @@ namespace oblo::editor
 
         auto matches_search = [&](string_view name) -> bool
         {
-            if (searchLen == 0)
-            {
-                return true;
-            }
-            const string_view needle{searchBuf, searchLen};
-            if (needle.size() > name.size())
-            {
-                return false;
-            }
-            for (usize i = 0; i + needle.size() <= name.size(); ++i)
-            {
-                bool ok = true;
-                for (usize j = 0; j < needle.size(); ++j)
-                {
-                    if (std::tolower(u8(name[i + j])) != std::tolower(u8(needle[j])))
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return contains_icase(name, {searchBuf, searchLen});
         };
 
         {

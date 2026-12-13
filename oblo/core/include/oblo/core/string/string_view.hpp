@@ -332,4 +332,40 @@ namespace oblo
             return {str, length};
         }
     }
+
+    constexpr bool contains_icase(string_view haystack, string_view needle) noexcept
+    {
+        if (needle.empty())
+        {
+            return true;
+        }
+        if (needle.size() > haystack.size())
+        {
+            return false;
+        }
+
+        auto foldAscii = [](char c) noexcept -> char
+        {
+            return (c >= 'A' && c <= 'Z') ? char(c + ('a' - 'A')) : c;
+        };
+
+        for (usize i = 0; i + needle.size() <= haystack.size(); ++i)
+        {
+            bool match = true;
+            for (usize j = 0; j < needle.size(); ++j)
+            {
+                if (foldAscii(haystack[i + j]) != foldAscii(needle[j]))
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

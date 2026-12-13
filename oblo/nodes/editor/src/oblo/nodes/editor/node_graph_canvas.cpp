@@ -521,33 +521,9 @@ namespace oblo
                 }
                 ++idx;
                 const string_view nameView = desc->name.as<string_view>();
-                if (!filter.empty())
+                if (!contains_icase(nameView, filter))
                 {
-                    bool found = false;
-                    if (filter.size() <= nameView.size())
-                    {
-                        for (usize i = 0; i + filter.size() <= nameView.size(); ++i)
-                        {
-                            bool ok = true;
-                            for (usize j = 0; j < filter.size(); ++j)
-                            {
-                                if (std::tolower(u8(nameView[i + j])) != std::tolower(u8(filter[j])))
-                                {
-                                    ok = false;
-                                    break;
-                                }
-                            }
-                            if (ok)
-                            {
-                                found = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (!found)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
                 if (ui::menu_item(ctx, ctx.make_id(idx), hashed_string_view{desc->name.c_str()}))
                 {

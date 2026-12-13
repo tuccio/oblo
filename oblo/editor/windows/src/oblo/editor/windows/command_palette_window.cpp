@@ -27,31 +27,7 @@ namespace oblo::editor
 
         bool matches_filter(string_view haystack, string_view needle)
         {
-            if (needle.empty())
-            {
-                return true;
-            }
-            if (needle.size() > haystack.size())
-            {
-                return false;
-            }
-            for (usize i = 0; i + needle.size() <= haystack.size(); ++i)
-            {
-                bool ok = true;
-                for (usize j = 0; j < needle.size(); ++j)
-                {
-                    if (std::tolower(u8(haystack[i + j])) != std::tolower(u8(needle[j])))
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return contains_icase(haystack, needle);
         }
     }
 
