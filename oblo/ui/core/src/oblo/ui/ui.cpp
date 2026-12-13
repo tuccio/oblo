@@ -413,7 +413,9 @@ namespace oblo::ui
                 }
 
                 const f32 ascent = f32(face->size->metrics.ascender >> 6);
+                const f32 descent = f32(face->size->metrics.descender >> 6);
                 const rect textRect = e.get_current_rect();
+                const f32 baselineOffset = (textRect.height + ascent + descent) * 0.5f;
 
                 f32 penX = textRect.x;
                 const f32 penY = textRect.y;
@@ -435,7 +437,7 @@ namespace oblo::ui
                     }
 
                     const f32 x = penX + rendered->bearingX;
-                    const f32 y = penY + (ascent - rendered->bearingY);
+                    const f32 y = penY + (baselineOffset - rendered->bearingY);
 
                     const vec2 uvMin{
                         rendered->posX / f32(rendered->atlasWidth),

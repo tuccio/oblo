@@ -853,9 +853,11 @@ namespace oblo::editor
                             const string_view seg = fullPath.substr(pos, end - pos);
                             const bool isLast = (end >= fullPath.size());
 
+                            ui::context::id_scope segScope{uiCtx, segIdx};
+
                             if (segIdx > 0)
                             {
-                                const ui::layout_id sepId = uiCtx.make_id(2000u + segIdx);
+                                const ui::layout_id sepId = uiCtx.make_id("sep");
                                 auto sep = ui::container_builder{}
                                                .id(sepId)
                                                .width(ui::fixed_size(12.f))
@@ -875,7 +877,7 @@ namespace oblo::editor
                                 displaySeg.remove_prefix(1);
                             }
 
-                            const ui::layout_id segId = uiCtx.make_id(2100u + segIdx);
+                            const ui::layout_id segId = uiCtx.make_id("crumb");
                             const bool hov = uiCtx.is_hovered(segId);
 
                             {
@@ -1089,7 +1091,8 @@ namespace oblo::editor
 
                             if (renameCtx.is_renaming(&entry))
                             {
-                                const ui::layout_id renameId = uiCtx.make_id(entryIdx + 12000u);
+                                ui::context::id_scope renameScope{uiCtx, entryIdx};
+                                const ui::layout_id renameId = uiCtx.make_id("rename");
                                 if (renameNeedsFocus)
                                 {
                                     uiCtx.focus_text_input(renameId, true);
@@ -1262,10 +1265,8 @@ namespace oblo::editor
 
                         if (!isDir && expandedAsset == entry.meta.assetId && entry.artifacts.size() > 1)
                         {
-                            u32 artIdx = 0;
                             for (const auto& art : entry.artifacts)
                             {
-                                ++artIdx;
                                 if (!rowOpen)
                                 {
                                     ui::begin_container(uiCtx.get_layout(),
@@ -1278,7 +1279,8 @@ namespace oblo::editor
                                     rowOpen = true;
                                 }
 
-                                const ui::layout_id artCardId = uiCtx.make_id(entryIdx * 1000u + artIdx + 50000u);
+                                ui::context::id_scope artScope{uiCtx, hash_all<hash>(art.artifactId)};
+                                const ui::layout_id artCardId = uiCtx.make_id("card");
                                 const bool artHov = uiCtx.is_hovered(artCardId);
                                 const ui::color artAccent = g_Colors[hash_all<hash>(art.type) % array_size(g_Colors)];
                                 const string_view artName =
@@ -1320,7 +1322,7 @@ namespace oblo::editor
                                     }
 
                                     ui::label(uiCtx,
-                                        uiCtx.make_id(entryIdx * 1000u + artIdx + 60000u),
+                                        uiCtx.make_id("label"),
                                         hashed_string_view{artName},
                                         {
                                             .textColor = t.text,

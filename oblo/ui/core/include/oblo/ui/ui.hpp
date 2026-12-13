@@ -303,6 +303,38 @@ namespace oblo::ui
         layout_id make_id(u32 id) const;
         layout_id make_id(u64 id) const;
 
+        class id_scope
+        {
+        public:
+            id_scope(context& ctx, string_view str) : m_ctx{&ctx}
+            {
+                m_ctx->push_id(str);
+            }
+
+            id_scope(context& ctx, u32 id) : m_ctx{&ctx}
+            {
+                m_ctx->push_id(id);
+            }
+
+            id_scope(context& ctx, u64 id) : m_ctx{&ctx}
+            {
+                m_ctx->push_id(id);
+            }
+
+            id_scope(const id_scope&) = delete;
+            id_scope(id_scope&&) noexcept = delete;
+            id_scope& operator=(const id_scope&) = delete;
+            id_scope& operator=(id_scope&&) noexcept = delete;
+
+            ~id_scope()
+            {
+                m_ctx->pop_id();
+            }
+
+        private:
+            context* m_ctx;
+        };
+
         OBLO_FORCEINLINE layout_state& get_layout()
         {
             return *m_layout;
