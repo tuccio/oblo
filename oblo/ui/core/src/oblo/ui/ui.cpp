@@ -222,6 +222,8 @@ namespace oblo::ui
         m_disabledDepth = 0;
         m_tableStack.clear();
         fill(std::begin(m_itemClickedThisFrame), std::end(m_itemClickedThisFrame), {});
+        m_itemDoubleClickedThisFrame = {};
+        m_timeSinceLastClick += to_f32_seconds(dt);
 
         m_clickedThisFrame = {};
         m_releasedThisFrame = {};
@@ -324,6 +326,16 @@ namespace oblo::ui
             if (ui::hit_test(*m_layout, m_mousePosition) == m_activeId)
             {
                 m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
+                if (m_activeId != layout_id{} && m_activeId == m_lastClickedId && m_timeSinceLastClick <= 0.35f)
+                {
+                    m_itemDoubleClickedThisFrame = m_activeId;
+                    m_lastClickedId = {};
+                }
+                else
+                {
+                    m_lastClickedId = m_activeId;
+                    m_timeSinceLastClick = 0.f;
+                }
             }
 
             m_activeId = layout_id{};
@@ -513,6 +525,11 @@ namespace oblo::ui
     bool context::was_clicked(layout_id id) const
     {
         return m_itemClickedThisFrame[u32(mouse_key::left)] == id;
+    }
+
+    bool context::was_double_clicked(layout_id id) const
+    {
+        return m_itemDoubleClickedThisFrame == id;
     }
 
     bool context::tooltip_ready(layout_id targetId, f32 delay)
@@ -1644,6 +1661,77 @@ namespace oblo::ui
     bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
     {
         const theme& t = ctx.get_theme();
+        auto& edit = ctx.drag_edit();
+
+        if (!ctx.is_disabled() && edit.id != id && ctx.was_double_clicked(id))
+        {
+            auto [ptr, ec] = std::to_chars(edit.buffer, edit.buffer + sizeof(edit.buffer) - 1, double(value), std::chars_format::general, 6);
+            if (ec == std::errc{})
+            {
+                edit.length = u32(ptr - edit.buffer);
+                *ptr = '\0';
+            }
+            else
+            {
+                edit.length = 0;
+                edit.buffer[0] = '\0';
+            }
+            edit.id = id;
+            edit.inputState = {.cursor = edit.length, .blinkTimer = 0.f, .focused = true, .selectAll = true};
+        }
+
+        if (edit.id == id)
+        {
+            const bool escaped = ctx.key_pressed_this_frame(keyboard_key::escape);
+            const bool entered = ctx.key_pressed_this_frame(keyboard_key::enter);
+
+            text_input(ctx,
+                id,
+                edit.buffer,
+                edit.length,
+                u32(sizeof(edit.buffer) - 1),
+                edit.inputState,
+                {},
+                {
+                    .backgroundColor = t.frameBgActive,
+                    .focusedBackgroundColor = t.frameBgActive,
+                    .textColor = t.text,
+                    .cornerRadius = t.cornerRadius,
+                    .padding = {6.f, 6.f, 4.f, 4.f},
+                    .width = width,
+                    .centerText = true,
+                });
+
+            if (escaped)
+            {
+                edit.id = {};
+                return false;
+            }
+
+            if (entered || !edit.inputState.focused)
+            {
+                edit.buffer[edit.length] = '\0';
+                double parsed = 0.0;
+                auto [ptr, ec] = std::from_chars(edit.buffer, edit.buffer + edit.length, parsed);
+                edit.id = {};
+                if (ec == std::errc{} && ptr != edit.buffer)
+                {
+                    f32 newVal = f32(parsed);
+                    if (minVal < maxVal)
+                    {
+                        newVal = min(max(newVal, minVal), maxVal);
+                    }
+                    if (newVal != value)
+                    {
+                        value = newVal;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         const bool hovered = ctx.is_hovered(id);
         const bool active = ctx.is_active(id);
 

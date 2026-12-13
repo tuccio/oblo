@@ -319,8 +319,42 @@ namespace oblo::editor
         if (g_uiCtx)
         {
             ui_setup_property(name);
-            ui::label(*g_uiCtx, g_uiCtx->make_id(u32(id)), "<mat4>"_hsv);
-            return false;
+            auto t = transpose(v);
+            bool modified = false;
+
+            g_uiCtx->push_id(u32(id));
+            auto col = ui::container_builder{}
+                           .direction(ui::layout_direction::top_to_bottom)
+                           .width(ui::percent_size(1.f))
+                           .height(ui::fit_size())
+                           .gap(2.f)
+                           .build(g_uiCtx->get_layout());
+
+            for (u32 i = 0; i < array_size(t.columns); ++i)
+            {
+                g_uiCtx->push_id(i);
+                auto row = ui::container_builder{}
+                               .direction(ui::layout_direction::left_to_right)
+                               .width(ui::percent_size(1.f))
+                               .height(ui::fit_size())
+                               .gap(4.f)
+                               .build(g_uiCtx->get_layout());
+
+                modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), t.columns[i].x, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.85f, 0.25f, 0.25f, 1.f});
+                modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), t.columns[i].y, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.25f, 0.78f, 0.35f, 1.f});
+                modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), t.columns[i].z, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.25f, 0.50f, 0.90f, 1.f});
+                modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("w"), t.columns[i].w, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.85f, 0.65f, 0.20f, 1.f});
+                g_uiCtx->pop_id();
+            }
+
+            g_uiCtx->pop_id();
+
+            if (modified)
+            {
+                v = transpose(t);
+            }
+
+            return modified;
         }
 
         setup_property(name);

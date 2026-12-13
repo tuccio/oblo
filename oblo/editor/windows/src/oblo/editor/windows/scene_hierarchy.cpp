@@ -197,10 +197,11 @@ namespace oblo::editor
 
                                     if (u.get_last_frame_rect(nodeId, rowRect))
                                     {
+                                        constexpr f32 textOffsetX = 20.f;
                                         const ui::container_descriptor editDesc{
                                             .elementId = u.make_id("rename_edit"),
                                             .direction = ui::layout_direction::left_to_right,
-                                            .width = ui::fixed_size(max(rowRect.width, 120.f)),
+                                            .width = ui::fixed_size(max(rowRect.width - textOffsetX, 100.f)),
                                             .height = ui::fit_size(),
                                             .backgroundColor = u.get_theme().popupBg,
                                             .cornerRadius = vec4::splat(3.f),
@@ -209,7 +210,7 @@ namespace oblo::editor
                                                     .anchorId = nodeId,
                                                     .anchorPoint = ui::alignment::center_left(),
                                                     .selfPoint = ui::alignment::center_left(),
-                                                    .offset = {},
+                                                    .offset = {textOffsetX, 0.f},
                                                     .zIndex = 150.f,
                                                     .ignoreParentClip = true,
                                                 },
@@ -225,7 +226,7 @@ namespace oblo::editor
                                             u32(array_size(m_renameBuffer) - 1u),
                                             m_renameInputState,
                                             {},
-                                            {.width = ui::percent_size(1.f)});
+                                            {.padding = {4.f, 4.f, 2.f, 2.f}, .width = ui::percent_size(1.f)});
 
                                         ui::end_container(u.get_layout());
 

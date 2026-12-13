@@ -264,6 +264,14 @@ namespace oblo::ui
         u16 fontSize;
     };
 
+    struct text_input_state
+    {
+        u32 cursor{0};
+        f32 blinkTimer{0.f};
+        bool focused{false};
+        bool selectAll{false};
+    };
+
     class context
     {
     public:
@@ -303,6 +311,20 @@ namespace oblo::ui
         bool is_active(layout_id id) const;
         bool is_hovered(layout_id id) const;
         bool was_clicked(layout_id id) const;
+        bool was_double_clicked(layout_id id) const;
+
+        struct drag_edit_state
+        {
+            layout_id id{};
+            char buffer[64]{};
+            u32 length{};
+            text_input_state inputState{};
+        };
+
+        drag_edit_state& drag_edit()
+        {
+            return m_dragEdit;
+        }
 
         bool tooltip_ready(layout_id targetId, f32 delay = 0.4f);
 
@@ -655,6 +677,10 @@ namespace oblo::ui
         layout_id m_rightPressedId{};
         layout_id m_activeId{};
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
+        layout_id m_itemDoubleClickedThisFrame{};
+        layout_id m_lastClickedId{};
+        f32 m_timeSinceLastClick{10.f};
+        drag_edit_state m_dragEdit{};
         dynamic_array<font_state> m_fontStack;
         dynamic_array<u32> m_idStack;
         dynamic_array<u32> m_textInputCodepoints;
@@ -883,14 +909,6 @@ namespace oblo::ui
         u16 fontSize{0};
         f32 zIndex{0.f};
         bool centerText{false};
-    };
-
-    struct text_input_state
-    {
-        u32 cursor{0};
-        f32 blinkTimer{0.f};
-        bool focused{false};
-        bool selectAll{false};
     };
 
     bool text_input(context& ctx,
