@@ -78,7 +78,8 @@ namespace oblo::editor
 
             bool isAppearing;
 
-            const asset_browser_entry* activeRenameEntry;
+            string activeRenamePath;
+            asset_browser_entry_kind activeRenameKind{};
 
             bool is_renaming() const;
             bool is_renaming(const asset_browser_entry* other) const;
@@ -87,7 +88,7 @@ namespace oblo::editor
 
             void init(string_view str)
             {
-                constexpr auto maxLen = array_size(rename_context{}.buffer) - 1;
+                constexpr auto maxLen = sizeof(buffer) - 1;
                 const auto len = min<usize>(str.size(), maxLen);
 
                 std::memcpy(buffer, str.data(), len);
@@ -147,7 +148,6 @@ namespace oblo::editor
 
         u64 lastVersionId;
 
-        const asset_browser_entry* activeRenameEntry{};
         uuid selectedEntryUuid{};
         uuid pendingSelectionAssetId{};
 
@@ -578,12 +578,12 @@ namespace oblo::editor
 
     bool rename_context::is_renaming() const
     {
-        return activeRenameEntry != nullptr;
+        return !activeRenamePath.empty();
     }
 
     bool rename_context::is_renaming(const asset_browser_entry* other) const
     {
-        return activeRenameEntry == other;
+        return other && !activeRenamePath.empty() && string_view{activeRenamePath} == other->assetPath.view();
     }
 
     void rename_context::start_renaming(const asset_registry& registry, const asset_browser_entry* other)
@@ -593,47 +593,51 @@ namespace oblo::editor
             stop_renaming(registry, false);
         }
 
-        activeRenameEntry = other;
-
-        if (activeRenameEntry)
+        if (other)
         {
-            init(activeRenameEntry->name.view());
+            activeRenamePath = other->assetPath.view();
+            activeRenameKind = other->kind;
+            init(other->name.view());
+        }
+        else
+        {
+            activeRenamePath.clear();
         }
     }
 
     void rename_context::stop_renaming(const asset_registry& registry, bool apply)
     {
-        if (!activeRenameEntry)
+        if (activeRenamePath.empty())
         {
             return;
         }
 
         if (apply)
         {
-            string_builder newName = activeRenameEntry->assetPath;
+            string_builder newName{activeRenamePath};
             newName.parent_path().append_path(buffer);
 
             string_builder oldFsName;
             string_builder newFsName;
 
-            if (activeRenameEntry->kind == asset_browser_entry_kind::asset)
+            if (activeRenameKind == asset_browser_entry_kind::asset)
             {
-                registry.resolve_asset_meta_path(oldFsName, activeRenameEntry->assetPath.view());
+                registry.resolve_asset_meta_path(oldFsName, string_view{activeRenamePath});
                 registry.resolve_asset_meta_path(newFsName, newName.view());
             }
             else
             {
-                registry.resolve_asset_path(oldFsName, activeRenameEntry->assetPath.view());
+                registry.resolve_asset_path(oldFsName, string_view{activeRenamePath});
                 registry.resolve_asset_path(newFsName, newName.view());
             }
 
             if (!filesystem::rename(oldFsName, newFsName).value_or(false))
             {
-                log::debug("Failed to rename \"{}\" to \"{}\"", activeRenameEntry->assetPath, newName);
+                log::debug("Failed to rename \"{}\" to \"{}\"", activeRenamePath, newName);
             }
         }
 
-        activeRenameEntry = nullptr;
+        activeRenamePath.clear();
     }
 
     void asset_browser::impl::populate_asset_editors()
@@ -1070,12 +1074,6 @@ namespace oblo::editor
 
                                 if (uiCtx.key_pressed_this_frame(keyboard_key::enter))
                                 {
-                                    if (renameCtx.activeRenameEntry)
-                                    {
-                                        string_builder renamedPath = renameCtx.activeRenameEntry->assetPath;
-                                        renamedPath.parent_path().append_path(renameCtx.buffer);
-                                    }
-
                                     renameCtx.stop_renaming(*registry, true);
                                 }
                                 else if (uiCtx.key_pressed_this_frame(keyboard_key::escape) ||

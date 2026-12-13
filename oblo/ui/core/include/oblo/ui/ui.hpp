@@ -268,6 +268,7 @@ namespace oblo::ui
     {
         u32 cursor{0};
         f32 blinkTimer{0.f};
+        f32 scrollX{0.f};
         bool focused{false};
         bool selectAll{false};
     };

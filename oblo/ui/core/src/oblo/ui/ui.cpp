@@ -2892,22 +2892,57 @@ namespace oblo::ui
 
         const font_state font = resolve_font(ctx, style.font, style.fontSize);
 
+        const f32 fullW = length > 0u
+            ? measure_text_width(ctx.get_layout(), string_view{buffer, length}, font.font, font.fontSize)
+            : 0.f;
+        const f32 cursorOffsetX = state.cursor > 0u
+            ? measure_text_width(ctx.get_layout(), string_view{buffer, state.cursor}, font.font, font.fontSize)
+            : 0.f;
+
+        if (hasBoxRect && boxRect.width > 0.f)
+        {
+            const f32 innerW = max(boxRect.width - style.padding.left - style.padding.right, 1.f);
+            if (!state.focused || fullW <= innerW)
+            {
+                state.scrollX = 0.f;
+            }
+            else
+            {
+                if (cursorOffsetX - state.scrollX > innerW - 2.f)
+                {
+                    state.scrollX = cursorOffsetX - innerW + 2.f;
+                }
+                else if (cursorOffsetX - state.scrollX < 0.f)
+                {
+                    state.scrollX = cursorOffsetX;
+                }
+                state.scrollX = max(0.f, min(state.scrollX, max(0.f, fullW - innerW + 2.f)));
+            }
+        }
+        else
+        {
+            state.scrollX = 0.f;
+        }
+
         {
             // NOTE: keep the returned scope alive until the end of this block; the container
             // (and thus the text added below) is only closed when it is destroyed.
-            const auto box = container_builder{}                                       //
-                                .id(id)                                                 //
-                                .direction(layout_direction::left_to_right)             //
-                                .width(style.width)                                     //
-                                .height(style.height)                                   //
-                                .padding(style.padding)                                 //
-                                .align(style.centerText ? alignment::center() : alignment::center_left()) //
-                                .background_color(state.focused ? style.focusedBackgroundColor : style.backgroundColor) //
-                                .corner_radius(style.cornerRadius)                      //
-                                .border_color(state.focused ? style.focusedBorderColor : style.borderColor) //
-                                .border_width(style.borderWidth)                        //
-                                .clip_children(true)                                    //
-                                .build(ctx.get_layout());
+            const container_descriptor boxDesc{
+                .elementId = id,
+                .direction = layout_direction::left_to_right,
+                .width = style.width,
+                .height = style.height,
+                .backgroundColor = state.focused ? style.focusedBackgroundColor : style.backgroundColor,
+                .cornerRadius = vec4::splat(style.cornerRadius),
+                .borderColor = state.focused ? style.focusedBorderColor : style.borderColor,
+                .borderWidth = style.borderWidth,
+                .padding = style.padding,
+                .alignment = (style.centerText && state.scrollX == 0.f) ? alignment::center() : alignment::center_left(),
+                .scrollOffset = {state.scrollX, 0.f},
+                .clipChildren = true,
+            };
+
+            ui::begin_container(ctx.get_layout(), boxDesc);
 
             const bool isEmpty = (length == 0u);
             const hashed_string_view displayText =
@@ -2920,13 +2955,15 @@ namespace oblo::ui
                     .font = font.font,
                     .fontSize = font.fontSize,
                 });
+
+            ui::end_container(ctx.get_layout());
         }
 
         if (state.focused && hasBoxRect && boxRect.width > 0.f && boxRect.height > 0.f)
         {
-            f32 textStartX = boxRect.x + style.padding.left;
+            f32 textStartX = boxRect.x + style.padding.left - state.scrollX;
 
-            if (style.centerText)
+            if (style.centerText && state.scrollX == 0.f)
             {
                 const string_view displaySV = length > 0u ? string_view{buffer, length} : placeholder;
                 const f32 textW = measure_text_width(ctx.get_layout(), displaySV, font.font, font.fontSize);
@@ -2939,7 +2976,6 @@ namespace oblo::ui
 
             if (state.selectAll && length > 0u)
             {
-                const f32 fullW = measure_text_width(ctx.get_layout(), string_view{buffer, length}, font.font, font.fontSize);
                 const f32 maxW = boxRect.width - style.padding.left - style.padding.right;
                 const f32 selW = fullW < maxW ? fullW : maxW;
 
@@ -2954,10 +2990,6 @@ namespace oblo::ui
             }
             else if (state.blinkTimer < 0.53f)
             {
-                const f32 cursorOffsetX = state.cursor > 0u
-                    ? measure_text_width(ctx.get_layout(), string_view{buffer, state.cursor}, font.font, font.fontSize)
-                    : 0.f;
-
                 const f32 caretX = textStartX + cursorOffsetX + 0.5f;
                 ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 1.f, &boxRect);
             }
