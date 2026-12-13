@@ -25,7 +25,7 @@ namespace oblo::editor
         bool load_layout_from_file(cstring_view path);
         bool save_layout_to_file(cstring_view path) const;
 
-        void begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution);
+        void begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution, f32 dpiScale = 1.f);
         void end_frame(frame_graph& fg);
 
         void begin_dock_area(f32 topOffset);

@@ -266,6 +266,11 @@ namespace oblo
         return {u32(w), u32(h)};
     }
 
+    f32 graphics_window::get_dpi_scale() const
+    {
+        return 1.f;
+    }
+
     native_window_handle graphics_window::get_native_handle() const
     {
         return m_impl;

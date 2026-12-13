@@ -540,6 +540,7 @@ namespace oblo
                     .lpszClassName = class_name,
                 };
 
+                SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
                 class_atom = RegisterClassA(&m_wc);
             }
 
@@ -756,6 +757,13 @@ namespace oblo
         RECT rect;
         GetClientRect(std::bit_cast<HWND>(m_impl), &rect);
         return {static_cast<u32>(rect.right - rect.left), static_cast<u32>(rect.bottom - rect.top)};
+    }
+
+    f32 graphics_window::get_dpi_scale() const
+    {
+        const HWND hWnd = std::bit_cast<HWND>(m_impl);
+        const UINT dpi = hWnd ? GetDpiForWindow(hWnd) : 96u;
+        return dpi > 0u ? f32(dpi) / 96.f : 1.f;
     }
 
     native_window_handle graphics_window::get_native_handle() const

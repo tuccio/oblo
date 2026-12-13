@@ -593,7 +593,7 @@ namespace oblo::editor
             }
 
             const auto events = m_impl->m_inputQueue.get_events();
-            uiShell.begin_frame(frameGraph, events, dt, mainWindow.get_size());
+            uiShell.begin_frame(frameGraph, events, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 

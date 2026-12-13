@@ -96,7 +96,8 @@ namespace oblo::editor
         return written == out.size();
     }
 
-    void ui_shell::begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution)
+    void ui_shell::begin_frame(
+        frame_graph& fg, span<const input_event> events, time dt, vec2u resolution, f32 dpiScale)
     {
         for (const auto h : m_pushSubgraphs)
         {
@@ -108,7 +109,8 @@ namespace oblo::editor
         m_dtSeconds = to_f32_seconds(dt);
         m_dockAreaActive = false;
 
-        m_ui.begin_frame(events, dt, {f32(m_resolution.x), f32(m_resolution.y)});
+        const f32 scale = dpiScale > 0.25f ? dpiScale : 1.f;
+        m_ui.begin_frame(events, dt, {f32(m_resolution.x) / scale, f32(m_resolution.y) / scale}, scale);
 
         const ::oblo::ui::container_descriptor rootDesc{
             .elementId = m_ui.make_id("oblo_shell_root"),

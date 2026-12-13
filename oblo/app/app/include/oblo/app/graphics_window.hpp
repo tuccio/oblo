@@ -85,6 +85,8 @@ namespace oblo
 
         vec2u get_size() const;
 
+        f32 get_dpi_scale() const;
+
         native_window_handle get_native_handle() const;
 
         void set_icon(u32 w, u32 h, span<const byte> data);

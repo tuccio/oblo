@@ -240,12 +240,14 @@ namespace oblo::ui
 
         const vec2 startMousePos = m_mousePosition;
 
+        const f32 invDpi = 1.f / m_dpiScale;
+
         for (const auto& e : events)
         {
             switch (e.kind)
             {
             case input_event_kind::mouse_move:
-                m_mousePosition = {e.mouseMove.x, e.mouseMove.y};
+                m_mousePosition = {e.mouseMove.x * invDpi, e.mouseMove.y * invDpi};
                 if (!m_hasPreviousMousePosition)
                 {
                     m_previousMousePosition = m_mousePosition;
@@ -256,8 +258,8 @@ namespace oblo::ui
             case input_event_kind::mouse_press:
                 m_mouseDown.set(e.mousePress.key);
                 m_clickedThisFrame.set(e.mousePress.key);
-                m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x, e.mousePress.y};
-                m_mousePosition = {e.mousePress.x, e.mousePress.y};
+                m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
+                m_mousePosition = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
                 if (!m_hasPreviousMousePosition)
                 {
                     m_previousMousePosition = m_mousePosition;
@@ -268,13 +270,13 @@ namespace oblo::ui
             case input_event_kind::mouse_release:
                 m_mouseDown.unset(e.mouseRelease.key);
                 m_releasedThisFrame.set(e.mouseRelease.key);
-                m_mousePosition = {e.mouseRelease.x, e.mouseRelease.y};
+                m_mousePosition = {e.mouseRelease.x * invDpi, e.mouseRelease.y * invDpi};
                 break;
 
             case input_event_kind::mouse_wheel:
                 m_mouseWheel.x += e.mouseWheel.deltaX;
                 m_mouseWheel.y += e.mouseWheel.deltaY;
-                m_mousePosition = {e.mouseWheel.x, e.mouseWheel.y};
+                m_mousePosition = {e.mouseWheel.x * invDpi, e.mouseWheel.y * invDpi};
                 break;
 
             case input_event_kind::keyboard_press:
