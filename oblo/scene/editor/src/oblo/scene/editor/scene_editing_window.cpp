@@ -93,33 +93,15 @@ namespace oblo::editor
 
             return usages;
         }
-
-        bool toolbar_button(const char* label, bool isDisabled, u32 enabledColor, u32 disabledColor)
-        {
-            if (isDisabled)
-            {
-                ImGui::BeginDisabled();
-                ImGui::PushStyleColor(ImGuiCol_Text, disabledColor);
-            }
-            else
-            {
-                ImGui::PushStyleColor(ImGuiCol_Text, enabledColor);
-            }
-
-            const auto r = ImGui::Button(label);
-            ImGui::PopStyleColor();
-
-            if (isDisabled)
-            {
-                ImGui::EndDisabled();
-            }
-
-            return r;
-        }
     }
 
     scene_editing_window ::~scene_editing_window()
     {
+        if (m_frameGraph)
+        {
+            m_uiHost.shutdown(*m_frameGraph);
+        }
+
         on_close();
     }
 
@@ -170,6 +152,12 @@ namespace oblo::editor
 
         m_lastFrameTime = clock::now();
 
+        m_frameGraph = ctx.services.find<frame_graph>();
+        if (m_frameGraph)
+        {
+            m_uiHost.init(*m_frameGraph);
+        }
+
         return true;
     }
 
@@ -182,73 +170,134 @@ namespace oblo::editor
                 {});
         }
 
-        const f32 height = ImGui::GetFrameHeight();
+        constexpr f32 height = 28.f;
 
-        // Add menu bar flag and disable everything else
         constexpr ImGuiWindowFlags flags =
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-
-        constexpr u32 disabledButtonColor = 0xFF545454;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
 
         if (ImGui::BeginViewportSideBar("##scene_toolbar", nullptr, ImGuiDir_Up, height, flags))
         {
-            if (ImGui::BeginMenuBar())
+            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5, 0));
-                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+                namespace u = ::oblo::ui;
+                u::context& uiCtx = m_uiHost.ui();
+                const u::theme& t = uiCtx.get_theme();
 
-                const auto defaultTextColor = ImColor{ImGui::GetStyleColorVec4(ImGuiCol_Text)};
+                const u::layout_id saveId = uiCtx.make_id("tb_save");
+                const u::layout_id playId = uiCtx.make_id("tb_play");
+                const u::layout_id stopId = uiCtx.make_id("tb_stop");
 
-                if (toolbar_button(ICON_FA_FLOPPY_DISK, m_assetId.is_nil(), defaultTextColor, disabledButtonColor))
+                const bool saveDisabled = m_assetId.is_nil();
+                const bool playDisabled = m_editorMode != editor_mode::editing;
+                const bool stopDisabled = m_editorMode == editor_mode::editing;
+
+                {
+                    auto bar = u::container_builder{}
+                                   .direction(u::layout_direction::left_to_right)
+                                   .width(u::percent_size(1.f))
+                                   .height(u::percent_size(1.f))
+                                   .background_color(t.panelBg)
+                                   .padding({8.f, 8.f, 0.f, 0.f})
+                                   .gap(4.f)
+                                   .align_y(u::alignment_y::center)
+                                   .build(uiCtx.get_layout());
+
+                    auto makeBtn = [&](u::layout_id id, bool disabled)
+                    {
+                        const bool hov = !disabled && uiCtx.is_hovered(id);
+                        auto btn = u::container_builder{}
+                                       .id(id)
+                                       .width(u::fixed_size(26.f))
+                                       .height(u::fixed_size(22.f))
+                                       .background_color(hov ? t.frameBgHovered : u::color{0.f, 0.f, 0.f, 0.f})
+                                       .corner_radius(3.f)
+                                       .build(uiCtx.get_layout());
+                    };
+
+                    makeBtn(saveId, saveDisabled);
+
+                    {
+                        auto sep = u::container_builder{}
+                                       .width(u::fixed_size(1.f))
+                                       .height(u::fixed_size(16.f))
+                                       .background_color(t.border)
+                                       .build(uiCtx.get_layout());
+                    }
+
+                    makeBtn(playId, playDisabled);
+                    makeBtn(stopId, stopDisabled);
+                }
+
+                const u::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
+                u::rect r{};
+
+                // Save icon (floppy outline)
+                if (uiCtx.get_last_frame_rect(saveId, r))
+                {
+                    const u::color c = saveDisabled ? disabledCol : t.text;
+                    const vec2 p{r.x + 7.f, r.y + 5.f};
+                    const f32 s = 12.f;
+                    uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f, 5.f);
+                    uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f, 5.f);
+                    uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f, 5.f);
+                    uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f, 5.f);
+                    uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f, 5.f);
+                    uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f, 5.f);
+                    uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f, 5.f);
+                    uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f, 5.f);
+                }
+
+                // Play icon (filled green triangle)
+                if (uiCtx.get_last_frame_rect(playId, r))
+                {
+                    const u::color c = playDisabled ? disabledCol : u::color{0.25f, 0.80f, 0.35f, 1.f};
+                    const vec2 c0{r.x + 9.f, r.y + 5.f};
+                    const vec2 c1{r.x + 19.f, r.y + r.height * 0.5f};
+                    const vec2 c2{r.x + 9.f, r.y + r.height - 5.f};
+                    uiCtx.draw_triangle(c0, c1, c2, c, 5.f);
+                }
+
+                // Stop icon (filled red square)
+                if (uiCtx.get_last_frame_rect(stopId, r))
+                {
+                    const u::color c = stopDisabled ? disabledCol : u::color{0.85f, 0.25f, 0.25f, 1.f};
+                    u::draw_command sq{};
+                    sq.kind = u::draw_command_kind::rect;
+                    sq.fill = c;
+                    sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
+                    sq.rect.cornerRadius = vec4::splat(1.5f);
+                    uiCtx.add_draw_command(sq, 5.f);
+                }
+
+                if (!saveDisabled && uiCtx.was_clicked(saveId))
                 {
                     auto* const assetRegistry = ctx.services.find<asset_registry>();
-
                     if (!assetRegistry || !save_scene(*assetRegistry))
                     {
                         log::error("Failed to save asset {}", m_assetId);
                     }
                 }
 
-                ImGui::SameLine();
-
-                ImGui::Separator();
-
-                ImGui::SameLine();
-
-                if (toolbar_button(ICON_FA_PLAY,
-                        m_editorMode != editor_mode::editing,
-                        ImGui::ColorConvertFloat4ToU32({colors::green.r, colors::green.g, colors::green.b, colors::green.a}),
-                        disabledButtonColor))
+                if (!playDisabled && uiCtx.was_clicked(playId))
                 {
                     start_simulation();
                 }
 
-                ImGui::SameLine();
-
-                if (toolbar_button(ICON_FA_STOP,
-                        m_editorMode == editor_mode::editing,
-                        ImGui::ColorConvertFloat4ToU32({colors::red.r, colors::red.g, colors::red.b, colors::red.a}),
-                        disabledButtonColor))
+                if (!stopDisabled && uiCtx.was_clicked(stopId))
                 {
                     stop_simulation();
                 }
 
-                ImGui::SameLine();
-
-                ImGui::Separator();
-
-                ImGui::PopStyleColor();
-                ImGui::PopStyleVar();
-
-                ImGui::EndMenuBar();
+                m_uiHost.end_frame(*m_frameGraph);
             }
         }
 
         ImGui::End();
 
-        ImGui::PopStyleVar();
+        ImGui::PopStyleVar(2);
 
         return true;
     }

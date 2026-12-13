@@ -5,6 +5,7 @@
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
+#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/runtime/runtime.hpp>
 #include <oblo/scene/resources/entity_hierarchy.hpp>
 
@@ -64,5 +65,7 @@ namespace oblo::editor
         h32<update_subscriber> m_subscription{};
         editor_mode m_editorMode{};
         uuid m_assetId{};
+        oblo_ui_host m_uiHost;
+        frame_graph* m_frameGraph{};
     };
 }
