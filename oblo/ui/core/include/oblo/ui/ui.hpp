@@ -127,22 +127,22 @@ namespace oblo::ui
 
     struct theme
     {
-        color text{1.f, 1.f, 1.f, 1.f};
-        color textDisabled{0.60f, 0.65f, 0.72f, 1.f};
-        color windowBg{0.08f, 0.09f, 0.10f, 1.f};
-        color panelBg{0.10f, 0.11f, 0.13f, 1.f};
-        color popupBg{0.09f, 0.10f, 0.12f, 1.f};
-        color border{0.18f, 0.20f, 0.25f, 1.f};
-        color accent{0.40f, 0.62f, 0.88f, 1.f};
-        color frameBg{0.12f, 0.13f, 0.15f, 1.f};
-        color frameBgHovered{0.16f, 0.17f, 0.20f, 1.f};
-        color frameBgActive{0.20f, 0.22f, 0.26f, 1.f};
-        color scrollbarTrack{0.06f, 0.06f, 0.08f, 0.8f};
-        color scrollbarThumb{0.24f, 0.26f, 0.32f, 0.9f};
-        color scrollbarThumbHovered{0.34f, 0.38f, 0.46f, 1.f};
+        color text{0.91f, 0.92f, 0.94f, 1.f};
+        color textDisabled{0.52f, 0.55f, 0.61f, 1.f};
+        color windowBg{0.075f, 0.080f, 0.092f, 1.f};
+        color panelBg{0.098f, 0.104f, 0.118f, 1.f};
+        color popupBg{0.110f, 0.116f, 0.132f, 1.f};
+        color border{0.155f, 0.165f, 0.190f, 1.f};
+        color accent{0.36f, 0.60f, 0.92f, 1.f};
+        color frameBg{0.125f, 0.132f, 0.150f, 1.f};
+        color frameBgHovered{0.160f, 0.170f, 0.194f, 1.f};
+        color frameBgActive{0.195f, 0.210f, 0.240f, 1.f};
+        color scrollbarTrack{0.0f, 0.0f, 0.0f, 0.0f};
+        color scrollbarThumb{0.24f, 0.26f, 0.31f, 0.55f};
+        color scrollbarThumbHovered{0.36f, 0.39f, 0.46f, 0.85f};
         f32 cornerRadius{4.f};
         f32 borderWidth{1.f};
-        f32 scrollbarWidth{10.f};
+        f32 scrollbarWidth{6.f};
         u16 fontSize{14};
     };
 

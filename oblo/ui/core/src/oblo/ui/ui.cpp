@@ -1527,10 +1527,10 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = percent_size(1.f),
             .height = fit_size(),
-            .backgroundColor = hovered ? t.frameBgActive : t.frameBg,
+            .backgroundColor = hovered ? t.frameBgHovered : color{1.f, 1.f, 1.f, 0.025f},
             .cornerRadius = vec4::splat(3.f),
             .childGap = 8.f,
-            .padding = {8.f, 8.f, 5.f, 5.f},
+            .padding = {8.f, 8.f, 6.f, 6.f},
             .alignment = alignment::center_left(),
         };
 
@@ -1557,6 +1557,11 @@ namespace oblo::ui
             {
                 const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
                 draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 0.5f);
+                draw_command hairline{};
+                hairline.kind = draw_command_kind::rect;
+                hairline.fill = t.border;
+                hairline.rect = {.bounds = {hdrRect.x, hdrRect.y + hdrRect.height - 1.f, hdrRect.width, 1.f}};
+                ctx.add_draw_command(hairline, 0.4f);
             }
         }
 

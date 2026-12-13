@@ -9,8 +9,8 @@ namespace oblo::ui
 {
     namespace
     {
-        constexpr f32 splitter_thickness = 4.f;
-        constexpr f32 tab_bar_height = 26.f;
+        constexpr f32 splitter_thickness = 3.f;
+        constexpr f32 tab_bar_height = 28.f;
     }
 
     dock_space::dock_space()
@@ -601,7 +601,7 @@ namespace oblo::ui
 
             draw_command splitCmd{};
             splitCmd.kind = draw_command_kind::rect;
-            splitCmd.fill = (hoveredSplitter || m_draggingSplitter == nodeHandle) ? t.accent : t.border;
+            splitCmd.fill = (hoveredSplitter || m_draggingSplitter == nodeHandle) ? t.accent : t.windowBg;
             splitCmd.rect = {.bounds = splitterRect};
             ctx.add_draw_command(splitCmd, 5.f);
 
@@ -648,12 +648,19 @@ namespace oblo::ui
         const rect tabBarRect{bounds.x, bounds.y, bounds.width, min(tab_bar_height, bounds.height)};
         draw_command tabBarCmd{};
         tabBarCmd.kind = draw_command_kind::rect;
-        tabBarCmd.fill = t.panelBg;
+        tabBarCmd.fill = t.windowBg;
         tabBarCmd.rect = {.bounds = tabBarRect};
         ctx.add_draw_command(tabBarCmd, 1.f, &bounds);
 
+        // Subtle 1px hairline separating the tab strip from panel content.
+        draw_command tabBorderCmd{};
+        tabBorderCmd.kind = draw_command_kind::rect;
+        tabBorderCmd.fill = t.border;
+        tabBorderCmd.rect = {.bounds = {tabBarRect.x, tabBarRect.y + tabBarRect.height - 1.f, tabBarRect.width, 1.f}};
+        ctx.add_draw_command(tabBorderCmd, 1.5f, &bounds);
+
         // Render live tabs along tabBarRect.
-        f32 tabX = tabBarRect.x + 4.f;
+        f32 tabX = tabBarRect.x + 2.f;
         layout_id panelToClose{};
         for (u32 i = 0; i < node.tabs.size(); ++i)
         {
@@ -667,35 +674,43 @@ namespace oblo::ui
             const hashed_string_view title = infoIt->second.title;
             const bool closable = infoIt->second.closable;
 
-            const f32 tabW = min(140.f, max(72.f, f32(title.size()) * 8.f + (closable ? 36.f : 20.f)));
-            const rect tabRect{tabX, tabBarRect.y + 2.f, tabW, tabBarRect.height - 2.f};
+            const f32 tabW = min(156.f, max(76.f, f32(title.size()) * 7.6f + (closable ? 38.f : 22.f)));
+            const rect tabRect{tabX, tabBarRect.y, tabW, tabBarRect.height};
             const bool hoveredTab = tabRect.contains(ctx.mouse_position());
-
-            draw_command tabCmd{};
-            tabCmd.kind = draw_command_kind::rect;
-            tabCmd.fill = isActive ? t.frameBgActive : (hoveredTab ? t.frameBgHovered : t.frameBg);
-            tabCmd.rect = {.bounds = tabRect, .cornerRadius = {4.f, 4.f, 0.f, 0.f}};
-            ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
 
             if (isActive)
             {
+                draw_command tabCmd{};
+                tabCmd.kind = draw_command_kind::rect;
+                tabCmd.fill = t.panelBg;
+                tabCmd.rect = {.bounds = tabRect};
+                ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
+
                 draw_command accentCmd{};
                 accentCmd.kind = draw_command_kind::rect;
                 accentCmd.fill = t.accent;
-                accentCmd.rect = {.bounds = {tabRect.x, tabRect.y, tabRect.width, 2.f}};
+                accentCmd.rect = {.bounds = {tabRect.x, tabRect.y + tabRect.height - 2.f, tabRect.width, 2.f}};
                 ctx.add_draw_command(accentCmd, 3.f, &tabBarRect);
+            }
+            else if (hoveredTab)
+            {
+                draw_command tabCmd{};
+                tabCmd.kind = draw_command_kind::rect;
+                tabCmd.fill = {1.f, 1.f, 1.f, 0.04f};
+                tabCmd.rect = {.bounds = {tabRect.x, tabRect.y, tabRect.width, tabRect.height - 1.f}};
+                ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
             }
 
             const rect titleClip{
-                tabRect.x + 8.f,
+                tabRect.x + 10.f,
                 tabRect.y,
-                max(0.f, tabRect.width - (closable ? 28.f : 12.f)),
+                max(0.f, tabRect.width - (closable ? 30.f : 16.f)),
                 tabRect.height,
             };
 
-            ctx.draw_text({tabRect.x + 8.f, tabRect.y + 5.f},
+            ctx.draw_text({tabRect.x + 10.f, tabRect.y + 6.f},
                 title,
-                isActive ? t.text : t.textDisabled,
+                isActive ? t.text : (hoveredTab ? t.text : t.textDisabled),
                 {},
                 0,
                 3.5f,
