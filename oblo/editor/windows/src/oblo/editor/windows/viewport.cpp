@@ -175,7 +175,7 @@ namespace oblo::editor
                         .uvRect = {0.f, 0.f, 1.f, 1.f},
                         .texture = texId,
                     };
-                    uiCtx.add_draw_command(imgCmd, 2.5f, &panelRect);
+                    uiCtx.add_draw_command(imgCmd);
                 }
 
                 const bool isClicked = hovered && uiCtx.mouse_clicked_this_frame(mouse_key::left);
