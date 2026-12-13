@@ -926,8 +926,10 @@ namespace oblo::editor
                     constexpr f32 cardW = 116.f;
                     constexpr f32 cardGap = 8.f;
                     ui::rect gridRect{};
-                    const f32 availW =
-                        uiCtx.get_last_frame_rect(gridScrollId, gridRect) ? max(gridRect.width - 36.f, cardW) : 600.f;
+                    const f32 panelRight = shell->current_panel_rect().max().x;
+                    const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect)
+                        ? max(min(gridRect.width, panelRight - gridRect.x) - 28.f, cardW)
+                        : 600.f;
 
                     if (uiCtx.begin_drag_drop_target(gridScrollId))
                     {
@@ -1295,12 +1297,12 @@ namespace oblo::editor
                                                        .id(artCardId)
                                                        .direction(ui::layout_direction::top_to_bottom)
                                                        .width(ui::fixed_size(cardW))
-                                                       .height(ui::fit_size())
+                                                       .height(ui::fixed_size(92.f))
                                                        .background_color(artHov ? t.frameBgHovered : t.windowBg)
                                                        .border_color(artHov ? t.accent : t.border)
                                                        .border_width(1.f)
                                                        .corner_radius(6.f)
-                                                       .padding({10.f, 8.f, 14.f, 10.f})
+                                                       .padding({8.f, 8.f, 10.f, 8.f})
                                                        .align(ui::alignment::center())
                                                        .clip_children(true)
                                                        .build(uiCtx.get_layout());
