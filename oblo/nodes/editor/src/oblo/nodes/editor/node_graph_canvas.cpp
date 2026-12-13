@@ -77,6 +77,15 @@ namespace oblo
             return g_CustomPinPalette[h % array_size(g_CustomPinPalette)];
         }
 
+        ui::rect intersect_rect(const ui::rect& a, const ui::rect& b)
+        {
+            const f32 x0 = max(a.x, b.x);
+            const f32 y0 = max(a.y, b.y);
+            const f32 x1 = min(a.x + a.width, b.x + b.width);
+            const f32 y1 = min(a.y + a.height, b.y + b.height);
+            return {x0, y0, max(0.f, x1 - x0), max(0.f, y1 - y0)};
+        }
+
         void draw_pin_shape(
             ui::context& ctx, vec2 center, f32 radius, ui::color col, bool isExecution, const ui::rect& clip)
         {
@@ -506,13 +515,19 @@ namespace oblo
             };
             ctx.add_draw_command(titleBar, &bounds);
 
+            const ui::rect clippedTitleRect = intersect_rect(titleRect, bounds);
+            const ui::rect clippedNodeRect = intersect_rect(nodeRect, bounds);
+
             const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
-            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom},
-                title,
-                t.text,
-                {},
-                scaledFont,
-                &titleRect);
+            if (clippedTitleRect.width > 0.f && clippedTitleRect.height > 0.f)
+            {
+                ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom},
+                    title,
+                    t.text,
+                    {},
+                    scaledFont,
+                    &clippedTitleRect);
+            }
 
             // Input pins (left edge)
             for (u32 i = 0; i < inPins.size(); ++i)
@@ -525,14 +540,14 @@ namespace oblo
                 draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
 
                 const cstring_view pinName = m_graph->get_name(pin);
-                if (!pinName.empty())
+                if (!pinName.empty() && clippedNodeRect.width > 0.f && clippedNodeRect.height > 0.f)
                 {
                     ctx.draw_text({p.x + pr + 6.f * m_zoom, p.y - 7.f * m_zoom},
                         pinName.as<string_view>(),
                         t.textDisabled,
                         {},
                         scaledFont,
-                        &nodeRect);
+                        &clippedNodeRect);
                 }
             }
 

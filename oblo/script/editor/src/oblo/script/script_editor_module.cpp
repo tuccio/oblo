@@ -251,6 +251,7 @@ namespace oblo::editor
                                               .id(u.make_id("ast_panel"))
                                               .floating({
                                                   .offset = {vp.contentRect.x, vp.contentRect.y},
+                                                  .anchorToViewport = true,
                                               })
                                               .width(ui::fixed_size(vp.contentRect.width))
                                               .height(ui::fixed_size(vp.contentRect.height))
