@@ -3527,4 +3527,34 @@ namespace oblo::ui
 
         return changed;
     }
+
+    list_clipper::list_clipper(context& ctx, layout_id scrollId, u32 itemCount, f32 itemHeight, f32 gap) :
+        m_ctx{&ctx}, m_itemCount{itemCount}, m_stride{max(itemHeight + gap, 1.f)}, m_gap{gap}
+    {
+        rect scrollRect{};
+        ctx.get_last_frame_rect(scrollId, scrollRect);
+        const vec2 scrollOffset = ctx.get_scroll_offset(scrollId);
+        const f32 viewH = scrollRect.height > 0.f ? scrollRect.height : 400.f;
+
+        m_displayStart = min(itemCount, u32(max(0.f, std::floor(scrollOffset.y / m_stride))));
+        const u32 visibleCount = u32(std::ceil(viewH / m_stride)) + 2u;
+        m_displayEnd = min(itemCount, m_displayStart + visibleCount);
+
+        if (m_displayStart > 0)
+        {
+            const f32 topH = max(0.f, f32(m_displayStart) * m_stride - m_gap);
+            auto topSpacer =
+                container_builder{}.width(percent_size(1.f)).height(fixed_size(topH)).build(ctx.get_layout());
+        }
+    }
+
+    list_clipper::~list_clipper()
+    {
+        if (m_ctx && m_displayEnd < m_itemCount)
+        {
+            const f32 bottomH = max(0.f, f32(m_itemCount - m_displayEnd) * m_stride - m_gap);
+            auto bottomSpacer =
+                container_builder{}.width(percent_size(1.f)).height(fixed_size(bottomH)).build(m_ctx->get_layout());
+        }
+    }
 }

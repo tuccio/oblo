@@ -276,29 +276,11 @@ namespace oblo::editor
 
                     constexpr f32 rowHeight = 22.f;
                     constexpr f32 rowGap = 1.f;
-                    constexpr f32 rowStride = rowHeight + rowGap;
 
-                    ui::rect scrollRect{};
-                    u.get_last_frame_rect(scrollId, scrollRect);
-                    const vec2 scrollOffset = u.get_scroll_offset(scrollId);
-                    const f32 viewH = scrollRect.height > 0.f ? scrollRect.height : 400.f;
-
-                    const usize total = m_state->filteredIndices.size();
-                    const usize firstVisible = min(total, usize(max(0.f, std::floor(scrollOffset.y / rowStride))));
-                    const usize visibleCount = usize(std::ceil(viewH / rowStride)) + 2u;
-                    const usize lastVisible = min(total, firstVisible + visibleCount);
-
-                    if (firstVisible > 0)
-                    {
-                        auto topSpacer = ui::container_builder{}
-                                             .width(ui::percent_size(1.f))
-                                             .height(ui::fixed_size(f32(firstVisible) * rowStride - rowGap))
-                                             .build(u.get_layout());
-                    }
-
+                    const ui::list_clipper clipper{u, scrollId, m_state->filteredIndices.size32(), rowHeight, rowGap};
                     const ui::context::id_scope rowsScope{u, "log_rows"};
 
-                    for (usize displayIdx = firstVisible; displayIdx < lastVisible; ++displayIdx)
+                    for (u32 displayIdx = clipper.display_start(); displayIdx < clipper.display_end(); ++displayIdx)
                     {
                         const usize i = m_state->filteredIndices[displayIdx];
                         const auto& msg = messages[i];
@@ -416,14 +398,6 @@ namespace oblo::editor
                                 m_state->lastSelectedIdx = i;
                             }
                         }
-                    }
-
-                    if (lastVisible < total)
-                    {
-                        auto bottomSpacer = ui::container_builder{}
-                                                .width(ui::percent_size(1.f))
-                                                .height(ui::fixed_size(f32(total - lastVisible) * rowStride - rowGap))
-                                                .build(u.get_layout());
                     }
                 }
 

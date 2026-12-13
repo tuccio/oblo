@@ -986,4 +986,31 @@ namespace oblo::ui
         u32 capacity,
         hashed_string_view placeholder = "Filter..."_hsv,
         const text_input_style& style = {});
+
+    class list_clipper
+    {
+    public:
+        list_clipper(context& ctx, layout_id scrollId, u32 itemCount, f32 itemHeight, f32 gap = 0.f);
+        list_clipper(const list_clipper&) = delete;
+        list_clipper& operator=(const list_clipper&) = delete;
+        ~list_clipper();
+
+        u32 display_start() const noexcept
+        {
+            return m_displayStart;
+        }
+
+        u32 display_end() const noexcept
+        {
+            return m_displayEnd;
+        }
+
+    private:
+        context* m_ctx{};
+        u32 m_displayStart{0};
+        u32 m_displayEnd{0};
+        u32 m_itemCount{0};
+        f32 m_stride{0.f};
+        f32 m_gap{0.f};
+    };
 }
