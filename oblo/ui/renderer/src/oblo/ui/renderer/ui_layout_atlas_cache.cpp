@@ -21,7 +21,7 @@ namespace oblo
             case ui::texture_format::r8_unorm:
                 return gpu::image_format::r8_unorm;
             case ui::texture_format::rgba8_srgb:
-                return gpu::image_format::r8g8b8a8_srgb;
+                return gpu::image_format::r8g8b8a8_unorm;
             default:
                 return gpu::image_format::r8_unorm;
             }

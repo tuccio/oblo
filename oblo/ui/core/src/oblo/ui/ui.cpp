@@ -1484,7 +1484,7 @@ namespace oblo::ui
             if (hasRowRect)
             {
                 const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 1.f);
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, get_current_z_index(ctx.get_layout()) + 1.f);
             }
         }
 
@@ -1555,7 +1555,7 @@ namespace oblo::ui
             if (ctx.get_last_frame_rect(id, hdrRect))
             {
                 const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 1.f);
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, get_current_z_index(ctx.get_layout()) + 1.f);
             }
         }
 
@@ -2538,7 +2538,7 @@ namespace oblo::ui
         {
             const vec2 chevronCenter{
                 hdrRect.max().x - m_style.padding.right - 4.f, hdrRect.position().y + hdrRect.height * 0.5f};
-            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f, 2.f);
+            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f, get_current_z_index(m_ctx->get_layout()) + 1.f);
         }
     }
 
