@@ -1133,11 +1133,16 @@ namespace oblo::editor
                                 ui::rect cardRect{};
                                 if (uiCtx.get_last_frame_rect(cardId, cardRect))
                                 {
+                                    string_builder countStr;
+                                    countStr.format("{}", entry.artifacts.size());
+                                    const f32 countW =
+                                        ui::measure_text_width(uiCtx.get_layout(), countStr.view(), curFont.font, 11);
+                                    const f32 badgeW = max(24.f, 17.f + countW);
                                     const bool isExpanded = (expandedAsset == entry.meta.assetId);
                                     const ui::rect badgeRect{
-                                        cardRect.x + cardRect.width - 30.f,
+                                        cardRect.x + cardRect.width - badgeW - 4.f,
                                         cardRect.y + 4.f,
-                                        26.f,
+                                        badgeW,
                                         15.f,
                                     };
                                     const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
@@ -1157,8 +1162,6 @@ namespace oblo::editor
                                         (isExpanded || hovBadge) ? t.text : t.textDisabled,
                                         1.3f);
 
-                                    string_builder countStr;
-                                    countStr.format("{}", entry.artifacts.size());
                                     uiCtx.draw_text({badgeRect.x + 12.5f, badgeRect.y + 1.f},
                                         countStr.view(),
                                         (isExpanded || hovBadge) ? t.text : t.textDisabled,
