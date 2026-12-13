@@ -124,8 +124,11 @@ namespace oblo::editor
 
     void ui_shell::begin_dock_area(f32 topOffset)
     {
-        const f32 h = max(f32(m_resolution.y) - topOffset, 1.f);
-        m_dockSpace.begin_dock_space(m_ui, {0.f, topOffset, f32(m_resolution.x), h});
+        const f32 scale = m_ui.dpi_scale();
+        const f32 logicalW = f32(m_resolution.x) / scale;
+        const f32 logicalH = f32(m_resolution.y) / scale;
+        const f32 h = max(logicalH - topOffset, 1.f);
+        m_dockSpace.begin_dock_space(m_ui, {0.f, topOffset, logicalW, h});
         m_dockAreaActive = true;
     }
 

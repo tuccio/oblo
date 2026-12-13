@@ -762,8 +762,8 @@ namespace oblo
     f32 graphics_window::get_dpi_scale() const
     {
         const HWND hWnd = std::bit_cast<HWND>(m_impl);
-        const UINT dpi = hWnd ? GetDpiForWindow(hWnd) : 96u;
-        return dpi > 0u ? f32(dpi) / 96.f : 1.f;
+        const UINT dpi = hWnd ? GetDpiForWindow(hWnd) : USER_DEFAULT_SCREEN_DPI;
+        return dpi > 0u ? f32(dpi) / f32(USER_DEFAULT_SCREEN_DPI) : 1.f;
     }
 
     native_window_handle graphics_window::get_native_handle() const
