@@ -124,8 +124,8 @@ namespace oblo::ui
 
             m_app.set_input_queue(&m_inputQueue);
 
-            const u32 vpLeaf = m_dockSpace.add_panel({9001}, "Viewport"_hsv);
-            const u32 leftLeaf = m_dockSpace.add_panel({9002}, "Hierarchy"_hsv, vpLeaf, dock_zone::left);
+            const h32<dock_node> vpLeaf = m_dockSpace.add_panel({9001}, "Viewport"_hsv);
+            const h32<dock_node> leftLeaf = m_dockSpace.add_panel({9002}, "Hierarchy"_hsv, vpLeaf, dock_zone::left);
             m_dockSpace.add_panel({9003}, "Inspector"_hsv, leftLeaf, dock_zone::center);
             m_dockSpace.add_panel({9004}, "Console"_hsv, vpLeaf, dock_zone::bottom);
 

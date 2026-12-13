@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/handle.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/unordered_map.hpp>
 #include <oblo/ui/ui.hpp>
@@ -12,8 +13,6 @@ namespace oblo
 
 namespace oblo::ui
 {
-    constexpr u32 invalid_dock_node = ~u32{};
-
     enum class dock_split_axis : u8
     {
         horizontal, // childA = left, childB = right
@@ -32,9 +31,9 @@ namespace oblo::ui
 
     struct dock_node
     {
-        u32 parent{invalid_dock_node};
-        u32 childA{invalid_dock_node};
-        u32 childB{invalid_dock_node};
+        h32<dock_node> parent{};
+        h32<dock_node> childA{};
+        h32<dock_node> childB{};
         dock_split_axis axis{dock_split_axis::horizontal};
         f32 splitRatio{0.5f};
         dynamic_array<layout_id> tabs;
@@ -44,7 +43,7 @@ namespace oblo::ui
 
         bool is_leaf() const noexcept
         {
-            return childA == invalid_dock_node && childB == invalid_dock_node;
+            return !childA && !childB;
         }
     };
 
@@ -59,27 +58,29 @@ namespace oblo::ui
     public:
         dock_space();
 
-        u32 root() const noexcept
+        h32<dock_node> root() const noexcept
         {
             return m_root;
         }
 
-        const dock_node* get_node(u32 idx) const noexcept
+        const dock_node* get_node(h32<dock_node> handle) const noexcept
         {
-            return idx < m_nodes.size() && m_nodes[idx].alive ? &m_nodes[idx] : nullptr;
+            return handle && handle.value <= m_nodes.size() && m_nodes[handle.value - 1u].alive
+                ? &m_nodes[handle.value - 1u]
+                : nullptr;
         }
 
-        u32 add_panel(layout_id panelId,
+        h32<dock_node> add_panel(layout_id panelId,
             hashed_string_view title,
-            u32 targetLeaf = invalid_dock_node,
+            h32<dock_node> targetLeaf = {},
             dock_zone zone = dock_zone::center,
             bool closable = true);
 
         bool close_panel(layout_id panelId);
 
-        bool move_panel(layout_id panelId, u32 targetLeaf, dock_zone zone);
+        bool move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone);
 
-        u32 find_panel_leaf(layout_id panelId) const;
+        h32<dock_node> find_panel_leaf(layout_id panelId) const;
 
         void set_panel_info(layout_id panelId, hashed_string_view title, bool closable = true);
 
@@ -89,14 +90,12 @@ namespace oblo::ui
         void save_layout(string_builder& out) const;
         bool load_layout(string_view data);
 
-        // Renders the dockspace (splitters, tab bars, drag-to-dock overlays) and invokes
-        // drawPanel(layout_id panelId, rect contentRect) for each leaf's active tab.
         void begin_dock_space(context& ctx, rect bounds);
         void end_dock_space(context& ctx);
 
         struct active_leaf_panel
         {
-            u32 leafIndex;
+            h32<dock_node> leaf;
             layout_id panelId;
             rect contentRect;
         };
@@ -107,10 +106,17 @@ namespace oblo::ui
         }
 
     private:
-        u32 allocate_node();
-        u32 split_leaf(u32 leafIdx, dock_zone zone, layout_id newPanelId);
-        void prune_empty_leaf(u32 leafIdx);
-        void resolve_node(context& ctx, u32 nodeIdx, rect bounds);
+        dock_node* get_node_mut(h32<dock_node> handle) noexcept
+        {
+            return handle && handle.value <= m_nodes.size() && m_nodes[handle.value - 1u].alive
+                ? &m_nodes[handle.value - 1u]
+                : nullptr;
+        }
+
+        h32<dock_node> allocate_node();
+        h32<dock_node> split_leaf(h32<dock_node> leaf, dock_zone zone, layout_id newPanelId);
+        void prune_empty_leaf(h32<dock_node> leaf);
+        void resolve_node(context& ctx, h32<dock_node> nodeHandle, rect bounds);
         dock_zone compute_drop_zone(rect leafRect, vec2 mousePos) const;
         rect compute_zone_preview_rect(rect leafRect, dock_zone zone) const;
 
@@ -118,10 +124,10 @@ namespace oblo::ui
         dynamic_array<dock_node> m_nodes;
         unordered_map<layout_id, dock_panel_info> m_panels;
         dynamic_array<active_leaf_panel> m_visiblePanels;
-        u32 m_root{invalid_dock_node};
-        u32 m_draggingSplitter{invalid_dock_node};
+        h32<dock_node> m_root{};
+        h32<dock_node> m_draggingSplitter{};
         layout_id m_draggingTab{};
-        u32 m_hoveredDropLeaf{invalid_dock_node};
+        h32<dock_node> m_hoveredDropLeaf{};
         dock_zone m_hoveredDropZone{dock_zone::none};
     };
 }

@@ -133,7 +133,7 @@ namespace oblo::editor
         namespace u = ::oblo::ui;
         const u::layout_id id{u32(panelId.hash())};
 
-        if (m_dockSpace.find_panel_leaf(id) == u::invalid_dock_node)
+        if (!m_dockSpace.find_panel_leaf(id))
         {
             if (m_panelTitles.contains(id))
             {
@@ -147,7 +147,7 @@ namespace oblo::editor
             }
 
             auto [it, _] = m_panelTitles.emplace(id, string{title});
-            const u32 rootLeaf = m_dockSpace.root();
+            const h32<u::dock_node> rootLeaf = m_dockSpace.root();
             m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
         }
         else if (!m_panelTitles.contains(id))

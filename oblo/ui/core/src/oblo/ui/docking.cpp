@@ -19,22 +19,22 @@ namespace oblo::ui
         m_root = allocate_node();
     }
 
-    u32 dock_space::allocate_node()
+    h32<dock_node> dock_space::allocate_node()
     {
         for (u32 i = 0; i < m_nodes.size(); ++i)
         {
             if (!m_nodes[i].alive)
             {
                 m_nodes[i] = dock_node{};
-                return i;
+                return h32<dock_node>{i + 1u};
             }
         }
 
         m_nodes.emplace_back();
-        return m_nodes.size32() - 1u;
+        return h32<dock_node>{m_nodes.size32()};
     }
 
-    u32 dock_space::find_panel_leaf(layout_id panelId) const
+    h32<dock_node> dock_space::find_panel_leaf(layout_id panelId) const
     {
         for (u32 i = 0; i < m_nodes.size(); ++i)
         {
@@ -48,12 +48,12 @@ namespace oblo::ui
             {
                 if (tab == panelId)
                 {
-                    return i;
+                    return h32<dock_node>{i + 1u};
                 }
             }
         }
 
-        return invalid_dock_node;
+        return {};
     }
 
     u32 dock_space::count_live_leaves() const
@@ -69,52 +69,58 @@ namespace oblo::ui
         return count;
     }
 
-    u32 dock_space::add_panel(
-        layout_id panelId, hashed_string_view title, u32 targetLeaf, dock_zone zone, bool closable)
+    h32<dock_node> dock_space::add_panel(
+        layout_id panelId, hashed_string_view title, h32<dock_node> targetLeaf, dock_zone zone, bool closable)
     {
         m_panels[panelId] = {title, closable};
 
-        if (m_root == invalid_dock_node)
+        if (!m_root)
         {
             m_root = allocate_node();
         }
 
-        if (targetLeaf == invalid_dock_node || targetLeaf >= m_nodes.size() || !m_nodes[targetLeaf].alive ||
-            !m_nodes[targetLeaf].is_leaf())
+        dock_node* leaf = get_node_mut(targetLeaf);
+        if (!leaf || !leaf->is_leaf())
         {
             targetLeaf = m_root;
-            while (!m_nodes[targetLeaf].is_leaf())
+            while (dock_node* cur = get_node_mut(targetLeaf))
             {
-                targetLeaf = m_nodes[targetLeaf].childA;
+                if (cur->is_leaf())
+                {
+                    leaf = cur;
+                    break;
+                }
+                targetLeaf = cur->childA;
             }
         }
 
-        auto& leaf = m_nodes[targetLeaf];
-        if (leaf.tabs.empty() || zone == dock_zone::center || zone == dock_zone::none)
+        if (leaf->tabs.empty() || zone == dock_zone::center || zone == dock_zone::none)
         {
-            leaf.tabs.push_back(panelId);
-            leaf.activeTab = leaf.tabs.size32() - 1u;
+            leaf->tabs.push_back(panelId);
+            leaf->activeTab = leaf->tabs.size32() - 1u;
             return targetLeaf;
         }
 
         return split_leaf(targetLeaf, zone, panelId);
     }
 
-    u32 dock_space::split_leaf(u32 leafIdx, dock_zone zone, layout_id newPanelId)
+    h32<dock_node> dock_space::split_leaf(h32<dock_node> leaf, dock_zone zone, layout_id newPanelId)
     {
-        const u32 existingChildIdx = allocate_node();
-        const u32 newChildIdx = allocate_node();
+        const h32<dock_node> existingChild = allocate_node();
+        const h32<dock_node> newChild = allocate_node();
 
-        // Move existing leaf's tabs into existingChildIdx.
-        m_nodes[existingChildIdx].tabs = std::move(m_nodes[leafIdx].tabs);
-        m_nodes[existingChildIdx].activeTab = m_nodes[leafIdx].activeTab;
-        m_nodes[existingChildIdx].parent = leafIdx;
+        auto& existingNode = *get_node_mut(existingChild);
+        auto& newNode = *get_node_mut(newChild);
+        auto& parentNode = *get_node_mut(leaf);
 
-        m_nodes[newChildIdx].tabs.push_back(newPanelId);
-        m_nodes[newChildIdx].activeTab = 0;
-        m_nodes[newChildIdx].parent = leafIdx;
+        existingNode.tabs = std::move(parentNode.tabs);
+        existingNode.activeTab = parentNode.activeTab;
+        existingNode.parent = leaf;
 
-        auto& parentNode = m_nodes[leafIdx];
+        newNode.tabs.push_back(newPanelId);
+        newNode.activeTab = 0;
+        newNode.parent = leaf;
+
         parentNode.tabs.clear();
         parentNode.activeTab = 0;
         parentNode.splitRatio = 0.5f;
@@ -123,126 +129,126 @@ namespace oblo::ui
         {
         case dock_zone::left:
             parentNode.axis = dock_split_axis::horizontal;
-            parentNode.childA = newChildIdx;
-            parentNode.childB = existingChildIdx;
+            parentNode.childA = newChild;
+            parentNode.childB = existingChild;
             break;
         case dock_zone::right:
             parentNode.axis = dock_split_axis::horizontal;
-            parentNode.childA = existingChildIdx;
-            parentNode.childB = newChildIdx;
+            parentNode.childA = existingChild;
+            parentNode.childB = newChild;
             break;
         case dock_zone::top:
             parentNode.axis = dock_split_axis::vertical;
-            parentNode.childA = newChildIdx;
-            parentNode.childB = existingChildIdx;
+            parentNode.childA = newChild;
+            parentNode.childB = existingChild;
             break;
         case dock_zone::bottom:
         default:
             parentNode.axis = dock_split_axis::vertical;
-            parentNode.childA = existingChildIdx;
-            parentNode.childB = newChildIdx;
+            parentNode.childA = existingChild;
+            parentNode.childB = newChild;
             break;
         }
 
-        return newChildIdx;
+        return newChild;
     }
 
-    void dock_space::prune_empty_leaf(u32 leafIdx)
+    void dock_space::prune_empty_leaf(h32<dock_node> leaf)
     {
-        if (leafIdx == invalid_dock_node || !m_nodes[leafIdx].alive || !m_nodes[leafIdx].tabs.empty())
+        dock_node* const leafNode = get_node_mut(leaf);
+        if (!leafNode || !leafNode->tabs.empty())
         {
             return;
         }
 
-        const u32 parentIdx = m_nodes[leafIdx].parent;
-        if (parentIdx == invalid_dock_node)
+        const h32<dock_node> parentHandle = leafNode->parent;
+        dock_node* const parent = get_node_mut(parentHandle);
+        if (!parent)
         {
-            // Keep root leaf alive even when empty.
             return;
         }
 
-        const auto& parent = m_nodes[parentIdx];
-        const u32 siblingIdx = (parent.childA == leafIdx) ? parent.childB : parent.childA;
-        const u32 grandParentIdx = parent.parent;
+        const h32<dock_node> siblingHandle = (parent->childA == leaf) ? parent->childB : parent->childA;
+        const h32<dock_node> grandParentHandle = parent->parent;
 
-        m_nodes[leafIdx].alive = false;
-        m_nodes[parentIdx].alive = false;
-        m_nodes[siblingIdx].parent = grandParentIdx;
-
-        if (grandParentIdx == invalid_dock_node)
+        leafNode->alive = false;
+        parent->alive = false;
+        if (dock_node* const sibling = get_node_mut(siblingHandle))
         {
-            m_root = siblingIdx;
+            sibling->parent = grandParentHandle;
         }
-        else
+
+        if (!grandParentHandle)
         {
-            auto& gp = m_nodes[grandParentIdx];
-            if (gp.childA == parentIdx)
+            m_root = siblingHandle;
+        }
+        else if (dock_node* const gp = get_node_mut(grandParentHandle))
+        {
+            if (gp->childA == parentHandle)
             {
-                gp.childA = siblingIdx;
+                gp->childA = siblingHandle;
             }
             else
             {
-                gp.childB = siblingIdx;
+                gp->childB = siblingHandle;
             }
         }
     }
 
     bool dock_space::close_panel(layout_id panelId)
     {
-        const u32 leafIdx = find_panel_leaf(panelId);
-        if (leafIdx == invalid_dock_node)
+        const h32<dock_node> leafHandle = find_panel_leaf(panelId);
+        dock_node* const leaf = get_node_mut(leafHandle);
+        if (!leaf)
         {
             return false;
         }
 
-        auto& leaf = m_nodes[leafIdx];
-        for (u32 i = 0; i < leaf.tabs.size(); ++i)
+        for (u32 i = 0; i < leaf->tabs.size(); ++i)
         {
-            if (leaf.tabs[i] == panelId)
+            if (leaf->tabs[i] == panelId)
             {
-                leaf.tabs.erase(leaf.tabs.begin() + i);
-                if (leaf.activeTab >= leaf.tabs.size() && !leaf.tabs.empty())
+                leaf->tabs.erase(leaf->tabs.begin() + i);
+                if (leaf->activeTab >= leaf->tabs.size() && !leaf->tabs.empty())
                 {
-                    leaf.activeTab = leaf.tabs.size32() - 1u;
+                    leaf->activeTab = leaf->tabs.size32() - 1u;
                 }
                 break;
             }
         }
 
-        prune_empty_leaf(leafIdx);
+        prune_empty_leaf(leafHandle);
         return true;
     }
 
-    bool dock_space::move_panel(layout_id panelId, u32 targetLeaf, dock_zone zone)
+    bool dock_space::move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone)
     {
-        if (zone == dock_zone::none || targetLeaf >= m_nodes.size() || !m_nodes[targetLeaf].alive ||
-            !m_nodes[targetLeaf].is_leaf())
+        dock_node* const dstCheck = get_node_mut(targetLeaf);
+        if (zone == dock_zone::none || !dstCheck || !dstCheck->is_leaf())
         {
             return false;
         }
 
-        const u32 srcLeaf = find_panel_leaf(panelId);
-        if (srcLeaf == invalid_dock_node)
+        const h32<dock_node> srcLeaf = find_panel_leaf(panelId);
+        dock_node* const src = get_node_mut(srcLeaf);
+        if (!src)
         {
             return false;
         }
 
-        // No-op if dropping the sole tab of a leaf back onto itself.
-        if (srcLeaf == targetLeaf && m_nodes[srcLeaf].tabs.size() == 1)
+        if (srcLeaf == targetLeaf && src->tabs.size() == 1)
         {
             return false;
         }
 
-        // Remove from source leaf first (without pruning yet so targetLeaf stays valid).
-        auto& src = m_nodes[srcLeaf];
-        for (u32 i = 0; i < src.tabs.size(); ++i)
+        for (u32 i = 0; i < src->tabs.size(); ++i)
         {
-            if (src.tabs[i] == panelId)
+            if (src->tabs[i] == panelId)
             {
-                src.tabs.erase(src.tabs.begin() + i);
-                if (src.activeTab >= src.tabs.size() && !src.tabs.empty())
+                src->tabs.erase(src->tabs.begin() + i);
+                if (src->activeTab >= src->tabs.size() && !src->tabs.empty())
                 {
-                    src.activeTab = src.tabs.size32() - 1u;
+                    src->activeTab = src->tabs.size32() - 1u;
                 }
                 break;
             }
@@ -250,7 +256,7 @@ namespace oblo::ui
 
         if (zone == dock_zone::center)
         {
-            auto& dst = m_nodes[targetLeaf];
+            auto& dst = *get_node_mut(targetLeaf);
             dst.tabs.push_back(panelId);
             dst.activeTab = dst.tabs.size32() - 1u;
         }
@@ -319,23 +325,28 @@ namespace oblo::ui
     void dock_space::begin_dock_space(context& ctx, rect bounds)
     {
         m_visiblePanels.clear();
-        m_hoveredDropLeaf = invalid_dock_node;
+        m_hoveredDropLeaf = {};
         m_hoveredDropZone = dock_zone::none;
 
         if (!ctx.mouse_down_this_frame(mouse_key::left))
         {
-            m_draggingSplitter = invalid_dock_node;
+            m_draggingSplitter = {};
         }
 
-        if (m_root != invalid_dock_node && m_nodes[m_root].alive)
+        if (get_node_mut(m_root))
         {
             resolve_node(ctx, m_root, bounds);
         }
     }
 
-    void dock_space::resolve_node(context& ctx, u32 nodeIdx, rect bounds)
+    void dock_space::resolve_node(context& ctx, h32<dock_node> nodeHandle, rect bounds)
     {
-        auto& node = m_nodes[nodeIdx];
+        dock_node* const nodePtr = get_node_mut(nodeHandle);
+        if (!nodePtr)
+        {
+            return;
+        }
+        auto& node = *nodePtr;
         node.lastRect = bounds;
 
         const theme& t = ctx.get_theme();
@@ -366,7 +377,7 @@ namespace oblo::ui
             }
 
             const bool hoveredSplitter = splitterRect.contains(ctx.mouse_position());
-            if (hoveredSplitter || m_draggingSplitter == nodeIdx)
+            if (hoveredSplitter || m_draggingSplitter == nodeHandle)
             {
                 ctx.set_cursor(
                     node.axis == dock_split_axis::horizontal ? cursor_shape::resize_ew : cursor_shape::resize_ns);
@@ -374,10 +385,10 @@ namespace oblo::ui
 
             if (hoveredSplitter && ctx.mouse_clicked_this_frame(mouse_key::left))
             {
-                m_draggingSplitter = nodeIdx;
+                m_draggingSplitter = nodeHandle;
             }
 
-            if (m_draggingSplitter == nodeIdx && ctx.mouse_down_this_frame(mouse_key::left))
+            if (m_draggingSplitter == nodeHandle && ctx.mouse_down_this_frame(mouse_key::left))
             {
                 if (node.axis == dock_split_axis::horizontal && bounds.width > splitter_thickness)
                 {
@@ -393,7 +404,7 @@ namespace oblo::ui
 
             draw_command splitCmd{};
             splitCmd.kind = draw_command_kind::rect;
-            splitCmd.fill = (hoveredSplitter || m_draggingSplitter == nodeIdx) ? t.accent : t.border;
+            splitCmd.fill = (hoveredSplitter || m_draggingSplitter == nodeHandle) ? t.accent : t.border;
             splitCmd.rect = {.bounds = splitterRect};
             ctx.add_draw_command(splitCmd, 5.f);
 
@@ -523,7 +534,7 @@ namespace oblo::ui
             const dock_zone z = compute_drop_zone(bounds, ctx.mouse_position());
             if (z != dock_zone::none)
             {
-                m_hoveredDropLeaf = nodeIdx;
+                m_hoveredDropLeaf = nodeHandle;
                 m_hoveredDropZone = z;
             }
         }
@@ -536,7 +547,7 @@ namespace oblo::ui
                 max(bounds.width - 2.f, 0.f),
                 max(bounds.height - tabBarRect.height - 1.f, 0.f),
             };
-            m_visiblePanels.push_back({nodeIdx, node.tabs[node.activeTab], contentRect});
+            m_visiblePanels.push_back({nodeHandle, node.tabs[node.activeTab], contentRect});
         }
     }
 
@@ -544,10 +555,11 @@ namespace oblo::ui
     {
         if (m_draggingTab)
         {
-            if (m_hoveredDropLeaf != invalid_dock_node && m_hoveredDropZone != dock_zone::none)
+            if (const dock_node* const dropNode = get_node(m_hoveredDropLeaf);
+                dropNode && m_hoveredDropZone != dock_zone::none)
             {
                 const theme& t = ctx.get_theme();
-                const rect preview = compute_zone_preview_rect(m_nodes[m_hoveredDropLeaf].lastRect, m_hoveredDropZone);
+                const rect preview = compute_zone_preview_rect(dropNode->lastRect, m_hoveredDropZone);
 
                 draw_command previewCmd{};
                 previewCmd.kind = draw_command_kind::rect;
@@ -580,14 +592,14 @@ namespace oblo::ui
 
     void dock_space::save_layout(string_builder& out) const
     {
-        out.format("oblo_dock_v1 {} {}\n", m_root, m_nodes.size());
+        out.format("oblo_dock_v2 {} {}\n", m_root.value, m_nodes.size());
         for (const auto& n : m_nodes)
         {
             out.format("N {} {} {} {} {} {:.4f} {} {}",
                 n.alive ? 1u : 0u,
-                n.parent,
-                n.childA,
-                n.childB,
+                n.parent.value,
+                n.childA.value,
+                n.childB.value,
                 u32(n.axis),
                 n.splitRatio,
                 n.activeTab,
@@ -652,14 +664,14 @@ namespace oblo::ui
             return true;
         };
 
-        if (nextToken(data) != "oblo_dock_v1")
+        if (nextToken(data) != "oblo_dock_v2")
         {
             return false;
         }
 
-        u32 rootIdx = invalid_dock_node;
+        u32 rootVal = 0;
         u32 nodeCount = 0;
-        if (!parseU32(rootIdx) || !parseU32(nodeCount) || nodeCount == 0 || nodeCount > 1024)
+        if (!parseU32(rootVal) || !parseU32(nodeCount) || nodeCount == 0 || nodeCount > 1024)
         {
             return false;
         }
@@ -679,9 +691,9 @@ namespace oblo::ui
             u32 axis = 0;
             u32 tabCount = 0;
 
-            if (!parseU32(alive) || !parseU32(n.parent) || !parseU32(n.childA) || !parseU32(n.childB) ||
-                !parseU32(axis) || !parseF32(n.splitRatio) || !parseU32(n.activeTab) || !parseU32(tabCount) ||
-                tabCount > 256)
+            if (!parseU32(alive) || !parseU32(n.parent.value) || !parseU32(n.childA.value) ||
+                !parseU32(n.childB.value) || !parseU32(axis) || !parseF32(n.splitRatio) || !parseU32(n.activeTab) ||
+                !parseU32(tabCount) || tabCount > 256)
             {
                 return false;
             }
@@ -708,14 +720,14 @@ namespace oblo::ui
             loaded.push_back(std::move(n));
         }
 
-        if (rootIdx != invalid_dock_node && rootIdx >= loaded.size())
+        if (rootVal > loaded.size())
         {
             return false;
         }
 
         m_nodes = std::move(loaded);
-        m_root = rootIdx;
-        m_draggingSplitter = invalid_dock_node;
+        m_root = h32<dock_node>{rootVal};
+        m_draggingSplitter = {};
         m_draggingTab = {};
         return true;
     }
