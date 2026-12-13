@@ -1171,6 +1171,7 @@ namespace oblo::editor
                                     if (hovBadge && uiCtx.mouse_clicked_this_frame(mouse_key::left))
                                     {
                                         expandedAsset = isExpanded ? uuid{} : entry.meta.assetId;
+                                        replace_selection(&entry);
                                     }
                                 }
                             }
