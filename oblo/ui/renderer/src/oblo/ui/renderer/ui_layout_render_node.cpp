@@ -114,6 +114,7 @@ namespace oblo
         instances.reserve(drawCommands.size());
         batches.clear();
 
+        constexpr u32 flag_rgba = 1u;
         constexpr u32 flag_line = 2u;
         constexpr u32 flag_triangle = 4u;
 
@@ -197,7 +198,7 @@ namespace oblo
                     {
                         textureId = externalTextures[slot];
                     }
-                    flags = 1u; // flag_rgba
+                    flags = flag_rgba;
                 }
                 else if (cmd.texturedRect.texture)
                 {
@@ -206,7 +207,7 @@ namespace oblo
                     {
                         if (t.id == cmd.texturedRect.texture && t.format == ui::texture_format::rgba8_srgb)
                         {
-                            flags = 1u; // flag_rgba
+                            flags = flag_rgba;
                             break;
                         }
                     }
