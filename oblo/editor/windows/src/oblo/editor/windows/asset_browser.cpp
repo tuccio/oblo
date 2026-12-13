@@ -135,7 +135,7 @@ namespace oblo::editor
         string_builder currentAssetPath;
         uuid expandedAsset{};
         deque<create_menu_item> createMenu;
-        u32 contextMenuEntry{~u32{}};
+        h32<asset_browser_entry> contextMenuEntry{};
         bool contextMenuGrid{};
         vec2 contextMenuPos{};
 
@@ -1145,7 +1145,7 @@ namespace oblo::editor
 
                         if (uiCtx.right_pressed_id() == cardId)
                         {
-                            contextMenuEntry = entryIdx - 1;
+                            contextMenuEntry = h32<asset_browser_entry>{entryIdx};
                             contextMenuGrid = false;
                             contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                             replace_selection(&entry);
@@ -1181,21 +1181,21 @@ namespace oblo::editor
                     if (uiCtx.right_pressed_id() == gridScrollId)
                     {
                         contextMenuGrid = true;
-                        contextMenuEntry = ~u32{};
+                        contextMenuEntry = {};
                         contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                     }
 
                     {
                         const ui::layout_id ctxMenuId = uiCtx.make_id("ab_ctx_menu");
 
-                        if (contextMenuGrid || contextMenuEntry != ~u32{})
+                        if (contextMenuGrid || contextMenuEntry)
                         {
                             ui::open_popup(uiCtx, ctxMenuId);
                         }
 
-                        if (contextMenuEntry != ~u32{} && contextMenuEntry < dir.entries.size())
+                        if (contextMenuEntry && contextMenuEntry.value - 1 < dir.entries.size())
                         {
-                            auto& entry = dir.entries[contextMenuEntry];
+                            auto& entry = dir.entries[contextMenuEntry.value - 1];
                             const bool isDir = entry.kind == asset_browser_entry_kind::directory;
 
                             if (ui::begin_popup(uiCtx, ctxMenuId, contextMenuPos))
@@ -1380,7 +1380,7 @@ namespace oblo::editor
                         if (!uiCtx.is_popup_open(ctxMenuId))
                         {
                             contextMenuGrid = false;
-                            contextMenuEntry = ~u32{};
+                            contextMenuEntry = {};
                         }
                     }
                 }

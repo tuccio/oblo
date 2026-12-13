@@ -426,17 +426,19 @@ namespace oblo::ui
 
         // Check if any tabs in this leaf are currently registered (live). Saved layouts may
         // contain placeholder tabs for panels that aren't open yet (e.g. before a scene loads).
-        u32 firstLiveTab = ~u32{};
+        u32 firstLiveTab = 0;
+        bool hasLiveTab = false;
         for (u32 i = 0; i < node.tabs.size(); ++i)
         {
             if (m_panels.contains(node.tabs[i]))
             {
                 firstLiveTab = i;
+                hasLiveTab = true;
                 break;
             }
         }
 
-        if (firstLiveTab == ~u32{})
+        if (!hasLiveTab)
         {
             return;
         }
