@@ -1470,11 +1470,11 @@ namespace oblo::ui
         color bg{0.f, 0.f, 0.f, 0.f};
         if (flags.selected)
         {
-            bg = {t.accent.r, t.accent.g, t.accent.b, 0.18f};
+            bg = {t.accent.r, t.accent.g, t.accent.b, t.selectionAlpha};
         }
         else if (hovered)
         {
-            bg = {1.f, 1.f, 1.f, 0.05f};
+            bg = t.hoverOverlay;
         }
 
         const container_descriptor rowDesc{
@@ -1566,7 +1566,7 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = percent_size(1.f),
             .height = fit_size(),
-            .backgroundColor = hovered ? color{1.f, 1.f, 1.f, 0.05f} : color{1.f, 1.f, 1.f, 0.02f},
+            .backgroundColor = hovered ? t.hoverOverlay : t.subtleOverlay,
             .cornerRadius = vec4::splat(5.f),
             .childGap = 8.f,
             .padding = {8.f, 8.f, 6.f, 6.f},

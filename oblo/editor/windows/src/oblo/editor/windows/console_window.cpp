@@ -15,6 +15,10 @@ namespace oblo::editor
 {
     namespace
     {
+        constexpr f32 g_filterWidth = 240.f;
+        constexpr f32 g_badgeWidth = 52.f;
+        constexpr f32 g_dotSize = 6.f;
+
         constexpr u32 g_severityCount = 4;
 
         constexpr string_view g_severityLabels[g_severityCount]{
@@ -120,7 +124,7 @@ namespace oblo::editor
                         m_state->filterLen,
                         array_size32(m_state->filterBuf) - 1,
                         "Filter logs..."_hsv,
-                        {.width = ui::fixed_size(240.f)});
+                        {.width = ui::fixed_size(g_filterWidth)});
 
                     string_builder pillText;
                     for (u32 s = 0; s < g_severityCount; ++s)
@@ -132,8 +136,8 @@ namespace oblo::editor
                         const ui::color sevCol = g_severityColors[s];
 
                         const ui::color bg = enabled
-                            ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : 0.14f}
-                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
+                            ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : th.subtleTintAlpha}
+                            : (hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f});
 
                         {
                             auto pill =
@@ -153,10 +157,10 @@ namespace oblo::editor
 
                             {
                                 auto dot = ui::container_builder{}
-                                               .width(ui::fixed_size(6.f))
-                                               .height(ui::fixed_size(6.f))
+                                               .width(ui::fixed_size(g_dotSize))
+                                               .height(ui::fixed_size(g_dotSize))
                                                .background_color(enabled ? sevCol : th.textDisabled)
-                                               .corner_radius(3.f)
+                                               .corner_radius(g_dotSize * 0.5f)
                                                .build(u.get_layout());
                             }
 
@@ -278,15 +282,15 @@ namespace oblo::editor
 
                         if (selected)
                         {
-                            rowBg = {th.accent.r, th.accent.g, th.accent.b, 0.18f};
+                            rowBg = {th.accent.r, th.accent.g, th.accent.b, th.selectionAlpha};
                         }
                         else if (hoveredRow)
                         {
-                            rowBg = {1.f, 1.f, 1.f, 0.04f};
+                            rowBg = th.hoverOverlay;
                         }
                         else if (displayIdx % 2 == 1)
                         {
-                            rowBg = {1.f, 1.f, 1.f, 0.02f};
+                            rowBg = th.subtleOverlay;
                         }
 
                         const ui::color sevCol = g_severityColors[sevIdx];
@@ -306,10 +310,10 @@ namespace oblo::editor
 
                             {
                                 auto badge = ui::container_builder{}
-                                                 .width(ui::fixed_size(52.f))
+                                                 .width(ui::fixed_size(g_badgeWidth))
                                                  .height(ui::fit_size())
-                                                 .background_color({sevCol.r, sevCol.g, sevCol.b, 0.14f})
-                                                 .corner_radius(4.f)
+                                                 .background_color({sevCol.r, sevCol.g, sevCol.b, th.subtleTintAlpha})
+                                                 .corner_radius(th.smallCornerRadius)
                                                  .padding({4.f, 4.f, 1.f, 1.f})
                                                  .align(ui::alignment::center())
                                                  .build(u.get_layout());

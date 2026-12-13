@@ -924,6 +924,7 @@ namespace oblo::editor
                         {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                     constexpr f32 cardW = 116.f;
+                    constexpr f32 cardH = 92.f;
                     constexpr f32 cardGap = 8.f;
                     ui::rect gridRect{};
                     const f32 panelRight = shell->current_panel_rect().max().x;
@@ -1000,7 +1001,7 @@ namespace oblo::editor
                                             .id(cardId)
                                             .direction(ui::layout_direction::top_to_bottom)
                                             .width(ui::fixed_size(cardW))
-                                            .height(ui::fixed_size(92.f))
+                                            .height(ui::fixed_size(cardH))
                                             .background_color(
                                                 selected ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg))
                                             .corner_radius(6.f)
@@ -1150,10 +1151,11 @@ namespace oblo::editor
                                     const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
                                     ui::draw_command badgeBg{};
                                     badgeBg.kind = ui::draw_command_kind::rect;
-                                    badgeBg.fill = isExpanded ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
-                                                              : (hovBadge ? ui::color{1.f, 1.f, 1.f, 0.14f}
-                                                                          : ui::color{0.f, 0.f, 0.f, 0.35f});
-                                    badgeBg.rect = {.bounds = badgeRect, .cornerRadius = vec4::splat(4.f)};
+                                    badgeBg.fill = isExpanded
+                                        ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
+                                        : (hovBadge ? ui::color{1.f, 1.f, 1.f, t.subtleTintAlpha} : t.badgeBg);
+                                    badgeBg.rect = {.bounds = badgeRect,
+                                        .cornerRadius = vec4::splat(t.smallCornerRadius)};
                                     uiCtx.add_draw_command(badgeBg);
 
                                     const vec2 chevCenter{badgeRect.x + 6.5f, badgeRect.y + badgeRect.height * 0.5f};
@@ -1249,7 +1251,7 @@ namespace oblo::editor
                             {
                                 replace_selection(&entry);
                                 lastClickedCard = cardId;
-                                doubleClickTimer = 0.35f;
+                                doubleClickTimer = t.doubleClickSeconds;
                             }
                         }
 
@@ -1297,11 +1299,11 @@ namespace oblo::editor
                                                        .id(artCardId)
                                                        .direction(ui::layout_direction::top_to_bottom)
                                                        .width(ui::fixed_size(cardW))
-                                                       .height(ui::fixed_size(92.f))
+                                                       .height(ui::fixed_size(cardH))
                                                        .background_color(artHov ? t.frameBgHovered : t.windowBg)
                                                        .border_color(artHov ? t.accent : t.border)
                                                        .border_width(1.f)
-                                                       .corner_radius(6.f)
+                                                       .corner_radius(t.cornerRadius)
                                                        .padding({8.f, 8.f, 10.f, 8.f})
                                                        .align(ui::alignment::center())
                                                        .clip_children(true)
@@ -1329,7 +1331,8 @@ namespace oblo::editor
                                                 .direction(ui::layout_direction::top_to_bottom)
                                                 .width(ui::fixed_size(34.f))
                                                 .height(ui::fixed_size(40.f))
-                                                .background_color({artAccent.r, artAccent.g, artAccent.b, 0.14f})
+                                                .background_color(
+                                                    {artAccent.r, artAccent.g, artAccent.b, t.subtleTintAlpha})
                                                 .border_color(artAccent)
                                                 .border_width(1.5f)
                                                 .corner_radius(4.f)

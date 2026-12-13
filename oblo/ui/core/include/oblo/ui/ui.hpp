@@ -139,9 +139,16 @@ namespace oblo::ui
         color scrollbarTrack{0.0f, 0.0f, 0.0f, 0.0f};
         color scrollbarThumb{0.24f, 0.26f, 0.31f, 0.55f};
         color scrollbarThumbHovered{0.36f, 0.39f, 0.46f, 0.85f};
+        color hoverOverlay{1.f, 1.f, 1.f, 0.05f};
+        color subtleOverlay{1.f, 1.f, 1.f, 0.02f};
+        color badgeBg{0.f, 0.f, 0.f, 0.35f};
+        f32 subtleTintAlpha{0.14f};
+        f32 selectionAlpha{0.18f};
         f32 cornerRadius{6.f};
+        f32 smallCornerRadius{4.f};
         f32 borderWidth{1.f};
         f32 scrollbarWidth{6.f};
+        f32 doubleClickSeconds{0.35f};
         u16 fontSize{14};
     };
 
