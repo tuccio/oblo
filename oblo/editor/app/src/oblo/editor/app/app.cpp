@@ -322,7 +322,7 @@ namespace oblo::editor
 
         expected<> init(const run_config& cfg);
         expected<> startup();
-        void startup_ui();
+        void startup_ui(ui_shell& uiShell);
         void update_runtime();
         void update_registries();
         void update_ui();
@@ -411,10 +411,7 @@ namespace oblo::editor
 
         app.set_output(uiShell.get_subgraph(), ui_layout_view::OutLayoutImage);
 
-        auto& globalRegistry = m_impl->m_windowManager.get_global_service_registry();
-        globalRegistry.add<ui_shell>().externally_owned(&uiShell);
-
-        m_impl->startup_ui();
+        m_impl->startup_ui(uiShell);
 
         auto& mainWindow = app.get_main_window();
 
@@ -661,7 +658,7 @@ namespace oblo::editor
         return no_error;
     }
 
-    void app::impl::startup_ui()
+    void app::impl::startup_ui(ui_shell& uiShell)
     {
         auto* const options = m_moduleManager.find<oblo::options_module>();
         auto* const reflection = m_moduleManager.find<oblo::reflection::reflection_module>();
@@ -669,6 +666,8 @@ namespace oblo::editor
         m_windowManager.init();
 
         auto& globalRegistry = m_windowManager.get_global_service_registry();
+
+        globalRegistry.add<ui_shell>().externally_owned(&uiShell);
 
         globalRegistry.add<gpu::gpu_instance>().externally_owned(&m_vkEngine->get_gpu_instance());
         globalRegistry.add<renderer>().externally_owned(&m_vkEngine->get_renderer());
