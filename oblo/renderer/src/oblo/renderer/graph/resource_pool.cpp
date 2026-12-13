@@ -124,6 +124,7 @@ namespace oblo
             },
         };
 
+        m_bufferChunkSize = bufferChunkSize;
         m_bufferPools.reserve(array_size(descs));
 
         for (const auto& desc : descs)
@@ -225,6 +226,9 @@ namespace oblo
     h32<transient_buffer_resource> resource_pool::add_transient_buffer(
         u64 size, flags<gpu::buffer_usage> usage, h32<stable_buffer_resource> stableId)
     {
+        OBLO_ASSERT(stableId || size <= m_bufferChunkSize,
+            "Transient buffer size exceeds monotonic GPU buffer chunk size");
+
         const auto id = u32(m_bufferResources.size());
 
         m_bufferResources.push_back({
