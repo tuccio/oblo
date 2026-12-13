@@ -234,7 +234,10 @@ namespace oblo::editor
 
             constexpr f32 btnW = 40.f;
 
-            const auto windowButton = [&](ui::layout_id id, f32 offsetX, bool danger)
+            const auto glyphColor = [&](ui::layout_id id)
+            { return uiCtx.is_hovered(id) ? ui::color{1.f, 1.f, 1.f, 1.f} : t.text; };
+
+            const auto windowButton = [&](ui::layout_id id, f32 offsetX, bool danger, auto&& drawGlyph)
             {
                 const bool hov = uiCtx.is_hovered(id);
                 const ui::color hoverBg = danger ? ui::color{0.78f, 0.17f, 0.17f, 1.f} : t.frameBgHovered;
@@ -252,59 +255,62 @@ namespace oblo::editor
                                  .zIndex = 10.f,
                              })
                              .build(uiCtx.get_layout());
+
+                ui::rect r{};
+                if (uiCtx.get_last_frame_rect(id, r))
+                {
+                    drawGlyph(r, glyphColor(id));
+                }
             };
 
-            windowButton(closeId, 0.f, true);
-            windowButton(maxId, -btnW, false);
-            windowButton(minId, -2.f * btnW, false);
-        }
+            windowButton(closeId,
+                0.f,
+                true,
+                [&](const ui::rect& r, ui::color col)
+                {
+                    const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
+                    uiCtx.draw_line({c.x - 5.f, c.y - 5.f}, {c.x + 5.f, c.y + 5.f}, col, 1.f);
+                    uiCtx.draw_line({c.x - 5.f, c.y + 5.f}, {c.x + 5.f, c.y - 5.f}, col, 1.f);
+                });
 
-        const auto glyphColor = [&](ui::layout_id id)
-        { return uiCtx.is_hovered(id) ? ui::color{1.f, 1.f, 1.f, 1.f} : t.text; };
+            windowButton(maxId,
+                -btnW,
+                false,
+                [&](const ui::rect& r, ui::color col)
+                {
+                    const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
+                    const auto box = [&](f32 ox, f32 oy, f32 size)
+                    {
+                        const f32 l = c.x + ox, t0 = c.y + oy, rr = l + size, b = t0 + size;
+                        uiCtx.draw_line({l, t0}, {rr, t0}, col, 1.f);
+                        uiCtx.draw_line({rr, t0}, {rr, b}, col, 1.f);
+                        uiCtx.draw_line({rr, b}, {l, b}, col, 1.f);
+                        uiCtx.draw_line({l, b}, {l, t0}, col, 1.f);
+                    };
 
-        ui::rect r{};
+                    if (m_isMaximized)
+                    {
+                        box(-4.f, -2.f, 7.f);
+                        uiCtx.draw_line({c.x - 2.f, c.y - 4.f}, {c.x + 5.f, c.y - 4.f}, col, 1.f);
+                        uiCtx.draw_line({c.x + 5.f, c.y - 4.f}, {c.x + 5.f, c.y + 3.f}, col, 1.f);
+                    }
+                    else
+                    {
+                        box(-5.f, -5.f, 10.f);
+                    }
 
-        if (uiCtx.get_last_frame_rect(minId, r))
-        {
-            const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
-            uiCtx.draw_line({c.x - 5.f, c.y + .5f}, {c.x + 5.f, c.y + .5f}, glyphColor(minId), 1.f);
-        }
+                    m_maxButtonMin = {u32(max(0.f, r.x)), u32(max(0.f, r.y))};
+                    m_maxButtonMax = {u32(max(0.f, r.x + r.width)), u32(max(0.f, r.y + r.height))};
+                });
 
-        if (uiCtx.get_last_frame_rect(maxId, r))
-        {
-            const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
-            const ui::color col = glyphColor(maxId);
-
-            const auto box = [&](f32 ox, f32 oy, f32 size)
-            {
-                const f32 l = c.x + ox, t0 = c.y + oy, rr = l + size, b = t0 + size;
-                uiCtx.draw_line({l, t0}, {rr, t0}, col, 1.f);
-                uiCtx.draw_line({rr, t0}, {rr, b}, col, 1.f);
-                uiCtx.draw_line({rr, b}, {l, b}, col, 1.f);
-                uiCtx.draw_line({l, b}, {l, t0}, col, 1.f);
-            };
-
-            if (m_isMaximized)
-            {
-                box(-4.f, -2.f, 7.f);
-                uiCtx.draw_line({c.x - 2.f, c.y - 4.f}, {c.x + 5.f, c.y - 4.f}, col, 1.f);
-                uiCtx.draw_line({c.x + 5.f, c.y - 4.f}, {c.x + 5.f, c.y + 3.f}, col, 1.f);
-            }
-            else
-            {
-                box(-5.f, -5.f, 10.f);
-            }
-
-            m_maxButtonMin = {u32(max(0.f, r.x)), u32(max(0.f, r.y))};
-            m_maxButtonMax = {u32(max(0.f, r.x + r.width)), u32(max(0.f, r.y + r.height))};
-        }
-
-        if (uiCtx.get_last_frame_rect(closeId, r))
-        {
-            const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
-            const ui::color col = glyphColor(closeId);
-            uiCtx.draw_line({c.x - 5.f, c.y - 5.f}, {c.x + 5.f, c.y + 5.f}, col, 1.f);
-            uiCtx.draw_line({c.x - 5.f, c.y + 5.f}, {c.x + 5.f, c.y - 5.f}, col, 1.f);
+            windowButton(minId,
+                -2.f * btnW,
+                false,
+                [&](const ui::rect& r, ui::color col)
+                {
+                    const vec2 c{r.x + r.width * .5f, r.y + r.height * .5f};
+                    uiCtx.draw_line({c.x - 5.f, c.y + .5f}, {c.x + 5.f, c.y + .5f}, col, 1.f);
+                });
         }
 
         if (uiCtx.was_clicked(minId))

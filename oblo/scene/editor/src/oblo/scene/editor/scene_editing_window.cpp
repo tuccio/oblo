@@ -219,44 +219,44 @@ namespace oblo::editor
 
             makeBtn(playId, playDisabled);
             makeBtn(stopId, stopDisabled);
-        }
 
-        const ui::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
-        ui::rect r{};
+            const ui::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
+            ui::rect r{};
 
-        if (uiCtx.get_last_frame_rect(saveId, r))
-        {
-            const ui::color c = saveDisabled ? disabledCol : t.text;
-            const vec2 p{r.x + 7.f, r.y + 5.f};
-            const f32 s = 12.f;
-            uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f);
-            uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f);
-            uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f);
-            uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f);
-            uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f);
-            uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f);
-            uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f);
-            uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f);
-        }
+            if (uiCtx.get_last_frame_rect(saveId, r))
+            {
+                const ui::color c = saveDisabled ? disabledCol : t.text;
+                const vec2 p{r.x + 7.f, r.y + 5.f};
+                const f32 s = 12.f;
+                uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f);
+                uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f);
+                uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f);
+                uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f);
+                uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f);
+                uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f);
+                uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f);
+                uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f);
+            }
 
-        if (uiCtx.get_last_frame_rect(playId, r))
-        {
-            const ui::color c = playDisabled ? disabledCol : ui::color{0.25f, 0.80f, 0.35f, 1.f};
-            uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f},
-                {r.x + 19.f, r.y + r.height * 0.5f},
-                {r.x + 9.f, r.y + r.height - 5.f},
-                c);
-        }
+            if (uiCtx.get_last_frame_rect(playId, r))
+            {
+                const ui::color c = playDisabled ? disabledCol : ui::color{0.25f, 0.80f, 0.35f, 1.f};
+                uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f},
+                    {r.x + 19.f, r.y + r.height * 0.5f},
+                    {r.x + 9.f, r.y + r.height - 5.f},
+                    c);
+            }
 
-        if (uiCtx.get_last_frame_rect(stopId, r))
-        {
-            const ui::color c = stopDisabled ? disabledCol : ui::color{0.85f, 0.25f, 0.25f, 1.f};
-            ui::draw_command sq{};
-            sq.kind = ui::draw_command_kind::rect;
-            sq.fill = c;
-            sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
-            sq.rect.cornerRadius = vec4::splat(1.5f);
-            uiCtx.add_draw_command(sq);
+            if (uiCtx.get_last_frame_rect(stopId, r))
+            {
+                const ui::color c = stopDisabled ? disabledCol : ui::color{0.85f, 0.25f, 0.25f, 1.f};
+                ui::draw_command sq{};
+                sq.kind = ui::draw_command_kind::rect;
+                sq.fill = c;
+                sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
+                sq.rect.cornerRadius = vec4::splat(1.5f);
+                uiCtx.add_draw_command(sq);
+            }
         }
 
         if (!saveDisabled && uiCtx.was_clicked(saveId))
