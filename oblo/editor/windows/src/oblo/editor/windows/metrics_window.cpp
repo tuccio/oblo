@@ -3,8 +3,8 @@
 #include <oblo/core/platform/core.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/editor/service_context.hpp>
-#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/ui/property_table.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/data_inspector.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/memory_usage_metrics.hpp>
@@ -15,8 +15,6 @@
 #include <oblo/renderer/draw/resource_cache.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/renderer/renderer.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -47,8 +45,7 @@ namespace oblo::editor
         metrics_module* metricsModule{};
         const property_registry* propertyRegistry{};
         const resource_cache* resourceCache{};
-        frame_graph* frameGraph{};
-        oblo_ui_host uiHost;
+        ui_shell* shell{};
         metrics_state state = metrics_state::idle;
         dynamic_array<async_metrics> collectedMetrics;
         dynamic_array<async_metrics::entry> globalMetrics;
@@ -58,12 +55,12 @@ namespace oblo::editor
 
         void draw()
         {
-            if (!frameGraph || !uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+            if (!shell)
             {
                 return;
             }
 
-            ui::context& ctx = uiHost.ui();
+            ui::context& ctx = shell->ui();
 
             {
                 auto root = ui::panel(ctx,
@@ -137,8 +134,6 @@ namespace oblo::editor
                 inspector.end();
                 property_table::set_ui_context(nullptr);
             }
-
-            uiHost.end_frame(*frameGraph);
         }
 
         void update_state()
@@ -237,13 +232,7 @@ namespace oblo::editor
     };
 
     metrics_window::metrics_window() = default;
-    metrics_window::~metrics_window()
-    {
-        if (m_impl && m_impl->frameGraph)
-        {
-            m_impl->uiHost.shutdown(*m_impl->frameGraph);
-        }
-    }
+    metrics_window::~metrics_window() = default;
 
     bool metrics_window::init(const window_update_context& ctx)
     {
@@ -266,28 +255,32 @@ namespace oblo::editor
             m_impl->resourceCache = &r->get_resource_cache();
         }
 
-        m_impl->frameGraph = ctx.services.find<frame_graph>();
-        if (m_impl->frameGraph)
-        {
-            m_impl->uiHost.init(*m_impl->frameGraph);
-        }
+        m_impl->shell = ctx.services.find<ui_shell>();
 
         return true;
     }
 
     bool metrics_window::update(const window_update_context&)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
         bool isOpen = true;
 
-        if (ImGui::Begin("Metrics Monitor", &isOpen, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        if (!m_impl->shell)
+        {
+            return isOpen;
+        }
+
+        if (m_impl->shell->begin_panel("metrics"_hsv, "Metrics Monitor", &isOpen, ui::dock_zone::right))
         {
             m_impl->update_state();
             m_impl->draw();
+            m_impl->shell->end_panel();
         }
 
-        ImGui::End();
-        ImGui::PopStyleVar();
+        if (!isOpen)
+        {
+            m_impl->shell->remove_panel("metrics"_hsv);
+        }
+
         return isOpen;
     }
 }

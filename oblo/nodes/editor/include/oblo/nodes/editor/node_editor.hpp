@@ -1,10 +1,10 @@
 #pragma once
 
 #include <oblo/core/unique_ptr.hpp>
+#include <oblo/ui/ui.hpp>
 
 namespace oblo
 {
-    class frame_graph;
     class node_graph;
 
     class node_editor
@@ -18,9 +18,9 @@ namespace oblo
         node_editor& operator=(const node_editor&) = delete;
         node_editor& operator=(node_editor&&) noexcept;
 
-        void init(node_graph& g, frame_graph* fg = nullptr);
+        void init(node_graph& g);
 
-        void update();
+        void update(ui::context& ctx, ui::rect bounds);
 
     private:
         struct impl;

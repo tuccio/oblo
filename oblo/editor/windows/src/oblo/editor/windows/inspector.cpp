@@ -8,14 +8,11 @@
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
-#include <oblo/editor/ui/oblo_ui_host.hpp>
 #include <oblo/editor/ui/property_table.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/data_inspector.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
 #include <oblo/editor/window_update_context.hpp>
-#include <oblo/renderer/graph/frame_graph.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -30,19 +27,11 @@ namespace oblo::editor
 
         artifact_picker picker;
         data_inspector inspector;
-        frame_graph* frameGraph{};
-        oblo_ui_host uiHost;
     };
 
     inspector::inspector() = default;
 
-    inspector::~inspector()
-    {
-        if (m_ctx && m_ctx->frameGraph)
-        {
-            m_ctx->uiHost.shutdown(*m_ctx->frameGraph);
-        }
-    }
+    inspector::~inspector() = default;
 
     bool inspector::init(const window_update_context& ctx)
     {
@@ -62,12 +51,6 @@ namespace oblo::editor
             *assetRegistry,
             ctx.services.find<asset_editor_manager>());
 
-        m_ctx->frameGraph = ctx.services.find<frame_graph>();
-        if (m_ctx->frameGraph)
-        {
-            m_ctx->uiHost.init(*m_ctx->frameGraph);
-        }
-
         return true;
     }
 
@@ -76,15 +59,17 @@ namespace oblo::editor
         string_builder builder;
         bool open{true};
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
+        {
+            return open;
+        }
 
-        if (ImGui::Begin("Inspector", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        if (shell->begin_panel("inspector"_hsv, "Inspector", &open, ui::dock_zone::right))
         {
             m_ctx->picker.set_window_manager(&ctx.windowManager);
 
-            if (m_ctx->frameGraph && m_ctx->uiHost.begin_frame(ImGui::GetIO().DeltaTime))
-            {
-                ui::context& uiCtx = m_ctx->uiHost.ui();
+            ui::context& uiCtx = shell->ui();
 
                 auto* const selectionService = m_editorWorld->get_selected_entities();
                 const span selectedEntities = selectionService->get();
@@ -272,12 +257,13 @@ namespace oblo::editor
                     property_table::set_ui_context(nullptr);
                 }
 
-                m_ctx->uiHost.end_frame(*m_ctx->frameGraph);
-            }
+            shell->end_panel();
         }
 
-        ImGui::End();
-        ImGui::PopStyleVar();
+        if (!open)
+        {
+            shell->remove_panel("inspector"_hsv);
+        }
 
         return open;
     }

@@ -10,6 +10,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/command_palette_window.hpp>
@@ -25,11 +26,6 @@
 #include <oblo/scene/resources/entity_hierarchy.hpp>
 #include <oblo/scene/serialization/entity_hierarchy_serialization_context.hpp>
 #include <oblo/scene/systems/usages.hpp>
-
-#include <IconsFontAwesome6.h>
-
-#include <imgui.h>
-#include <imgui_internal.h>
 
 namespace oblo::editor
 {
@@ -97,11 +93,6 @@ namespace oblo::editor
 
     scene_editing_window ::~scene_editing_window()
     {
-        if (m_frameGraph)
-        {
-            m_uiHost.shutdown(*m_frameGraph);
-        }
-
         on_close();
     }
 
@@ -152,18 +143,23 @@ namespace oblo::editor
 
         m_lastFrameTime = clock::now();
 
-        m_frameGraph = ctx.services.find<frame_graph>();
-        if (m_frameGraph)
-        {
-            m_uiHost.init(*m_frameGraph);
-        }
-
         return true;
     }
 
     bool scene_editing_window::update(const window_update_context& ctx)
     {
-        if (auto& io = ImGui::GetIO(); !io.WantTextInput && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
+        {
+            return true;
+        }
+
+        namespace u = ::oblo::ui;
+        u::context& uiCtx = shell->ui();
+        const u::theme& t = uiCtx.get_theme();
+
+        const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
+        if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
         {
             ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
                 window_flags::unique_sibling,
@@ -171,133 +167,114 @@ namespace oblo::editor
         }
 
         constexpr f32 height = 28.f;
+        const u::layout_id saveId = uiCtx.make_id("tb_save");
+        const u::layout_id playId = uiCtx.make_id("tb_play");
+        const u::layout_id stopId = uiCtx.make_id("tb_stop");
 
-        constexpr ImGuiWindowFlags flags =
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
+        const bool saveDisabled = m_assetId.is_nil();
+        const bool playDisabled = m_editorMode != editor_mode::editing;
+        const bool stopDisabled = m_editorMode == editor_mode::editing;
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
-
-        if (ImGui::BeginViewportSideBar("##scene_toolbar", nullptr, ImGuiDir_Up, height, flags))
         {
-            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+            auto bar = u::container_builder{}
+                           .direction(u::layout_direction::left_to_right)
+                           .width(u::fixed_size(f32(shell->get_resolution().x)))
+                           .height(u::fixed_size(height))
+                           .background_color(t.panelBg)
+                           .border_color(t.border)
+                           .border_width(1.f)
+                           .padding({8.f, 8.f, 0.f, 0.f})
+                           .gap(4.f)
+                           .align_y(u::alignment_y::center)
+                           .floating({
+                               .anchorPoint = u::alignment::top_left(),
+                               .selfPoint = u::alignment::top_left(),
+                               .offset = {0.f, 28.f},
+                               .zIndex = 5.f,
+                               .ignoreParentClip = true,
+                               .anchorToViewport = true,
+                           })
+                           .build(uiCtx.get_layout());
+
+            auto makeBtn = [&](u::layout_id id, bool disabled)
             {
-                namespace u = ::oblo::ui;
-                u::context& uiCtx = m_uiHost.ui();
-                const u::theme& t = uiCtx.get_theme();
+                const bool hov = !disabled && uiCtx.is_hovered(id);
+                auto btn = u::container_builder{}
+                               .id(id)
+                               .width(u::fixed_size(26.f))
+                               .height(u::fixed_size(22.f))
+                               .background_color(hov ? t.frameBgHovered : u::color{0.f, 0.f, 0.f, 0.f})
+                               .corner_radius(3.f)
+                               .build(uiCtx.get_layout());
+            };
 
-                const u::layout_id saveId = uiCtx.make_id("tb_save");
-                const u::layout_id playId = uiCtx.make_id("tb_play");
-                const u::layout_id stopId = uiCtx.make_id("tb_stop");
+            makeBtn(saveId, saveDisabled);
 
-                const bool saveDisabled = m_assetId.is_nil();
-                const bool playDisabled = m_editorMode != editor_mode::editing;
-                const bool stopDisabled = m_editorMode == editor_mode::editing;
+            {
+                auto sep = u::container_builder{}
+                               .width(u::fixed_size(1.f))
+                               .height(u::fixed_size(16.f))
+                               .background_color(t.border)
+                               .build(uiCtx.get_layout());
+            }
 
-                {
-                    auto bar = u::container_builder{}
-                                   .direction(u::layout_direction::left_to_right)
-                                   .width(u::percent_size(1.f))
-                                   .height(u::percent_size(1.f))
-                                   .background_color(t.panelBg)
-                                   .padding({8.f, 8.f, 0.f, 0.f})
-                                   .gap(4.f)
-                                   .align_y(u::alignment_y::center)
-                                   .build(uiCtx.get_layout());
+            makeBtn(playId, playDisabled);
+            makeBtn(stopId, stopDisabled);
+        }
 
-                    auto makeBtn = [&](u::layout_id id, bool disabled)
-                    {
-                        const bool hov = !disabled && uiCtx.is_hovered(id);
-                        auto btn = u::container_builder{}
-                                       .id(id)
-                                       .width(u::fixed_size(26.f))
-                                       .height(u::fixed_size(22.f))
-                                       .background_color(hov ? t.frameBgHovered : u::color{0.f, 0.f, 0.f, 0.f})
-                                       .corner_radius(3.f)
-                                       .build(uiCtx.get_layout());
-                    };
+        const u::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
+        u::rect r{};
 
-                    makeBtn(saveId, saveDisabled);
+        if (uiCtx.get_last_frame_rect(saveId, r))
+        {
+            const u::color c = saveDisabled ? disabledCol : t.text;
+            const vec2 p{r.x + 7.f, r.y + 5.f};
+            const f32 s = 12.f;
+            uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f, 8.f);
+            uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f, 8.f);
+            uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f, 8.f);
+            uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f, 8.f);
+            uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f, 8.f);
+            uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f, 8.f);
+            uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f, 8.f);
+            uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f, 8.f);
+        }
 
-                    {
-                        auto sep = u::container_builder{}
-                                       .width(u::fixed_size(1.f))
-                                       .height(u::fixed_size(16.f))
-                                       .background_color(t.border)
-                                       .build(uiCtx.get_layout());
-                    }
+        if (uiCtx.get_last_frame_rect(playId, r))
+        {
+            const u::color c = playDisabled ? disabledCol : u::color{0.25f, 0.80f, 0.35f, 1.f};
+            uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f}, {r.x + 19.f, r.y + r.height * 0.5f}, {r.x + 9.f, r.y + r.height - 5.f}, c, 8.f);
+        }
 
-                    makeBtn(playId, playDisabled);
-                    makeBtn(stopId, stopDisabled);
-                }
+        if (uiCtx.get_last_frame_rect(stopId, r))
+        {
+            const u::color c = stopDisabled ? disabledCol : u::color{0.85f, 0.25f, 0.25f, 1.f};
+            u::draw_command sq{};
+            sq.kind = u::draw_command_kind::rect;
+            sq.fill = c;
+            sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
+            sq.rect.cornerRadius = vec4::splat(1.5f);
+            uiCtx.add_draw_command(sq, 8.f);
+        }
 
-                const u::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
-                u::rect r{};
-
-                // Save icon (floppy outline)
-                if (uiCtx.get_last_frame_rect(saveId, r))
-                {
-                    const u::color c = saveDisabled ? disabledCol : t.text;
-                    const vec2 p{r.x + 7.f, r.y + 5.f};
-                    const f32 s = 12.f;
-                    uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f, 5.f);
-                    uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f, 5.f);
-                    uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f, 5.f);
-                    uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f, 5.f);
-                    uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f, 5.f);
-                    uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f, 5.f);
-                    uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f, 5.f);
-                    uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f, 5.f);
-                }
-
-                // Play icon (filled green triangle)
-                if (uiCtx.get_last_frame_rect(playId, r))
-                {
-                    const u::color c = playDisabled ? disabledCol : u::color{0.25f, 0.80f, 0.35f, 1.f};
-                    const vec2 c0{r.x + 9.f, r.y + 5.f};
-                    const vec2 c1{r.x + 19.f, r.y + r.height * 0.5f};
-                    const vec2 c2{r.x + 9.f, r.y + r.height - 5.f};
-                    uiCtx.draw_triangle(c0, c1, c2, c, 5.f);
-                }
-
-                // Stop icon (filled red square)
-                if (uiCtx.get_last_frame_rect(stopId, r))
-                {
-                    const u::color c = stopDisabled ? disabledCol : u::color{0.85f, 0.25f, 0.25f, 1.f};
-                    u::draw_command sq{};
-                    sq.kind = u::draw_command_kind::rect;
-                    sq.fill = c;
-                    sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
-                    sq.rect.cornerRadius = vec4::splat(1.5f);
-                    uiCtx.add_draw_command(sq, 5.f);
-                }
-
-                if (!saveDisabled && uiCtx.was_clicked(saveId))
-                {
-                    auto* const assetRegistry = ctx.services.find<asset_registry>();
-                    if (!assetRegistry || !save_scene(*assetRegistry))
-                    {
-                        log::error("Failed to save asset {}", m_assetId);
-                    }
-                }
-
-                if (!playDisabled && uiCtx.was_clicked(playId))
-                {
-                    start_simulation();
-                }
-
-                if (!stopDisabled && uiCtx.was_clicked(stopId))
-                {
-                    stop_simulation();
-                }
-
-                m_uiHost.end_frame(*m_frameGraph);
+        if (!saveDisabled && uiCtx.was_clicked(saveId))
+        {
+            auto* const assetRegistry = ctx.services.find<asset_registry>();
+            if (!assetRegistry || !save_scene(*assetRegistry))
+            {
+                log::error("Failed to save asset {}", m_assetId);
             }
         }
 
-        ImGui::End();
+        if (!playDisabled && uiCtx.was_clicked(playId))
+        {
+            start_simulation();
+        }
 
-        ImGui::PopStyleVar(2);
+        if (!stopDisabled && uiCtx.was_clicked(stopId))
+        {
+            stop_simulation();
+        }
 
         return true;
     }

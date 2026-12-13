@@ -1,0 +1,188 @@
+#include <oblo/editor/ui/ui_shell.hpp>
+
+#include <oblo/renderer/graph/frame_graph.hpp>
+#include <oblo/renderer/graph/frame_graph_registry.hpp>
+#include <oblo/ui/renderer/ui_layout_graph.hpp>
+#include <oblo/ui/renderer/ui_layout_render_node.hpp>
+
+namespace oblo::editor
+{
+    bool ui_shell::init(frame_graph& fg)
+    {
+        if (m_initialized)
+        {
+            return true;
+        }
+
+        if (!m_ui.init())
+        {
+            return false;
+        }
+
+        frame_graph_registry registry;
+        registry.register_node<ui_layout_render_node>();
+        registry.register_node<ui_external_image_push_node>();
+
+        m_graphTemplate = ui_layout_view::create(registry);
+        m_pushImageTemplate = ui_external_image_push_view::create(registry);
+        m_subgraph = fg.instantiate(m_graphTemplate);
+        m_initialized = true;
+        return true;
+    }
+
+    void ui_shell::shutdown(frame_graph& fg)
+    {
+        if (!m_initialized)
+        {
+            return;
+        }
+
+        for (const auto h : m_pushSubgraphs)
+        {
+            fg.remove(h);
+        }
+        m_pushSubgraphs.clear();
+
+        if (m_subgraph)
+        {
+            fg.remove(m_subgraph);
+            m_subgraph = {};
+        }
+
+        m_atlasCache.clear();
+        m_ui.shutdown();
+        m_initialized = false;
+    }
+
+    void ui_shell::begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution)
+    {
+        for (const auto h : m_pushSubgraphs)
+        {
+            fg.remove(h);
+        }
+        m_pushSubgraphs.clear();
+
+        m_resolution = {max(resolution.x, 1u), max(resolution.y, 1u)};
+        m_dtSeconds = to_f32_seconds(dt);
+        m_dockAreaActive = false;
+
+        m_ui.begin_frame(events, dt, {f32(m_resolution.x), f32(m_resolution.y)});
+
+        const ::oblo::ui::container_descriptor rootDesc{
+            .elementId = m_ui.make_id("oblo_shell_root"),
+            .direction = ::oblo::ui::layout_direction::top_to_bottom,
+            .width = ::oblo::ui::percent_size(1.f),
+            .height = ::oblo::ui::percent_size(1.f),
+            .backgroundColor = m_ui.get_theme().windowBg,
+        };
+        ::oblo::ui::begin_container(m_ui.get_layout(), rootDesc);
+    }
+
+    void ui_shell::begin_dock_area(f32 topOffset)
+    {
+        const f32 h = max(f32(m_resolution.y) - topOffset, 1.f);
+        m_dockSpace.begin_dock_space(m_ui, {0.f, topOffset, f32(m_resolution.x), h});
+        m_dockAreaActive = true;
+    }
+
+    bool ui_shell::begin_panel(
+        hashed_string_view panelId, string_view title, bool* pOpen, ::oblo::ui::dock_zone defaultZone)
+    {
+        namespace u = ::oblo::ui;
+        const u::layout_id id{u32(panelId.hash())};
+
+        if (m_dockSpace.find_panel_leaf(id) == u::invalid_dock_node)
+        {
+            if (m_panelTitles.contains(id))
+            {
+                // Panel was previously registered and closed by the user.
+                m_panelTitles.erase(id);
+                if (pOpen)
+                {
+                    *pOpen = false;
+                }
+                return false;
+            }
+
+            auto [it, _] = m_panelTitles.emplace(id, string{title});
+            const u32 rootLeaf = m_dockSpace.root();
+            m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
+        }
+
+        for (const auto& vis : m_dockSpace.get_visible_panels())
+        {
+            if (vis.panelId == id)
+            {
+                m_currentPanelRect = vis.contentRect;
+                const u::container_descriptor desc{
+                    .elementId = u::layout_id{id.value ^ 0x4B1D9F3Au},
+                    .direction = u::layout_direction::top_to_bottom,
+                    .width = u::fixed_size(max(vis.contentRect.width, 1.f)),
+                    .height = u::fixed_size(max(vis.contentRect.height, 1.f)),
+                    .backgroundColor = m_ui.get_theme().panelBg,
+                    .floating =
+                        {
+                            .anchorPoint = u::alignment::top_left(),
+                            .selfPoint = u::alignment::top_left(),
+                            .offset = {vis.contentRect.x, vis.contentRect.y},
+                            .zIndex = 2.f,
+                            .ignoreParentClip = true,
+                            .anchorToViewport = true,
+                        },
+                    .isFloating = true,
+                    .clipChildren = true,
+                };
+                u::begin_container(m_ui.get_layout(), desc);
+                m_ui.push_id(id.value);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void ui_shell::end_panel()
+    {
+        m_ui.pop_id();
+        ::oblo::ui::end_container(m_ui.get_layout());
+    }
+
+    void ui_shell::remove_panel(hashed_string_view panelId)
+    {
+        const ::oblo::ui::layout_id id{u32(panelId.hash())};
+        m_dockSpace.close_panel(id);
+        m_panelTitles.erase(id);
+    }
+
+    h32<::oblo::ui::texture> ui_shell::add_external_image(
+        frame_graph& fg, h32<frame_graph_subgraph> subgraph, string_view output)
+    {
+        const u32 slot = m_pushSubgraphs.size32();
+        const auto pushGraph = fg.instantiate(m_pushImageTemplate);
+
+        fg.connect(subgraph, output, pushGraph, ui_external_image_push_view::InTexture);
+        fg.set_input(pushGraph, ui_external_image_push_view::InSlot, slot).assert_value();
+        fg.connect(pushGraph, ui_external_image_push_view::OutImageSink, m_subgraph, ui_layout_view::InExternalImages);
+
+        m_pushSubgraphs.push_back(pushGraph);
+        return make_external_texture_id(slot);
+    }
+
+    void ui_shell::end_frame(frame_graph& fg)
+    {
+        if (m_dockAreaActive)
+        {
+            m_dockSpace.end_dock_space(m_ui);
+            m_dockAreaActive = false;
+        }
+
+        ::oblo::ui::end_container(m_ui.get_layout());
+        m_ui.end_frame();
+
+        fg.set_input(m_subgraph, ui_layout_view::InResolution, m_resolution).assert_value();
+        fg.set_input(m_subgraph, ui_layout_view::InDrawCommands, m_ui.get_draw_commands()).assert_value();
+        fg.set_input(m_subgraph, ui_layout_view::InTextures, m_ui.get_textures()).assert_value();
+        fg.set_input(m_subgraph, ui_layout_view::InTextureCommands, m_ui.get_texture_commands()).assert_value();
+        fg.set_input(m_subgraph, ui_layout_view::InAtlasCache, &m_atlasCache).assert_value();
+    }
+}

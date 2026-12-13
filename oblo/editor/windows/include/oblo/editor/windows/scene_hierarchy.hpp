@@ -2,12 +2,7 @@
 
 #include <oblo/core/types.hpp>
 #include <oblo/ecs/forward.hpp>
-#include <oblo/editor/ui/oblo_ui_host.hpp>
-
-namespace oblo
-{
-    class frame_graph;
-}
+#include <oblo/ui/ui.hpp>
 
 namespace oblo::editor
 {
@@ -24,8 +19,6 @@ namespace oblo::editor
 
     private:
         editor_world* m_editorWorld{};
-        frame_graph* m_frameGraph{};
-        oblo_ui_host m_uiHost;
         u32 m_lastRefreshEvent{};
         vec2 m_contextMenuPos{};
 

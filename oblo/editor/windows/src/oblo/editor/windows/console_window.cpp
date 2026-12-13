@@ -8,10 +8,8 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/ui/constants.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
-#include <oblo/renderer/graph/frame_graph.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -163,54 +161,30 @@ namespace oblo::editor
 
     console_window::console_window() = default;
 
-    console_window::~console_window()
-    {
-        if (m_frameGraph)
-        {
-            m_uiHost.shutdown(*m_frameGraph);
-        }
-    }
+    console_window::~console_window() = default;
 
     void console_window::init(const window_update_context& ctx)
     {
         m_logQueue = ctx.services.find<const log_queue>();
         OBLO_ASSERT(m_logQueue);
 
-        m_frameGraph = ctx.services.find<frame_graph>();
-        if (m_frameGraph)
-        {
-            m_uiHost.init(*m_frameGraph);
-            m_uiHost.ui().set_clipboard_callbacks({
-                .get = [](void*) -> string_view
-                {
-                    const char* s = ImGui::GetClipboardText();
-                    return s ? string_view{s} : string_view{};
-                },
-                .set =
-                    [](void*, string_view text)
-                {
-                    string_builder sb;
-                    sb.append(text);
-                    ImGui::SetClipboardText(sb.c_str());
-                },
-            });
-        }
-
         m_state = std::make_unique<state>();
     }
 
-    bool console_window::update(const window_update_context&)
+    bool console_window::update(const window_update_context& ctx)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2());
-
         bool open{true};
 
-        if (ImGui::Begin("Console", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
         {
-            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
-            {
-                ui::context& u = m_uiHost.ui();
-                const auto& messages = m_logQueue->get_messages();
+            return open;
+        }
+
+        if (shell->begin_panel("console"_hsv, "Console", &open, ui::dock_zone::bottom))
+        {
+            ui::context& u = shell->ui();
+            const auto& messages = m_logQueue->get_messages();
 
                 {
                     auto root = ui::panel(u,
@@ -493,13 +467,13 @@ namespace oblo::editor
                     }
                 }
 
-                m_uiHost.end_frame(*m_frameGraph);
-            }
+            shell->end_panel();
         }
 
-        ImGui::End();
-
-        ImGui::PopStyleVar(1);
+        if (!open)
+        {
+            shell->remove_panel("console"_hsv);
+        }
 
         return open;
     }

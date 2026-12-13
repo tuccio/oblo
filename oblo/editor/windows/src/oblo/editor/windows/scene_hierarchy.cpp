@@ -10,11 +10,11 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec3.hpp>
-#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/scene/components/children_component.hpp>
 #include <oblo/scene/components/name_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
@@ -22,52 +22,41 @@
 
 #include <cstring>
 
-#include <imgui.h>
-
 namespace oblo::editor
 {
-    scene_hierarchy::~scene_hierarchy()
-    {
-        if (m_frameGraph)
-        {
-            m_uiHost.shutdown(*m_frameGraph);
-        }
-    }
+    scene_hierarchy::~scene_hierarchy() = default;
 
     void scene_hierarchy::init(const window_update_context& ctx)
     {
         m_editorWorld = ctx.services.find<editor_world>();
-        m_frameGraph = ctx.services.find<frame_graph>();
-        if (m_frameGraph)
-        {
-            m_uiHost.init(*m_frameGraph);
-        }
     }
 
-    bool scene_hierarchy::update(const window_update_context&)
+    bool scene_hierarchy::update(const window_update_context& ctx)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
         bool open{true};
-
-        if (ImGui::Begin("Hierarchy", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell || !m_editorWorld)
         {
-            if (m_frameGraph && m_editorWorld && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+            return open;
+        }
+
+        if (shell->begin_panel("hierarchy"_hsv, "Hierarchy", &open, ui::dock_zone::left))
+        {
+            ui::context& u = shell->ui();
+
+            auto* const entityRegistry = m_editorWorld->get_entity_registry();
+            auto* const selection = m_editorWorld->get_selected_entities();
+
+            ecs::entity reparentChild{};
+            ecs::entity reparentNewParent{};
+            bool doReparent = false;
+
+            const ui::layout_id ctxPopupId = u.make_id("hierarchy_ctx");
+            if (shell->current_panel_rect().contains(u.mouse_position()) && u.mouse_released_this_frame(mouse_key::right))
             {
-                ui::context& u = m_uiHost.ui();
-
-                auto* const entityRegistry = m_editorWorld->get_entity_registry();
-                auto* const selection = m_editorWorld->get_selected_entities();
-
-                ecs::entity reparentChild{};
-                ecs::entity reparentNewParent{};
-                bool doReparent = false;
-
-                const ui::layout_id ctxPopupId = u.make_id("hierarchy_ctx");
-                if (u.mouse_released_this_frame(mouse_key::right))
-                {
-                    m_contextMenuPos = u.mouse_position();
-                    ui::open_popup(u, ctxPopupId);
-                }
+                m_contextMenuPos = u.mouse_position();
+                ui::open_popup(u, ctxPopupId);
+            }
 
                 const bool isRenaming = bool{m_renameEntity};
 
@@ -353,12 +342,13 @@ namespace oblo::editor
                     ecs_utility::reparent_entity(*entityRegistry, reparentChild, reparentNewParent);
                 }
 
-                m_uiHost.end_frame(*m_frameGraph);
-            }
+            shell->end_panel();
         }
 
-        ImGui::End();
-        ImGui::PopStyleVar();
+        if (!open)
+        {
+            shell->remove_panel("hierarchy"_hsv);
+        }
 
         return open;
     }

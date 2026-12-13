@@ -7,7 +7,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
-#include <oblo/editor/ui/oblo_ui_host.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/resource/resource_ptr.hpp>
@@ -15,8 +15,6 @@
 #include <oblo/scene/resources/mesh.hpp>
 #include <oblo/scene/resources/pbr_properties.hpp>
 #include <oblo/scene/resources/traits.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -82,8 +80,6 @@ namespace oblo::editor
         resource_ptr<mesh> m_meshPtr{};
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
         unique_ptr<artifact_picker> m_artifactPicker;
-        oblo_ui_host m_uiHost;
-        frame_graph* m_frameGraph{};
         flags<attribute_kind> m_enabledAttributesMask{};
     };
 
@@ -94,11 +90,6 @@ namespace oblo::editor
 
     mesh_inspector_window::~mesh_inspector_window()
     {
-        if (m_frameGraph)
-        {
-            m_uiHost.shutdown(*m_frameGraph);
-        }
-
         if (m_idPool)
         {
             m_idPool->release<mesh_inspector_window>(m_id);
@@ -128,30 +119,26 @@ namespace oblo::editor
 
         m_enabledAttributesMask = flags<attribute_kind>::all();
 
-        m_frameGraph = ctx.services.find<frame_graph>();
-        if (m_frameGraph)
-        {
-            m_uiHost.init(*m_frameGraph);
-        }
-
         return true;
     }
 
-    bool mesh_inspector_window::update(const window_update_context&)
+    bool mesh_inspector_window::update(const window_update_context& ctx)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2, 2));
-
         bool isOpen{true};
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
+        {
+            return isOpen;
+        }
 
         string_builder builder;
-        builder.format("Mesh Inspector##{}", m_id);
+        builder.format("mesh_inspector_{}", m_id);
+        const hashed_string_view panelId = builder.as<hashed_string_view>();
 
-        if (ImGui::Begin(builder.c_str(), &isOpen))
+        if (shell->begin_panel(panelId, "Mesh Inspector", &isOpen, ui::dock_zone::right))
         {
-            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
             {
-                ui::context& uiCtx = m_uiHost.ui();
+                ui::context& uiCtx = shell->ui();
                 const ui::theme& t = uiCtx.get_theme();
 
                 {
@@ -425,13 +412,15 @@ namespace oblo::editor
                     }
                 }
 
-                m_uiHost.end_frame(*m_frameGraph);
             }
+
+            shell->end_panel();
         }
 
-        ImGui::End();
-
-        ImGui::PopStyleVar(2);
+        if (!isOpen)
+        {
+            shell->remove_panel(panelId);
+        }
 
         return isOpen;
     }

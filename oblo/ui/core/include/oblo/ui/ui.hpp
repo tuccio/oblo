@@ -7,6 +7,7 @@
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
 #include <oblo/core/unique_ptr.hpp>
+#include <oblo/core/unordered_map.hpp>
 #include <oblo/input/input_event.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec4.hpp>

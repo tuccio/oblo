@@ -9,26 +9,21 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor.hpp>
 #include <oblo/editor/services/editor_directories.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_interface.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/modules/utility/registration.hpp>
 #include <oblo/nodes/editor/node_editor.hpp>
-#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/script/assets/script_graph.hpp>
 #include <oblo/script/assets/traits.hpp>
-
-#include <IconsFontAwesome6.h>
-
-#include <imgui.h>
-#include <imgui_internal.h>
 
 namespace oblo::editor
 {
     namespace
     {
-        void draw_ast_node(string_builder& builder, const abstract_syntax_tree& ast, h32<ast_node> node)
+        void draw_ast_node(ui::context& u, string_builder& builder, const abstract_syntax_tree& ast, h32<ast_node> node)
         {
             // If the node has children, open a tree node
             builder.clear().format("Node {}", node.value);
@@ -105,22 +100,24 @@ namespace oblo::editor
             }
 
             auto children = ast.children(node);
+            const bool hasChildren = children.begin() != children.end();
+            const ui::layout_id nodeId = u.make_id(node.value);
 
-            if (children.begin() != children.end())
+            if (hasChildren)
             {
-                if (ImGui::TreeNodeEx(builder.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                if (ui::tree_node(u, nodeId, builder.as<hashed_string_view>(), {.defaultOpen = true}))
                 {
                     for (const h32 child : children)
                     {
-                        draw_ast_node(builder, ast, child);
+                        draw_ast_node(u, builder, ast, child);
                     }
 
-                    ImGui::TreePop();
+                    ui::tree_pop(u);
                 }
             }
             else
             {
-                ImGui::TreeNodeEx(builder.c_str(), ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+                ui::tree_node(u, nodeId, builder.as<hashed_string_view>(), {.leaf = true});
             }
         }
 
@@ -129,28 +126,40 @@ namespace oblo::editor
         public:
             explicit visualize_ast_window(abstract_syntax_tree ast) : m_ast{std::move(ast)} {}
 
-            bool update(const window_update_context&)
+            bool update(const window_update_context& ctx)
             {
                 bool isOpen = true;
-
-                if (ImGui::Begin("Visualize AST",
-                        &isOpen,
-                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+                auto* const shell = ctx.services.find<ui_shell>();
+                if (!shell)
                 {
+                    return isOpen;
+                }
+
+                if (shell->begin_panel("visualize_ast"_hsv, "Visualize AST", &isOpen, ui::dock_zone::right))
+                {
+                    ui::context& u = shell->ui();
+                    auto scroll = ui::scroll_area(u,
+                        u.make_id("ast_scroll"),
+                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                     if (m_ast.is_initialized())
                     {
                         const h32 root = m_ast.get_root();
                         string_builder builder;
-                        draw_ast_node(builder, m_ast, root);
+                        draw_ast_node(u, builder, m_ast, root);
                     }
                     else
                     {
-                        ImGui::TextUnformatted("AST is empty.");
+                        ui::label(u, {}, "AST is empty."_hsv);
                     }
+
+                    shell->end_panel();
                 }
 
-                ImGui::End();
+                if (!isOpen)
+                {
+                    shell->remove_panel("visualize_ast"_hsv);
+                }
 
                 return isOpen;
             }
@@ -167,18 +176,8 @@ namespace oblo::editor
             {
             }
 
-            bool init(const window_update_context& ctx)
+            bool init(const window_update_context&)
             {
-                // Since we run from a DLL, ImGui globals might not be set here
-                auto* const imguiCtx = ctx.services.find<ImGuiContext>();
-
-                if (!imguiCtx)
-                {
-                    return false;
-                }
-
-                ImGui::SetCurrentContext(imguiCtx);
-
                 auto asset = m_assetRegistry.load_asset(m_assetId);
 
                 if (!asset)
@@ -194,7 +193,7 @@ namespace oblo::editor
                     return false;
                 }
 
-                m_editor.init(*sg, ctx.services.find<frame_graph>());
+                m_editor.init(*sg);
 
                 return true;
             }
@@ -202,19 +201,30 @@ namespace oblo::editor
             bool update(const window_update_context& ctx)
             {
                 bool isOpen = true;
-
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
-
-                if (ImGui::Begin("Node Editor",
-                        &isOpen,
-                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar))
+                auto* const shell = ctx.services.find<ui_shell>();
+                if (!shell)
                 {
-                    if (ImGui::BeginMenuBar())
-                    {
-                        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5, 0));
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+                    return isOpen;
+                }
 
-                        if (ImGui::Button(ICON_FA_FLOPPY_DISK))
+                if (shell->begin_panel("node_editor"_hsv, "Node Editor", &isOpen, ui::dock_zone::center))
+                {
+                    ui::context& u = shell->ui();
+                    const ui::rect panelRect = shell->current_panel_rect();
+                    constexpr f32 barH = 26.f;
+
+                    {
+                        auto bar = ui::container_builder{}
+                                       .direction(ui::layout_direction::left_to_right)
+                                       .width(ui::percent_size(1.f))
+                                       .height(ui::fixed_size(barH))
+                                       .background_color(u.get_theme().panelBg)
+                                       .padding({6.f, 6.f, 0.f, 0.f})
+                                       .gap(6.f)
+                                       .align_y(ui::alignment_y::center)
+                                       .build(u.get_layout());
+
+                        if (ui::button(u, u.make_id("ne_save"), "Save"_hsv))
                         {
                             if (!save_asset(m_assetRegistry))
                             {
@@ -222,7 +232,7 @@ namespace oblo::editor
                             }
                         }
 
-                        if (ImGui::Button(ICON_FA_TREE))
+                        if (ui::button(u, u.make_id("ne_ast"), "AST"_hsv))
                         {
                             auto* const sg = m_asset.as<script_graph>();
 
@@ -241,21 +251,19 @@ namespace oblo::editor
                                     std::move(ast));
                             }
                         }
-
-                        ImGui::Separator();
-
-                        ImGui::PopStyleColor();
-                        ImGui::PopStyleVar();
-
-                        ImGui::EndMenuBar();
                     }
 
-                    m_editor.update();
+                    const ui::rect canvasRect{
+                        panelRect.x, panelRect.y + barH, panelRect.width, max(panelRect.height - barH, 1.f)};
+                    m_editor.update(u, canvasRect);
+
+                    shell->end_panel();
                 }
 
-                ImGui::End();
-
-                ImGui::PopStyleVar();
+                if (!isOpen)
+                {
+                    shell->remove_panel("node_editor"_hsv);
+                }
 
                 return isOpen;
             }

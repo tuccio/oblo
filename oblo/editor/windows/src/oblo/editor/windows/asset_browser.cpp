@@ -21,15 +21,13 @@
 #include <oblo/editor/providers/asset_editor_provider.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
-#include <oblo/editor/ui/oblo_ui_host.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/properties/serialization/data_document.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
-
-#include <imgui.h>
 
 #include <filesystem>
 
@@ -126,8 +124,7 @@ namespace oblo::editor
     {
         asset_registry* registry{};
         asset_editor_manager* assetEditors{};
-        frame_graph* frameGraph{};
-        oblo_ui_host uiHost;
+        ui_shell* shell{};
         char searchBuf[128]{};
         u32 searchLen{0};
         ui::text_input_state searchState{};
@@ -176,13 +173,7 @@ namespace oblo::editor
     };
 
     asset_browser::asset_browser() = default;
-    asset_browser::~asset_browser()
-    {
-        if (m_impl && m_impl->frameGraph)
-        {
-            m_impl->uiHost.shutdown(*m_impl->frameGraph);
-        }
-    }
+    asset_browser::~asset_browser() = default;
 
     void asset_browser::init(const window_update_context& ctx)
     {
@@ -194,11 +185,7 @@ namespace oblo::editor
         m_impl->assetEditors = ctx.services.find<asset_editor_manager>();
         OBLO_ASSERT(m_impl->assetEditors);
 
-        m_impl->frameGraph = ctx.services.find<frame_graph>();
-        if (m_impl->frameGraph)
-        {
-            m_impl->uiHost.init(*m_impl->frameGraph);
-        }
+        m_impl->shell = ctx.services.find<ui_shell>();
 
         deque<hashed_string_view> sources;
         m_impl->registry->get_asset_source_names(sources);
@@ -234,18 +221,13 @@ namespace oblo::editor
     {
         bool open{true};
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-
-        i32 varsToPop = 1;
-
-        if (ImGui::Begin("Asset Browser", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        if (!m_impl->shell)
         {
-            ImGui::PopStyleVar(varsToPop);
+            return open;
+        }
 
-            m_impl->draw_modals();
-
-            --varsToPop;
-
+        if (m_impl->shell->begin_panel("asset_browser"_hsv, "Asset Browser", &open, ui::dock_zone::bottom))
+        {
             bool requiresRefresh{};
 
             for (auto& repo : m_impl->assetRepositories)
@@ -273,11 +255,15 @@ namespace oblo::editor
             }
 
             m_impl->draw_oblo_ui(ctx);
+            m_impl->draw_modals();
+
+            m_impl->shell->end_panel();
         }
 
-        ImGui::End();
-
-        ImGui::PopStyleVar(varsToPop);
+        if (!open)
+        {
+            m_impl->shell->remove_panel("asset_browser"_hsv);
+        }
 
         return open;
     }
@@ -423,61 +409,53 @@ namespace oblo::editor
 
     void asset_browser::impl::draw_modals()
     {
-        if (!requestedDelete.empty())
+        if (!requestedDelete.empty() && shell)
         {
-            constexpr const char* deletePopup = "Delete";
+            ui::context& uiCtx = shell->ui();
+            const ui::layout_id modalId = uiCtx.make_id("ab_delete_modal");
+            ui::open_popup(uiCtx, modalId);
 
-            bool isOpen = true;
-
-            if (!ImGui::IsPopupOpen(deletePopup))
-            {
-                ImGui::OpenPopup(deletePopup);
-            }
-
-            if (ImGui::BeginPopupModal(deletePopup,
-                    &isOpen,
-                    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+            if (ui::begin_popup(uiCtx, modalId, {}, true))
             {
                 string_builder builder;
                 builder.format("Are you sure you want to delete \"{}\"?",
                     filesystem::filename(requestedDelete.as<cstring_view>()));
 
-                ImGui::TextUnformatted(builder.c_str());
-                ImGui::Dummy(ImVec2{0, 8});
+                ui::label(uiCtx, {}, builder.as<hashed_string_view>());
 
-                if (ImGui::IsWindowAppearing())
                 {
-                    ImGui::SetKeyboardFocusHere();
-                }
+                    auto row = ui::container_builder{}
+                                   .direction(ui::layout_direction::left_to_right)
+                                   .width(ui::fit_size())
+                                   .height(ui::fit_size())
+                                   .gap(8.f)
+                                   .build(uiCtx.get_layout());
 
-                ImGui::SetItemDefaultFocus();
-
-                if (ImGui::Button("Yes", ImVec2(120, 0)))
-                {
-                    string_builder fileSystemPath;
-
-                    const bool resolved = requestedDeleteEntryKind == asset_browser_entry_kind::asset
-                        ? registry->resolve_asset_meta_path(fileSystemPath, requestedDelete)
-                        : registry->resolve_asset_path(fileSystemPath, requestedDelete);
-
-                    if (!resolved || !filesystem::remove_all(fileSystemPath).value_or(false))
+                    if (ui::button(uiCtx, uiCtx.make_id("del_yes"), "Yes"_hsv, {.width = ui::fixed_size(90.f)}))
                     {
-                        log::error("Failed to delete \"{}\"", requestedDelete);
+                        string_builder fileSystemPath;
+
+                        const bool resolved = requestedDeleteEntryKind == asset_browser_entry_kind::asset
+                            ? registry->resolve_asset_meta_path(fileSystemPath, requestedDelete)
+                            : registry->resolve_asset_path(fileSystemPath, requestedDelete);
+
+                        if (!resolved || !filesystem::remove_all(fileSystemPath).value_or(false))
+                        {
+                            log::error("Failed to delete \"{}\"", requestedDelete);
+                        }
+
+                        ui::close_popup(uiCtx, modalId);
+                        requestedDelete.clear();
                     }
 
-                    ImGui::CloseCurrentPopup();
-                    requestedDelete.clear();
+                    if (ui::button(uiCtx, uiCtx.make_id("del_no"), "No"_hsv, {.width = ui::fixed_size(90.f)}))
+                    {
+                        requestedDelete.clear();
+                        ui::close_popup(uiCtx, modalId);
+                    }
                 }
 
-                ImGui::SameLine();
-
-                if (ImGui::Button("No", ImVec2(120, 0)))
-                {
-                    requestedDelete.clear();
-                    ImGui::CloseCurrentPopup();
-                }
-
-                ImGui::EndPopup();
+                ui::end_popup(uiCtx);
             }
         }
     }
@@ -668,12 +646,12 @@ namespace oblo::editor
 
     void asset_browser::impl::draw_oblo_ui(const window_update_context& ctx)
     {
-        if (!frameGraph || !uiHost.begin_frame(ImGui::GetIO().DeltaTime))
+        if (!shell)
         {
             return;
         }
 
-        ui::context& uiCtx = uiHost.ui();
+        ui::context& uiCtx = shell->ui();
         const ui::theme& t = uiCtx.get_theme();
 
         if (doubleClickTimer > 0.f)
@@ -1408,7 +1386,5 @@ namespace oblo::editor
                 }
             }
         }
-
-        uiHost.end_frame(*frameGraph);
     }
 }

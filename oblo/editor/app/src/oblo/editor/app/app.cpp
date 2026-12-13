@@ -1,6 +1,6 @@
 ﻿#include "app.hpp"
 
-#include <oblo/app/imgui_app.hpp>
+#include <oblo/app/graphics_app.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/asset/descriptors/asset_repository_descriptor.hpp>
 #include <oblo/asset/importers/importers_module.hpp>
@@ -21,7 +21,7 @@
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
-#include <oblo/editor/ui/style.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/windows/asset_browser.hpp>
 #include <oblo/editor/windows/console_window.hpp>
@@ -50,6 +50,7 @@
 #include <oblo/scene/scene_editor_module.hpp>
 #include <oblo/thread/job_manager.hpp>
 #include <oblo/trace/profile.hpp>
+#include <oblo/ui/renderer/ui_layout_graph.hpp>
 #include <oblo/vulkan/vulkan_engine_module.hpp>
 
 #include <module_loader_asset.gen.hpp>
@@ -385,34 +386,15 @@ namespace oblo::editor
 
     void app::run()
     {
-        imgui_app app;
+        graphics_app app;
 
-        string_builder imguiIni;
-        imguiIni.assign(m_impl->m_runConfig.appDir).append_path("ui");
-
-        if (!filesystem::create_directories(imguiIni.view()))
-        {
-            log::debug("Failed to create directories {}", imguiIni);
-        }
-
-        imguiIni.append_path("editor.imgui.ini");
-
-        if (!app.init(
-                {
-                    .title = "oblo",
-                    .style = window_style::app,
-                    .isHidden = true,
-                    .isMaximized = true,
-                    .isBorderless = true,
-                },
-                m_impl->m_runtimeRegistry.get_resource_registry(),
-                m_impl->m_vkEngine->get_frame_graph(),
-                {
-                    .configFile = imguiIni.c_str(),
-                    .useMultiViewport = true,
-                    .useDocking = true,
-                    .useKeyboardNavigation = true,
-                }))
+        if (!app.init({
+                .title = "oblo",
+                .style = window_style::app,
+                .isHidden = true,
+                .isMaximized = true,
+                .isBorderless = true,
+            }))
         {
             return;
         }
@@ -420,12 +402,19 @@ namespace oblo::editor
         // Before accessing any resource (run a first update to make sure they are available)
         m_impl->update_registries();
 
-        init_ui();
+        ui_shell uiShell;
+        auto& frameGraph = m_impl->m_vkEngine->get_frame_graph();
+        if (!uiShell.init(frameGraph))
+        {
+            return;
+        }
 
-        m_impl->startup_ui();
+        app.set_output(uiShell.get_subgraph(), ui_layout_view::OutLayoutImage);
 
         auto& globalRegistry = m_impl->m_windowManager.get_global_service_registry();
-        globalRegistry.add<ImGuiContext>().externally_owned(app.get_imgui_context());
+        globalRegistry.add<ui_shell>().externally_owned(&uiShell);
+
+        m_impl->startup_ui();
 
         auto& mainWindow = app.get_main_window();
 
@@ -499,8 +488,14 @@ namespace oblo::editor
 
         app.set_input_queue(&m_impl->m_inputQueue);
 
+        time lastFrameTime = clock::now();
+
         for (; OBLO_PROFILE_FRAME_BEGIN(); OBLO_PROFILE_FRAME_END())
         {
+            const time now = clock::now();
+            const time dt = now - lastFrameTime;
+            lastFrameTime = now;
+
             m_impl->m_mainWindow->set_is_maximized(mainWindow.is_maximized());
 
             if constexpr (can_hotreload())
@@ -518,9 +513,10 @@ namespace oblo::editor
                 continue;
             }
 
-            app.begin_ui();
+            const auto events = m_impl->m_inputQueue.get_events();
+            uiShell.begin_frame(frameGraph, events, dt, mainWindow.get_size());
             m_impl->update_ui();
-            app.end_ui();
+            uiShell.end_frame(frameGraph);
 
             m_impl->update_registries();
             m_impl->update_runtime();
@@ -545,11 +541,12 @@ namespace oblo::editor
                 break;
 
             case editor_window_event::close:
-                // We should check if we want to save the current scene first, maybe by triggering closure of every
-                // asset editor. Currenty we don't do that on ALT+F4 either though.
+                uiShell.shutdown(frameGraph);
                 return;
             }
         }
+
+        uiShell.shutdown(frameGraph);
     }
 
     expected<> app::impl::init(const run_config& cfg)

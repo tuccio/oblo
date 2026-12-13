@@ -6,45 +6,33 @@
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/utility.hpp>
 #include <oblo/editor/service_context.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/options/options_manager.hpp>
-#include <oblo/renderer/graph/frame_graph.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
-    options_editor::~options_editor()
-    {
-        if (m_frameGraph)
-        {
-            m_uiHost.shutdown(*m_frameGraph);
-        }
-    }
+    options_editor::~options_editor() = default;
 
     void options_editor::init(const window_update_context& ctx)
     {
         m_options = ctx.services.find<options_manager>();
         OBLO_ASSERT(m_options);
-
-        m_frameGraph = ctx.services.find<frame_graph>();
-        if (m_frameGraph)
-        {
-            m_uiHost.init(*m_frameGraph);
-        }
     }
 
-    bool options_editor::update(const window_update_context&)
+    bool options_editor::update(const window_update_context& ctx)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
         bool isOpen{true};
-
-        if (ImGui::Begin("Options", &isOpen, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
         {
-            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
-            {
-                ui::context& u = m_uiHost.ui();
-                auto editorLayer = m_options->get_highest_layer();
+            return isOpen;
+        }
+
+        if (shell->begin_panel("options"_hsv, "Options", &isOpen, ui::dock_zone::right))
+        {
+            ui::context& u = shell->ui();
+            auto editorLayer = m_options->get_highest_layer();
 
                 {
                     auto scroll = ui::scroll_area(u,
@@ -129,12 +117,13 @@ namespace oblo::editor
                     }
                 }
 
-                m_uiHost.end_frame(*m_frameGraph);
-            }
+            shell->end_panel();
         }
 
-        ImGui::End();
-        ImGui::PopStyleVar();
+        if (!isOpen)
+        {
+            shell->remove_panel("options"_hsv);
+        }
 
         return isOpen;
     }

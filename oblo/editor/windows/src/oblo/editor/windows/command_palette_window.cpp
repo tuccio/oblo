@@ -5,13 +5,11 @@
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/viewport.hpp>
-#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/scene/components/position_component.hpp>
-
-#include <imgui.h>
 
 #include <cctype>
 
@@ -57,13 +55,7 @@ namespace oblo::editor
         }
     }
 
-    command_palette_window::~command_palette_window()
-    {
-        if (m_frameGraph)
-        {
-            m_uiHost.shutdown(*m_frameGraph);
-        }
-    }
+    command_palette_window::~command_palette_window() = default;
 
     void command_palette_window::init(const window_update_context& ctx)
     {
@@ -75,42 +67,49 @@ namespace oblo::editor
         m_filterBuf[0] = '\0';
         m_selectedIndex = 0;
         m_filterState = {.focused = true};
-
-        m_frameGraph = ctx.services.find<frame_graph>();
-        if (m_frameGraph)
-        {
-            m_uiHost.init(*m_frameGraph);
-        }
     }
 
     bool command_palette_window::update(const window_update_context& ctx)
     {
-        bool isOpen{true};
-
-        ImGui::OpenPopup(PalettePopupId);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
-
-        if (ImGui::BeginPopupModal(PalettePopupId,
-                &isOpen,
-                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
         {
-            auto* const vp = ImGui::GetWindowViewport();
-            const auto center = vp->GetCenter();
-            const f32 width = 800.f;
-            const f32 height = 500.f;
+            return false;
+        }
 
-            ImGui::SetWindowPos(ImVec2{center.x - width * .5f, center.y - height * .5f});
-            ImGui::SetWindowSize({width, height});
+        bool isOpen{true};
+        ui::context& u = shell->ui();
 
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-            {
-                isOpen = false;
-            }
+        if (u.key_pressed_this_frame(keyboard_key::escape))
+        {
+            return false;
+        }
 
-            if (m_frameGraph && m_uiHost.begin_frame(ImGui::GetIO().DeltaTime))
-            {
-                ui::context& u = m_uiHost.ui();
+        const f32 width = 760.f;
+        const f32 height = 460.f;
+
+        {
+            const ui::container_descriptor modalDesc{
+                .elementId = u.make_id("cmd_palette_modal"),
+                .direction = ui::layout_direction::top_to_bottom,
+                .width = ui::fixed_size(width),
+                .height = ui::fixed_size(height),
+                .backgroundColor = u.get_theme().popupBg,
+                .cornerRadius = vec4::splat(6.f),
+                .borderColor = u.get_theme().border,
+                .borderWidth = 1.f,
+                .floating =
+                    {
+                        .anchorPoint = ui::alignment::center(),
+                        .selfPoint = ui::alignment::center(),
+                        .zIndex = 300.f,
+                        .ignoreParentClip = true,
+                        .anchorToViewport = true,
+                    },
+                .isFloating = true,
+                .clipChildren = true,
+            };
+            ui::begin_container(u.get_layout(), modalDesc);
 
                 {
                     auto root = ui::panel(u,
@@ -213,14 +212,9 @@ namespace oblo::editor
                     }
                 }
 
-                m_uiHost.end_frame(*m_frameGraph);
-            }
-
-            ImGui::EndPopup();
+            ui::end_container(u.get_layout());
         }
 
-        ImGui::PopStyleVar();
-
-        return isOpen && ImGui::IsPopupOpen(PalettePopupId);
+        return isOpen;
     }
 }
