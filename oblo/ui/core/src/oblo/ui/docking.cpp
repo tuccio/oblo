@@ -675,32 +675,26 @@ namespace oblo::ui
             const bool closable = infoIt->second.closable;
 
             const f32 tabW = min(156.f, max(76.f, f32(title.size()) * 7.6f + (closable ? 38.f : 22.f)));
-            const rect tabRect{tabX, tabBarRect.y + 3.f, tabW, tabBarRect.height - 6.f};
+            const rect tabRect{tabX, tabBarRect.y + 3.f, tabW, tabBarRect.height - 3.f};
             const bool hoveredTab = tabRect.contains(ctx.mouse_position());
 
             if (isActive)
             {
                 draw_command tabCmd{};
                 tabCmd.kind = draw_command_kind::rect;
-                tabCmd.fill = t.frameBg;
-                tabCmd.rect = {.bounds = tabRect, .cornerRadius = vec4::splat(6.f)};
+                tabCmd.fill = t.panelBg;
+                tabCmd.rect = {.bounds = tabRect, .cornerRadius = {6.f, 6.f, 0.f, 0.f}};
                 ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
-
-                draw_command accentCmd{};
-                accentCmd.kind = draw_command_kind::rect;
-                accentCmd.fill = t.accent;
-                accentCmd.rect = {
-                    .bounds = {tabRect.x + 10.f, tabBarRect.y + tabBarRect.height - 2.f, max(0.f, tabRect.width - 20.f), 2.f},
-                    .cornerRadius = vec4::splat(1.f),
-                };
-                ctx.add_draw_command(accentCmd, 3.f, &tabBarRect);
             }
             else if (hoveredTab)
             {
                 draw_command tabCmd{};
                 tabCmd.kind = draw_command_kind::rect;
                 tabCmd.fill = {1.f, 1.f, 1.f, 0.05f};
-                tabCmd.rect = {.bounds = tabRect, .cornerRadius = vec4::splat(6.f)};
+                tabCmd.rect = {
+                    .bounds = {tabRect.x, tabRect.y, tabRect.width, tabRect.height - 1.f},
+                    .cornerRadius = {6.f, 6.f, 0.f, 0.f},
+                };
                 ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
             }
 
@@ -711,7 +705,7 @@ namespace oblo::ui
                 tabRect.height,
             };
 
-            ctx.draw_text({tabRect.x + 10.f, tabRect.y + 3.f},
+            ctx.draw_text({tabRect.x + 10.f, tabRect.y + (tabRect.height - 14.f) * 0.5f},
                 title,
                 isActive ? t.text : (hoveredTab ? t.text : t.textDisabled),
                 {},
@@ -729,7 +723,12 @@ namespace oblo::ui
 
             if (closable)
             {
-                const rect closeRect{tabRect.x + tabRect.width - 19.f, tabRect.y + 4.f, 15.f, 15.f};
+                const rect closeRect{
+                    tabRect.x + tabRect.width - 19.f,
+                    tabRect.y + (tabRect.height - 15.f) * 0.5f,
+                    15.f,
+                    15.f,
+                };
                 const bool hoveredClose = closeRect.contains(ctx.mouse_position());
                 if (hoveredClose)
                 {
