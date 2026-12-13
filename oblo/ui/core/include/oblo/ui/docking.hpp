@@ -80,6 +80,10 @@ namespace oblo::ui
 
         bool move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone);
 
+        void undock_panel(layout_id panelId, rect bounds);
+
+        bool is_floating(layout_id panelId) const;
+
         h32<dock_node> find_panel_leaf(layout_id panelId) const;
 
         void set_panel_info(layout_id panelId, hashed_string_view title, bool closable = true);
@@ -98,6 +102,13 @@ namespace oblo::ui
             h32<dock_node> leaf;
             layout_id panelId;
             rect contentRect;
+            f32 zIndex{2.f};
+        };
+
+        struct floating_panel
+        {
+            layout_id panelId{};
+            rect bounds{};
         };
 
         span<const active_leaf_panel> get_visible_panels() const
@@ -124,9 +135,15 @@ namespace oblo::ui
         dynamic_array<dock_node> m_nodes;
         flat_hash_map<layout_id, dock_panel_info> m_panels;
         dynamic_array<active_leaf_panel> m_visiblePanels;
+        dynamic_array<floating_panel> m_floatingPanels;
         h32<dock_node> m_root{};
         h32<dock_node> m_draggingSplitter{};
         layout_id m_draggingTab{};
+        h32<dock_node> m_draggingTabOriginLeaf{};
+        vec2 m_dragStartPos{};
+        layout_id m_draggingFloating{};
+        layout_id m_resizingFloating{};
+        vec2 m_floatingDragOffset{};
         h32<dock_node> m_hoveredDropLeaf{};
         dock_zone m_hoveredDropZone{dock_zone::none};
     };

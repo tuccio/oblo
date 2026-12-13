@@ -173,7 +173,7 @@ namespace oblo::editor
                             .anchorPoint = u::alignment::top_left(),
                             .selfPoint = u::alignment::top_left(),
                             .offset = {vis.contentRect.x, vis.contentRect.y},
-                            .zIndex = 2.f,
+                            .zIndex = vis.zIndex,
                             .ignoreParentClip = true,
                             .anchorToViewport = true,
                         },

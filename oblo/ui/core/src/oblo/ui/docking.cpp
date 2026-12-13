@@ -196,6 +196,16 @@ namespace oblo::ui
 
     bool dock_space::close_panel(layout_id panelId)
     {
+        for (usize i = 0; i < m_floatingPanels.size(); ++i)
+        {
+            if (m_floatingPanels[i].panelId == panelId)
+            {
+                m_floatingPanels.erase(m_floatingPanels.begin() + i);
+                m_panels.erase(panelId);
+                return true;
+            }
+        }
+
         const h32<dock_node> leafHandle = find_panel_leaf(panelId);
         dock_node* const leaf = get_node_mut(leafHandle);
         if (!leaf)
@@ -220,6 +230,49 @@ namespace oblo::ui
         return true;
     }
 
+    bool dock_space::is_floating(layout_id panelId) const
+    {
+        for (const auto& fp : m_floatingPanels)
+        {
+            if (fp.panelId == panelId)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void dock_space::undock_panel(layout_id panelId, rect bounds)
+    {
+        if (is_floating(panelId))
+        {
+            return;
+        }
+
+        const h32<dock_node> leafHandle = find_panel_leaf(panelId);
+        if (dock_node* const node = get_node_mut(leafHandle))
+        {
+            for (usize i = 0; i < node->tabs.size(); ++i)
+            {
+                if (node->tabs[i] == panelId)
+                {
+                    node->tabs.erase(node->tabs.begin() + i);
+                    if (node->activeTab >= node->tabs.size() && !node->tabs.empty())
+                    {
+                        node->activeTab = node->tabs.size32() - 1u;
+                    }
+                    break;
+                }
+            }
+            if (node->tabs.empty())
+            {
+                prune_empty_leaf(leafHandle);
+            }
+        }
+
+        m_floatingPanels.push_back({panelId, bounds});
+    }
+
     bool dock_space::move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone)
     {
         dock_node* const dstCheck = get_node_mut(targetLeaf);
@@ -228,28 +281,42 @@ namespace oblo::ui
             return false;
         }
 
-        const h32<dock_node> srcLeaf = find_panel_leaf(panelId);
-        dock_node* const src = get_node_mut(srcLeaf);
-        if (!src)
+        bool wasFloating = false;
+        for (usize i = 0; i < m_floatingPanels.size(); ++i)
         {
-            return false;
-        }
-
-        if (srcLeaf == targetLeaf && src->tabs.size() == 1)
-        {
-            return false;
-        }
-
-        for (u32 i = 0; i < src->tabs.size(); ++i)
-        {
-            if (src->tabs[i] == panelId)
+            if (m_floatingPanels[i].panelId == panelId)
             {
-                src->tabs.erase(src->tabs.begin() + i);
-                if (src->activeTab >= src->tabs.size() && !src->tabs.empty())
-                {
-                    src->activeTab = src->tabs.size32() - 1u;
-                }
+                m_floatingPanels.erase(m_floatingPanels.begin() + i);
+                wasFloating = true;
                 break;
+            }
+        }
+
+        const h32<dock_node> srcLeaf = wasFloating ? h32<dock_node>{} : find_panel_leaf(panelId);
+        dock_node* const src = get_node_mut(srcLeaf);
+        if (!wasFloating && !src)
+        {
+            return false;
+        }
+
+        if (src && srcLeaf == targetLeaf && src->tabs.size() == 1)
+        {
+            return false;
+        }
+
+        if (src)
+        {
+            for (u32 i = 0; i < src->tabs.size(); ++i)
+            {
+                if (src->tabs[i] == panelId)
+                {
+                    src->tabs.erase(src->tabs.begin() + i);
+                    if (src->activeTab >= src->tabs.size() && !src->tabs.empty())
+                    {
+                        src->activeTab = src->tabs.size32() - 1u;
+                    }
+                    break;
+                }
             }
         }
 
@@ -335,6 +402,136 @@ namespace oblo::ui
         if (get_node_mut(m_root))
         {
             resolve_node(ctx, m_root, bounds);
+        }
+
+        // Render floating (undocked) panels on top of docked leaves.
+        const theme& t = ctx.get_theme();
+        const vec2 mp = ctx.mouse_position();
+        const bool mouseClicked = ctx.mouse_clicked_this_frame(mouse_key::left);
+        const bool mouseDown = ctx.mouse_down_this_frame(mouse_key::left);
+
+        if (!mouseDown)
+        {
+            if (m_draggingFloating && m_hoveredDropLeaf && m_hoveredDropZone != dock_zone::none)
+            {
+                const layout_id redockId = m_draggingFloating;
+                m_draggingFloating = {};
+                move_panel(redockId, m_hoveredDropLeaf, m_hoveredDropZone);
+            }
+            else
+            {
+                m_draggingFloating = {};
+            }
+            m_resizingFloating = {};
+        }
+
+        layout_id floatingToClose{};
+        usize bringToFrontIdx = m_floatingPanels.size();
+
+        for (usize i = 0; i < m_floatingPanels.size(); ++i)
+        {
+            auto& fp = m_floatingPanels[i];
+            const auto infoIt = m_panels.find(fp.panelId);
+            if (infoIt == m_panels.end())
+            {
+                continue;
+            }
+
+            if (m_draggingFloating == fp.panelId && mouseDown)
+            {
+                fp.bounds.x = mp.x - m_floatingDragOffset.x;
+                fp.bounds.y = max(bounds.y, mp.y - m_floatingDragOffset.y);
+            }
+            else if (m_resizingFloating == fp.panelId && mouseDown)
+            {
+                fp.bounds.width = max(200.f, mp.x - fp.bounds.x);
+                fp.bounds.height = max(140.f, mp.y - fp.bounds.y);
+            }
+
+            const f32 baseZ = 60.f + f32(i) * 4.f;
+            const rect& r = fp.bounds;
+            const rect titleBar{r.x, r.y, r.width, tab_bar_height};
+            const rect closeRect{r.x + r.width - 20.f, r.y + 4.f, 15.f, 15.f};
+            const rect resizeGrip{r.x + r.width - 12.f, r.y + r.height - 12.f, 12.f, 12.f};
+
+            if (mouseClicked && r.contains(mp))
+            {
+                bringToFrontIdx = i;
+            }
+
+            draw_command frameCmd{};
+            frameCmd.kind = draw_command_kind::rect;
+            frameCmd.fill = t.windowBg;
+            frameCmd.rect = {
+                .bounds = r,
+                .cornerRadius = vec4::splat(4.f),
+                .borderColor = t.accent,
+                .borderWidth = 1.f,
+            };
+            ctx.add_draw_command(frameCmd, baseZ);
+
+            draw_command titleCmd{};
+            titleCmd.kind = draw_command_kind::rect;
+            titleCmd.fill = t.panelBg;
+            titleCmd.rect = {.bounds = titleBar, .cornerRadius = {4.f, 4.f, 0.f, 0.f}};
+            ctx.add_draw_command(titleCmd, baseZ + 0.5f, &r);
+
+            const bool closable = infoIt->second.closable;
+            const rect titleClip{titleBar.x + 8.f, titleBar.y, max(0.f, titleBar.width - (closable ? 30.f : 12.f)), titleBar.height};
+            ctx.draw_text({titleBar.x + 8.f, titleBar.y + 5.f}, infoIt->second.title, t.text, {}, 0, baseZ + 0.8f, &titleClip);
+
+            const bool hoveredClose = closable && closeRect.contains(mp);
+            if (closable)
+            {
+                if (hoveredClose)
+                {
+                    draw_command closeBg{};
+                    closeBg.kind = draw_command_kind::rect;
+                    closeBg.fill = {1.f, 1.f, 1.f, 0.12f};
+                    closeBg.rect = {.bounds = closeRect, .cornerRadius = vec4::splat(3.f)};
+                    ctx.add_draw_command(closeBg, baseZ + 0.7f, &r);
+                }
+                const f32 cx = closeRect.x + closeRect.width * 0.5f;
+                const f32 cy = closeRect.y + closeRect.height * 0.5f;
+                constexpr f32 half = 3.5f;
+                const color xCol = hoveredClose ? t.text : t.textDisabled;
+                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, baseZ + 0.9f, &r);
+                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, baseZ + 0.9f, &r);
+                if (hoveredClose && mouseClicked)
+                {
+                    floatingToClose = fp.panelId;
+                }
+            }
+
+            if (mouseClicked && !hoveredClose && titleBar.contains(mp))
+            {
+                m_draggingFloating = fp.panelId;
+                m_floatingDragOffset = {mp.x - r.x, mp.y - r.y};
+            }
+            else if (mouseClicked && resizeGrip.contains(mp))
+            {
+                m_resizingFloating = fp.panelId;
+            }
+
+            const rect contentRect{
+                r.x + 1.f,
+                r.y + tab_bar_height,
+                max(r.width - 2.f, 0.f),
+                max(r.height - tab_bar_height - 1.f, 0.f),
+            };
+            m_visiblePanels.push_back({{}, fp.panelId, contentRect, baseZ + 1.f});
+        }
+
+        if (bringToFrontIdx + 1 < m_floatingPanels.size())
+        {
+            auto fp = m_floatingPanels[bringToFrontIdx];
+            m_floatingPanels.erase(m_floatingPanels.begin() + bringToFrontIdx);
+            m_floatingPanels.push_back(fp);
+        }
+
+        if (floatingToClose)
+        {
+            close_panel(floatingToClose);
         }
     }
 
@@ -489,31 +686,49 @@ namespace oblo::ui
                 ctx.add_draw_command(accentCmd, 3.f, &tabBarRect);
             }
 
+            const rect titleClip{
+                tabRect.x + 8.f,
+                tabRect.y,
+                max(0.f, tabRect.width - (closable ? 28.f : 12.f)),
+                tabRect.height,
+            };
+
             ctx.draw_text({tabRect.x + 8.f, tabRect.y + 5.f},
                 title,
                 isActive ? t.text : t.textDisabled,
                 {},
                 0,
                 3.5f,
-                &tabRect);
+                &titleClip);
 
             if (hoveredTab && ctx.mouse_clicked_this_frame(mouse_key::left))
             {
                 node.activeTab = i;
                 m_draggingTab = tabId;
+                m_draggingTabOriginLeaf = nodeHandle;
+                m_dragStartPos = ctx.mouse_position();
             }
 
             if (closable)
             {
-                const rect closeRect{tabRect.x + tabRect.width - 18.f, tabRect.y + 4.f, 14.f, 14.f};
+                const rect closeRect{tabRect.x + tabRect.width - 19.f, tabRect.y + 4.f, 15.f, 15.f};
                 const bool hoveredClose = closeRect.contains(ctx.mouse_position());
-                ctx.draw_text({closeRect.x + 3.f, closeRect.y + 1.f},
-                    "x",
-                    hoveredClose ? t.text : t.textDisabled,
-                    {},
-                    0,
-                    3.5f,
-                    &tabRect);
+                if (hoveredClose)
+                {
+                    draw_command closeBg{};
+                    closeBg.kind = draw_command_kind::rect;
+                    closeBg.fill = {1.f, 1.f, 1.f, 0.12f};
+                    closeBg.rect = {.bounds = closeRect, .cornerRadius = vec4::splat(3.f)};
+                    ctx.add_draw_command(closeBg, 3.2f, &tabRect);
+                }
+
+                const f32 cx = closeRect.x + closeRect.width * 0.5f;
+                const f32 cy = closeRect.y + closeRect.height * 0.5f;
+                constexpr f32 half = 3.5f;
+                const color xCol = hoveredClose ? t.text : t.textDisabled;
+                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, 3.5f, &tabRect);
+                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, 3.5f, &tabRect);
+
                 if (hoveredClose && ctx.mouse_clicked_this_frame(mouse_key::left))
                 {
                     panelToClose = tabId;
@@ -530,7 +745,7 @@ namespace oblo::ui
             return;
         }
 
-        if (m_draggingTab &&
+        if ((m_draggingTab || m_draggingFloating) &&
             (ctx.mouse_down_this_frame(mouse_key::left) || ctx.mouse_released_this_frame(mouse_key::left)))
         {
             const dock_zone z = compute_drop_zone(bounds, ctx.mouse_position());
@@ -555,34 +770,55 @@ namespace oblo::ui
 
     void dock_space::end_dock_space(context& ctx)
     {
-        if (m_draggingTab)
+        const layout_id activeDrag = m_draggingTab ? m_draggingTab : m_draggingFloating;
+        if (activeDrag)
         {
-            if (const dock_node* const dropNode = get_node(m_hoveredDropLeaf);
-                dropNode && m_hoveredDropZone != dock_zone::none)
+            const vec2 mp = ctx.mouse_position();
+            const bool draggedFar =
+                m_draggingTab && (std::abs(mp.x - m_dragStartPos.x) > 28.f || std::abs(mp.y - m_dragStartPos.y) > 28.f);
+            const bool wouldUndock = m_draggingTab && draggedFar &&
+                (!m_hoveredDropLeaf || m_hoveredDropZone == dock_zone::none ||
+                    (m_hoveredDropLeaf == m_draggingTabOriginLeaf && m_hoveredDropZone == dock_zone::center));
+
+            if (!wouldUndock)
             {
-                const theme& t = ctx.get_theme();
-                const rect preview = compute_zone_preview_rect(dropNode->lastRect, m_hoveredDropZone);
-
-                draw_command previewCmd{};
-                previewCmd.kind = draw_command_kind::rect;
-                previewCmd.fill = {t.accent.r, t.accent.g, t.accent.b, 0.25f};
-                previewCmd.rect = {
-                    .bounds = preview,
-                    .borderColor = t.accent,
-                    .borderWidth = 2.f,
-                };
-                ctx.add_draw_command(previewCmd, 350.f);
-
-                if (ctx.mouse_released_this_frame(mouse_key::left))
+                if (const dock_node* const dropNode = get_node(m_hoveredDropLeaf);
+                    dropNode && m_hoveredDropZone != dock_zone::none)
                 {
-                    move_panel(m_draggingTab, m_hoveredDropLeaf, m_hoveredDropZone);
-                    m_draggingTab = {};
+                    const theme& t = ctx.get_theme();
+                    const rect preview = compute_zone_preview_rect(dropNode->lastRect, m_hoveredDropZone);
+
+                    draw_command previewCmd{};
+                    previewCmd.kind = draw_command_kind::rect;
+                    previewCmd.fill = {t.accent.r, t.accent.g, t.accent.b, 0.25f};
+                    previewCmd.rect = {
+                        .bounds = preview,
+                        .borderColor = t.accent,
+                        .borderWidth = 2.f,
+                    };
+                    ctx.add_draw_command(previewCmd, 350.f);
+
+                    if (m_draggingTab && ctx.mouse_released_this_frame(mouse_key::left))
+                    {
+                        move_panel(m_draggingTab, m_hoveredDropLeaf, m_hoveredDropZone);
+                        m_draggingTab = {};
+                        m_draggingTabOriginLeaf = {};
+                    }
                 }
             }
+            else if (ctx.mouse_released_this_frame(mouse_key::left))
+            {
+                constexpr f32 defaultW = 480.f;
+                constexpr f32 defaultH = 360.f;
+                undock_panel(m_draggingTab, {mp.x - defaultW * 0.5f, mp.y - 12.f, defaultW, defaultH});
+                m_draggingTab = {};
+                m_draggingTabOriginLeaf = {};
+            }
 
-            if (!ctx.mouse_down_this_frame(mouse_key::left))
+            if (m_draggingTab && !ctx.mouse_down_this_frame(mouse_key::left))
             {
                 m_draggingTab = {};
+                m_draggingTabOriginLeaf = {};
             }
         }
     }
@@ -594,7 +830,7 @@ namespace oblo::ui
 
     void dock_space::save_layout(string_builder& out) const
     {
-        constexpr u32 layout_version = 2;
+        constexpr u32 layout_version = 3;
         out.format("oblo_dock {} {} {}\n", layout_version, m_root.value, m_nodes.size());
         for (const auto& n : m_nodes)
         {
@@ -612,6 +848,15 @@ namespace oblo::ui
                 out.format(" {}", tab.value);
             }
             out.append("\n");
+        }
+        for (const auto& fp : m_floatingPanels)
+        {
+            out.format("F {} {:.1f} {:.1f} {:.1f} {:.1f}\n",
+                fp.panelId.value,
+                fp.bounds.x,
+                fp.bounds.y,
+                fp.bounds.width,
+                fp.bounds.height);
         }
     }
 
@@ -675,8 +920,8 @@ namespace oblo::ui
         u32 version = 0;
         u32 rootVal = 0;
         u32 nodeCount = 0;
-        if (!parseU32(version) || version != 2 || !parseU32(rootVal) || !parseU32(nodeCount) || nodeCount == 0 ||
-            nodeCount > 1024)
+        if (!parseU32(version) || (version != 2 && version != 3) || !parseU32(rootVal) || !parseU32(nodeCount) ||
+            nodeCount == 0 || nodeCount > 1024)
         {
             return false;
         }
@@ -730,10 +975,35 @@ namespace oblo::ui
             return false;
         }
 
+        dynamic_array<floating_panel> loadedFloating;
+        while (version >= 3)
+        {
+            const string_view tag = nextToken(data);
+            if (tag.empty())
+            {
+                break;
+            }
+            if (tag != "F")
+            {
+                return false;
+            }
+            u32 panelVal = 0;
+            rect r{};
+            if (!parseU32(panelVal) || !parseF32(r.x) || !parseF32(r.y) || !parseF32(r.width) || !parseF32(r.height))
+            {
+                return false;
+            }
+            loadedFloating.push_back({layout_id{panelVal}, r});
+        }
+
         m_nodes = std::move(loaded);
+        m_floatingPanels = std::move(loadedFloating);
         m_root = h32<dock_node>{rootVal};
         m_draggingSplitter = {};
         m_draggingTab = {};
+        m_draggingTabOriginLeaf = {};
+        m_draggingFloating = {};
+        m_resizingFloating = {};
         return true;
     }
 }
