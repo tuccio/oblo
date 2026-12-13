@@ -81,7 +81,7 @@ namespace oblo::editor
                     auto root = ui::panel(u,
                         u.make_id("console_root"),
                         {
-                            .backgroundColor = u.get_theme().windowBg,
+                            .backgroundColor = u.get_theme().panelBg,
                             .cornerRadius = 0.f,
                             .padding = {8.f, 8.f, 6.f, 6.f},
                             .direction = ui::layout_direction::top_to_bottom,

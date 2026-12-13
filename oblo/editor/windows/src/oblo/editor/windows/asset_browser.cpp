@@ -687,7 +687,7 @@ namespace oblo::editor
             auto root = ui::panel(uiCtx,
                 uiCtx.make_id("ab_root"),
                 {
-                    .backgroundColor = t.windowBg,
+                    .backgroundColor = t.panelBg,
                     .cornerRadius = 0.f,
                     .padding = {6.f, 6.f, 6.f, 6.f},
                     .direction = ui::layout_direction::left_to_right,

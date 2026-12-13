@@ -66,7 +66,7 @@ namespace oblo::editor
                 auto root = ui::panel(ctx,
                     ctx.make_id("metrics_root"),
                     {
-                        .backgroundColor = ctx.get_theme().windowBg,
+                        .backgroundColor = ctx.get_theme().panelBg,
                         .cornerRadius = 0.f,
                         .padding = {8.f, 8.f, 8.f, 8.f},
                         .direction = ui::layout_direction::top_to_bottom,

@@ -109,7 +109,7 @@ namespace oblo::editor
                                    .id(previewId)
                                    .width(ui::percent_size(1.f))
                                    .height(ui::percent_size(1.f))
-                                   .background_color(u.get_theme().windowBg)
+                                   .background_color(u.get_theme().panelBg)
                                    .build(u.get_layout());
             }
 
