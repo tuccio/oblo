@@ -8,6 +8,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/ui/constants.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 
@@ -136,7 +137,7 @@ namespace oblo::editor
                         const ui::color sevCol = g_severityColors[s];
 
                         const ui::color bg = enabled
-                            ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : th.subtleTintAlpha}
+                            ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : g_editorTheme.subtleTintAlpha}
                             : (hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f});
 
                         {
@@ -309,14 +310,15 @@ namespace oblo::editor
                                            .build(u.get_layout());
 
                             {
-                                auto badge = ui::container_builder{}
-                                                 .width(ui::fixed_size(g_badgeWidth))
-                                                 .height(ui::fit_size())
-                                                 .background_color({sevCol.r, sevCol.g, sevCol.b, th.subtleTintAlpha})
-                                                 .corner_radius(th.smallCornerRadius)
-                                                 .padding({4.f, 4.f, 1.f, 1.f})
-                                                 .align(ui::alignment::center())
-                                                 .build(u.get_layout());
+                                auto badge =
+                                    ui::container_builder{}
+                                        .width(ui::fixed_size(g_badgeWidth))
+                                        .height(ui::fit_size())
+                                        .background_color({sevCol.r, sevCol.g, sevCol.b, g_editorTheme.subtleTintAlpha})
+                                        .corner_radius(th.smallCornerRadius)
+                                        .padding({4.f, 4.f, 1.f, 1.f})
+                                        .align(ui::alignment::center())
+                                        .build(u.get_layout());
 
                                 ui::label(u,
                                     {},

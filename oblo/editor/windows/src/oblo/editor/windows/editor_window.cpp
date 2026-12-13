@@ -4,6 +4,7 @@
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -243,7 +244,7 @@ namespace oblo::editor
             const auto windowButton = [&](ui::layout_id id, f32 offsetX, bool danger, auto&& drawGlyph)
             {
                 const bool hov = uiCtx.is_hovered(id);
-                const ui::color hoverBg = danger ? ui::color{0.78f, 0.17f, 0.17f, 1.f} : t.frameBgHovered;
+                const ui::color hoverBg = danger ? g_editorTheme.danger : t.frameBgHovered;
 
                 auto b = ui::container_builder{}
                              .id(id)

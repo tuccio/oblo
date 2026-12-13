@@ -21,6 +21,7 @@
 #include <oblo/editor/providers/asset_editor_provider.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -923,9 +924,9 @@ namespace oblo::editor
                         gridScrollId,
                         {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
-                    constexpr f32 cardW = 116.f;
-                    constexpr f32 cardH = 92.f;
-                    constexpr f32 cardGap = 8.f;
+                    constexpr f32 cardW = g_editorTheme.cardWidth;
+                    constexpr f32 cardH = g_editorTheme.cardHeight;
+                    constexpr f32 cardGap = g_editorTheme.cardGap;
                     ui::rect gridRect{};
                     const f32 panelRight = shell->current_panel_rect().max().x;
                     const f32 availW = uiCtx.get_last_frame_rect(gridScrollId, gridRect)
@@ -1151,9 +1152,10 @@ namespace oblo::editor
                                     const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
                                     ui::draw_command badgeBg{};
                                     badgeBg.kind = ui::draw_command_kind::rect;
-                                    badgeBg.fill = isExpanded ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
-                                                              : (hovBadge ? ui::color{1.f, 1.f, 1.f, t.subtleTintAlpha}
-                                                                          : ui::color{0.f, 0.f, 0.f, 0.35f});
+                                    badgeBg.fill = isExpanded
+                                        ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
+                                        : (hovBadge ? ui::color{1.f, 1.f, 1.f, g_editorTheme.subtleTintAlpha}
+                                                    : g_editorTheme.badgeBg);
                                     badgeBg.rect = {.bounds = badgeRect,
                                         .cornerRadius = vec4::splat(t.smallCornerRadius)};
                                     uiCtx.add_draw_command(badgeBg);
@@ -1326,18 +1328,19 @@ namespace oblo::editor
                                     }
 
                                     {
-                                        auto iconBox =
-                                            ui::container_builder{}
-                                                .direction(ui::layout_direction::top_to_bottom)
-                                                .width(ui::fixed_size(34.f))
-                                                .height(ui::fixed_size(40.f))
-                                                .background_color(
-                                                    {artAccent.r, artAccent.g, artAccent.b, t.subtleTintAlpha})
-                                                .border_color(artAccent)
-                                                .border_width(1.5f)
-                                                .corner_radius(4.f)
-                                                .padding({4.f, 4.f, 4.f, 4.f})
-                                                .build(uiCtx.get_layout());
+                                        auto iconBox = ui::container_builder{}
+                                                           .direction(ui::layout_direction::top_to_bottom)
+                                                           .width(ui::fixed_size(34.f))
+                                                           .height(ui::fixed_size(40.f))
+                                                           .background_color({artAccent.r,
+                                                               artAccent.g,
+                                                               artAccent.b,
+                                                               g_editorTheme.subtleTintAlpha})
+                                                           .border_color(artAccent)
+                                                           .border_width(1.5f)
+                                                           .corner_radius(4.f)
+                                                           .padding({4.f, 4.f, 4.f, 4.f})
+                                                           .build(uiCtx.get_layout());
 
                                         auto strip = ui::container_builder{}
                                                          .width(ui::percent_size(1.f))

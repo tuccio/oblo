@@ -10,6 +10,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -240,7 +241,7 @@ namespace oblo::editor
 
             if (uiCtx.get_last_frame_rect(playId, r))
             {
-                const ui::color c = playDisabled ? disabledCol : ui::color{0.25f, 0.80f, 0.35f, 1.f};
+                const ui::color c = playDisabled ? disabledCol : g_editorTheme.play;
                 uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f},
                     {r.x + 19.f, r.y + r.height * 0.5f},
                     {r.x + 9.f, r.y + r.height - 5.f},
@@ -249,7 +250,7 @@ namespace oblo::editor
 
             if (uiCtx.get_last_frame_rect(stopId, r))
             {
-                const ui::color c = stopDisabled ? disabledCol : ui::color{0.85f, 0.25f, 0.25f, 1.f};
+                const ui::color c = stopDisabled ? disabledCol : g_editorTheme.stop;
                 ui::draw_command sq{};
                 sq.kind = ui::draw_command_kind::rect;
                 sq.fill = c;

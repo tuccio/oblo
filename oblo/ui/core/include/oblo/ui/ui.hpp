@@ -141,7 +141,6 @@ namespace oblo::ui
         color scrollbarThumbHovered{0.36f, 0.39f, 0.46f, 0.85f};
         color hoverOverlay{1.f, 1.f, 1.f, 0.05f};
         color subtleOverlay{1.f, 1.f, 1.f, 0.02f};
-        f32 subtleTintAlpha{0.14f};
         f32 selectionAlpha{0.18f};
         f32 cornerRadius{6.f};
         f32 smallCornerRadius{4.f};
