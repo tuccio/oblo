@@ -7,7 +7,7 @@
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
 #include <oblo/core/unique_ptr.hpp>
-#include <oblo/core/unordered_map.hpp>
+#include <oblo/core/flat_hash_map.hpp>
 #include <oblo/input/input_event.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec4.hpp>
@@ -15,7 +15,6 @@
 #include <oblo/ui/layout.hpp>
 #include <oblo/ui/texture.hpp>
 
-#include <unordered_map>
 
 namespace oblo::ui
 {
@@ -709,12 +708,12 @@ namespace oblo::ui
             bool delivered{};
         };
 
-        unordered_map<layout_id, vec2> m_scrollOffsets;
-        unordered_map<layout_id, bool> m_openPopups;
-        unordered_map<layout_id, bool> m_popupOpenedThisFrame;
-        unordered_map<layout_id, layout_id> m_submenuOwners;
+        flat_hash_map<layout_id, vec2> m_scrollOffsets;
+        flat_hash_map<layout_id, bool> m_openPopups;
+        flat_hash_map<layout_id, bool> m_popupOpenedThisFrame;
+        flat_hash_map<layout_id, layout_id> m_submenuOwners;
         dynamic_array<layout_id> m_popupStack;
-        unordered_map<layout_id, bool> m_openTrees;
+        flat_hash_map<layout_id, bool> m_openTrees;
         dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};
         theme m_theme{};

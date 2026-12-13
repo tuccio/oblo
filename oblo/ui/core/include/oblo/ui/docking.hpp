@@ -3,7 +3,7 @@
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/handle.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
-#include <oblo/core/unordered_map.hpp>
+#include <oblo/core/flat_hash_map.hpp>
 #include <oblo/ui/ui.hpp>
 
 namespace oblo
@@ -122,7 +122,7 @@ namespace oblo::ui
 
     private:
         dynamic_array<dock_node> m_nodes;
-        unordered_map<layout_id, dock_panel_info> m_panels;
+        flat_hash_map<layout_id, dock_panel_info> m_panels;
         dynamic_array<active_leaf_panel> m_visiblePanels;
         h32<dock_node> m_root{};
         h32<dock_node> m_draggingSplitter{};
