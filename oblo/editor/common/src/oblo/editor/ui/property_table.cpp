@@ -187,8 +187,16 @@ namespace oblo::editor
                        .height(ui::fit_size())
                        .gap(4.f)
                        .build(g_uiCtx->get_layout());
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.05f, 0.f, 0.f, ui::percent_size(0.5f), {0.85f, 0.25f, 0.25f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.05f, 0.f, 0.f, ui::percent_size(0.5f), {0.25f, 0.78f, 0.35f, 1.f});
+        modified |=
+            ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.05f, 0.f, 0.f, ui::percent_size(0.5f), colors::red);
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("y"),
+            v.y,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.5f),
+            colors::green);
         g_uiCtx->pop_id();
         return modified;
     }
@@ -209,10 +217,34 @@ namespace oblo::editor
                        .height(ui::fit_size())
                        .gap(4.f)
                        .build(g_uiCtx->get_layout());
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.05f, 0.f, 0.f, ui::percent_size(0.333f), {0.85f, 0.25f, 0.25f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.05f, 0.f, 0.f, ui::percent_size(0.333f), {0.25f, 0.78f, 0.35f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.05f, 0.f, 0.f, ui::percent_size(0.334f), {0.25f, 0.50f, 0.90f, 1.f});
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("x"),
+            v.x,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.333f),
+            colors::red);
+
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("y"),
+            v.y,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.333f),
+            colors::green);
+
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("z"),
+            v.z,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.334f),
+            colors::blue);
         g_uiCtx->pop_id();
+
         return modified;
     }
 
@@ -232,10 +264,36 @@ namespace oblo::editor
                        .height(ui::fit_size())
                        .gap(4.f)
                        .build(g_uiCtx->get_layout());
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.85f, 0.25f, 0.25f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), v.y, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.25f, 0.78f, 0.35f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), v.z, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.25f, 0.50f, 0.90f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("w"), v.w, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.85f, 0.65f, 0.20f, 1.f});
+        modified |=
+            ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), v.x, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), colors::red);
+
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("y"),
+            v.y,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.25f),
+            colors::green);
+
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("z"),
+            v.z,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.25f),
+            colors::blue);
+
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("w"),
+            v.w,
+            0.05f,
+            0.f,
+            0.f,
+            ui::percent_size(0.25f),
+            colors::yellow);
+
         g_uiCtx->pop_id();
         return modified;
     }
@@ -269,10 +327,42 @@ namespace oblo::editor
                            .gap(4.f)
                            .build(g_uiCtx->get_layout());
 
-            modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("x"), t.columns[i].x, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.85f, 0.25f, 0.25f, 1.f});
-            modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("y"), t.columns[i].y, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.25f, 0.78f, 0.35f, 1.f});
-            modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("z"), t.columns[i].z, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.25f, 0.50f, 0.90f, 1.f});
-            modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("w"), t.columns[i].w, 0.05f, 0.f, 0.f, ui::percent_size(0.25f), {0.85f, 0.65f, 0.20f, 1.f});
+            modified |= ui::drag_float(*g_uiCtx,
+                g_uiCtx->make_id("x"),
+                t.columns[i].x,
+                0.05f,
+                0.f,
+                0.f,
+                ui::percent_size(0.25f),
+                colors::red);
+
+            modified |= ui::drag_float(*g_uiCtx,
+                g_uiCtx->make_id("y"),
+                t.columns[i].y,
+                0.05f,
+                0.f,
+                0.f,
+                ui::percent_size(0.25f),
+                colors::green);
+
+            modified |= ui::drag_float(*g_uiCtx,
+                g_uiCtx->make_id("z"),
+                t.columns[i].z,
+                0.05f,
+                0.f,
+                0.f,
+                ui::percent_size(0.25f),
+                colors::blue);
+
+            modified |= ui::drag_float(*g_uiCtx,
+                g_uiCtx->make_id("w"),
+                t.columns[i].w,
+                0.05f,
+                0.f,
+                0.f,
+                ui::percent_size(0.25f),
+                colors::yellow);
+
             g_uiCtx->pop_id();
         }
 
@@ -303,10 +393,23 @@ namespace oblo::editor
                        .height(ui::fit_size())
                        .gap(4.f)
                        .build(g_uiCtx->get_layout());
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("rx"), x, 0.5f, 0.f, 0.f, ui::percent_size(0.333f), {0.85f, 0.25f, 0.25f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("ry"), y, 0.5f, 0.f, 0.f, ui::percent_size(0.333f), {0.25f, 0.78f, 0.35f, 1.f});
-        modified |= ui::drag_float(*g_uiCtx, g_uiCtx->make_id("rz"), z, 0.5f, 0.f, 0.f, ui::percent_size(0.334f), {0.25f, 0.50f, 0.90f, 1.f});
+        modified |=
+            ui::drag_float(*g_uiCtx, g_uiCtx->make_id("rx"), x, 0.5f, 0.f, 0.f, ui::percent_size(0.333f), colors::red);
+
+        modified |= ui::drag_float(*g_uiCtx,
+            g_uiCtx->make_id("ry"),
+            y,
+            0.5f,
+            0.f,
+            0.f,
+            ui::percent_size(0.333f),
+            colors::green);
+
+        modified |=
+            ui::drag_float(*g_uiCtx, g_uiCtx->make_id("rz"), z, 0.5f, 0.f, 0.f, ui::percent_size(0.334f), colors::blue);
+
         g_uiCtx->pop_id();
+
         if (modified)
         {
             v = quaternion::from_euler_zyx_intrinsic(degrees_tag{}, {z, y, x});
@@ -445,9 +548,8 @@ namespace oblo::editor
                 break;
             }
         }
-        const hashed_string_view header = currentIdx < names.size()
-            ? hashed_string_view{string_view{names[currentIdx]}}
-            : "?"_hsv;
+        const hashed_string_view header =
+            currentIdx < names.size() ? hashed_string_view{string_view{names[currentIdx]}} : "?"_hsv;
         bool modified = false;
         ui::combo_box_builder combo{*g_uiCtx, g_uiCtx->make_id(u32(id)), header};
         for (usize i = 0; i < names.size(); ++i)
