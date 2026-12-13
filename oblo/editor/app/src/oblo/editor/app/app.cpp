@@ -507,7 +507,13 @@ namespace oblo::editor
 
             hit_test_result r = hit_test_result::normal;
 
-            if (m_impl->m_mainWindow->is_maximize_button(position))
+            const f32 dpiScale = mainWindow.get_dpi_scale();
+            const vec2u logicalPos{
+                u32(f32(position.x) / dpiScale),
+                u32(f32(position.y) / dpiScale),
+            };
+
+            if (m_impl->m_mainWindow->is_maximize_button(logicalPos))
             {
                 return hit_test_result::maximize_button;
             }
@@ -549,12 +555,12 @@ namespace oblo::editor
                 {
                     r = hit_test_result::resize_right;
                 }
-                else if (m_impl->m_mainWindow->is_draggable_space(position))
+                else if (m_impl->m_mainWindow->is_draggable_space(logicalPos))
                 {
                     r = hit_test_result::draggable;
                 }
             }
-            else if (m_impl->m_mainWindow->is_draggable_space(position))
+            else if (m_impl->m_mainWindow->is_draggable_space(logicalPos))
             {
                 r = hit_test_result::draggable;
             }
