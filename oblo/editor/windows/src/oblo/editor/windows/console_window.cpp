@@ -383,7 +383,7 @@ namespace oblo::editor
 #if defined(__APPLE__)
                                 const bool primaryMod = u.key_down(keyboard_key::left_super) || u.key_down(keyboard_key::right_super);
 #else
-                                const bool primaryMod = u.key_down(keyboard_key::left_ctrl) || u.key_down(keyboard_key::right_ctrl);
+                                const bool primaryMod = u.primary_mod_down();
 #endif
                                 const bool shiftMod = u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
 

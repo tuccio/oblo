@@ -2684,7 +2684,7 @@ namespace oblo::ui
 #if defined(__APPLE__)
             const bool primaryMod = ctx.key_down(keyboard_key::left_super) || ctx.key_down(keyboard_key::right_super);
 #else
-            const bool primaryMod = ctx.key_down(keyboard_key::left_ctrl) || ctx.key_down(keyboard_key::right_ctrl);
+            const bool primaryMod = ctx.primary_mod_down();
 #endif
             const bool shiftMod = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
 

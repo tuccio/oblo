@@ -1,10 +1,9 @@
 #include <oblo/ui/docking.hpp>
 
 #include <oblo/core/string/string_builder.hpp>
+#include <oblo/core/utility.hpp>
 
 #include <charconv>
-
-#include <oblo/core/utility.hpp>
 
 namespace oblo::ui
 {
@@ -398,7 +397,8 @@ namespace oblo::ui
                 else if (node.axis == dock_split_axis::vertical && bounds.height > splitter_thickness)
                 {
                     node.splitRatio =
-                        min(max((ctx.mouse_position().y - bounds.y) / (bounds.height - splitter_thickness), 0.1f), 0.9f);
+                        min(max((ctx.mouse_position().y - bounds.y) / (bounds.height - splitter_thickness), 0.1f),
+                            0.9f);
                 }
             }
 

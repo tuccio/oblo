@@ -459,6 +459,15 @@ namespace oblo::ui
             return m_keysDown.contains(key);
         }
 
+        bool primary_mod_down() const
+        {
+#ifdef __APPLE__
+            return key_down(keyboard_key::left_super) || key_down(keyboard_key::right_super);
+#else
+            return key_down(keyboard_key::left_ctrl) || key_down(keyboard_key::right_ctrl);
+#endif
+        }
+
         bool key_pressed_this_frame(keyboard_key key) const
         {
             return m_keysPressedThisFrame.contains(key);

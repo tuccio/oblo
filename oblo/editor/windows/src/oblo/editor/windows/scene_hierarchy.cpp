@@ -170,8 +170,7 @@ namespace oblo::editor
 
                                 if (u.was_clicked(nodeId) && !isRenaming)
                                 {
-                                    const bool ctrl =
-                                        u.key_down(keyboard_key::left_ctrl) || u.key_down(keyboard_key::right_ctrl);
+                                    const bool ctrl = u.primary_mod_down();
                                     if (!ctrl)
                                     {
                                         selection->clear();
