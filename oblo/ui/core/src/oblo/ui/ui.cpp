@@ -493,12 +493,12 @@ namespace oblo::ui
         bool activeClip = false;
         rect activeClipRect{};
 
-        const auto rects_equal = [](const rect& a, const rect& b) noexcept
+        const auto rectsEqual = [](const rect& a, const rect& b) noexcept
         { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; };
 
         for (const auto& entry : m_pendingDrawCommands)
         {
-            if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rects_equal(entry.clipRect, activeClipRect)))
+            if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rectsEqual(entry.clipRect, activeClipRect)))
             {
                 draw_command clipCmd{};
                 clipCmd.kind = draw_command_kind::clip;

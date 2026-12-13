@@ -8,6 +8,7 @@
 
 namespace oblo
 {
+    struct node_descriptor;
     // Generic, ImGui-free node graph canvas rendered via oblo::ui::context.
     // Designed to be shared between oblo's node_editor and external apps (e.g., tonebrix).
     class node_graph_canvas
@@ -71,5 +72,6 @@ namespace oblo
         vec2 m_addPopupGraphPos{};
         char m_addSearchBuf[128]{};
         u32 m_addSearchLen{0};
+        dynamic_array<const node_descriptor*> m_addNodeDescs;
     };
 }

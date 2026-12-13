@@ -262,7 +262,7 @@ namespace oblo::ui
             const bool canFastInterior = hasFill && innerX0 < innerX1 && innerY0 < innerY1;
             const u32 packedFill = pack_color(fr, fg, fb, 255, target.format);
 
-            const auto shade_pixel = [&](u32& dst, f32 px, f32 py)
+            const auto shadePixel = [&](u32& dst, f32 px, f32 py)
             {
                 const vec2 p{px - center.x, py - center.y};
                 const f32 r = p.x >= 0.f ? (p.y < 0.f ? cr.y : cr.z) : (p.y < 0.f ? cr.x : cr.w);
@@ -301,7 +301,7 @@ namespace oblo::ui
                 {
                     for (i32 x = x0; x < innerX0; ++x)
                     {
-                        shade_pixel(row[x], static_cast<f32>(x) + 0.5f, py);
+                        shadePixel(row[x], static_cast<f32>(x) + 0.5f, py);
                     }
 
                     if (fill.a >= 0.999f)
@@ -318,14 +318,14 @@ namespace oblo::ui
 
                     for (i32 x = innerX1; x < x1; ++x)
                     {
-                        shade_pixel(row[x], static_cast<f32>(x) + 0.5f, py);
+                        shadePixel(row[x], static_cast<f32>(x) + 0.5f, py);
                     }
                 }
                 else
                 {
                     for (i32 x = x0; x < x1; ++x)
                     {
-                        shade_pixel(row[x], static_cast<f32>(x) + 0.5f, py);
+                        shadePixel(row[x], static_cast<f32>(x) + 0.5f, py);
                     }
                 }
             }

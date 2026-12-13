@@ -59,7 +59,7 @@ namespace oblo::editor
         m_logQueue = ctx.services.find<const log_queue>();
         OBLO_ASSERT(m_logQueue);
 
-        m_state = std::make_unique<state>();
+        m_state = allocate_unique<state>();
     }
 
     bool console_window::update(const window_update_context& ctx)
@@ -339,12 +339,7 @@ namespace oblo::editor
 
                         if (u.was_clicked(rowId))
                         {
-#if defined(__APPLE__)
-                            const bool primaryMod =
-                                u.key_down(keyboard_key::left_super) || u.key_down(keyboard_key::right_super);
-#else
                             const bool primaryMod = u.primary_mod_down();
-#endif
                             const bool shiftMod =
                                 u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
 

@@ -123,7 +123,7 @@ namespace oblo
         u32 curScissorW = width;
         u32 curScissorH = height;
 
-        auto ensure_batch = [&]()
+        auto ensureBatch = [&]()
         {
             if (batches.empty() || batches.back().scissorX != curScissorX || batches.back().scissorY != curScissorY ||
                 batches.back().scissorW != curScissorW || batches.back().scissorH != curScissorH)
@@ -139,9 +139,9 @@ namespace oblo
             }
         };
 
-        auto push_instance = [&](const ui_instance& inst)
+        auto pushInstance = [&](const ui_instance& inst)
         {
-            ensure_batch();
+            ensureBatch();
             instances.push_back(inst);
             ++batches.back().instanceCount;
         };
@@ -172,7 +172,7 @@ namespace oblo
                 break;
 
             case ui::draw_command_kind::rect:
-                push_instance({
+                pushInstance({
                     .rect = vec4{cmd.rect.bounds.x, cmd.rect.bounds.y, cmd.rect.bounds.width, cmd.rect.bounds.height},
                     .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
                     .borderColor = vec4{cmd.rect.borderColor.r,
@@ -213,7 +213,7 @@ namespace oblo
                     }
                 }
 
-                push_instance({
+                pushInstance({
                     .rect = vec4{cmd.texturedRect.bounds.x,
                         cmd.texturedRect.bounds.y,
                         cmd.texturedRect.bounds.width,
@@ -230,7 +230,7 @@ namespace oblo
             }
 
             case ui::draw_command_kind::line:
-                push_instance({
+                pushInstance({
                     .rect = vec4{cmd.line.p0.x, cmd.line.p0.y, cmd.line.p1.x, cmd.line.p1.y},
                     .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
                     .borderColor = {},
@@ -252,7 +252,7 @@ namespace oblo
                     const vec2 pt = cmd.cubicBezier.p0 * (u * u * u) + cmd.cubicBezier.p1 * (3.f * u * u * t) +
                         cmd.cubicBezier.p2 * (3.f * u * t * t) + cmd.cubicBezier.p3 * (t * t * t);
 
-                    push_instance({
+                    pushInstance({
                         .rect = vec4{prev.x, prev.y, pt.x, pt.y},
                         .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
                         .borderColor = {},
@@ -268,7 +268,7 @@ namespace oblo
             }
 
             case ui::draw_command_kind::triangle:
-                push_instance({
+                pushInstance({
                     .rect = vec4{cmd.triangle.p0.x, cmd.triangle.p0.y, cmd.triangle.p1.x, cmd.triangle.p1.y},
                     .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
                     .borderColor = {},

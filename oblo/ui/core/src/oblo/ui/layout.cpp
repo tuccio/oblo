@@ -665,19 +665,19 @@ namespace oblo::ui
                         anchorRect = applyAnimated ? effective_rect_of(*anchor, active) : anchor->effectiveRect;
                     }
 
-                    const auto attach_x = [](alignment_x ax, f32 size) OBLO_FORCEINLINE_LAMBDA
+                    const auto attachX = [](alignment_x ax, f32 size) OBLO_FORCEINLINE_LAMBDA
                     { return ax == alignment_x::center ? size * 0.5f : (ax == alignment_x::right ? size : 0.f); };
 
-                    const auto attach_y = [](alignment_y ay, f32 size) OBLO_FORCEINLINE_LAMBDA
+                    const auto attachY = [](alignment_y ay, f32 size) OBLO_FORCEINLINE_LAMBDA
                     { return ay == alignment_y::center ? size * 0.5f : (ay == alignment_y::bottom ? size : 0.f); };
 
-                    const f32 ax = anchorRect.x + attach_x(fc.anchorPoint.x, anchorRect.width);
-                    const f32 ay = anchorRect.y + attach_y(fc.anchorPoint.y, anchorRect.height);
+                    const f32 ax = anchorRect.x + attachX(fc.anchorPoint.x, anchorRect.width);
+                    const f32 ay = anchorRect.y + attachY(fc.anchorPoint.y, anchorRect.height);
 
                     const vec2 selfSize = resolve_child_size(child);
 
-                    const f32 sx = attach_x(fc.selfPoint.x, selfSize.x);
-                    const f32 sy = attach_y(fc.selfPoint.y, selfSize.y);
+                    const f32 sx = attachX(fc.selfPoint.x, selfSize.x);
+                    const f32 sy = attachY(fc.selfPoint.y, selfSize.y);
 
                     const vec2 origin{ax - sx + fc.offset.x, ay - sy + fc.offset.y};
 

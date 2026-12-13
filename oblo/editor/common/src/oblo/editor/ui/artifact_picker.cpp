@@ -164,40 +164,13 @@ namespace oblo::editor
             m_filterBuf[m_uiFilterLen] = '\0';
 
             const string_view filterStr{m_filterBuf, m_uiFilterLen};
-            auto matches_filter = [&](string_view name) -> bool
-            {
-                if (filterStr.empty())
-                {
-                    return true;
-                }
-                for (usize i = 0; i + filterStr.size() <= name.size(); ++i)
-                {
-                    bool match = true;
-                    for (usize j = 0; j < filterStr.size(); ++j)
-                    {
-                        const char a = name[i + j];
-                        const char b = filterStr[j];
-                        const char la = (a >= 'A' && a <= 'Z') ? char(a + 32) : a;
-                        const char lb = (b >= 'A' && b <= 'Z') ? char(b + 32) : b;
-                        if (la != lb)
-                        {
-                            match = false;
-                            break;
-                        }
-                    }
-                    if (match)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            };
+            auto matchesFilter = [&](string_view name) -> bool { return contains_icase(name, filterStr); };
 
             auto scroll = ui::scroll_area(ctx,
                 ctx.make_id("picker_scroll"),
                 {.width = ui::fixed_size(240.f), .height = ui::fixed_size(200.f)});
 
-            if (matches_filter("None") &&
+            if (matchesFilter("None") &&
                 ui::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
             {
                 m_currentRef = {};
@@ -215,7 +188,7 @@ namespace oblo::editor
                         builder.clear();
                         make_artifact_name(builder, artifactId, meta, *m_assetRegistry);
 
-                        if (!matches_filter(builder.view()))
+                        if (!matchesFilter(builder.view()))
                         {
                             return true;
                         }

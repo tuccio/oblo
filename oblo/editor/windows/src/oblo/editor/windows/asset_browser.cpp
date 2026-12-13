@@ -678,7 +678,7 @@ namespace oblo::editor
             }
         }
 
-        auto matches_search = [&](string_view name) -> bool
+        auto matchesSearch = [&](string_view name) -> bool
         {
             return contains_icase(name, {searchBuf, searchLen});
         };
@@ -881,7 +881,7 @@ namespace oblo::editor
                     for (const auto& entry : dir.entries)
                     {
                         ++entryIdx;
-                        if (!matches_search(entry.name.view()))
+                        if (!matchesSearch(entry.name.view()))
                         {
                             continue;
                         }

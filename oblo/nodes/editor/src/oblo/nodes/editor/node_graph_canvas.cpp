@@ -507,10 +507,10 @@ namespace oblo
 
             const string_view filter{m_addSearchBuf, m_addSearchLen};
 
-            dynamic_array<const node_descriptor*> descs;
-            registry.fetch_nodes(descs);
+            m_addNodeDescs.clear();
+            registry.fetch_nodes(m_addNodeDescs);
             u32 idx = 0;
-            for (const node_descriptor* desc : descs)
+            for (const node_descriptor* desc : m_addNodeDescs)
             {
                 if (!desc)
                 {
