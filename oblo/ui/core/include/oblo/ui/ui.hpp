@@ -958,4 +958,12 @@ namespace oblo::ui
         u32 capacity,
         hashed_string_view placeholder = {},
         const text_input_style& style = {});
+
+    bool filter_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        hashed_string_view placeholder = "Filter..."_hsv,
+        const text_input_style& style = {});
 }

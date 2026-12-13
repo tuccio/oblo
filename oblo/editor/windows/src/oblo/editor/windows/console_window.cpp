@@ -105,53 +105,13 @@ namespace oblo::editor
                                 .alignment = ui::alignment::center_left(),
                             });
 
-                        const ui::layout_id filterId = u.make_id("filter");
-                        const bool filterWasFocused = u.is_text_input_focused(filterId);
-                        ui::text_input(u,
-                            filterId,
+                        ui::filter_input(u,
+                            u.make_id("filter"),
                             m_state->filterBuf,
                             m_state->filterLen,
                             u32(array_size(m_state->filterBuf) - 1),
                             "Filter logs..."_hsv,
-                            {.padding = {8.f, 22.f, 4.f, 4.f}, .width = ui::fixed_size(220.f)});
-
-                        if (filterWasFocused && u.key_pressed_this_frame(keyboard_key::escape) && m_state->filterLen > 0)
-                        {
-                            m_state->filterLen = 0;
-                            m_state->filterBuf[0] = '\0';
-                            u.focus_text_input(filterId);
-                        }
-
-                        if (m_state->filterLen > 0)
-                        {
-                            const ui::layout_id clearBtnId = u.make_id("clear_filter");
-                            const bool hovClear = u.is_hovered(clearBtnId);
-                            {
-                                auto clr = ui::container_builder{}
-                                               .id(clearBtnId)
-                                               .width(ui::fixed_size(18.f))
-                                               .height(ui::fixed_size(18.f))
-                                               .background_color(hovClear ? u.get_theme().frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
-                                               .corner_radius(3.f)
-                                               .align(ui::alignment::center())
-                                               .floating({
-                                                   .anchorId = filterId,
-                                                   .anchorPoint = {ui::alignment_x::right, ui::alignment_y::center},
-                                                   .selfPoint = {ui::alignment_x::right, ui::alignment_y::center},
-                                                   .offset = {-3.f, 0.f},
-                                                   .zIndex = 10.f,
-                                               })
-                                               .build(u.get_layout());
-                                ui::label(u, {}, "x"_hsv, {.textColor = hovClear ? u.get_theme().text : u.get_theme().textDisabled});
-                            }
-
-                            if (u.was_clicked(clearBtnId))
-                            {
-                                m_state->filterLen = 0;
-                                m_state->filterBuf[0] = '\0';
-                                u.focus_text_input(filterId);
-                            }
-                        }
+                            {.width = ui::fixed_size(220.f)});
 
                         if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
                         {

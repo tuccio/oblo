@@ -495,7 +495,7 @@ namespace oblo
 
         if (ui::begin_popup(ctx, addPopupId, m_addPopupPos))
         {
-            ui::text_input(ctx,
+            ui::filter_input(ctx,
                 ctx.make_id("add_search"),
                 m_addSearchBuf,
                 m_addSearchLen,

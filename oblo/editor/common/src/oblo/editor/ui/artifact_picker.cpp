@@ -154,7 +154,7 @@ namespace oblo::editor
                 .width = ui::fixed_size(240.f),
             };
 
-            ui::text_input(ctx,
+            ui::filter_input(ctx,
                 ctx.make_id("picker_filter"),
                 m_filterBuf,
                 m_uiFilterLen,

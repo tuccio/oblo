@@ -2278,16 +2278,14 @@ namespace oblo::ui
             const auto box = container_builder{}
                                  .width(fixed_size(style.boxSize))
                                  .height(fixed_size(style.boxSize))
-                                 .background_color(checked ? t.frameBgActive : style.boxColor)
+                                 .background_color(checked ? t.accent : style.boxColor)
                                  .corner_radius(style.cornerRadius)
-                                 .border_color(t.border)
+                                 .border_color(checked ? t.accent : t.border)
                                  .border_width(1.f)
                                  .align(alignment::center())
                                  .build(ctx.get_layout());
         }
 
-        // Vector checkmark drawn over last frame's box, positioned as the first, vertically
-        // centered child of the row.
         if (checked)
         {
             rect rowRect{};
@@ -2299,13 +2297,14 @@ namespace oblo::ui
 
                 const color mark = style.checkColor;
                 const f32 thickness = max(1.5f, s * 0.11f);
+                const f32 markZ = get_current_z_index(ctx.get_layout()) + 1.f;
 
                 const vec2 p0{bx + s * 0.22f, by + s * 0.52f};
                 const vec2 p1{bx + s * 0.42f, by + s * 0.72f};
                 const vec2 p2{bx + s * 0.78f, by + s * 0.28f};
 
-                ctx.draw_line(p0, p1, mark, thickness, 1.f);
-                ctx.draw_line(p1, p2, mark, thickness, 1.f);
+                ctx.draw_line(p0, p1, mark, thickness, markZ);
+                ctx.draw_line(p1, p2, mark, thickness, markZ);
             }
         }
 
@@ -3045,7 +3044,84 @@ namespace oblo::ui
             else if (state.blinkTimer < 0.53f)
             {
                 const f32 caretX = textStartX + cursorOffsetX + 0.5f;
-                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 1.f, &boxRect);
+                const f32 caretZ = max(style.zIndex, get_current_z_index(ctx.get_layout())) + 1.f;
+                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, caretZ, &boxRect);
+            }
+        }
+
+        return changed;
+    }
+
+    bool filter_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        hashed_string_view placeholder,
+        const text_input_style& style)
+    {
+        text_input_style s = style;
+        if (s.padding.right < 22.f)
+        {
+            s.padding.right = 22.f;
+        }
+
+        const bool wasFocused = ctx.is_text_input_focused(id);
+        bool changed = text_input(ctx, id, buffer, length, capacity, placeholder, s);
+
+        if (wasFocused && ctx.key_pressed_this_frame(keyboard_key::escape) && length > 0)
+        {
+            length = 0;
+            if (capacity > 0)
+            {
+                buffer[0] = '\0';
+            }
+            ctx.focus_text_input(id);
+            changed = true;
+        }
+
+        if (length > 0)
+        {
+            rect boxRect{};
+            if (ctx.get_last_frame_rect(id, boxRect))
+            {
+                const f32 btnSize = 15.f;
+                const rect clearRect{
+                    boxRect.x + boxRect.width - btnSize - 4.f,
+                    boxRect.y + (boxRect.height - btnSize) * 0.5f,
+                    btnSize,
+                    btnSize,
+                };
+                const bool hovered = clearRect.contains(ctx.mouse_position());
+                const f32 z = max(s.zIndex, get_current_z_index(ctx.get_layout())) + 2.f;
+                const theme& t = ctx.get_theme();
+
+                if (hovered)
+                {
+                    draw_command bg{};
+                    bg.kind = draw_command_kind::rect;
+                    bg.fill = {1.f, 1.f, 1.f, 0.12f};
+                    bg.rect = {.bounds = clearRect, .cornerRadius = vec4::splat(3.f)};
+                    ctx.add_draw_command(bg, z - 0.1f, &boxRect);
+                }
+
+                const f32 cx = clearRect.x + clearRect.width * 0.5f;
+                const f32 cy = clearRect.y + clearRect.height * 0.5f;
+                constexpr f32 half = 3.5f;
+                const color xCol = hovered ? t.text : t.textDisabled;
+                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, z, &boxRect);
+                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, z, &boxRect);
+
+                if (hovered && ctx.mouse_clicked_this_frame(mouse_key::left))
+                {
+                    length = 0;
+                    if (capacity > 0)
+                    {
+                        buffer[0] = '\0';
+                    }
+                    ctx.focus_text_input(id);
+                    changed = true;
+                }
             }
         }
 

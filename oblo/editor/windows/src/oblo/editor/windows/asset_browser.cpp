@@ -814,7 +814,7 @@ namespace oblo::editor
                             .alignment = ui::alignment::center_left(),
                         });
 
-                    ui::text_input(uiCtx,
+                    ui::filter_input(uiCtx,
                         uiCtx.make_id("ab_search"),
                         searchBuf,
                         searchLen,

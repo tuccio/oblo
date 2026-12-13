@@ -999,6 +999,11 @@ namespace oblo::ui
         element.effectiveRect.height = resolve_axis_size(element.height, element.contentSize.y, 0.f);
     }
 
+    f32 get_current_z_index(const layout_state& state)
+    {
+        return state.openContainerIdxStack.empty() ? 0.f : state.elements[state.openContainerIdxStack.back()].zIndex;
+    }
+
     void add_text(layout_state& state, const text_descriptor& desc)
     {
         auto& elements = state.elements;
