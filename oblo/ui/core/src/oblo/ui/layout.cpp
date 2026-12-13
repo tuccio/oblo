@@ -1004,6 +1004,48 @@ namespace oblo::ui
         return state.openContainerIdxStack.empty() ? 0.f : state.elements[state.openContainerIdxStack.back()].zIndex;
     }
 
+    bool get_current_clip_rect(const layout_state& state, rect& out)
+    {
+        bool hasClip = false;
+        rect clip{};
+
+        for (const u32 idx : state.openContainerIdxStack)
+        {
+            const auto& elem = state.elements[idx];
+            if (elem.kind != layout_element_kind::container)
+            {
+                continue;
+            }
+
+            const auto& desc = elem.data.container;
+            if (!desc.clipChildren)
+            {
+                continue;
+            }
+
+            if (!elem.elementId)
+            {
+                continue;
+            }
+
+            const auto it = state.previousElementIndex.find(elem.elementId);
+            if (it == state.previousElementIndex.end())
+            {
+                continue;
+            }
+
+            const rect elemRect = state.previousElements[it->second].effectiveRect;
+            clip = hasClip ? intersect_rects(clip, elemRect) : elemRect;
+            hasClip = true;
+        }
+
+        if (hasClip)
+        {
+            out = clip;
+        }
+        return hasClip;
+    }
+
     void add_text(layout_state& state, const text_descriptor& desc)
     {
         auto& elements = state.elements;

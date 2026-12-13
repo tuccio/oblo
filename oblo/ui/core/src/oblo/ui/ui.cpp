@@ -710,11 +710,31 @@ namespace oblo::ui
     void context::add_draw_command(const draw_command& cmd, f32 zOffset, const rect* clip)
     {
         const f32 baseZ = m_layout ? get_current_z_index(*m_layout) : 0.f;
+        rect effectiveClip{};
+        bool hasClip = m_layout && get_current_clip_rect(*m_layout, effectiveClip);
+
+        if (clip)
+        {
+            if (hasClip)
+            {
+                const f32 x0 = max(effectiveClip.x, clip->x);
+                const f32 y0 = max(effectiveClip.y, clip->y);
+                const f32 x1 = min(effectiveClip.x + effectiveClip.width, clip->x + clip->width);
+                const f32 y1 = min(effectiveClip.y + effectiveClip.height, clip->y + clip->height);
+                effectiveClip = {x0, y0, max(0.f, x1 - x0), max(0.f, y1 - y0)};
+            }
+            else
+            {
+                effectiveClip = *clip;
+                hasClip = true;
+            }
+        }
+
         m_customDrawCommands.push_back({
             .cmd = cmd,
-            .clipRect = clip ? *clip : rect{},
+            .clipRect = effectiveClip,
             .zIndex = baseZ + zOffset,
-            .hasClipRect = clip != nullptr,
+            .hasClipRect = hasClip,
         });
     }
 

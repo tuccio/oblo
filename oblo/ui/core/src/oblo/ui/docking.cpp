@@ -448,7 +448,7 @@ namespace oblo::ui
                 fp.bounds.height = max(140.f, mp.y - fp.bounds.y);
             }
 
-            const f32 baseZ = 60.f + f32(i) * 4.f;
+            const f32 baseZ = draw_layer::floating + f32(i) * 4.f;
             const rect& r = fp.bounds;
             const rect titleBar{r.x, r.y, r.width, tab_bar_height};
             const rect closeRect{r.x + r.width - 20.f, r.y + 4.f, 15.f, 15.f};
@@ -813,7 +813,7 @@ namespace oblo::ui
                         .borderColor = t.accent,
                         .borderWidth = 2.f,
                     };
-                    ctx.add_draw_command(previewCmd, 350.f);
+                    ctx.add_draw_command(previewCmd, draw_layer::overlay);
 
                     if (m_draggingTab && ctx.mouse_released_this_frame(mouse_key::left))
                     {

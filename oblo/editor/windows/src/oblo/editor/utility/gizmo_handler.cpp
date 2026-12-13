@@ -201,13 +201,12 @@ namespace oblo::editor
         struct gizmo_canvas
         {
             ui::context* uiCtx{};
-            ui::rect clipRect{};
 
             void add_line(vec2 from, vec2 to, ui::color color, f32 thickness) const
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_line(from, to, color, thickness, 1.f, &clipRect);
+                    uiCtx->draw_line(from, to, color, thickness);
                 }
             }
 
@@ -215,7 +214,7 @@ namespace oblo::editor
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_triangle(p0, p1, p2, color, 1.f, &clipRect);
+                    uiCtx->draw_triangle(p0, p1, p2, color);
                 }
             }
 
@@ -223,8 +222,8 @@ namespace oblo::editor
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_triangle(corners[0], corners[1], corners[2], color, 1.f, &clipRect);
-                    uiCtx->draw_triangle(corners[0], corners[2], corners[3], color, 1.f, &clipRect);
+                    uiCtx->draw_triangle(corners[0], corners[1], corners[2], color);
+                    uiCtx->draw_triangle(corners[0], corners[2], corners[3], color);
                 }
             }
 
@@ -236,7 +235,7 @@ namespace oblo::editor
                     cmd.kind = ui::draw_command_kind::rect;
                     cmd.fill = color;
                     cmd.rect = {.bounds = {mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
-                    uiCtx->add_draw_command(cmd, 1.f, &clipRect);
+                    uiCtx->add_draw_command(cmd);
                 }
             }
 
@@ -248,7 +247,7 @@ namespace oblo::editor
                 }
                 for (usize i = 0; i < pts.size(); ++i)
                 {
-                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], color, thickness, 1.f, &clipRect);
+                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], color, thickness);
                 }
             }
 
@@ -256,7 +255,7 @@ namespace oblo::editor
             {
                 if (uiCtx)
                 {
-                    uiCtx->draw_text(pos, text, color, {}, 0, 2.f, &clipRect);
+                    uiCtx->draw_text(pos, text, color);
                 }
             }
 
@@ -1119,7 +1118,7 @@ namespace oblo::editor
                 };
             };
 
-            const gizmo_canvas drawList{uiCtx, {viewportPos.x, viewportPos.y, viewportSize.x, viewportSize.y}};
+            const gizmo_canvas drawList{uiCtx};
 
             string_builder nameBuilder;
 
@@ -1302,7 +1301,7 @@ namespace oblo::editor
         }
 
         const vec2 mouse = m_impl->uiCtx->mouse_position();
-        const gizmo_canvas drawList{m_impl->uiCtx, {origin.x, origin.y, size.x, size.y}};
+        const gizmo_canvas drawList{m_impl->uiCtx};
 
         m_impl->hovered = gizmo_handle_type::none;
 

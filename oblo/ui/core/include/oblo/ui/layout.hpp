@@ -380,9 +380,20 @@ namespace oblo::ui
     void add_rich_text(layout_state& state, const rich_text_descriptor& desc);
 
     // Measures the width of a text string in pixels for the given font.
+    namespace draw_layer
+    {
+        constexpr f32 base = 0.f;
+        constexpr f32 docked = 10.f;
+        constexpr f32 floating = 100.f;
+        constexpr f32 popup = 200.f;
+        constexpr f32 tooltip = 300.f;
+        constexpr f32 overlay = 400.f;
+    }
+
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);
     f32 measure_text_width(layout_state& state, string_view text, font_id font, u16 fontSize);
     f32 get_current_z_index(const layout_state& state);
+    bool get_current_clip_rect(const layout_state& state, rect& out);
 
     class container_scope
     {
