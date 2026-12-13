@@ -412,9 +412,29 @@ namespace oblo::ui
                     continue;
                 }
 
+                if (m_layout->fonts.fonts[e.data.text.font.value - 1].currentPixelSize != e.data.text.fontSize)
+                {
+                    FT_Set_Pixel_Sizes(face, 0, e.data.text.fontSize);
+                    m_layout->fonts.fonts[e.data.text.font.value - 1].currentPixelSize = e.data.text.fontSize;
+                }
+
                 const f32 ascent = f32(face->size->metrics.ascender >> 6);
+                const f32 descent = f32(face->size->metrics.descender >> 6);
+                f32 capHeight = ascent + descent * 0.5f;
+
+                if (const u32 capGlyph = FT_Get_Char_Index(face, 'H'); capGlyph != 0)
+                {
+                    if (const expected renderedCap =
+                            m_layout->fonts.get_rendered_glyph({e.data.text.font, e.data.text.fontSize, capGlyph},
+                                face);
+                        renderedCap && renderedCap->bearingY > 0)
+                    {
+                        capHeight = f32(renderedCap->bearingY);
+                    }
+                }
+
                 const rect textRect = e.get_current_rect();
-                const f32 baselineOffset = (textRect.height + ascent) * 0.5f;
+                const f32 baselineOffset = (textRect.height + capHeight) * 0.5f;
 
                 f32 penX = textRect.x;
                 const f32 penY = textRect.y;
