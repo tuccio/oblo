@@ -158,6 +158,7 @@ namespace oblo::editor
         flags<log::severity, g_severityCount> disabledSeverities{};
         unordered_set<u32> selectedMessages{};
         bool copyRequested{};
+        usize lastSelectedIdx{usize(-1)};
     };
 
     console_window::console_window() = default;
@@ -239,20 +240,55 @@ namespace oblo::editor
                                 .alignment = ui::alignment::center_left(),
                             });
 
+                        const ui::layout_id filterId = u.make_id("filter");
+                        const bool filterWasFocused = m_state->filterInputState.focused;
                         ui::text_input(u,
-                            u.make_id("filter"),
+                            filterId,
                             m_state->filterBuf,
                             m_state->filterLen,
                             u32(array_size(m_state->filterBuf) - 1),
                             m_state->filterInputState,
                             "Filter logs..."_hsv,
-                            {.width = ui::fixed_size(220.f)});
+                            {.padding = {8.f, 22.f, 4.f, 4.f}, .width = ui::fixed_size(220.f)});
 
-                        if (ui::button(u, u.make_id("clear_filter"), "Clear"_hsv))
+                        if (filterWasFocused && u.key_pressed_this_frame(keyboard_key::escape) && m_state->filterLen > 0)
                         {
                             m_state->filterLen = 0;
                             m_state->filterBuf[0] = '\0';
                             m_state->filterInputState.cursor = 0;
+                            m_state->filterInputState.selectAll = false;
+                        }
+
+                        if (m_state->filterLen > 0)
+                        {
+                            const ui::layout_id clearBtnId = u.make_id("clear_filter");
+                            const bool hovClear = u.is_hovered(clearBtnId);
+                            {
+                                auto clr = ui::container_builder{}
+                                               .id(clearBtnId)
+                                               .width(ui::fixed_size(18.f))
+                                               .height(ui::fixed_size(18.f))
+                                               .background_color(hovClear ? u.get_theme().frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
+                                               .corner_radius(3.f)
+                                               .align(ui::alignment::center())
+                                               .floating({
+                                                   .anchorId = filterId,
+                                                   .anchorPoint = {ui::alignment_x::right, ui::alignment_y::center},
+                                                   .selfPoint = {ui::alignment_x::right, ui::alignment_y::center},
+                                                   .offset = {-3.f, 0.f},
+                                                   .zIndex = 10.f,
+                                               })
+                                               .build(u.get_layout());
+                                ui::label(u, {}, "x"_hsv, {.textColor = hovClear ? u.get_theme().text : u.get_theme().textDisabled});
+                            }
+
+                            if (u.was_clicked(clearBtnId))
+                            {
+                                m_state->filterLen = 0;
+                                m_state->filterBuf[0] = '\0';
+                                m_state->filterInputState.cursor = 0;
+                                m_state->filterInputState.selectAll = false;
+                            }
                         }
 
                         if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
@@ -284,7 +320,15 @@ namespace oblo::editor
                     {
                         const ui::layout_id scrollId = u.make_id("log_scroll");
 
-                        if (m_autoScroll)
+                        // Disable auto-scroll when the user scrolls up manually
+                        ui::rect scrollBounds{};
+                        if (m_autoScroll && u.get_last_frame_rect(scrollId, scrollBounds) &&
+                            scrollBounds.contains(u.mouse_position()) && u.mouse_wheel().y > 0.f)
+                        {
+                            m_autoScroll = false;
+                        }
+
+                        if (m_autoScroll && !messages.empty())
                         {
                             // scroll_area clamps the offset to the content size computed last frame.
                             u.set_scroll_offset(scrollId, {0.f, 1e6f});
@@ -292,7 +336,7 @@ namespace oblo::editor
 
                         auto scroll = ui::scroll_area(u,
                             scrollId,
-                            {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                            {.gap = 0.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                         const ui::theme& th = u.get_theme();
 
@@ -316,13 +360,7 @@ namespace oblo::editor
                             }
 
                             const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
-                            const ui::text_span spans[] = {
-                                {.text = g_severityLabels[sevIdx], .color = g_severityColors[sevIdx]},
-                                {.text = msg.content, .color = th.text},
-                            };
-
                             const auto rowId = u.make_id(u32(i + 1000u));
-
                             const bool selected = m_state->selectedMessages.contains(u32(i));
 
                             ui::color rowBg{0.f, 0.f, 0.f, 0.f};
@@ -336,19 +374,59 @@ namespace oblo::editor
                                 rowBg = {1.f, 1.f, 1.f, 0.03f};
                             }
 
-                            ui::rich_label(u,
-                                rowId,
-                                spans,
-                                {
-                                    .textColor = th.text,
-                                    .backgroundColor = rowBg,
-                                    .padding = {4.f, 4.f, 2.f, 2.f},
-                                    .width = ui::percent_size(1.f),
-                                });
+                            {
+                                auto row = ui::container_builder{}
+                                               .id(rowId)
+                                               .direction(ui::layout_direction::left_to_right)
+                                               .width(ui::percent_size(1.f))
+                                               .height(ui::fit_size())
+                                               .background_color(rowBg)
+                                               .padding({4.f, 4.f, 3.f, 3.f})
+                                               .gap(6.f)
+                                               .align_y(ui::alignment_y::center)
+                                               .build(u.get_layout());
+
+                                ui::label(u,
+                                    {},
+                                    hashed_string_view{g_severityLabels[sevIdx]},
+                                    {
+                                        .textColor = g_severityColors[sevIdx],
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                        .width = ui::fixed_size(64.f),
+                                    });
+
+                                ui::label(u,
+                                    {},
+                                    hashed_string_view{msg.content},
+                                    {
+                                        .textColor = th.text,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
+                            }
 
                             if (u.was_clicked(rowId))
                             {
-                                if (u.key_down(keyboard_key::left_ctrl))
+#if defined(__APPLE__)
+                                const bool primaryMod = u.key_down(keyboard_key::left_super) || u.key_down(keyboard_key::right_super);
+#else
+                                const bool primaryMod = u.key_down(keyboard_key::left_ctrl) || u.key_down(keyboard_key::right_ctrl);
+#endif
+                                const bool shiftMod = u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
+
+                                if (shiftMod && m_state->lastSelectedIdx != usize(-1))
+                                {
+                                    const usize lo = min(m_state->lastSelectedIdx, i);
+                                    const usize hi = max(m_state->lastSelectedIdx, i);
+                                    if (!primaryMod)
+                                    {
+                                        m_state->selectedMessages.clear();
+                                    }
+                                    for (usize k = lo; k <= hi; ++k)
+                                    {
+                                        m_state->selectedMessages.insert(u32(k));
+                                    }
+                                }
+                                else if (primaryMod)
                                 {
                                     if (m_state->selectedMessages.contains(u32(i)))
                                     {
@@ -358,11 +436,13 @@ namespace oblo::editor
                                     {
                                         m_state->selectedMessages.insert(u32(i));
                                     }
+                                    m_state->lastSelectedIdx = i;
                                 }
                                 else
                                 {
                                     m_state->selectedMessages.clear();
                                     m_state->selectedMessages.insert(u32(i));
+                                    m_state->lastSelectedIdx = i;
                                 }
                             }
 
