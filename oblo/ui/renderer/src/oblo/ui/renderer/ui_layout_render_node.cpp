@@ -141,6 +141,15 @@ namespace oblo
             }
         };
 
+        auto intersectsScissor = [&](const ui::rect& r) -> bool
+        {
+            const f32 sx0 = f32(curScissorX);
+            const f32 sy0 = f32(curScissorY);
+            const f32 sx1 = sx0 + f32(curScissorW);
+            const f32 sy1 = sy0 + f32(curScissorH);
+            return r.x < sx1 && (r.x + r.width) > sx0 && r.y < sy1 && (r.y + r.height) > sy0;
+        };
+
         auto pushInstance = [&](const ui_instance& inst)
         {
             ensureBatch();
@@ -176,6 +185,11 @@ namespace oblo
             case ui::draw_command_kind::rect:
             case ui::draw_command_kind::gradient_rect_h:
             case ui::draw_command_kind::gradient_rect_v: {
+                if (!intersectsScissor(cmd.rect.bounds))
+                {
+                    break;
+                }
+
                 u32 rectFlags = 0u;
                 if (cmd.kind == ui::draw_command_kind::gradient_rect_h)
                 {
@@ -203,6 +217,11 @@ namespace oblo
             }
 
             case ui::draw_command_kind::textured_rect: {
+                if (!intersectsScissor(cmd.texturedRect.bounds))
+                {
+                    break;
+                }
+
                 h32<resident_texture> textureId{};
                 u32 flags = 0u;
 

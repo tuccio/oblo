@@ -51,6 +51,7 @@ namespace oblo::editor
         u32 filterLen{0};
         flags<log::severity, g_severityCount> disabledSeverities{};
         unordered_set<u32> selectedMessages{};
+        dynamic_array<u32> filteredIndices{};
         bool copyRequested{};
         usize lastSelectedIdx{usize(-1)};
     };
@@ -256,12 +257,8 @@ namespace oblo::editor
                         {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
 
                     const string_view filterView{m_state->filterBuf, m_state->filterLen};
-                    const usize maxDisplay = 500;
-                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
-
-                    usize displayIdx = 0;
-
-                    for (usize i = startIdx; i < messages.size(); ++i)
+                    m_state->filteredIndices.clear();
+                    for (usize i = 0; i < messages.size(); ++i)
                     {
                         const auto& msg = messages[i];
                         if (m_state->disabledSeverities.contains(msg.severity))
@@ -274,8 +271,39 @@ namespace oblo::editor
                             continue;
                         }
 
+                        m_state->filteredIndices.push_back(u32(i));
+                    }
+
+                    constexpr f32 rowHeight = 22.f;
+                    constexpr f32 rowGap = 1.f;
+                    constexpr f32 rowStride = rowHeight + rowGap;
+
+                    ui::rect scrollRect{};
+                    u.get_last_frame_rect(scrollId, scrollRect);
+                    const vec2 scrollOffset = u.get_scroll_offset(scrollId);
+                    const f32 viewH = scrollRect.height > 0.f ? scrollRect.height : 400.f;
+
+                    const usize total = m_state->filteredIndices.size();
+                    const usize firstVisible = min(total, usize(max(0.f, std::floor(scrollOffset.y / rowStride))));
+                    const usize visibleCount = usize(std::ceil(viewH / rowStride)) + 2u;
+                    const usize lastVisible = min(total, firstVisible + visibleCount);
+
+                    if (firstVisible > 0)
+                    {
+                        auto topSpacer = ui::container_builder{}
+                                             .width(ui::percent_size(1.f))
+                                             .height(ui::fixed_size(f32(firstVisible) * rowStride - rowGap))
+                                             .build(u.get_layout());
+                    }
+
+                    const ui::context::id_scope rowsScope{u, "log_rows"};
+
+                    for (usize displayIdx = firstVisible; displayIdx < lastVisible; ++displayIdx)
+                    {
+                        const usize i = m_state->filteredIndices[displayIdx];
+                        const auto& msg = messages[i];
                         const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
-                        const auto rowId = u.make_id(u32(i + 1000u));
+                        const auto rowId = u.make_id(u32(i));
                         const bool selected = m_state->selectedMessages.contains(u32(i));
                         const bool hoveredRow = u.is_hovered(rowId);
 
@@ -301,12 +329,13 @@ namespace oblo::editor
                                            .id(rowId)
                                            .direction(ui::layout_direction::left_to_right)
                                            .width(ui::percent_size(1.f))
-                                           .height(ui::fit_size())
+                                           .height(ui::fixed_size(rowHeight))
                                            .background_color(rowBg)
                                            .corner_radius(4.f)
-                                           .padding({6.f, 6.f, 3.f, 3.f})
+                                           .padding({6.f, 6.f, 0.f, 0.f})
                                            .gap(8.f)
                                            .align_y(ui::alignment_y::center)
+                                           .clip_children(true)
                                            .build(u.get_layout());
 
                             {
@@ -387,8 +416,14 @@ namespace oblo::editor
                                 m_state->lastSelectedIdx = i;
                             }
                         }
+                    }
 
-                        ++displayIdx;
+                    if (lastVisible < total)
+                    {
+                        auto bottomSpacer = ui::container_builder{}
+                                                .width(ui::percent_size(1.f))
+                                                .height(ui::fixed_size(f32(total - lastVisible) * rowStride - rowGap))
+                                                .build(u.get_layout());
                     }
                 }
 
