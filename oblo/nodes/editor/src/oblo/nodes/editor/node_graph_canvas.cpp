@@ -21,31 +21,23 @@ namespace oblo
         constexpr f32 pin_row_height = 22.f;
         constexpr f32 pin_radius = 5.f;
         constexpr f32 grid_step = 32.f;
-        constexpr f32 palette_width = 300.f;
-        constexpr f32 palette_height = 360.f;
+        constexpr f32 palette_width = 380.f;
+        constexpr f32 palette_height = 420.f;
 
         constexpr ui::color g_CategoryPalette[] = {
-            {230.f / 255.f, 25.f / 255.f, 75.f / 255.f, 0.90f},
-            {60.f / 255.f, 180.f / 255.f, 75.f / 255.f, 0.90f},
-            {255.f / 255.f, 225.f / 255.f, 25.f / 255.f, 0.90f},
-            {67.f / 255.f, 99.f / 255.f, 216.f / 255.f, 0.90f},
-            {245.f / 255.f, 130.f / 255.f, 49.f / 255.f, 0.90f},
-            {145.f / 255.f, 30.f / 255.f, 180.f / 255.f, 0.90f},
-            {100.f / 255.f, 220.f / 255.f, 170.f / 255.f, 0.90f},
-            {190.f / 255.f, 140.f / 255.f, 255.f / 255.f, 0.90f},
+            {0.20f, 0.34f, 0.50f, 0.88f}, // Slate Blue
+            {0.18f, 0.42f, 0.38f, 0.88f}, // Deep Teal
+            {0.38f, 0.25f, 0.48f, 0.88f}, // Dusty Plum
+            {0.48f, 0.32f, 0.18f, 0.88f}, // Warm Ochre
+            {0.46f, 0.22f, 0.26f, 0.88f}, // Muted Crimson
+            {0.24f, 0.40f, 0.28f, 0.88f}, // Forest Sage
         };
 
-        constexpr ui::color g_TypesColorPalette[] = {
-            {230.f / 255.f, 70.f / 255.f, 70.f / 255.f, 1.f},  // Soft Red
-            {70.f / 255.f, 180.f / 255.f, 230.f / 255.f, 1.f}, // Sky Blue
-            {250.f / 255.f, 190.f / 255.f, 60.f / 255.f, 1.f}, // Amber
-            {90.f / 255.f, 220.f / 255.f, 120.f / 255.f, 1.f}, // Light Green
-            {180.f / 255.f, 90.f / 255.f, 210.f / 255.f, 1.f}, // Lavender
-            {255.f / 255.f, 130.f / 255.f, 60.f / 255.f, 1.f}, // Coral
-            {70.f / 255.f, 200.f / 255.f, 190.f / 255.f, 1.f}, // Teal
-            {160.f / 255.f, 100.f / 255.f, 60.f / 255.f, 1.f}, // Copper Brown
-            {60.f / 255.f, 120.f / 255.f, 230.f / 255.f, 1.f}, // Blue
-            {190.f / 255.f, 80.f / 255.f, 150.f / 255.f, 1.f}, // Rose
+        constexpr ui::color g_CustomPinPalette[] = {
+            {0.58f, 0.54f, 0.88f, 1.f}, // Periwinkle
+            {0.44f, 0.68f, 0.92f, 1.f}, // Sky
+            {0.84f, 0.54f, 0.72f, 1.f}, // Lilac Rose
+            {0.88f, 0.64f, 0.44f, 1.f}, // Peach
         };
 
         ui::color category_color(string_view category)
@@ -62,13 +54,27 @@ namespace oblo
 
         ui::color pin_type_color(const node_graph_registry& registry, const uuid& typeId)
         {
-            if (is_execution_pin(registry, typeId))
+            if (const auto* const pt = registry.find_primitive_type(typeId))
             {
-                return {1.f, 1.f, 1.f, 1.f};
+                switch (pt->kind)
+                {
+                case node_primitive_kind::execution:
+                    return {0.94f, 0.95f, 0.98f, 1.f};
+                case node_primitive_kind::boolean:
+                    return {0.90f, 0.34f, 0.40f, 1.f};
+                case node_primitive_kind::i32:
+                    return {0.26f, 0.80f, 0.76f, 1.f};
+                case node_primitive_kind::f32:
+                    return {0.48f, 0.84f, 0.48f, 1.f};
+                case node_primitive_kind::vec3:
+                    return {0.94f, 0.74f, 0.32f, 1.f};
+                default:
+                    break;
+                }
             }
 
             const usize h = hash<uuid>{}(typeId);
-            return g_TypesColorPalette[h % array_size(g_TypesColorPalette)];
+            return g_CustomPinPalette[h % array_size(g_CustomPinPalette)];
         }
 
         void draw_pin_shape(
@@ -95,12 +101,31 @@ namespace oblo
         }
         bool are_pin_types_compatible(const node_graph_registry& registry, const uuid& srcType, const uuid& dstType)
         {
-            if (srcType == dstType || srcType == uuid{} || dstType == uuid{})
+            if (srcType == uuid{} || dstType == uuid{})
+            {
+                return false;
+            }
+
+            if (srcType == dstType)
             {
                 return true;
             }
 
+            if (is_execution_pin(registry, srcType) || is_execution_pin(registry, dstType))
+            {
+                return false;
+            }
+
             return registry.find_promotion_rule(srcType, dstType) != uuid{};
+        }
+
+        f32 compute_node_width(
+            const node_graph& graph, const node_graph_registry& registry, h32<node_graph_node> nodeId)
+        {
+            const auto* const desc = registry.find_node(graph.get_type(nodeId));
+            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+            const f32 titleW = f32(title.size()) * 8.2f + 24.f;
+            return max(node_width, titleW);
         }
 
         void populate_compatible_nodes(const node_graph_registry& registry,
@@ -336,7 +361,7 @@ namespace oblo
             const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
 
             const vec2 sPos = graph_to_screen(bounds, gPos);
-            const f32 w = node_width * m_zoom;
+            const f32 w = compute_node_width(*m_graph, registry, nodeId) * m_zoom;
             const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
             const ui::rect nodeRect{sPos.x, sPos.y, w, h};
 
@@ -419,7 +444,7 @@ namespace oblo
             const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
 
             const vec2 sPos = graph_to_screen(bounds, gPos);
-            const f32 w = node_width * m_zoom;
+            const f32 w = compute_node_width(*m_graph, registry, nodeId) * m_zoom;
             const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
             const ui::rect nodeRect{sPos.x, sPos.y, w, h};
             const bool isSelected = isNodeSelected(nodeId);
@@ -617,13 +642,23 @@ namespace oblo
             {
                 if (m_wiringFromOut && hoveredInPin)
                 {
-                    m_graph->connect(m_wiringFromOut, hoveredInPin);
-                    modified = true;
+                    if (are_pin_types_compatible(registry,
+                            m_graph->get_deduced_type(m_wiringFromOut),
+                            m_graph->get_deduced_type(hoveredInPin)))
+                    {
+                        m_graph->connect(m_wiringFromOut, hoveredInPin);
+                        modified = true;
+                    }
                 }
                 else if (m_wiringFromIn && hoveredOutPin)
                 {
-                    m_graph->connect(hoveredOutPin, m_wiringFromIn);
-                    modified = true;
+                    if (are_pin_types_compatible(registry,
+                            m_graph->get_deduced_type(hoveredOutPin),
+                            m_graph->get_deduced_type(m_wiringFromIn)))
+                    {
+                        m_graph->connect(hoveredOutPin, m_wiringFromIn);
+                        modified = true;
+                    }
                 }
                 else if (hoveredCanvas && !hoveredInPin && !hoveredOutPin)
                 {
