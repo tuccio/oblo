@@ -707,12 +707,13 @@ namespace oblo::ui
         return m_dragDrop.data;
     }
 
-    void context::add_draw_command(const draw_command& cmd, f32 zIndex, const rect* clip)
+    void context::add_draw_command(const draw_command& cmd, f32 zOffset, const rect* clip)
     {
+        const f32 baseZ = m_layout ? get_current_z_index(*m_layout) : 0.f;
         m_customDrawCommands.push_back({
             .cmd = cmd,
             .clipRect = clip ? *clip : rect{},
-            .zIndex = zIndex,
+            .zIndex = baseZ + zOffset,
             .hasClipRect = clip != nullptr,
         });
     }
@@ -1484,7 +1485,7 @@ namespace oblo::ui
             if (hasRowRect)
             {
                 const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, get_current_z_index(ctx.get_layout()) + 1.f);
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 0.5f);
             }
         }
 
@@ -1555,7 +1556,7 @@ namespace oblo::ui
             if (ctx.get_last_frame_rect(id, hdrRect))
             {
                 const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, get_current_z_index(ctx.get_layout()) + 1.f);
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f, 0.5f);
             }
         }
 
@@ -2299,14 +2300,13 @@ namespace oblo::ui
 
                 const color mark = style.checkColor;
                 const f32 thickness = max(1.5f, s * 0.11f);
-                const f32 markZ = get_current_z_index(ctx.get_layout()) + 1.f;
 
                 const vec2 p0{bx + s * 0.22f, by + s * 0.52f};
                 const vec2 p1{bx + s * 0.42f, by + s * 0.72f};
                 const vec2 p2{bx + s * 0.78f, by + s * 0.28f};
 
-                ctx.draw_line(p0, p1, mark, thickness, markZ);
-                ctx.draw_line(p1, p2, mark, thickness, markZ);
+                ctx.draw_line(p0, p1, mark, thickness, 0.5f);
+                ctx.draw_line(p1, p2, mark, thickness, 0.5f);
             }
         }
 
@@ -2538,7 +2538,7 @@ namespace oblo::ui
         {
             const vec2 chevronCenter{
                 hdrRect.max().x - m_style.padding.right - 4.f, hdrRect.position().y + hdrRect.height * 0.5f};
-            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f, get_current_z_index(m_ctx->get_layout()) + 1.f);
+            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f, 0.5f);
         }
     }
 
@@ -3046,8 +3046,7 @@ namespace oblo::ui
             else if (state.blinkTimer < 0.53f)
             {
                 const f32 caretX = textStartX + cursorOffsetX + 0.5f;
-                const f32 caretZ = max(style.zIndex, get_current_z_index(ctx.get_layout())) + 1.f;
-                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, caretZ, &boxRect);
+                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 0.5f, &boxRect);
             }
         }
 
@@ -3095,7 +3094,7 @@ namespace oblo::ui
                     btnSize,
                 };
                 const bool hovered = clearRect.contains(ctx.mouse_position());
-                const f32 z = max(s.zIndex, get_current_z_index(ctx.get_layout())) + 2.f;
+                const f32 z = s.zIndex + 1.f;
                 const theme& t = ctx.get_theme();
 
                 if (hovered)
