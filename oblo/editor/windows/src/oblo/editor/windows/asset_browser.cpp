@@ -1124,6 +1124,50 @@ namespace oblo::editor
                                     displayName.as<hashed_string_view>(),
                                     {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
                             }
+
+                            if (!isDir && entry.artifacts.size() > 1)
+                            {
+                                ui::rect cardRect{};
+                                if (uiCtx.get_last_frame_rect(cardId, cardRect))
+                                {
+                                    const bool isExpanded = (expandedAsset == entry.meta.assetId);
+                                    const ui::rect badgeRect{
+                                        cardRect.x + cardRect.width - 34.f,
+                                        cardRect.y + 6.f,
+                                        28.f,
+                                        16.f,
+                                    };
+                                    const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
+                                    ui::draw_command badgeBg{};
+                                    badgeBg.kind = ui::draw_command_kind::rect;
+                                    badgeBg.fill = isExpanded ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
+                                                              : (hovBadge ? ui::color{1.f, 1.f, 1.f, 0.14f}
+                                                                          : ui::color{0.f, 0.f, 0.f, 0.35f});
+                                    badgeBg.rect = {.bounds = badgeRect, .cornerRadius = vec4::splat(4.f)};
+                                    uiCtx.add_draw_command(badgeBg);
+
+                                    const vec2 chevCenter{badgeRect.x + 7.f, badgeRect.y + badgeRect.height * 0.5f};
+                                    ui::draw_chevron(uiCtx,
+                                        chevCenter,
+                                        2.8f,
+                                        isExpanded,
+                                        (isExpanded || hovBadge) ? t.text : t.textDisabled,
+                                        1.3f);
+
+                                    string_builder countStr;
+                                    countStr.format("{}", entry.artifacts.size());
+                                    uiCtx.draw_text({badgeRect.x + 13.f, badgeRect.y + 1.f},
+                                        countStr.view(),
+                                        (isExpanded || hovBadge) ? t.text : t.textDisabled,
+                                        {},
+                                        11);
+
+                                    if (hovBadge && uiCtx.mouse_clicked_this_frame(mouse_key::left))
+                                    {
+                                        expandedAsset = isExpanded ? uuid{} : entry.meta.assetId;
+                                    }
+                                }
+                            }
                         }
 
                         ui::tooltip(uiCtx, cardId, entry.name.as<hashed_string_view>());
@@ -1214,6 +1258,82 @@ namespace oblo::editor
                             ui::end_container(uiCtx.get_layout());
                             rowOpen = false;
                             col = 0;
+                        }
+
+                        if (!isDir && expandedAsset == entry.meta.assetId && entry.artifacts.size() > 1)
+                        {
+                            u32 artIdx = 0;
+                            for (const auto& art : entry.artifacts)
+                            {
+                                ++artIdx;
+                                if (!rowOpen)
+                                {
+                                    ui::begin_container(uiCtx.get_layout(),
+                                        {
+                                            .direction = ui::layout_direction::left_to_right,
+                                            .width = ui::percent_size(1.f),
+                                            .height = ui::fit_size(),
+                                            .childGap = cardGap,
+                                        });
+                                    rowOpen = true;
+                                }
+
+                                const ui::layout_id artCardId = uiCtx.make_id(entryIdx * 1000u + artIdx + 50000u);
+                                const bool artHov = uiCtx.is_hovered(artCardId);
+                                const ui::color artAccent = g_Colors[hash_all<hash>(art.type) % array_size(g_Colors)];
+                                const string_view artName =
+                                    art.name.empty() ? string_view{"Unnamed"} : string_view{art.name};
+
+                                {
+                                    auto artCard = ui::container_builder{}
+                                                       .id(artCardId)
+                                                       .direction(ui::layout_direction::top_to_bottom)
+                                                       .width(ui::fixed_size(cardW))
+                                                       .height(ui::fixed_size(104.f))
+                                                       .background_color(artHov ? t.frameBgHovered : t.frameBg)
+                                                       .border_color(artHov ? t.accent : artAccent)
+                                                       .border_width(1.f)
+                                                       .corner_radius(6.f)
+                                                       .padding({8.f, 8.f, 8.f, 8.f})
+                                                       .align(ui::alignment::center())
+                                                       .build(uiCtx.get_layout());
+
+                                    {
+                                        auto strip = ui::container_builder{}
+                                                         .width(ui::percent_size(1.f))
+                                                         .height(ui::fixed_size(3.f))
+                                                         .background_color(artAccent)
+                                                         .corner_radius(2.f)
+                                                         .build(uiCtx.get_layout());
+                                    }
+
+                                    ui::label(uiCtx,
+                                        {},
+                                        hashed_string_view{artName},
+                                        {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}, .ellipsis = true});
+                                }
+
+                                ui::tooltip(uiCtx, artCardId, hashed_string_view{artName});
+
+                                if (uiCtx.begin_drag_drop_source(artCardId))
+                                {
+                                    uiCtx.set_drag_drop_payload(g_PayloadAsset, as_bytes(span{&art.artifactId, 1}));
+                                }
+
+                                if (uiCtx.was_double_clicked(artCardId))
+                                {
+                                    openAssetId = art.artifactId;
+                                    openAssetType = art.type;
+                                }
+
+                                ++col;
+                                if (col >= cols)
+                                {
+                                    ui::end_container(uiCtx.get_layout());
+                                    rowOpen = false;
+                                    col = 0;
+                                }
+                            }
                         }
                     }
 
