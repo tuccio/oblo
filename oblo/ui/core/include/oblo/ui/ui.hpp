@@ -1,20 +1,19 @@
 #pragma once
 
 #include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/flat_hash_map.hpp>
 #include <oblo/core/handle_flat_pool_map.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
 #include <oblo/core/unique_ptr.hpp>
-#include <oblo/core/flat_hash_map.hpp>
 #include <oblo/input/input_event.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec4.hpp>
 #include <oblo/ui/forward.hpp>
 #include <oblo/ui/layout.hpp>
 #include <oblo/ui/texture.hpp>
-
 
 namespace oblo::ui
 {
@@ -297,12 +296,12 @@ namespace oblo::ui
 
         void push_id(string_view str);
         void push_id(u32 id);
-        void push_id(const void* ptr);
+        void push_id(u64 id);
         void pop_id();
 
         layout_id make_id(string_view str) const;
         layout_id make_id(u32 id) const;
-        layout_id make_id(const void* ptr) const;
+        layout_id make_id(u64 id) const;
 
         OBLO_FORCEINLINE layout_state& get_layout()
         {
@@ -504,22 +503,13 @@ namespace oblo::ui
 
         void draw_line(vec2 p0, vec2 p1, color c, f32 thickness = 1.f, const rect* clip = nullptr);
 
-        void draw_cubic_bezier(vec2 p0,
-            vec2 p1,
-            vec2 p2,
-            vec2 p3,
-            color c,
-            f32 thickness = 2.f,
-            const rect* clip = nullptr);
+        void draw_cubic_bezier(
+            vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness = 2.f, const rect* clip = nullptr);
 
         void draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, const rect* clip = nullptr);
 
-        void draw_text(vec2 pos,
-            string_view text,
-            color c,
-            font_id font = {},
-            u16 fontSize = 0,
-            const rect* clip = nullptr);
+        void draw_text(
+            vec2 pos, string_view text, color c, font_id font = {}, u16 fontSize = 0, const rect* clip = nullptr);
 
         bool mouse_clicked_this_frame(mouse_key key) const
         {
@@ -832,13 +822,8 @@ namespace oblo::ui
     bool collapsing_header(context& ctx, layout_id id, hashed_string_view label, bool defaultOpen = false);
     bool selectable(context& ctx, layout_id id, hashed_string_view label, bool selected = false);
     void separator(context& ctx, f32 thickness = 1.f);
-    void draw_chevron(context& ctx,
-        vec2 center,
-        f32 halfSize,
-        bool down,
-        color c,
-        f32 thickness = 1.5f,
-        const rect* clip = nullptr);
+    void draw_chevron(
+        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness = 1.5f, const rect* clip = nullptr);
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text);
 
     bool drag_float(context& ctx,

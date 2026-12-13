@@ -105,18 +105,6 @@ namespace oblo::ui
 
     namespace
     {
-        u32 hash_combine_bytes(u32 seed, const void* data, usize size)
-        {
-            u32 h = seed ? seed : 2166136261u;
-            const auto* bytes = static_cast<const u8*>(data);
-            for (usize i = 0; i < size; ++i)
-            {
-                h ^= bytes[i];
-                h *= 16777619u;
-            }
-            return h == 0 ? 1u : h;
-        }
-
         void scale_draw_command(draw_command& cmd, f32 s)
         {
             switch (cmd.kind)
@@ -165,24 +153,57 @@ namespace oblo::ui
                 break;
             }
         }
+
+        u32 get_seed_from_stack(span<const u32> idStack)
+        {
+            // We could consider inserting the root at the top instead, to simplify code
+            constexpr u32 emptySeed = 0u;
+            return idStack.empty() ? emptySeed : idStack.back();
+        }
+
+        u32 no_zero_hash(u32 h)
+        {
+            return h ? h : 1u;
+        }
+
+        u32 make_hash_from_stack(span<const u32> idStack, string_view str)
+        {
+            const u32 seed = get_seed_from_stack(idStack);
+            const u32 h = hash_xxh32(str.data(), str.size(), seed);
+            return no_zero_hash(h);
+        }
+
+        u32 make_hash_from_stack(span<const u32> idStack, u32 id)
+        {
+            const u32 seed = get_seed_from_stack(idStack);
+            const u32 h = hash_xxh32(&id, sizeof(id), seed);
+            return no_zero_hash(h);
+        }
+
+        u32 make_hash_from_stack(span<const u32> idStack, u64 id)
+        {
+            const u32 seed = get_seed_from_stack(idStack);
+            const u32 h = hash_xxh32(&id, sizeof(id), seed);
+            return no_zero_hash(h);
+        }
     }
 
     void context::push_id(string_view str)
     {
-        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
-        m_idStack.push_back(hash_combine_bytes(seed, str.data(), str.size()));
+        const u32 id = make_hash_from_stack(m_idStack, str);
+        m_idStack.push_back(id);
     }
 
-    void context::push_id(u32 id)
+    void context::push_id(u32 v)
     {
-        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
-        m_idStack.push_back(hash_combine_bytes(seed, &id, sizeof(id)));
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        m_idStack.push_back(id);
     }
 
-    void context::push_id(const void* ptr)
+    void context::push_id(u64 v)
     {
-        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
-        m_idStack.push_back(hash_combine_bytes(seed, &ptr, sizeof(ptr)));
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        m_idStack.push_back(id);
     }
 
     void context::pop_id()
@@ -196,20 +217,20 @@ namespace oblo::ui
 
     layout_id context::make_id(string_view str) const
     {
-        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
-        return layout_id{hash_combine_bytes(seed, str.data(), str.size())};
+        const u32 id = make_hash_from_stack(m_idStack, str);
+        return layout_id{id};
     }
 
-    layout_id context::make_id(u32 id) const
+    layout_id context::make_id(u32 v) const
     {
-        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
-        return layout_id{hash_combine_bytes(seed, &id, sizeof(id))};
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        return layout_id{id};
     }
 
-    layout_id context::make_id(const void* ptr) const
+    layout_id context::make_id(u64 v) const
     {
-        const u32 seed = m_idStack.empty() ? 2166136261u : m_idStack.back();
-        return layout_id{hash_combine_bytes(seed, &ptr, sizeof(ptr))};
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        return layout_id{id};
     }
 
     void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
@@ -228,6 +249,7 @@ namespace oblo::ui
         m_clickedThisFrame = {};
         m_releasedThisFrame = {};
         m_keysPressedThisFrame = {};
+
         m_popupOpenedThisFrame.clear();
         m_mouseWheel = {};
         m_customDrawCommands.clear();
@@ -581,9 +603,7 @@ namespace oblo::ui
         const u32 srcPitch = width * 4u;
         for (u32 y = 0; y < height; ++y)
         {
-            std::memcpy(tex->data.data() + usize(y) * tex->rowPitch,
-                rgbaPixels.data() + usize(y) * srcPitch,
-                srcPitch);
+            std::memcpy(tex->data.data() + usize(y) * tex->rowPitch, rgbaPixels.data() + usize(y) * srcPitch, srcPitch);
         }
 
         m_textureStorage->commands.push_back({
@@ -757,8 +777,7 @@ namespace oblo::ui
         add_draw_command(cmd, clip);
     }
 
-    void context::draw_cubic_bezier(
-        vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, const rect* clip)
+    void context::draw_cubic_bezier(vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, const rect* clip)
     {
         draw_command cmd{};
         cmd.kind = draw_command_kind::cubic_bezier;
@@ -788,8 +807,7 @@ namespace oblo::ui
         add_draw_command(cmd, clip);
     }
 
-    void context::draw_text(
-        vec2 pos, string_view text, color c, font_id font, u16 fontSize, const rect* clip)
+    void context::draw_text(vec2 pos, string_view text, color c, font_id font, u16 fontSize, const rect* clip)
     {
         const font_state current = get_current_font();
         const font_id resolvedFont = font ? font : current.font;
@@ -987,19 +1005,20 @@ namespace oblo::ui
                                  })
                                  .build(ctx.get_layout());
 
-                auto thumb = container_builder{}
-                                 .width(fixed_size(sbW))
-                                 .height(fixed_size(thumbH))
-                                 .background_color(trackActive || trackHovered ? t.scrollbarThumbHovered : t.scrollbarThumb)
-                                 .corner_radius(sbW * 0.5f)
-                                 .floating(floating_config{
-                                     .anchorId = trackId,
-                                     .anchorPoint = alignment::top_left(),
-                                     .selfPoint = alignment::top_left(),
-                                     .offset = {0.f, thumbY - trackY},
-                                     .zIndex = 1.f,
-                                 })
-                                 .build(ctx.get_layout());
+                auto thumb =
+                    container_builder{}
+                        .width(fixed_size(sbW))
+                        .height(fixed_size(thumbH))
+                        .background_color(trackActive || trackHovered ? t.scrollbarThumbHovered : t.scrollbarThumb)
+                        .corner_radius(sbW * 0.5f)
+                        .floating(floating_config{
+                            .anchorId = trackId,
+                            .anchorPoint = alignment::top_left(),
+                            .selfPoint = alignment::top_left(),
+                            .offset = {0.f, thumbY - trackY},
+                            .zIndex = 1.f,
+                        })
+                        .build(ctx.get_layout());
             }
         }
 
@@ -1093,12 +1112,8 @@ namespace oblo::ui
         return true;
     }
 
-    bool begin_popup_anchored(context& ctx,
-        layout_id id,
-        layout_id anchorId,
-        alignment anchorPoint,
-        alignment selfPoint,
-        vec2 offset)
+    bool begin_popup_anchored(
+        context& ctx, layout_id id, layout_id anchorId, alignment anchorPoint, alignment selfPoint, vec2 offset)
     {
         if (!ctx.is_popup_open(id))
         {
@@ -1400,10 +1415,8 @@ namespace oblo::ui
         const f32 checkSlot = f32(currentFont.fontSize);
 
         {
-            auto slot = container_builder{}
-                            .width(fixed_size(checkSlot))
-                            .height(fixed_size(checkSlot))
-                            .build(ctx.get_layout());
+            auto slot =
+                container_builder{}.width(fixed_size(checkSlot)).height(fixed_size(checkSlot)).build(ctx.get_layout());
         }
 
         if (checked)
@@ -1490,10 +1503,8 @@ namespace oblo::ui
         }
 
         {
-            auto iconSpacer = container_builder{}
-                                  .width(fixed_size(12.f))
-                                  .height(fixed_size(12.f))
-                                  .build(ctx.get_layout());
+            auto iconSpacer =
+                container_builder{}.width(fixed_size(12.f)).height(fixed_size(12.f)).build(ctx.get_layout());
         }
 
         add_text(ctx.get_layout(),
@@ -1563,10 +1574,8 @@ namespace oblo::ui
         ui::begin_container(ctx.get_layout(), desc);
         const font_state currentFont = resolve_font(ctx, {}, 0);
         {
-            auto iconSpacer = container_builder{}
-                                  .width(fixed_size(12.f))
-                                  .height(fixed_size(12.f))
-                                  .build(ctx.get_layout());
+            auto iconSpacer =
+                container_builder{}.width(fixed_size(12.f)).height(fixed_size(12.f)).build(ctx.get_layout());
         }
         add_text(ctx.get_layout(),
             {
@@ -1653,8 +1662,7 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    void draw_chevron(
-        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, const rect* clip)
+    void draw_chevron(context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, const rect* clip)
     {
         if (down)
         {
@@ -1726,14 +1734,19 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    bool drag_float(context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
+    bool drag_float(
+        context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
     {
         const theme& t = ctx.get_theme();
         auto& edit = ctx.drag_edit();
 
         if (!ctx.is_disabled() && edit.id != id && ctx.was_double_clicked(id))
         {
-            auto [ptr, ec] = std::to_chars(edit.buffer, edit.buffer + sizeof(edit.buffer) - 1, double(value), std::chars_format::general, 6);
+            auto [ptr, ec] = std::to_chars(edit.buffer,
+                edit.buffer + sizeof(edit.buffer) - 1,
+                double(value),
+                std::chars_format::general,
+                6);
             if (ec == std::errc{})
             {
                 edit.length = u32(ptr - edit.buffer);
@@ -2231,7 +2244,10 @@ namespace oblo::ui
                     {
                         break;
                     }
-                    if (measure_text_width(ctx.get_layout(), full.substr(0, mid), currentFont.font, currentFont.fontSize) <= budget)
+                    if (measure_text_width(ctx.get_layout(),
+                            full.substr(0, mid),
+                            currentFont.font,
+                            currentFont.fontSize) <= budget)
                     {
                         lo = mid;
                     }
@@ -2567,8 +2583,8 @@ namespace oblo::ui
         rect hdrRect{};
         if (m_ctx->get_last_frame_rect(m_id, hdrRect) && hdrRect.width > 0.f)
         {
-            const vec2 chevronCenter{
-                hdrRect.max().x - m_style.padding.right - 4.f, hdrRect.position().y + hdrRect.height * 0.5f};
+            const vec2 chevronCenter{hdrRect.max().x - m_style.padding.right - 4.f,
+                hdrRect.position().y + hdrRect.height * 0.5f};
             draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f);
         }
     }
@@ -2712,11 +2728,7 @@ namespace oblo::ui
                 state.blinkTimer -= 1.06f;
             }
 
-#if defined(__APPLE__)
-            const bool primaryMod = ctx.key_down(keyboard_key::left_super) || ctx.key_down(keyboard_key::right_super);
-#else
             const bool primaryMod = ctx.primary_mod_down();
-#endif
             const bool shiftMod = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
 
             if (ctx.key_pressed_this_frame(keyboard_key::escape))
@@ -3023,7 +3035,8 @@ namespace oblo::ui
                 .borderColor = state.focused ? style.focusedBorderColor : style.borderColor,
                 .borderWidth = style.borderWidth,
                 .padding = style.padding,
-                .alignment = (style.centerText && state.scrollX == 0.f) ? alignment::center() : alignment::center_left(),
+                .alignment =
+                    (style.centerText && state.scrollX == 0.f) ? alignment::center() : alignment::center_left(),
                 .scrollOffset = {state.scrollX, 0.f},
                 .clipChildren = true,
             };

@@ -77,351 +77,356 @@ namespace oblo::editor
             ui::context& u = shell->ui();
             const auto& messages = m_logQueue->get_messages();
 
-                const ui::theme& th = u.get_theme();
+            const ui::theme& th = u.get_theme();
 
-                u32 severityCounts[g_severityCount]{};
-                for (const auto& msg : messages)
-                {
-                    ++severityCounts[min(u32(msg.severity), g_severityCount - 1u)];
-                }
+            u32 severityCounts[g_severityCount]{};
+            for (const auto& msg : messages)
+            {
+                ++severityCounts[min(u32(msg.severity), g_severityCount - 1u)];
+            }
 
+            {
+                auto root = ui::panel(u,
+                    u.make_id("console_root"),
+                    {
+                        .backgroundColor = th.panelBg,
+                        .cornerRadius = 0.f,
+                        .padding = {8.f, 8.f, 6.f, 6.f},
+                        .direction = ui::layout_direction::top_to_bottom,
+                        .gap = 6.f,
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
+                    });
+
+                // Toolbar: filter input, Copy, severity toggle pills with counts, Auto-scroll pill
                 {
-                    auto root = ui::panel(u,
-                        u.make_id("console_root"),
+                    const ui::layout_id barId = u.make_id("toolbar");
+                    auto bar = ui::panel(u,
+                        barId,
                         {
                             .backgroundColor = th.panelBg,
                             .cornerRadius = 0.f,
-                            .padding = {8.f, 8.f, 6.f, 6.f},
-                            .direction = ui::layout_direction::top_to_bottom,
+                            .padding = {2.f, 2.f, 2.f, 6.f},
+                            .direction = ui::layout_direction::left_to_right,
                             .gap = 6.f,
                             .width = ui::percent_size(1.f),
-                            .height = ui::percent_size(1.f),
+                            .height = ui::fit_size(),
+                            .alignment = ui::alignment::center_left(),
                         });
 
-                    // Toolbar: filter input, Copy, severity toggle pills with counts, Auto-scroll pill
+                    ui::filter_input(u,
+                        u.make_id("filter"),
+                        m_state->filterBuf,
+                        m_state->filterLen,
+                        array_size32(m_state->filterBuf) - 1,
+                        "Filter logs..."_hsv,
+                        {.width = ui::fixed_size(240.f)});
+
+                    if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
                     {
-                        const ui::layout_id barId = u.make_id("toolbar");
-                        auto bar = ui::panel(u,
-                            barId,
-                            {
-                                .backgroundColor = th.panelBg,
-                                .cornerRadius = 0.f,
-                                .padding = {2.f, 2.f, 2.f, 6.f},
-                                .direction = ui::layout_direction::left_to_right,
-                                .gap = 6.f,
-                                .width = ui::percent_size(1.f),
-                                .height = ui::fit_size(),
-                                .alignment = ui::alignment::center_left(),
-                            });
+                        m_state->copyRequested = true;
+                    }
 
-                        ui::filter_input(u,
-                            u.make_id("filter"),
-                            m_state->filterBuf,
-                            m_state->filterLen,
-                            u32(array_size(m_state->filterBuf) - 1),
-                            "Filter logs..."_hsv,
-                            {.width = ui::fixed_size(240.f)});
+                    string_builder pillText;
+                    for (u32 s = 0; s < g_severityCount; ++s)
+                    {
+                        const auto sev = log::severity(s);
+                        const bool enabled = !m_state->disabledSeverities.contains(sev);
+                        const ui::layout_id pillId = u.make_id(100u + s);
+                        const bool hov = u.is_hovered(pillId);
+                        const ui::color sevCol = g_severityColors[s];
 
-                        if (ui::button(u, u.make_id("copy"), "Copy"_hsv))
+                        const ui::color bg = enabled
+                            ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : 0.14f}
+                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
+
                         {
-                            m_state->copyRequested = true;
+                            auto pill =
+                                ui::container_builder{}
+                                    .id(pillId)
+                                    .direction(ui::layout_direction::left_to_right)
+                                    .width(ui::fit_size())
+                                    .height(ui::fit_size())
+                                    .background_color(bg)
+                                    .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f} : th.border)
+                                    .border_width(1.f)
+                                    .corner_radius(6.f)
+                                    .padding({8.f, 8.f, 3.f, 3.f})
+                                    .gap(5.f)
+                                    .align_y(ui::alignment_y::center)
+                                    .build(u.get_layout());
+
+                            {
+                                auto dot = ui::container_builder{}
+                                               .width(ui::fixed_size(6.f))
+                                               .height(ui::fixed_size(6.f))
+                                               .background_color(enabled ? sevCol : th.textDisabled)
+                                               .corner_radius(3.f)
+                                               .build(u.get_layout());
+                            }
+
+                            pillText.clear().format("{} {}", g_severityNames[s].as<string_view>(), severityCounts[s]);
+                            ui::label(u,
+                                {},
+                                hashed_string_view{pillText.view()},
+                                {
+                                    .textColor = enabled ? th.text : th.textDisabled,
+                                    .padding = {0.f, 0.f, 0.f, 0.f},
+                                });
                         }
 
-                        string_builder pillText;
-                        for (u32 s = 0; s < g_severityCount; ++s)
+                        if (u.was_clicked(pillId))
                         {
-                            const auto sev = log::severity(s);
-                            const bool enabled = !m_state->disabledSeverities.contains(sev);
-                            const ui::layout_id pillId = u.make_id(100u + s);
-                            const bool hov = u.is_hovered(pillId);
-                            const ui::color sevCol = g_severityColors[s];
-
-                            const ui::color bg = enabled
-                                ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : 0.14f}
-                                : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
-
+                            if (enabled)
                             {
-                                auto pill = ui::container_builder{}
-                                                .id(pillId)
-                                                .direction(ui::layout_direction::left_to_right)
-                                                .width(ui::fit_size())
-                                                .height(ui::fit_size())
-                                                .background_color(bg)
-                                                .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f} : th.border)
-                                                .border_width(1.f)
-                                                .corner_radius(6.f)
-                                                .padding({8.f, 8.f, 3.f, 3.f})
-                                                .gap(5.f)
-                                                .align_y(ui::alignment_y::center)
-                                                .build(u.get_layout());
-
-                                {
-                                    auto dot = ui::container_builder{}
-                                                   .width(ui::fixed_size(6.f))
-                                                   .height(ui::fixed_size(6.f))
-                                                   .background_color(enabled ? sevCol : th.textDisabled)
-                                                   .corner_radius(3.f)
-                                                   .build(u.get_layout());
-                                }
-
-                                pillText.clear().format("{} {}", g_severityNames[s].as<string_view>(), severityCounts[s]);
-                                ui::label(u,
-                                    {},
-                                    hashed_string_view{pillText.view()},
-                                    {
-                                        .textColor = enabled ? th.text : th.textDisabled,
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                    });
+                                m_state->disabledSeverities.set(sev);
                             }
-
-                            if (u.was_clicked(pillId))
+                            else
                             {
-                                if (enabled)
-                                {
-                                    m_state->disabledSeverities.set(sev);
-                                }
-                                else
-                                {
-                                    m_state->disabledSeverities.unset(sev);
-                                }
+                                m_state->disabledSeverities.unset(sev);
                             }
-                        }
-
-                        {
-                            const ui::layout_id autoId = u.make_id("autoscroll");
-                            const bool hov = u.is_hovered(autoId);
-                            const ui::color bg = m_autoScroll
-                                ? ui::color{th.accent.r, th.accent.g, th.accent.b, hov ? 0.24f : 0.16f}
-                                : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
-                            {
-                                auto pill = ui::container_builder{}
-                                                .id(autoId)
-                                                .width(ui::fit_size())
-                                                .height(ui::fit_size())
-                                                .background_color(bg)
-                                                .border_color(m_autoScroll ? ui::color{th.accent.r, th.accent.g, th.accent.b, 0.4f} : th.border)
-                                                .border_width(1.f)
-                                                .corner_radius(6.f)
-                                                .padding({8.f, 8.f, 3.f, 3.f})
-                                                .build(u.get_layout());
-
-                                ui::label(u,
-                                    {},
-                                    "Auto-scroll"_hsv,
-                                    {
-                                        .textColor = m_autoScroll ? th.text : th.textDisabled,
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                    });
-                            }
-                            if (u.was_clicked(autoId))
-                            {
-                                m_autoScroll = !m_autoScroll;
-                            }
-                        }
-
-                        ui::rect barRect{};
-                        if (u.get_last_frame_rect(barId, barRect))
-                        {
-                            ui::draw_command hairline{};
-                            hairline.kind = ui::draw_command_kind::rect;
-                            hairline.fill = th.border;
-                            hairline.rect = {.bounds = {barRect.x, barRect.y + barRect.height - 1.f, barRect.width, 1.f}};
-                            u.add_draw_command(hairline);
                         }
                     }
 
-                    // Scrollable log list (tail up to 500 matching messages for snappy performance)
                     {
-                        const ui::layout_id scrollId = u.make_id("log_scroll");
-
-                        // Disable auto-scroll when the user scrolls up manually
-                        ui::rect scrollBounds{};
-                        if (m_autoScroll && u.get_last_frame_rect(scrollId, scrollBounds) &&
-                            scrollBounds.contains(u.mouse_position()) && u.mouse_wheel().y > 0.f)
+                        const ui::layout_id autoId = u.make_id("autoscroll");
+                        const bool hov = u.is_hovered(autoId);
+                        const ui::color bg = m_autoScroll
+                            ? ui::color{th.accent.r, th.accent.g, th.accent.b, hov ? 0.24f : 0.16f}
+                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
                         {
-                            m_autoScroll = false;
-                        }
+                            auto pill =
+                                ui::container_builder{}
+                                    .id(autoId)
+                                    .width(ui::fit_size())
+                                    .height(ui::fit_size())
+                                    .background_color(bg)
+                                    .border_color(m_autoScroll ? ui::color{th.accent.r, th.accent.g, th.accent.b, 0.4f}
+                                                               : th.border)
+                                    .border_width(1.f)
+                                    .corner_radius(6.f)
+                                    .padding({8.f, 8.f, 3.f, 3.f})
+                                    .build(u.get_layout());
 
-                        if (m_autoScroll && !messages.empty())
-                        {
-                            // scroll_area clamps the offset to the content size computed last frame.
-                            u.set_scroll_offset(scrollId, {0.f, 1e6f});
-                        }
-
-                        auto scroll = ui::scroll_area(u,
-                            scrollId,
-                            {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
-
-                        const string_view filterView{m_state->filterBuf, m_state->filterLen};
-                        const usize maxDisplay = 500;
-                        const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
-
-                        usize displayIdx = 0;
-
-                        for (usize i = startIdx; i < messages.size(); ++i)
-                        {
-                            const auto& msg = messages[i];
-                            if (m_state->disabledSeverities.contains(msg.severity))
-                            {
-                                continue;
-                            }
-
-                            if (!contains_icase(msg.content, filterView))
-                            {
-                                continue;
-                            }
-
-                            const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
-                            const auto rowId = u.make_id(u32(i + 1000u));
-                            const bool selected = m_state->selectedMessages.contains(u32(i));
-                            const bool hoveredRow = u.is_hovered(rowId);
-
-                            ui::color rowBg{0.f, 0.f, 0.f, 0.f};
-
-                            if (selected)
-                            {
-                                rowBg = {th.accent.r, th.accent.g, th.accent.b, 0.18f};
-                            }
-                            else if (hoveredRow)
-                            {
-                                rowBg = {1.f, 1.f, 1.f, 0.04f};
-                            }
-                            else if (displayIdx % 2 == 1)
-                            {
-                                rowBg = {1.f, 1.f, 1.f, 0.02f};
-                            }
-
-                            const ui::color sevCol = g_severityColors[sevIdx];
-
-                            {
-                                auto row = ui::container_builder{}
-                                               .id(rowId)
-                                               .direction(ui::layout_direction::left_to_right)
-                                               .width(ui::percent_size(1.f))
-                                               .height(ui::fit_size())
-                                               .background_color(rowBg)
-                                               .corner_radius(4.f)
-                                               .padding({6.f, 6.f, 3.f, 3.f})
-                                               .gap(8.f)
-                                               .align_y(ui::alignment_y::center)
-                                               .build(u.get_layout());
-
+                            ui::label(u,
+                                {},
+                                "Auto-scroll"_hsv,
                                 {
-                                    auto badge = ui::container_builder{}
-                                                     .width(ui::fixed_size(52.f))
-                                                     .height(ui::fit_size())
-                                                     .background_color({sevCol.r, sevCol.g, sevCol.b, 0.14f})
-                                                     .corner_radius(4.f)
-                                                     .padding({4.f, 4.f, 1.f, 1.f})
-                                                     .align(ui::alignment::center())
-                                                     .build(u.get_layout());
+                                    .textColor = m_autoScroll ? th.text : th.textDisabled,
+                                    .padding = {0.f, 0.f, 0.f, 0.f},
+                                });
+                        }
+                        if (u.was_clicked(autoId))
+                        {
+                            m_autoScroll = !m_autoScroll;
+                        }
+                    }
 
-                                    ui::label(u,
-                                        {},
-                                        g_severityNames[sevIdx],
-                                        {
-                                            .textColor = sevCol,
-                                            .padding = {0.f, 0.f, 0.f, 0.f},
-                                        });
-                                }
+                    ui::rect barRect{};
+                    if (u.get_last_frame_rect(barId, barRect))
+                    {
+                        ui::draw_command hairline{};
+                        hairline.kind = ui::draw_command_kind::rect;
+                        hairline.fill = th.border;
+                        hairline.rect = {.bounds = {barRect.x, barRect.y + barRect.height - 1.f, barRect.width, 1.f}};
+                        u.add_draw_command(hairline);
+                    }
+                }
+
+                // Scrollable log list (tail up to 500 matching messages for snappy performance)
+                {
+                    const ui::layout_id scrollId = u.make_id("log_scroll");
+
+                    // Disable auto-scroll when the user scrolls up manually
+                    ui::rect scrollBounds{};
+                    if (m_autoScroll && u.get_last_frame_rect(scrollId, scrollBounds) &&
+                        scrollBounds.contains(u.mouse_position()) && u.mouse_wheel().y > 0.f)
+                    {
+                        m_autoScroll = false;
+                    }
+
+                    if (m_autoScroll && !messages.empty())
+                    {
+                        // scroll_area clamps the offset to the content size computed last frame.
+                        u.set_scroll_offset(scrollId, {0.f, 1e6f});
+                    }
+
+                    auto scroll = ui::scroll_area(u,
+                        scrollId,
+                        {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+
+                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
+                    const usize maxDisplay = 500;
+                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
+
+                    usize displayIdx = 0;
+
+                    for (usize i = startIdx; i < messages.size(); ++i)
+                    {
+                        const auto& msg = messages[i];
+                        if (m_state->disabledSeverities.contains(msg.severity))
+                        {
+                            continue;
+                        }
+
+                        if (!contains_icase(msg.content, filterView))
+                        {
+                            continue;
+                        }
+
+                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+                        const auto rowId = u.make_id(u32(i + 1000u));
+                        const bool selected = m_state->selectedMessages.contains(u32(i));
+                        const bool hoveredRow = u.is_hovered(rowId);
+
+                        ui::color rowBg{0.f, 0.f, 0.f, 0.f};
+
+                        if (selected)
+                        {
+                            rowBg = {th.accent.r, th.accent.g, th.accent.b, 0.18f};
+                        }
+                        else if (hoveredRow)
+                        {
+                            rowBg = {1.f, 1.f, 1.f, 0.04f};
+                        }
+                        else if (displayIdx % 2 == 1)
+                        {
+                            rowBg = {1.f, 1.f, 1.f, 0.02f};
+                        }
+
+                        const ui::color sevCol = g_severityColors[sevIdx];
+
+                        {
+                            auto row = ui::container_builder{}
+                                           .id(rowId)
+                                           .direction(ui::layout_direction::left_to_right)
+                                           .width(ui::percent_size(1.f))
+                                           .height(ui::fit_size())
+                                           .background_color(rowBg)
+                                           .corner_radius(4.f)
+                                           .padding({6.f, 6.f, 3.f, 3.f})
+                                           .gap(8.f)
+                                           .align_y(ui::alignment_y::center)
+                                           .build(u.get_layout());
+
+                            {
+                                auto badge = ui::container_builder{}
+                                                 .width(ui::fixed_size(52.f))
+                                                 .height(ui::fit_size())
+                                                 .background_color({sevCol.r, sevCol.g, sevCol.b, 0.14f})
+                                                 .corner_radius(4.f)
+                                                 .padding({4.f, 4.f, 1.f, 1.f})
+                                                 .align(ui::alignment::center())
+                                                 .build(u.get_layout());
 
                                 ui::label(u,
                                     {},
-                                    hashed_string_view{msg.content},
+                                    g_severityNames[sevIdx],
                                     {
-                                        .textColor = th.text,
+                                        .textColor = sevCol,
                                         .padding = {0.f, 0.f, 0.f, 0.f},
                                     });
                             }
 
-                            if (u.was_clicked(rowId))
-                            {
-#if defined(__APPLE__)
-                                const bool primaryMod = u.key_down(keyboard_key::left_super) || u.key_down(keyboard_key::right_super);
-#else
-                                const bool primaryMod = u.primary_mod_down();
-#endif
-                                const bool shiftMod = u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
+                            ui::label(u,
+                                {},
+                                hashed_string_view{msg.content},
+                                {
+                                    .textColor = th.text,
+                                    .padding = {0.f, 0.f, 0.f, 0.f},
+                                });
+                        }
 
-                                if (shiftMod && m_state->lastSelectedIdx != usize(-1))
-                                {
-                                    const usize lo = min(m_state->lastSelectedIdx, i);
-                                    const usize hi = max(m_state->lastSelectedIdx, i);
-                                    if (!primaryMod)
-                                    {
-                                        m_state->selectedMessages.clear();
-                                    }
-                                    for (usize k = lo; k <= hi; ++k)
-                                    {
-                                        m_state->selectedMessages.insert(u32(k));
-                                    }
-                                }
-                                else if (primaryMod)
-                                {
-                                    if (m_state->selectedMessages.contains(u32(i)))
-                                    {
-                                        m_state->selectedMessages.erase(u32(i));
-                                    }
-                                    else
-                                    {
-                                        m_state->selectedMessages.insert(u32(i));
-                                    }
-                                    m_state->lastSelectedIdx = i;
-                                }
-                                else
+                        if (u.was_clicked(rowId))
+                        {
+#if defined(__APPLE__)
+                            const bool primaryMod =
+                                u.key_down(keyboard_key::left_super) || u.key_down(keyboard_key::right_super);
+#else
+                            const bool primaryMod = u.primary_mod_down();
+#endif
+                            const bool shiftMod =
+                                u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
+
+                            if (shiftMod && m_state->lastSelectedIdx != usize(-1))
+                            {
+                                const usize lo = min(m_state->lastSelectedIdx, i);
+                                const usize hi = max(m_state->lastSelectedIdx, i);
+                                if (!primaryMod)
                                 {
                                     m_state->selectedMessages.clear();
-                                    m_state->selectedMessages.insert(u32(i));
-                                    m_state->lastSelectedIdx = i;
+                                }
+                                for (usize k = lo; k <= hi; ++k)
+                                {
+                                    m_state->selectedMessages.insert(u32(k));
                                 }
                             }
-
-                            ++displayIdx;
+                            else if (primaryMod)
+                            {
+                                if (m_state->selectedMessages.contains(u32(i)))
+                                {
+                                    m_state->selectedMessages.erase(u32(i));
+                                }
+                                else
+                                {
+                                    m_state->selectedMessages.insert(u32(i));
+                                }
+                                m_state->lastSelectedIdx = i;
+                            }
+                            else
+                            {
+                                m_state->selectedMessages.clear();
+                                m_state->selectedMessages.insert(u32(i));
+                                m_state->lastSelectedIdx = i;
+                            }
                         }
+
+                        ++displayIdx;
                     }
+                }
 
-                    if (m_state->copyRequested)
+                if (m_state->copyRequested)
+                {
+                    m_state->copyRequested = false;
+
+                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
+                    const usize maxDisplay = 500;
+                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
+
+                    string_builder copy;
+
+                    for (usize i = startIdx; i < messages.size(); ++i)
                     {
-                        m_state->copyRequested = false;
+                        const auto& msg = messages[i];
 
-                        const string_view filterView{m_state->filterBuf, m_state->filterLen};
-                        const usize maxDisplay = 500;
-                        const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
-
-                        string_builder copy;
-
-                        for (usize i = startIdx; i < messages.size(); ++i)
+                        if (!m_state->selectedMessages.empty() && !m_state->selectedMessages.contains(u32(i)))
                         {
-                            const auto& msg = messages[i];
-
-                            if (!m_state->selectedMessages.empty() && !m_state->selectedMessages.contains(u32(i)))
-                            {
-                                continue;
-                            }
-
-                            if (m_state->selectedMessages.empty() &&
-                                (m_state->disabledSeverities.contains(msg.severity) ||
-                                    !contains_icase(msg.content, filterView)))
-                            {
-                                continue;
-                            }
-
-                            const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
-
-                            if (copy.size() > 0)
-                            {
-                                copy.append("\n");
-                            }
-
-                            copy.append(g_severityLabels[sevIdx]).append(msg.content);
+                            continue;
                         }
+
+                        if (m_state->selectedMessages.empty() &&
+                            (m_state->disabledSeverities.contains(msg.severity) ||
+                                !contains_icase(msg.content, filterView)))
+                        {
+                            continue;
+                        }
+
+                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
 
                         if (copy.size() > 0)
                         {
-                            u.set_clipboard_text(copy.view());
+                            copy.append("\n");
                         }
+
+                        copy.append(g_severityLabels[sevIdx]).append(msg.content);
+                    }
+
+                    if (copy.size() > 0)
+                    {
+                        u.set_clipboard_text(copy.view());
                     }
                 }
+            }
 
             shell->end_panel();
         }
