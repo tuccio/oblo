@@ -128,6 +128,34 @@ namespace oblo
             return max(node_width, titleW);
         }
 
+        void sort_node_descs(dynamic_array<const node_descriptor*>& descs)
+        {
+            for (usize i = 1; i < descs.size(); ++i)
+            {
+                const node_descriptor* const key = descs[i];
+                const string_view keyCat = key ? key->category.as<string_view>() : string_view{};
+                const string_view keyName = key ? key->name.as<string_view>() : string_view{};
+                usize j = i;
+                while (j > 0)
+                {
+                    const node_descriptor* const prev = descs[j - 1];
+                    const string_view prevCat = prev ? prev->category.as<string_view>() : string_view{};
+                    const string_view prevName = prev ? prev->name.as<string_view>() : string_view{};
+                    const auto keyCatSv = keyCat.as<std::string_view>();
+                    const auto prevCatSv = prevCat.as<std::string_view>();
+                    const bool keyBeforePrev = (keyCatSv < prevCatSv) ||
+                        (keyCatSv == prevCatSv && keyName.as<std::string_view>() < prevName.as<std::string_view>());
+                    if (!keyBeforePrev)
+                    {
+                        break;
+                    }
+                    descs[j] = descs[j - 1];
+                    --j;
+                }
+                descs[j] = key;
+            }
+        }
+
         void populate_compatible_nodes(const node_graph_registry& registry,
             const uuid& pinType,
             bool matchInputs,
@@ -219,7 +247,8 @@ namespace oblo
         bool modified = false;
         const ui::theme& t = ctx.get_theme();
         const vec2 mp = ctx.mouse_position();
-        const bool hoveredCanvas = bounds.contains(mp);
+        const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
+        const bool hoveredCanvas = bounds.contains(mp) && !ctx.is_popup_open(addPopupId);
 
         // Background rect
         {
@@ -618,8 +647,6 @@ namespace oblo
             }
         }
 
-        const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
-
         if (m_wiringFromOut || m_wiringFromIn)
         {
             vec2 p0 = mp;
@@ -672,6 +699,7 @@ namespace oblo
                     const uuid draggedType = m_pendingWireOut ? m_graph->get_deduced_type(m_pendingWireOut)
                                                               : m_graph->get_deduced_type(m_pendingWireIn);
                     populate_compatible_nodes(registry, draggedType, bool(m_pendingWireOut), m_addNodeDescs);
+                    sort_node_descs(m_addNodeDescs);
 
                     ctx.focus_text_input(ctx.make_id("add_search"));
                     ui::open_popup(ctx, addPopupId);
@@ -692,6 +720,7 @@ namespace oblo
             m_addSearchBuf[0] = '\0';
             m_addNodeDescs.clear();
             registry.fetch_nodes(m_addNodeDescs);
+            sort_node_descs(m_addNodeDescs);
             ctx.focus_text_input(ctx.make_id("add_search"));
             ui::open_popup(ctx, addPopupId);
         }
@@ -708,10 +737,18 @@ namespace oblo
 
             auto listScroll = ui::scroll_area(ctx,
                 ctx.make_id("add_list"),
-                {.width = ui::fixed_size(palette_width), .height = ui::fixed_size(palette_height)});
+                {
+                    .padding = {4.f, 14.f, 4.f, 4.f},
+                    .gap = 1.f,
+                    .width = ui::fixed_size(palette_width),
+                    .height = ui::fixed_size(palette_height),
+                });
 
             const string_view filter{m_addSearchBuf, m_addSearchLen};
+            string_view lastCategory{};
+            bool hasLastCategory = false;
 
+            const ui::context::id_scope itemsScope{ctx, "palette_items"};
             u32 idx = 0;
             for (const node_descriptor* desc : m_addNodeDescs)
             {
@@ -721,11 +758,61 @@ namespace oblo
                 }
                 ++idx;
                 const string_view nameView = desc->name.as<string_view>();
-                if (!contains_icase(nameView, filter))
+                const string_view catView = desc->category.as<string_view>();
+                if (!contains_icase(nameView, filter) && !contains_icase(catView, filter))
                 {
                     continue;
                 }
-                if (ui::menu_item(ctx, ctx.make_id(idx), hashed_string_view{desc->name.c_str()}))
+
+                if (!hasLastCategory || catView != lastCategory)
+                {
+                    lastCategory = catView;
+                    hasLastCategory = true;
+
+                    auto catRow = ui::container_builder{}
+                                      .direction(ui::layout_direction::left_to_right)
+                                      .width(ui::percent_size(1.f))
+                                      .height(ui::fixed_size(20.f))
+                                      .padding({6.f, 6.f, 2.f, 0.f})
+                                      .gap(6.f)
+                                      .align_y(ui::alignment_y::center)
+                                      .build(ctx.get_layout());
+
+                    auto dot = ui::container_builder{}
+                                   .width(ui::fixed_size(7.f))
+                                   .height(ui::fixed_size(7.f))
+                                   .background_color(category_color(catView))
+                                   .corner_radius(3.5f)
+                                   .build(ctx.get_layout());
+
+                    ui::label(ctx,
+                        {},
+                        hashed_string_view{catView.empty() ? string_view{"General"} : catView},
+                        {.textColor = t.textDisabled, .padding = {0.f, 0.f, 0.f, 0.f}});
+                }
+
+                const ui::layout_id itemId = ctx.make_id(idx);
+                const bool hovItem = ctx.is_hovered(itemId);
+                {
+                    auto itemRow = ui::container_builder{}
+                                       .id(itemId)
+                                       .direction(ui::layout_direction::left_to_right)
+                                       .width(ui::percent_size(1.f))
+                                       .height(ui::fixed_size(22.f))
+                                       .background_color(hovItem ? t.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f})
+                                       .corner_radius(3.f)
+                                       .padding({14.f, 6.f, 0.f, 0.f})
+                                       .align_y(ui::alignment_y::center)
+                                       .clip_children(true)
+                                       .build(ctx.get_layout());
+
+                    ui::label(ctx,
+                        {},
+                        hashed_string_view{desc->name.c_str()},
+                        {.textColor = t.text, .padding = {0.f, 0.f, 0.f, 0.f}});
+                }
+
+                if (ctx.was_clicked(itemId))
                 {
                     const auto newNode = m_graph->add_node(desc->id);
                     if (newNode)
