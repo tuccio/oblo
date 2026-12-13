@@ -34,7 +34,6 @@ class ObloConanRecipe(ConanFile):
         self.requires("glslang/1.3.296.0")
         self.requires("gtest/1.18.0")
         self.requires("iconfontcppheaders/cci.20240128")
-        self.requires("imgui/1.92.5-docking")
         self.requires("ktx/4.4.2")
         self.requires("meshoptimizer/0.20")
         self.requires("rapidjson/cci.20230929")
@@ -127,22 +126,6 @@ class ObloConanRecipe(ConanFile):
             sdl.hidapi = False
 
     def generate(self):
-        imgui = self.dependencies["imgui"]
-        src_dir = f"{imgui.package_folder}/res/bindings/"
-
-        backends = {
-            "Windows": ["win32"],
-            "Linux": ["sdl2"],
-        }
-
-        for backend in backends[str(self.settings.os)]:
-            copy(self, f"imgui_impl_{backend}.h", src_dir,
-                 f"{self.recipe_folder}/3rdparty/imgui/{backend}/include")
-            copy(self, f"imgui_impl_{backend}_*", src_dir,
-                 f"{self.recipe_folder}/3rdparty/imgui/{backend}/src")
-            copy(self, f"imgui_impl_{backend}.cpp", src_dir,
-                 f"{self.recipe_folder}/3rdparty/imgui/{backend}/src")
-
         out_bin_dir = os.path.join(self.build_folder, "..", "out", "bin")
 
         if self.options.is_multiconfig:
