@@ -47,7 +47,7 @@ namespace oblo::editor
             return isOpen;
         }
 
-        if (m_impl->shell->begin_panel("frame_graph"_hsv, "Frame Graph Debug", &isOpen, ui::dock_zone::center))
+        if (m_impl->shell->begin_panel("frame_graph"_hsv, "Frame Graph Debug", &isOpen, ui::dock_zone::none))
         {
             ui::context& u = m_impl->shell->ui();
             const ui::rect panelRect = m_impl->shell->current_panel_rect();

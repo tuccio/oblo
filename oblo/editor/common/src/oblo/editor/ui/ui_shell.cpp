@@ -137,7 +137,7 @@ namespace oblo::editor
     {
         const ui::layout_id id{u32(panelId.hash())};
 
-        if (!m_dockSpace.find_panel_leaf(id))
+        if (!m_dockSpace.find_panel_leaf(id) && !m_dockSpace.is_floating(id))
         {
             if (m_panelTitles.contains(id))
             {
@@ -151,8 +151,21 @@ namespace oblo::editor
             }
 
             auto [it, _] = m_panelTitles.emplace(id, string{title});
-            const h32<ui::dock_node> rootLeaf = m_dockSpace.root();
-            m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
+            if (defaultZone == ui::dock_zone::none)
+            {
+                const f32 scale = m_ui.dpi_scale();
+                const f32 logicalW = f32(m_resolution.x) / scale;
+                const f32 logicalH = f32(m_resolution.y) / scale;
+                constexpr f32 w = 640.f;
+                constexpr f32 h = 440.f;
+                m_dockSpace.set_panel_info(id, hashed_string_view{string_view{it->second}}, pOpen != nullptr);
+                m_dockSpace.undock_panel(id, {(logicalW - w) * 0.5f, max(32.f, (logicalH - h) * 0.5f), w, h});
+            }
+            else
+            {
+                const h32<ui::dock_node> rootLeaf = m_dockSpace.root();
+                m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
+            }
         }
         else if (!m_panelTitles.contains(id))
         {

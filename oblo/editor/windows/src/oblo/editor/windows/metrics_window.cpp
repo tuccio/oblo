@@ -269,7 +269,7 @@ namespace oblo::editor
             return isOpen;
         }
 
-        if (m_impl->shell->begin_panel("metrics"_hsv, "Metrics Monitor", &isOpen, ui::dock_zone::right))
+        if (m_impl->shell->begin_panel("metrics"_hsv, "Metrics Monitor", &isOpen, ui::dock_zone::none))
         {
             m_impl->update_state();
             m_impl->draw();
