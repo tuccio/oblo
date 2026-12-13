@@ -140,7 +140,7 @@ namespace oblo::ui
         color scrollbarTrack{0.0f, 0.0f, 0.0f, 0.0f};
         color scrollbarThumb{0.24f, 0.26f, 0.31f, 0.55f};
         color scrollbarThumbHovered{0.36f, 0.39f, 0.46f, 0.85f};
-        f32 cornerRadius{4.f};
+        f32 cornerRadius{6.f};
         f32 borderWidth{1.f};
         f32 scrollbarWidth{6.f};
         u16 fontSize{14};
@@ -201,7 +201,7 @@ namespace oblo::ui
         color boxColor{0.25f, 0.25f, 0.30f, 1.f};
         color checkColor{1.f, 1.f, 1.f, 1.f};
         color textColor{1.f, 1.f, 1.f, 1.f};
-        f32 cornerRadius{3.f};
+        f32 cornerRadius{4.f};
         f32 boxSize{18.f};
         f32 gap{8.f};
         padding padding{4.f, 4.f, 4.f, 4.f};
@@ -940,7 +940,7 @@ namespace oblo::ui
         color placeholderColor{0.55f, 0.58f, 0.65f, 1.f};
         color selectionColor{0.24f, 0.48f, 0.80f, 0.45f};
         color caretColor{0.93f, 0.94f, 0.96f, 1.f};
-        f32 cornerRadius{4.f};
+        f32 cornerRadius{6.f};
         f32 borderWidth{1.f};
         padding padding{6.f, 6.f, 4.f, 4.f};
         sizing width{percent_size(1.f)};

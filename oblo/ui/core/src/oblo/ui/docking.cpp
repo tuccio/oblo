@@ -464,8 +464,8 @@ namespace oblo::ui
             frameCmd.fill = t.windowBg;
             frameCmd.rect = {
                 .bounds = r,
-                .cornerRadius = vec4::splat(4.f),
-                .borderColor = t.accent,
+                .cornerRadius = vec4::splat(8.f),
+                .borderColor = t.border,
                 .borderWidth = 1.f,
             };
             ctx.add_draw_command(frameCmd, baseZ);
@@ -473,7 +473,7 @@ namespace oblo::ui
             draw_command titleCmd{};
             titleCmd.kind = draw_command_kind::rect;
             titleCmd.fill = t.panelBg;
-            titleCmd.rect = {.bounds = titleBar, .cornerRadius = {4.f, 4.f, 0.f, 0.f}};
+            titleCmd.rect = {.bounds = titleBar, .cornerRadius = {8.f, 8.f, 0.f, 0.f}};
             ctx.add_draw_command(titleCmd, baseZ + 0.5f, &r);
 
             const bool closable = infoIt->second.closable;
@@ -675,29 +675,32 @@ namespace oblo::ui
             const bool closable = infoIt->second.closable;
 
             const f32 tabW = min(156.f, max(76.f, f32(title.size()) * 7.6f + (closable ? 38.f : 22.f)));
-            const rect tabRect{tabX, tabBarRect.y, tabW, tabBarRect.height};
+            const rect tabRect{tabX, tabBarRect.y + 3.f, tabW, tabBarRect.height - 6.f};
             const bool hoveredTab = tabRect.contains(ctx.mouse_position());
 
             if (isActive)
             {
                 draw_command tabCmd{};
                 tabCmd.kind = draw_command_kind::rect;
-                tabCmd.fill = t.panelBg;
-                tabCmd.rect = {.bounds = tabRect};
+                tabCmd.fill = t.frameBg;
+                tabCmd.rect = {.bounds = tabRect, .cornerRadius = vec4::splat(6.f)};
                 ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
 
                 draw_command accentCmd{};
                 accentCmd.kind = draw_command_kind::rect;
                 accentCmd.fill = t.accent;
-                accentCmd.rect = {.bounds = {tabRect.x, tabRect.y + tabRect.height - 2.f, tabRect.width, 2.f}};
+                accentCmd.rect = {
+                    .bounds = {tabRect.x + 10.f, tabBarRect.y + tabBarRect.height - 2.f, max(0.f, tabRect.width - 20.f), 2.f},
+                    .cornerRadius = vec4::splat(1.f),
+                };
                 ctx.add_draw_command(accentCmd, 3.f, &tabBarRect);
             }
             else if (hoveredTab)
             {
                 draw_command tabCmd{};
                 tabCmd.kind = draw_command_kind::rect;
-                tabCmd.fill = {1.f, 1.f, 1.f, 0.04f};
-                tabCmd.rect = {.bounds = {tabRect.x, tabRect.y, tabRect.width, tabRect.height - 1.f}};
+                tabCmd.fill = {1.f, 1.f, 1.f, 0.05f};
+                tabCmd.rect = {.bounds = tabRect, .cornerRadius = vec4::splat(6.f)};
                 ctx.add_draw_command(tabCmd, 2.f, &tabBarRect);
             }
 
@@ -708,7 +711,7 @@ namespace oblo::ui
                 tabRect.height,
             };
 
-            ctx.draw_text({tabRect.x + 10.f, tabRect.y + 6.f},
+            ctx.draw_text({tabRect.x + 10.f, tabRect.y + 3.f},
                 title,
                 isActive ? t.text : (hoveredTab ? t.text : t.textDisabled),
                 {},

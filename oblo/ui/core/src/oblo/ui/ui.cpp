@@ -1429,11 +1429,11 @@ namespace oblo::ui
         color bg{0.f, 0.f, 0.f, 0.f};
         if (flags.selected)
         {
-            bg = {t.accent.r, t.accent.g, t.accent.b, 0.28f};
+            bg = {t.accent.r, t.accent.g, t.accent.b, 0.18f};
         }
         else if (hovered)
         {
-            bg = t.frameBgHovered;
+            bg = {1.f, 1.f, 1.f, 0.05f};
         }
 
         const container_descriptor rowDesc{
@@ -1442,7 +1442,7 @@ namespace oblo::ui
             .width = percent_size(1.f),
             .height = fit_size(),
             .backgroundColor = bg,
-            .cornerRadius = vec4::splat(3.f),
+            .cornerRadius = vec4::splat(5.f),
             .childGap = 6.f,
             .padding = {6.f, 6.f, 3.f, 3.f},
             .alignment = alignment::center_left(),
@@ -1527,8 +1527,8 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = percent_size(1.f),
             .height = fit_size(),
-            .backgroundColor = hovered ? t.frameBgHovered : color{1.f, 1.f, 1.f, 0.025f},
-            .cornerRadius = vec4::splat(3.f),
+            .backgroundColor = hovered ? color{1.f, 1.f, 1.f, 0.05f} : color{1.f, 1.f, 1.f, 0.02f},
+            .cornerRadius = vec4::splat(5.f),
             .childGap = 8.f,
             .padding = {8.f, 8.f, 6.f, 6.f},
             .alignment = alignment::center_left(),
