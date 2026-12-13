@@ -522,6 +522,11 @@ namespace oblo::ui
 
             const bool hoveredClose = closable && closeRect.contains(mp);
 
+            if (resizeGrip.contains(mp) || m_resizingFloating == fp.panelId)
+            {
+                ctx.set_cursor(cursor_shape::resize_nwse);
+            }
+
             if (mouseClicked && !hoveredClose && titleBar.contains(mp))
             {
                 m_draggingFloating = fp.panelId;

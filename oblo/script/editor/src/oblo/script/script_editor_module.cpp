@@ -166,7 +166,7 @@ namespace oblo::editor
 
                 const hashed_string_view panelId{m_panelId};
 
-                if (shell->begin_panel(panelId, m_title, &isOpen, ui::dock_zone::none))
+                if (shell->begin_panel(panelId, m_title, &isOpen, ui::dock_zone::none, {960.f, 640.f}))
                 {
                     ui::context& u = shell->ui();
                     const ui::rect panelRect = shell->current_panel_rect();

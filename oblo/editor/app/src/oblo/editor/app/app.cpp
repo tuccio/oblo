@@ -603,6 +603,40 @@ namespace oblo::editor
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 
+#ifdef _WIN32
+            {
+                LPCTSTR idc = IDC_ARROW;
+                switch (uiShell.ui().requested_cursor())
+                {
+                case ui::cursor_shape::arrow:
+                    idc = IDC_ARROW;
+                    break;
+                case ui::cursor_shape::ibeam:
+                    idc = IDC_IBEAM;
+                    break;
+                case ui::cursor_shape::hand:
+                    idc = IDC_HAND;
+                    break;
+                case ui::cursor_shape::resize_ew:
+                    idc = IDC_SIZEWE;
+                    break;
+                case ui::cursor_shape::resize_ns:
+                    idc = IDC_SIZENS;
+                    break;
+                case ui::cursor_shape::resize_nesw:
+                    idc = IDC_SIZENESW;
+                    break;
+                case ui::cursor_shape::resize_nwse:
+                    idc = IDC_SIZENWSE;
+                    break;
+                case ui::cursor_shape::move:
+                    idc = IDC_SIZEALL;
+                    break;
+                }
+                SetCursor(LoadCursor(nullptr, idc));
+            }
+#endif
+
             m_impl->update_registries();
             m_impl->update_runtime();
 

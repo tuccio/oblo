@@ -131,7 +131,8 @@ namespace oblo::editor
         m_dockAreaActive = true;
     }
 
-    bool ui_shell::begin_panel(hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone)
+    bool ui_shell::begin_panel(
+        hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone, vec2 defaultSize)
     {
         const ui::layout_id id{u32(panelId.hash())};
 
@@ -154,8 +155,8 @@ namespace oblo::editor
                 const f32 scale = m_ui.dpi_scale();
                 const f32 logicalW = f32(m_resolution.x) / scale;
                 const f32 logicalH = f32(m_resolution.y) / scale;
-                constexpr f32 w = 640.f;
-                constexpr f32 h = 440.f;
+                const f32 w = min(defaultSize.x, max(320.f, logicalW - 64.f));
+                const f32 h = min(defaultSize.y, max(240.f, logicalH - 80.f));
                 m_dockSpace.set_panel_info(id, hashed_string_view{string_view{it->second}}, pOpen != nullptr);
                 m_dockSpace.undock_panel(id, {(logicalW - w) * 0.5f, max(32.f, (logicalH - h) * 0.5f), w, h});
             }

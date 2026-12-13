@@ -145,7 +145,7 @@ namespace oblo::editor
         builder.format("material_editor_{}", m_id);
         const hashed_string_view panelId = builder.as<hashed_string_view>();
 
-        if (shell->begin_panel(panelId, "Material Editor", &isOpen, ui::dock_zone::right))
+        if (shell->begin_panel(panelId, "Material Editor", &isOpen, ui::dock_zone::none))
         {
             const material* readOnlyMaterial{};
             material* mutableMaterial{};

@@ -34,7 +34,8 @@ namespace oblo::editor
         bool begin_panel(hashed_string_view panelId,
             string_view title,
             bool* pOpen = nullptr,
-            ui::dock_zone defaultZone = ui::dock_zone::center);
+            ui::dock_zone defaultZone = ui::dock_zone::none,
+            vec2 defaultSize = {720.f, 520.f});
         void end_panel();
 
         void remove_panel(hashed_string_view panelId);

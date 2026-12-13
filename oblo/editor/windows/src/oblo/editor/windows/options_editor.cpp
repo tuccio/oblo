@@ -29,7 +29,7 @@ namespace oblo::editor
             return isOpen;
         }
 
-        if (shell->begin_panel("options"_hsv, "Options", &isOpen, ui::dock_zone::right))
+        if (shell->begin_panel("options"_hsv, "Options", &isOpen, ui::dock_zone::none))
         {
             ui::context& u = shell->ui();
             auto editorLayer = m_options->get_highest_layer();

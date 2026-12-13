@@ -135,7 +135,7 @@ namespace oblo::editor
         builder.format("mesh_inspector_{}", m_id);
         const hashed_string_view panelId = builder.as<hashed_string_view>();
 
-        if (shell->begin_panel(panelId, "Mesh Inspector", &isOpen, ui::dock_zone::right))
+        if (shell->begin_panel(panelId, "Mesh Inspector", &isOpen, ui::dock_zone::none))
         {
             {
                 ui::context& uiCtx = shell->ui();
