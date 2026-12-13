@@ -1,5 +1,6 @@
 #include <oblo/nodes/editor/node_graph_canvas.hpp>
 
+#include <oblo/core/array_size.hpp>
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/utility.hpp>
@@ -24,29 +25,33 @@ namespace oblo
         constexpr f32 palette_height = 360.f;
 
         constexpr ui::color g_CategoryPalette[] = {
-            {0.46f, 0.22f, 0.28f, 0.90f},
-            {0.20f, 0.42f, 0.30f, 0.90f},
-            {0.22f, 0.32f, 0.52f, 0.90f},
-            {0.52f, 0.35f, 0.18f, 0.90f},
-            {0.38f, 0.24f, 0.48f, 0.90f},
-            {0.18f, 0.42f, 0.44f, 0.90f},
+            {230.f / 255.f, 25.f / 255.f, 75.f / 255.f, 0.90f},
+            {60.f / 255.f, 180.f / 255.f, 75.f / 255.f, 0.90f},
+            {255.f / 255.f, 225.f / 255.f, 25.f / 255.f, 0.90f},
+            {67.f / 255.f, 99.f / 255.f, 216.f / 255.f, 0.90f},
+            {245.f / 255.f, 130.f / 255.f, 49.f / 255.f, 0.90f},
+            {145.f / 255.f, 30.f / 255.f, 180.f / 255.f, 0.90f},
+            {100.f / 255.f, 220.f / 255.f, 170.f / 255.f, 0.90f},
+            {190.f / 255.f, 140.f / 255.f, 255.f / 255.f, 0.90f},
         };
 
-        constexpr ui::color g_CustomPinPalette[] = {
-            {0.58f, 0.52f, 0.86f, 1.f},
-            {0.44f, 0.66f, 0.92f, 1.f},
-            {0.82f, 0.52f, 0.72f, 1.f},
-            {0.52f, 0.76f, 0.68f, 1.f},
+        constexpr ui::color g_TypesColorPalette[] = {
+            {230.f / 255.f, 70.f / 255.f, 70.f / 255.f, 1.f},  // Soft Red
+            {70.f / 255.f, 180.f / 255.f, 230.f / 255.f, 1.f}, // Sky Blue
+            {250.f / 255.f, 190.f / 255.f, 60.f / 255.f, 1.f}, // Amber
+            {90.f / 255.f, 220.f / 255.f, 120.f / 255.f, 1.f}, // Light Green
+            {180.f / 255.f, 90.f / 255.f, 210.f / 255.f, 1.f}, // Lavender
+            {255.f / 255.f, 130.f / 255.f, 60.f / 255.f, 1.f}, // Coral
+            {70.f / 255.f, 200.f / 255.f, 190.f / 255.f, 1.f}, // Teal
+            {160.f / 255.f, 100.f / 255.f, 60.f / 255.f, 1.f}, // Copper Brown
+            {60.f / 255.f, 120.f / 255.f, 230.f / 255.f, 1.f}, // Blue
+            {190.f / 255.f, 80.f / 255.f, 150.f / 255.f, 1.f}, // Rose
         };
 
         ui::color category_color(string_view category)
         {
-            u32 h = 2166136261u;
-            for (const char c : category)
-            {
-                h = (h ^ u8(c)) * 16777619u;
-            }
-            return g_CategoryPalette[h % (sizeof(g_CategoryPalette) / sizeof(g_CategoryPalette[0]))];
+            const usize h = hash<string_view>{}(category);
+            return g_CategoryPalette[h % array_size(g_CategoryPalette)];
         }
 
         bool is_execution_pin(const node_graph_registry& registry, const uuid& typeId)
@@ -57,27 +62,13 @@ namespace oblo
 
         ui::color pin_type_color(const node_graph_registry& registry, const uuid& typeId)
         {
-            if (const auto* const pt = registry.find_primitive_type(typeId))
+            if (is_execution_pin(registry, typeId))
             {
-                switch (pt->kind)
-                {
-                case node_primitive_kind::execution:
-                    return {0.92f, 0.94f, 0.98f, 1.f};
-                case node_primitive_kind::boolean:
-                    return {0.86f, 0.28f, 0.34f, 1.f};
-                case node_primitive_kind::i32:
-                    return {0.24f, 0.78f, 0.72f, 1.f};
-                case node_primitive_kind::f32:
-                    return {0.46f, 0.84f, 0.44f, 1.f};
-                case node_primitive_kind::vec3:
-                    return {0.94f, 0.72f, 0.28f, 1.f};
-                default:
-                    break;
-                }
+                return {1.f, 1.f, 1.f, 1.f};
             }
 
             const usize h = hash<uuid>{}(typeId);
-            return g_CustomPinPalette[h % (sizeof(g_CustomPinPalette) / sizeof(g_CustomPinPalette[0]))];
+            return g_TypesColorPalette[h % array_size(g_TypesColorPalette)];
         }
 
         void draw_pin_shape(
