@@ -58,6 +58,8 @@ namespace oblo::ui
         line,
         cubic_bezier,
         triangle,
+        hsv_sv_rect,
+        hsv_hue_rect,
         clip,
     };
 
@@ -143,7 +145,6 @@ namespace oblo::ui
         color subtleOverlay{1.f, 1.f, 1.f, 0.02f};
         f32 selectionAlpha{0.18f};
         f32 cornerRadius{6.f};
-        f32 smallCornerRadius{4.f};
         f32 borderWidth{1.f};
         f32 scrollbarWidth{6.f};
         f32 doubleClickSeconds{0.35f};

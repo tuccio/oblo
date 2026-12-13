@@ -117,6 +117,8 @@ namespace oblo
         constexpr u32 flag_rgba = 1u;
         constexpr u32 flag_line = 2u;
         constexpr u32 flag_triangle = 4u;
+        constexpr u32 flag_hsv_sv = 8u;
+        constexpr u32 flag_hsv_hue = 16u;
 
         i32 curScissorX = 0;
         i32 curScissorY = 0;
@@ -172,6 +174,18 @@ namespace oblo
                 break;
 
             case ui::draw_command_kind::rect:
+            case ui::draw_command_kind::hsv_sv_rect:
+            case ui::draw_command_kind::hsv_hue_rect: {
+                u32 rectFlags = 0u;
+                if (cmd.kind == ui::draw_command_kind::hsv_sv_rect)
+                {
+                    rectFlags = flag_hsv_sv;
+                }
+                else if (cmd.kind == ui::draw_command_kind::hsv_hue_rect)
+                {
+                    rectFlags = flag_hsv_hue;
+                }
+
                 pushInstance({
                     .rect = vec4{cmd.rect.bounds.x, cmd.rect.bounds.y, cmd.rect.bounds.width, cmd.rect.bounds.height},
                     .color = vec4{cmd.fill.r, cmd.fill.g, cmd.fill.b, cmd.fill.a},
@@ -183,9 +197,10 @@ namespace oblo
                     .uvRect = {},
                     .textureId = 0u,
                     .borderWidth = cmd.rect.borderWidth,
-                    .flags = 0u,
+                    .flags = rectFlags,
                 });
                 break;
+            }
 
             case ui::draw_command_kind::textured_rect: {
                 h32<resident_texture> textureId{};

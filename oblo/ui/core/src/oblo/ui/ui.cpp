@@ -110,6 +110,8 @@ namespace oblo::ui
             switch (cmd.kind)
             {
             case draw_command_kind::rect:
+            case draw_command_kind::hsv_sv_rect:
+            case draw_command_kind::hsv_hue_rect:
                 cmd.rect.bounds.x *= s;
                 cmd.rect.bounds.y *= s;
                 cmd.rect.bounds.width *= s;
@@ -2121,23 +2123,44 @@ namespace oblo::ui
 
         if (begin_popup(ctx, popupId, popupPos))
         {
+            static layout_id s_lastPickerId{};
+            static f32 s_savedHue{0.f};
+
             f32 h = 0.f;
             f32 s = 0.f;
             f32 v = 0.f;
             rgb_to_hsv(rgb[0], rgb[1], rgb[2], h, s, v);
 
-            constexpr f32 svW = 180.f;
-            constexpr f32 svH = 152.f;
-            constexpr f32 hueW = 18.f;
-            constexpr f32 totalW = svW + 8.f + hueW;
+            if (s_lastPickerId == id && (s <= 1e-4f || v <= 1e-4f))
+            {
+                h = s_savedHue;
+            }
+            else
+            {
+                s_lastPickerId = id;
+                s_savedHue = h;
+            }
 
-            // Top row: 2D SV picker + vertical Hue bar
+            constexpr f32 svW = 200.f;
+            constexpr f32 svH = 160.f;
+            constexpr f32 hueW = 16.f;
+            constexpr f32 totalW = svW + 10.f + hueW;
+
+            auto popupBody = container_builder{}
+                                 .direction(layout_direction::top_to_bottom)
+                                 .width(fixed_size(totalW))
+                                 .height(fit_size())
+                                 .padding({4.f, 4.f, 4.f, 4.f})
+                                 .gap(8.f)
+                                 .build(ctx.get_layout());
+
+            // Top row: smooth GPU-rendered 2D SV picker + vertical Hue bar
             {
                 auto pickerRow = container_builder{}
                                      .direction(layout_direction::left_to_right)
-                                     .width(fixed_size(totalW))
+                                     .width(percent_size(1.f))
                                      .height(fixed_size(svH))
-                                     .gap(8.f)
+                                     .gap(10.f)
                                      .build(ctx.get_layout());
 
                 // SV square
@@ -2146,9 +2169,6 @@ namespace oblo::ui
                                      .id(svId)
                                      .width(fixed_size(svW))
                                      .height(fixed_size(svH))
-                                     .corner_radius(3.f)
-                                     .border_color(t.border)
-                                     .border_width(1.f)
                                      .build(ctx.get_layout());
 
                     rect svRect{};
@@ -2163,47 +2183,47 @@ namespace oblo::ui
                             changed = true;
                         }
 
-                        constexpr u32 gridN = 16;
-                        const f32 cellW = svRect.width / f32(gridN);
-                        const f32 cellH = svRect.height / f32(gridN);
+                        f32 hueR = 1.f;
+                        f32 hueG = 0.f;
+                        f32 hueB = 0.f;
+                        hsv_to_rgb(h, 1.f, 1.f, hueR, hueG, hueB);
 
-                        for (u32 gy = 0; gy < gridN; ++gy)
-                        {
-                            const f32 cellV = 1.f - (f32(gy) + 0.5f) / f32(gridN);
-                            for (u32 gx = 0; gx < gridN; ++gx)
-                            {
-                                const f32 cellS = (f32(gx) + 0.5f) / f32(gridN);
-                                f32 cr = 0.f;
-                                f32 cg = 0.f;
-                                f32 cb = 0.f;
-                                hsv_to_rgb(h, cellS, cellV, cr, cg, cb);
+                        draw_command svCmd{};
+                        svCmd.kind = draw_command_kind::hsv_sv_rect;
+                        svCmd.fill = {hueR, hueG, hueB, 1.f};
+                        svCmd.rect = {
+                            .bounds = svRect,
+                            .cornerRadius = vec4::splat(4.f),
+                            .borderColor = t.border,
+                            .borderWidth = 1.f,
+                        };
+                        ctx.add_draw_command(svCmd, &svRect);
 
-                                draw_command cell{};
-                                cell.kind = draw_command_kind::rect;
-                                cell.fill = {cr, cg, cb, 1.f};
-                                cell.rect = {
-                                    .bounds = {svRect.x + f32(gx) * cellW,
-                                        svRect.y + f32(gy) * cellH,
-                                        cellW + 0.5f,
-                                        cellH + 0.5f},
-                                };
-                                ctx.add_draw_command(cell, &svRect);
-                            }
-                        }
-
-                        // Crosshair marker
+                        // Double-ring crosshair marker (dark outer + white inner for contrast on any color)
                         const f32 cx = svRect.x + s * svRect.width;
                         const f32 cy = svRect.y + (1.f - v) * svRect.height;
-                        draw_command ring{};
-                        ring.kind = draw_command_kind::rect;
-                        ring.fill = {0.f, 0.f, 0.f, 0.f};
-                        ring.rect = {
-                            .bounds = {cx - 5.f, cy - 5.f, 10.f, 10.f},
-                            .cornerRadius = vec4::splat(5.f),
+
+                        draw_command outerRing{};
+                        outerRing.kind = draw_command_kind::rect;
+                        outerRing.fill = {0.f, 0.f, 0.f, 0.f};
+                        outerRing.rect = {
+                            .bounds = {cx - 6.f, cy - 6.f, 12.f, 12.f},
+                            .cornerRadius = vec4::splat(6.f),
+                            .borderColor = {0.f, 0.f, 0.f, 0.75f},
+                            .borderWidth = 1.5f,
+                        };
+                        ctx.add_draw_command(outerRing, &svRect);
+
+                        draw_command innerRing{};
+                        innerRing.kind = draw_command_kind::rect;
+                        innerRing.fill = {rgb[0], rgb[1], rgb[2], 1.f};
+                        innerRing.rect = {
+                            .bounds = {cx - 4.5f, cy - 4.5f, 9.f, 9.f},
+                            .cornerRadius = vec4::splat(4.5f),
                             .borderColor = {1.f, 1.f, 1.f, 1.f},
                             .borderWidth = 1.5f,
                         };
-                        ctx.add_draw_command(ring, &svRect);
+                        ctx.add_draw_command(innerRing, &svRect);
                     }
                 }
 
@@ -2213,9 +2233,6 @@ namespace oblo::ui
                                       .id(hueId)
                                       .width(fixed_size(hueW))
                                       .height(fixed_size(svH))
-                                      .corner_radius(3.f)
-                                      .border_color(t.border)
-                                      .border_width(1.f)
                                       .build(ctx.get_layout());
 
                     rect hueRect{};
@@ -2225,39 +2242,33 @@ namespace oblo::ui
                         {
                             const vec2 mp = ctx.mouse_position();
                             h = min(max((mp.y - hueRect.y) / max(hueRect.height, 1.f), 0.f), 0.9999f);
+                            s_savedHue = h;
                             hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
                             changed = true;
                         }
 
-                        constexpr u32 hueSteps = 24;
-                        const f32 stripH = hueRect.height / f32(hueSteps);
-                        for (u32 i = 0; i < hueSteps; ++i)
-                        {
-                            const f32 stepH = (f32(i) + 0.5f) / f32(hueSteps);
-                            f32 cr = 0.f;
-                            f32 cg = 0.f;
-                            f32 cb = 0.f;
-                            hsv_to_rgb(stepH, 1.f, 1.f, cr, cg, cb);
-
-                            draw_command strip{};
-                            strip.kind = draw_command_kind::rect;
-                            strip.fill = {cr, cg, cb, 1.f};
-                            strip.rect = {
-                                .bounds = {hueRect.x, hueRect.y + f32(i) * stripH, hueRect.width, stripH + 0.5f},
-                            };
-                            ctx.add_draw_command(strip, &hueRect);
-                        }
+                        draw_command hueCmd{};
+                        hueCmd.kind = draw_command_kind::hsv_hue_rect;
+                        hueCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                        hueCmd.rect = {
+                            .bounds = hueRect,
+                            .cornerRadius = vec4::splat(4.f),
+                            .borderColor = t.border,
+                            .borderWidth = 1.f,
+                        };
+                        ctx.add_draw_command(hueCmd, &hueRect);
 
                         const f32 hy = hueRect.y + h * hueRect.height;
                         draw_command marker{};
                         marker.kind = draw_command_kind::rect;
                         marker.fill = {1.f, 1.f, 1.f, 1.f};
                         marker.rect = {
-                            .bounds = {hueRect.x, hy - 1.5f, hueRect.width, 3.f},
-                            .borderColor = {0.f, 0.f, 0.f, 0.7f},
+                            .bounds = {hueRect.x - 1.f, hy - 2.5f, hueRect.width + 2.f, 5.f},
+                            .cornerRadius = vec4::splat(2.5f),
+                            .borderColor = {0.f, 0.f, 0.f, 0.75f},
                             .borderWidth = 1.f,
                         };
-                        ctx.add_draw_command(marker, &hueRect);
+                        ctx.add_draw_command(marker);
                     }
                 }
             }
@@ -2266,7 +2277,7 @@ namespace oblo::ui
             {
                 auto rgbRow = container_builder{}
                                   .direction(layout_direction::left_to_right)
-                                  .width(fixed_size(totalW))
+                                  .width(percent_size(1.f))
                                   .height(fit_size())
                                   .gap(4.f)
                                   .build(ctx.get_layout());

@@ -1156,8 +1156,10 @@ namespace oblo::editor
                                         ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
                                         : (hovBadge ? ui::color{1.f, 1.f, 1.f, g_editorTheme.subtleTintAlpha}
                                                     : g_editorTheme.badgeBg);
-                                    badgeBg.rect = {.bounds = badgeRect,
-                                        .cornerRadius = vec4::splat(t.smallCornerRadius)};
+                                    badgeBg.rect = {
+                                        .bounds = badgeRect,
+                                        .cornerRadius = vec4::splat(g_editorTheme.smallCornerRadius),
+                                    };
                                     uiCtx.add_draw_command(badgeBg);
 
                                     const vec2 chevCenter{badgeRect.x + 6.5f, badgeRect.y + badgeRect.height * 0.5f};
