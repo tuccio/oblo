@@ -346,28 +346,32 @@ namespace oblo::ui
             return dock_zone::none;
         }
 
-        const f32 nx = (p.x - r.x) / r.width;
-        const f32 ny = (p.y - r.y) / r.height;
+        if (p.y < r.y + tab_bar_height)
+        {
+            return dock_zone::center;
+        }
 
-        constexpr f32 edge = 0.25f;
-        if (nx < edge)
+        const f32 edgeX = min(48.f, r.width * 0.14f);
+        const f32 edgeY = min(48.f, r.height * 0.14f);
+
+        if (p.x < r.x + edgeX)
         {
             return dock_zone::left;
         }
-        if (nx > 1.f - edge)
+        if (p.x > r.x + r.width - edgeX)
         {
             return dock_zone::right;
         }
-        if (ny < edge)
+        if (p.y < r.y + tab_bar_height + edgeY)
         {
             return dock_zone::top;
         }
-        if (ny > 1.f - edge)
+        if (p.y > r.y + r.height - edgeY)
         {
             return dock_zone::bottom;
         }
 
-        return dock_zone::center;
+        return dock_zone::none;
     }
 
     rect dock_space::compute_zone_preview_rect(rect r, dock_zone zone) const
