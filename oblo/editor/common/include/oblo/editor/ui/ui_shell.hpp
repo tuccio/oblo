@@ -33,26 +33,26 @@ namespace oblo::editor
         bool begin_panel(hashed_string_view panelId,
             string_view title,
             bool* pOpen = nullptr,
-            ::oblo::ui::dock_zone defaultZone = ::oblo::ui::dock_zone::center);
+            ui::dock_zone defaultZone = ui::dock_zone::center);
         void end_panel();
 
         void remove_panel(hashed_string_view panelId);
 
         // Returns the screen-space content rect of the currently open panel (between begin_panel/end_panel).
-        ::oblo::ui::rect current_panel_rect() const
+        ui::rect current_panel_rect() const
         {
             return m_currentPanelRect;
         }
 
-        h32<::oblo::ui::texture> add_external_image(
+        h32<ui::texture> add_external_image(
             frame_graph& fg, h32<frame_graph_subgraph> subgraph, string_view output);
 
-        ::oblo::ui::context& ui()
+        ui::context& ui()
         {
             return m_ui;
         }
 
-        ::oblo::ui::dock_space& dock_space()
+        ui::dock_space& dock_space()
         {
             return m_dockSpace;
         }
@@ -73,17 +73,17 @@ namespace oblo::editor
         }
 
     private:
-        ::oblo::ui::context m_ui;
-        ::oblo::ui::dock_space m_dockSpace;
+        ui::context m_ui;
+        ui::dock_space m_dockSpace;
         ui_atlas_cache m_atlasCache;
         frame_graph_template m_graphTemplate;
         frame_graph_template m_pushImageTemplate;
         h32<frame_graph_subgraph> m_subgraph{};
         dynamic_array<h32<frame_graph_subgraph>> m_pushSubgraphs;
-        unordered_map<::oblo::ui::layout_id, string> m_panelTitles;
+        unordered_map<ui::layout_id, string> m_panelTitles;
         vec2u m_resolution{};
         f32 m_dtSeconds{0.016f};
-        ::oblo::ui::rect m_currentPanelRect{};
+        ui::rect m_currentPanelRect{};
         bool m_dockAreaActive{};
         bool m_initialized{};
     };

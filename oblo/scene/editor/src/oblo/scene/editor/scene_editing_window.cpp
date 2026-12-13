@@ -154,9 +154,8 @@ namespace oblo::editor
             return true;
         }
 
-        namespace u = ::oblo::ui;
-        u::context& uiCtx = shell->ui();
-        const u::theme& t = uiCtx.get_theme();
+        ui::context& uiCtx = shell->ui();
+        const ui::theme& t = uiCtx.get_theme();
 
         const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
         if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
@@ -167,28 +166,28 @@ namespace oblo::editor
         }
 
         constexpr f32 height = 28.f;
-        const u::layout_id saveId = uiCtx.make_id("tb_save");
-        const u::layout_id playId = uiCtx.make_id("tb_play");
-        const u::layout_id stopId = uiCtx.make_id("tb_stop");
+        const ui::layout_id saveId = uiCtx.make_id("tb_save");
+        const ui::layout_id playId = uiCtx.make_id("tb_play");
+        const ui::layout_id stopId = uiCtx.make_id("tb_stop");
 
         const bool saveDisabled = m_assetId.is_nil();
         const bool playDisabled = m_editorMode != editor_mode::editing;
         const bool stopDisabled = m_editorMode == editor_mode::editing;
 
         {
-            auto bar = u::container_builder{}
-                           .direction(u::layout_direction::left_to_right)
-                           .width(u::fixed_size(f32(shell->get_resolution().x)))
-                           .height(u::fixed_size(height))
+            auto bar = ui::container_builder{}
+                           .direction(ui::layout_direction::left_to_right)
+                           .width(ui::fixed_size(f32(shell->get_resolution().x)))
+                           .height(ui::fixed_size(height))
                            .background_color(t.panelBg)
                            .border_color(t.border)
                            .border_width(1.f)
                            .padding({8.f, 8.f, 0.f, 0.f})
                            .gap(4.f)
-                           .align_y(u::alignment_y::center)
+                           .align_y(ui::alignment_y::center)
                            .floating({
-                               .anchorPoint = u::alignment::top_left(),
-                               .selfPoint = u::alignment::top_left(),
+                               .anchorPoint = ui::alignment::top_left(),
+                               .selfPoint = ui::alignment::top_left(),
                                .offset = {0.f, 28.f},
                                .zIndex = 5.f,
                                .ignoreParentClip = true,
@@ -196,14 +195,14 @@ namespace oblo::editor
                            })
                            .build(uiCtx.get_layout());
 
-            auto makeBtn = [&](u::layout_id id, bool disabled)
+            auto makeBtn = [&](ui::layout_id id, bool disabled)
             {
                 const bool hov = !disabled && uiCtx.is_hovered(id);
-                auto btn = u::container_builder{}
+                auto btn = ui::container_builder{}
                                .id(id)
-                               .width(u::fixed_size(26.f))
-                               .height(u::fixed_size(22.f))
-                               .background_color(hov ? t.frameBgHovered : u::color{0.f, 0.f, 0.f, 0.f})
+                               .width(ui::fixed_size(26.f))
+                               .height(ui::fixed_size(22.f))
+                               .background_color(hov ? t.frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
                                .corner_radius(3.f)
                                .build(uiCtx.get_layout());
             };
@@ -211,9 +210,9 @@ namespace oblo::editor
             makeBtn(saveId, saveDisabled);
 
             {
-                auto sep = u::container_builder{}
-                               .width(u::fixed_size(1.f))
-                               .height(u::fixed_size(16.f))
+                auto sep = ui::container_builder{}
+                               .width(ui::fixed_size(1.f))
+                               .height(ui::fixed_size(16.f))
                                .background_color(t.border)
                                .build(uiCtx.get_layout());
             }
@@ -222,12 +221,12 @@ namespace oblo::editor
             makeBtn(stopId, stopDisabled);
         }
 
-        const u::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
-        u::rect r{};
+        const ui::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
+        ui::rect r{};
 
         if (uiCtx.get_last_frame_rect(saveId, r))
         {
-            const u::color c = saveDisabled ? disabledCol : t.text;
+            const ui::color c = saveDisabled ? disabledCol : t.text;
             const vec2 p{r.x + 7.f, r.y + 5.f};
             const f32 s = 12.f;
             uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f, 8.f);
@@ -242,15 +241,19 @@ namespace oblo::editor
 
         if (uiCtx.get_last_frame_rect(playId, r))
         {
-            const u::color c = playDisabled ? disabledCol : u::color{0.25f, 0.80f, 0.35f, 1.f};
-            uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f}, {r.x + 19.f, r.y + r.height * 0.5f}, {r.x + 9.f, r.y + r.height - 5.f}, c, 8.f);
+            const ui::color c = playDisabled ? disabledCol : ui::color{0.25f, 0.80f, 0.35f, 1.f};
+            uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f},
+                {r.x + 19.f, r.y + r.height * 0.5f},
+                {r.x + 9.f, r.y + r.height - 5.f},
+                c,
+                8.f);
         }
 
         if (uiCtx.get_last_frame_rect(stopId, r))
         {
-            const u::color c = stopDisabled ? disabledCol : u::color{0.85f, 0.25f, 0.25f, 1.f};
-            u::draw_command sq{};
-            sq.kind = u::draw_command_kind::rect;
+            const ui::color c = stopDisabled ? disabledCol : ui::color{0.85f, 0.25f, 0.25f, 1.f};
+            ui::draw_command sq{};
+            sq.kind = ui::draw_command_kind::rect;
             sq.fill = c;
             sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
             sq.rect.cornerRadius = vec4::splat(1.5f);

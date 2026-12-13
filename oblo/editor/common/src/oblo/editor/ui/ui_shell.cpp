@@ -112,14 +112,14 @@ namespace oblo::editor
         const f32 scale = dpiScale > 0.25f ? dpiScale : 1.f;
         m_ui.begin_frame(events, dt, {f32(m_resolution.x) / scale, f32(m_resolution.y) / scale}, scale);
 
-        const ::oblo::ui::container_descriptor rootDesc{
+        const ui::container_descriptor rootDesc{
             .elementId = m_ui.make_id("oblo_shell_root"),
-            .direction = ::oblo::ui::layout_direction::top_to_bottom,
-            .width = ::oblo::ui::percent_size(1.f),
-            .height = ::oblo::ui::percent_size(1.f),
+            .direction = ui::layout_direction::top_to_bottom,
+            .width = ui::percent_size(1.f),
+            .height = ui::percent_size(1.f),
             .backgroundColor = m_ui.get_theme().windowBg,
         };
-        ::oblo::ui::begin_container(m_ui.get_layout(), rootDesc);
+        ui::begin_container(m_ui.get_layout(), rootDesc);
     }
 
     void ui_shell::begin_dock_area(f32 topOffset)
@@ -130,10 +130,9 @@ namespace oblo::editor
     }
 
     bool ui_shell::begin_panel(
-        hashed_string_view panelId, string_view title, bool* pOpen, ::oblo::ui::dock_zone defaultZone)
+        hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone)
     {
-        namespace u = ::oblo::ui;
-        const u::layout_id id{u32(panelId.hash())};
+        const ui::layout_id id{u32(panelId.hash())};
 
         if (!m_dockSpace.find_panel_leaf(id))
         {
@@ -149,7 +148,7 @@ namespace oblo::editor
             }
 
             auto [it, _] = m_panelTitles.emplace(id, string{title});
-            const h32<u::dock_node> rootLeaf = m_dockSpace.root();
+            const h32<ui::dock_node> rootLeaf = m_dockSpace.root();
             m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
         }
         else if (!m_panelTitles.contains(id))
@@ -164,16 +163,16 @@ namespace oblo::editor
             if (vis.panelId == id)
             {
                 m_currentPanelRect = vis.contentRect;
-                const u::container_descriptor desc{
-                    .elementId = u::layout_id{id.value ^ 0x4B1D9F3Au},
-                    .direction = u::layout_direction::top_to_bottom,
-                    .width = u::fixed_size(max(vis.contentRect.width, 1.f)),
-                    .height = u::fixed_size(max(vis.contentRect.height, 1.f)),
+                const ui::container_descriptor desc{
+                    .elementId = ui::layout_id{id.value ^ 0x4B1D9F3Au},
+                    .direction = ui::layout_direction::top_to_bottom,
+                    .width = ui::fixed_size(max(vis.contentRect.width, 1.f)),
+                    .height = ui::fixed_size(max(vis.contentRect.height, 1.f)),
                     .backgroundColor = m_ui.get_theme().panelBg,
                     .floating =
                         {
-                            .anchorPoint = u::alignment::top_left(),
-                            .selfPoint = u::alignment::top_left(),
+                            .anchorPoint = ui::alignment::top_left(),
+                            .selfPoint = ui::alignment::top_left(),
                             .offset = {vis.contentRect.x, vis.contentRect.y},
                             .zIndex = vis.zIndex,
                             .ignoreParentClip = true,
@@ -182,7 +181,7 @@ namespace oblo::editor
                     .isFloating = true,
                     .clipChildren = true,
                 };
-                u::begin_container(m_ui.get_layout(), desc);
+                ui::begin_container(m_ui.get_layout(), desc);
                 m_ui.push_id(id.value);
                 return true;
             }
@@ -194,17 +193,17 @@ namespace oblo::editor
     void ui_shell::end_panel()
     {
         m_ui.pop_id();
-        ::oblo::ui::end_container(m_ui.get_layout());
+        ui::end_container(m_ui.get_layout());
     }
 
     void ui_shell::remove_panel(hashed_string_view panelId)
     {
-        const ::oblo::ui::layout_id id{u32(panelId.hash())};
+        const ui::layout_id id{u32(panelId.hash())};
         m_dockSpace.close_panel(id);
         m_panelTitles.erase(id);
     }
 
-    h32<::oblo::ui::texture> ui_shell::add_external_image(
+    h32<ui::texture> ui_shell::add_external_image(
         frame_graph& fg, h32<frame_graph_subgraph> subgraph, string_view output)
     {
         const u32 slot = m_pushSubgraphs.size32();
@@ -226,7 +225,7 @@ namespace oblo::editor
             m_dockAreaActive = false;
         }
 
-        ::oblo::ui::end_container(m_ui.get_layout());
+        ui::end_container(m_ui.get_layout());
         m_ui.end_frame();
 
         fg.set_input(m_subgraph, ui_layout_view::InResolution, m_resolution).assert_value();
