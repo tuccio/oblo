@@ -3,9 +3,6 @@ oblo_add_library(
     NAMESPACE oblo::editor
 )
 
-find_package(iconfontcppheaders REQUIRED)
-find_package(ImGui REQUIRED)
-
 target_link_libraries(
     oblo_editor_windows
     PUBLIC
@@ -23,6 +20,4 @@ target_link_libraries(
     oblo::properties
     oblo::renderer
     oblo::scene
-    imgui::imgui
-    iconfontcppheaders::iconfontcppheaders
 )

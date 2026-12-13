@@ -4,15 +4,8 @@
 #include <oblo/core/uuid.hpp>
 #include <oblo/ui/ui.hpp>
 
-#include <imgui.h>
-
 namespace oblo
 {
-    namespace ui
-    {
-        class context;
-    }
-
     class resource_registry;
     class asset_registry;
 
@@ -31,7 +24,6 @@ namespace oblo::editor
         explicit artifact_picker(asset_registry& registry, asset_editor_manager* assetEditors);
         explicit artifact_picker(const resource_registry& registry, asset_editor_manager* assetEditors);
 
-        bool draw(int uiId, const uuid& type, const uuid& ref);
         bool draw(ui::context& ctx, int uiId, const uuid& type, const uuid& ref);
 
         uuid get_current_ref() const;
@@ -42,9 +34,9 @@ namespace oblo::editor
         asset_registry* m_assetRegistry{};
         const resource_registry* m_resourceRegistry{};
         window_manager* m_windowManager{};
-        asset_editor_manager* m_assetEditors{};
+        [[maybe_unused]] asset_editor_manager* m_assetEditors{};
         uuid m_currentRef{};
-        ImGuiTextFilter m_textFilter;
+        char m_filterBuf[256]{};
         ui::text_input_state m_uiFilterState{};
         u32 m_uiFilterLen{};
     };

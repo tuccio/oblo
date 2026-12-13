@@ -31,8 +31,6 @@
 #include <oblo/scene/resources/skeleton.hpp>
 #include <oblo/ui/ui.hpp>
 
-#include <imgui.h>
-
 #include <cmath>
 
 namespace oblo::editor
@@ -57,9 +55,30 @@ namespace oblo::editor
         constexpr u32 RingSegments = 48;
         constexpr f32 ScaleBoxSizePixels = 7.f;
 
-        constexpr ImU32 ActiveColor = IM_COL32(255, 200, 60, 255);
-        constexpr ImU32 HoverColor = IM_COL32(255, 255, 255, 255);
-        constexpr ImU32 ViewRingColor = IM_COL32(255, 255, 255, 160);
+        using ImU32 = u32;
+
+        constexpr u8 IM_COL32_R_SHIFT = 0;
+        constexpr u8 IM_COL32_G_SHIFT = 8;
+        constexpr u8 IM_COL32_B_SHIFT = 16;
+
+        constexpr u32 make_col32(u32 r, u32 g, u32 b, u32 a)
+        {
+            return (r & 0xFFu) | ((g & 0xFFu) << 8u) | ((b & 0xFFu) << 16u) | ((a & 0xFFu) << 24u);
+        }
+
+        constexpr u32 IM_COL32(u32 r, u32 g, u32 b, u32 a)
+        {
+            return make_col32(r, g, b, a);
+        }
+
+        constexpr u32 color_to_u32(ui::color c)
+        {
+            return make_col32(u32(c.r * 255.f + 0.5f), u32(c.g * 255.f + 0.5f), u32(c.b * 255.f + 0.5f), u32(c.a * 255.f + 0.5f));
+        }
+
+        constexpr ImU32 ActiveColor = make_col32(255, 200, 60, 255);
+        constexpr ImU32 HoverColor = make_col32(255, 255, 255, 255);
+        constexpr ImU32 ViewRingColor = make_col32(255, 255, 255, 160);
         constexpr u32 PlaneAlpha = 0x50u;
 
         ImU32 axis_color(u32 axis)
@@ -67,12 +86,11 @@ namespace oblo::editor
             switch (axis)
             {
             case 0:
-                return ImGui::ColorConvertFloat4ToU32({colors::red.r, colors::red.g, colors::red.b, colors::red.a});
+                return color_to_u32(colors::red);
             case 1:
-                return ImGui::ColorConvertFloat4ToU32(
-                    {colors::green.r, colors::green.g, colors::green.b, colors::green.a});
+                return color_to_u32(colors::green);
             case 2:
-                return ImGui::ColorConvertFloat4ToU32({colors::blue.r, colors::blue.g, colors::blue.b, colors::blue.a});
+                return color_to_u32(colors::blue);
             default:
                 unreachable();
             }
@@ -207,7 +225,6 @@ namespace oblo::editor
         struct gizmo_canvas
         {
             ui::context* uiCtx{};
-            ImDrawList* drawList{};
 
             static ui::color to_color(ImU32 abgr) noexcept
             {
@@ -225,10 +242,6 @@ namespace oblo::editor
                 {
                     uiCtx->draw_line(from, to, to_color(color), thickness, 50.f);
                 }
-                else if (drawList)
-                {
-                    drawList->AddLine({from.x, from.y}, {to.x, to.y}, color, thickness);
-                }
             }
 
             void add_triangle_filled(vec2 p0, vec2 p1, vec2 p2, ImU32 color) const
@@ -236,10 +249,6 @@ namespace oblo::editor
                 if (uiCtx)
                 {
                     uiCtx->draw_triangle(p0, p1, p2, to_color(color), 50.f);
-                }
-                else if (drawList)
-                {
-                    drawList->AddTriangleFilled({p0.x, p0.y}, {p1.x, p1.y}, {p2.x, p2.y}, color);
                 }
             }
 
@@ -250,14 +259,6 @@ namespace oblo::editor
                     const auto c = to_color(color);
                     uiCtx->draw_triangle(corners[0], corners[1], corners[2], c, 50.f);
                     uiCtx->draw_triangle(corners[0], corners[2], corners[3], c, 50.f);
-                }
-                else if (drawList)
-                {
-                    drawList->AddQuadFilled({corners[0].x, corners[0].y},
-                        {corners[1].x, corners[1].y},
-                        {corners[2].x, corners[2].y},
-                        {corners[3].x, corners[3].y},
-                        color);
                 }
             }
 
@@ -271,35 +272,18 @@ namespace oblo::editor
                     cmd.rect = {.bounds = {mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
                     uiCtx->add_draw_command(cmd, 50.f);
                 }
-                else if (drawList)
-                {
-                    drawList->AddRectFilled({mn.x, mn.y}, {mx.x, mx.y}, color);
-                }
             }
 
             void add_polyline_closed(span<const vec2> pts, ImU32 color, f32 thickness) const
             {
-                if (pts.size() < 2)
+                if (pts.size() < 2 || !uiCtx)
                 {
                     return;
                 }
-                if (uiCtx)
+                const auto c = to_color(color);
+                for (usize i = 0; i < pts.size(); ++i)
                 {
-                    const auto c = to_color(color);
-                    for (usize i = 0; i < pts.size(); ++i)
-                    {
-                        uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], c, thickness, 50.f);
-                    }
-                }
-                else if (drawList)
-                {
-                    ImVec2 tmp[64];
-                    const usize n = min<usize>(pts.size(), 64);
-                    for (usize i = 0; i < n; ++i)
-                    {
-                        tmp[i] = {pts[i].x, pts[i].y};
-                    }
-                    drawList->AddPolyline(tmp, int(n), color, ImDrawFlags_Closed, thickness);
+                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], c, thickness, 50.f);
                 }
             }
 
@@ -309,28 +293,21 @@ namespace oblo::editor
                 {
                     uiCtx->draw_text(pos, text, to_color(color), {}, 0, 51.f);
                 }
-                else if (drawList)
-                {
-                    drawList->AddText({pos.x, pos.y}, color, text.data(), text.data() + text.size());
-                }
             }
 
             bool mouse_clicked_left() const
             {
-                return uiCtx ? uiCtx->mouse_clicked_this_frame(mouse_key::left)
-                             : ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+                return uiCtx && uiCtx->mouse_clicked_this_frame(mouse_key::left);
             }
 
             bool mouse_down_left() const
             {
-                return uiCtx ? uiCtx->mouse_down_this_frame(mouse_key::left)
-                             : ImGui::IsMouseDown(ImGuiMouseButton_Left);
+                return uiCtx && uiCtx->mouse_down_this_frame(mouse_key::left);
             }
 
             bool shift_down() const
             {
-                return uiCtx ? (uiCtx->key_down(keyboard_key::left_shift) || uiCtx->key_down(keyboard_key::right_shift))
-                             : ImGui::IsKeyDown(ImGuiKey_LeftShift);
+                return uiCtx && (uiCtx->key_down(keyboard_key::left_shift) || uiCtx->key_down(keyboard_key::right_shift));
             }
         };
 
@@ -1129,8 +1106,13 @@ namespace oblo::editor
             }
         }
 
-        void draw_joints(
-            const resource_registry& resources, ecs::entity_registry& reg, ecs::entity e, const mat4 viewProj)
+        void draw_joints(ui::context* uiCtx,
+            vec2 viewportPos,
+            vec2 viewportSize,
+            const resource_registry& resources,
+            ecs::entity_registry& reg,
+            ecs::entity e,
+            const mat4 viewProj)
         {
             auto* const transformCompPtr = reg.try_get<global_transform_component>(e);
             auto* const skinningChunksPtr = reg.try_get<joint_skinning_transform_chunks_component>(e);
@@ -1161,8 +1143,7 @@ namespace oblo::editor
             dynamic_array<mat4> transforms;
             transforms.resize_default(skinningChunks.numJoints);
 
-            const auto project2d = [&viewProj, pos = ImGui::GetWindowPos(), size = ImGui::GetWindowSize()](
-                                       const vec4& p) -> vec2
+            const auto project2d = [&viewProj, pos = viewportPos, size = viewportSize](const vec4& p) -> vec2
             {
                 const vec4 projected = viewProj * p;
                 const vec2 ndc = vec2{projected.x, projected.y} / projected.w;
@@ -1173,7 +1154,7 @@ namespace oblo::editor
                 };
             };
 
-            auto* const drawList = ImGui::GetWindowDrawList();
+            const gizmo_canvas drawList{uiCtx};
 
             string_builder nameBuilder;
 
@@ -1227,10 +1208,7 @@ namespace oblo::editor
 
                     const auto jointColor = colors[jointIndex % array_size(colors)];
 
-                    drawList->AddLine({previousPoint.x, previousPoint.y},
-                        {nextPoint.x, nextPoint.y},
-                        jointColor,
-                        jointThickness);
+                    drawList.add_line(previousPoint, nextPoint, jointColor, jointThickness);
 
                     if (skinPtr)
                     {
@@ -1238,7 +1216,7 @@ namespace oblo::editor
                         const vec2 textPos = nextPoint - jointDirection * vec2{16.f, 16.f};
 
                         nameBuilder.clear().format("{} [{}]", skinPtr->jointNames[jointIndex], jointIndex);
-                        drawList->AddText({textPos.x, textPos.y}, jointColor, nameBuilder.begin(), nameBuilder.end());
+                        drawList.add_text(textPos, jointColor, nameBuilder.view());
                     }
                 }
             }
@@ -1353,9 +1331,13 @@ namespace oblo::editor
             cameraWorld.localToWorld.columns[2].z,
         };
 
-        const vec2 mouse =
-            m_impl->uiCtx ? m_impl->uiCtx->mouse_position() : vec2{ImGui::GetMousePos().x, ImGui::GetMousePos().y};
-        const gizmo_canvas drawList{m_impl->uiCtx, m_impl->uiCtx ? nullptr : ImGui::GetWindowDrawList()};
+        if (!m_impl->uiCtx)
+        {
+            return false;
+        }
+
+        const vec2 mouse = m_impl->uiCtx->mouse_position();
+        const gizmo_canvas drawList{m_impl->uiCtx};
 
         m_impl->hovered = gizmo_handle_type::none;
 
@@ -1461,13 +1443,13 @@ namespace oblo::editor
 
             if (auto* const parent = reg.try_get<parent_component>(e))
             {
-                draw_joints(resources, reg, parent->parent, projection * view);
+                draw_joints(m_impl->uiCtx, origin, size, resources, reg, parent->parent, projection * view);
             }
         }
 
         if (reg.has<joint_skinning_transform_chunks_component>(e))
         {
-            draw_joints(resources, reg, e, projection * view);
+            draw_joints(m_impl->uiCtx, origin, size, resources, reg, e, projection * view);
         }
 
         if (!interacting &&

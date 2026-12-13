@@ -11,10 +11,6 @@
 #include <oblo/resource/resource_registry.hpp>
 #include <oblo/ui/ui.hpp>
 
-#include <IconsFontAwesome6.h>
-
-#include <imgui.h>
-
 namespace oblo::editor
 {
     namespace
@@ -63,130 +59,6 @@ namespace oblo::editor
     artifact_picker::artifact_picker(const resource_registry& registry, asset_editor_manager* assetEditors) :
         m_resourceRegistry{&registry}, m_assetEditors{assetEditors}
     {
-    }
-
-    bool artifact_picker::draw(int uiId, const uuid& type, const uuid& ref)
-    {
-        m_currentRef = ref;
-
-        ImGui::PushID(uiId);
-
-        artifact_meta meta;
-
-        string_builder builder;
-
-        if (m_assetRegistry)
-        {
-            make_artifact_name(builder, m_currentRef, meta, *m_assetRegistry);
-        }
-        else
-        {
-            make_artifact_name(builder, m_currentRef, *m_resourceRegistry);
-        }
-
-        bool selectionChanged{};
-
-        if (ImGui::BeginCombo("", builder.c_str()))
-        {
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 8));
-
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-
-            if (ImGui::InputTextWithHint("##search",
-                    "Filter ... " ICON_FA_MAGNIFYING_GLASS,
-                    m_textFilter.InputBuf,
-                    sizeof(m_textFilter.InputBuf)))
-            {
-                m_textFilter.Build();
-            }
-
-            if (m_assetRegistry)
-            {
-                m_assetRegistry->iterate_artifacts_by_type(type,
-                    [this, &builder, &selectionChanged, &meta](const uuid&, const uuid& artifactId)
-                    {
-                        builder.clear();
-
-                        make_artifact_name(builder, artifactId, meta, *m_assetRegistry);
-
-                        if (!m_textFilter.PassFilter(builder.begin(), builder.end()))
-                        {
-                            return true;
-                        }
-
-                        if (ImGui::Selectable(builder.c_str()))
-                        {
-                            selectionChanged = true;
-                            m_currentRef = artifactId;
-                        }
-
-                        return true;
-                    });
-            }
-
-            ImGui::PopStyleVar();
-
-            ImGui::EndCombo();
-        }
-
-        const bool hasInspect = m_assetEditors != nullptr && m_windowManager;
-
-        if (hasInspect && ImGui::BeginPopupContextItem("##ctx"))
-        {
-            if (hasInspect && ImGui::MenuItem("Inspect"))
-            {
-                if (!m_assetEditors->open_resource(*m_windowManager, m_currentRef))
-                {
-                    log::error("Failed to open resource editor");
-                }
-            }
-
-            ImGui::EndPopup();
-        }
-
-        if (m_assetRegistry && ImGui::BeginDragDropTarget())
-        {
-            if (auto* const artifactPayload = ImGui::AcceptDragDropPayload(payloads::Artifact))
-            {
-                const uuid id = payloads::unpack_artifact(artifactPayload->Data);
-
-                artifact_meta dndMeta;
-
-                if (m_assetRegistry->find_artifact_by_id(id, dndMeta) && meta.type == type)
-                {
-                    m_currentRef = id;
-                    selectionChanged = true;
-                }
-            }
-            else if (auto* const assetPayload = ImGui::AcceptDragDropPayload(payloads::Asset))
-            {
-                const uuid id = payloads::unpack_asset(assetPayload->Data);
-
-                // Iterate all artifacts for this asset, we just take the first that matches the type
-                dynamic_array<uuid> artifacts;
-
-                if (m_assetRegistry->find_asset_artifacts(id, artifacts))
-                {
-                    artifact_meta artifactMeta;
-
-                    for (const uuid& artifactId : artifacts)
-                    {
-                        if (m_assetRegistry->find_artifact_by_id(artifactId, artifactMeta) && artifactMeta.type == type)
-                        {
-                            m_currentRef = artifactMeta.artifactId;
-                            selectionChanged = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            ImGui::EndDragDropTarget();
-        }
-
-        ImGui::PopID();
-
-        return selectionChanged;
     }
 
     uuid artifact_picker::get_current_ref() const
@@ -284,15 +156,15 @@ namespace oblo::editor
 
             ui::text_input(ctx,
                 ctx.make_id("picker_filter"),
-                m_textFilter.InputBuf,
+                m_filterBuf,
                 m_uiFilterLen,
-                u32(sizeof(m_textFilter.InputBuf) - 1),
+                u32(sizeof(m_filterBuf) - 1),
                 m_uiFilterState,
                 "Filter..."_hsv,
                 filterStyle);
-            m_textFilter.InputBuf[m_uiFilterLen] = '\0';
+            m_filterBuf[m_uiFilterLen] = '\0';
 
-            const string_view filterStr{m_textFilter.InputBuf, m_uiFilterLen};
+            const string_view filterStr{m_filterBuf, m_uiFilterLen};
             auto matches_filter = [&](string_view name) -> bool
             {
                 if (filterStr.empty())

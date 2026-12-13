@@ -17,8 +17,7 @@
 #include <oblo/reflection/attributes/human_readable.hpp>
 #include <oblo/reflection/concepts/resource_type.hpp>
 #include <oblo/reflection/reflection_registry.hpp>
-
-#include <imgui.h>
+#include <oblo/ui/ui.hpp>
 
 namespace oblo
 {
@@ -48,8 +47,6 @@ namespace oblo::editor
             bool modified = false;
 
             byte* ptr = data;
-
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 
             usize nextStringBufferIdx = 0;
 
@@ -129,26 +126,38 @@ namespace oblo::editor
                                     case sizeof(u32):
                                         std::memcpy(&value.u32, ptr, sizeof(u32));
 
-                                        ImGui::BeginDisabled();
+                                        if (auto* const uiCtx = property_table::get_ui_context())
+                                        {
+                                            uiCtx->begin_disabled();
+                                        }
 
                                         property_table::add(int(hash_mix(node.offset, 0)),
                                             nameBuilder.c_str(),
                                             value.u32);
 
-                                        ImGui::EndDisabled();
+                                        if (auto* const uiCtx = property_table::get_ui_context())
+                                        {
+                                            uiCtx->end_disabled();
+                                        }
 
                                         return visit_result::sibling;
 
                                     case sizeof(u64):
                                         std::memcpy(&value.u64, ptr, sizeof(u64));
 
-                                        ImGui::BeginDisabled();
+                                        if (auto* const uiCtx = property_table::get_ui_context())
+                                        {
+                                            uiCtx->begin_disabled();
+                                        }
 
                                         property_table::add(int(hash_mix(node.offset, 0)),
                                             nameBuilder.c_str(),
                                             value.u64);
 
-                                        ImGui::EndDisabled();
+                                        if (auto* const uiCtx = property_table::get_ui_context())
+                                        {
+                                            uiCtx->end_disabled();
+                                        }
 
                                         return visit_result::sibling;
                                     }
@@ -175,9 +184,16 @@ namespace oblo::editor
 
                                 arrayIndices.back() = i;
 
-                                ImGui::PushID(int(hash_mix(node.offset, i)));
-                                visitElement();
-                                ImGui::PopID();
+                                if (auto* const uiCtx = property_table::get_ui_context())
+                                {
+                                    uiCtx->push_id(u32(hash_mix(node.offset, i)));
+                                    visitElement();
+                                    uiCtx->pop_id();
+                                }
+                                else
+                                {
+                                    visitElement();
+                                }
                             }
 
                             arrayIndices.pop_back();
@@ -198,7 +214,7 @@ namespace oblo::editor
                                 };
 
                                 const hash_data h{
-                                    .stackTop = ImGui::GetItemID(),
+                                    .stackTop = u32(property.offset ^ property.parent),
                                     .offset = property.offset,
                                     .parent = property.parent,
                                 };
