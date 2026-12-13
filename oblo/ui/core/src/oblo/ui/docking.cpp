@@ -411,6 +411,28 @@ namespace oblo::ui
         };
         ctx.add_draw_command(bgCmd, 0.f);
 
+        // Check if any tabs in this leaf are currently registered (live). Saved layouts may
+        // contain placeholder tabs for panels that aren't open yet (e.g. before a scene loads).
+        u32 firstLiveTab = ~u32{};
+        for (u32 i = 0; i < node.tabs.size(); ++i)
+        {
+            if (m_panels.contains(node.tabs[i]))
+            {
+                firstLiveTab = i;
+                break;
+            }
+        }
+
+        if (firstLiveTab == ~u32{})
+        {
+            return;
+        }
+
+        if (node.activeTab >= node.tabs.size() || !m_panels.contains(node.tabs[node.activeTab]))
+        {
+            node.activeTab = firstLiveTab;
+        }
+
         const rect tabBarRect{bounds.x, bounds.y, bounds.width, min(tab_bar_height, bounds.height)};
         draw_command tabBarCmd{};
         tabBarCmd.kind = draw_command_kind::rect;
@@ -418,16 +440,20 @@ namespace oblo::ui
         tabBarCmd.rect = {.bounds = tabBarRect};
         ctx.add_draw_command(tabBarCmd, 1.f, &bounds);
 
-        // Render tabs along tabBarRect.
+        // Render live tabs along tabBarRect.
         f32 tabX = tabBarRect.x + 4.f;
         layout_id panelToClose{};
         for (u32 i = 0; i < node.tabs.size(); ++i)
         {
             const layout_id tabId = node.tabs[i];
-            const bool isActive = (i == node.activeTab);
             const auto infoIt = m_panels.find(tabId);
-            const hashed_string_view title = infoIt != m_panels.end() ? infoIt->second.title : "Panel"_hsv;
-            const bool closable = infoIt != m_panels.end() ? infoIt->second.closable : true;
+            if (infoIt == m_panels.end())
+            {
+                continue;
+            }
+            const bool isActive = (i == node.activeTab);
+            const hashed_string_view title = infoIt->second.title;
+            const bool closable = infoIt->second.closable;
 
             const f32 tabW = min(140.f, max(72.f, f32(title.size()) * 8.f + (closable ? 36.f : 20.f)));
             const rect tabRect{tabX, tabBarRect.y + 2.f, tabW, tabBarRect.height - 2.f};
