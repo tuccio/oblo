@@ -20,6 +20,8 @@ namespace oblo
         constexpr f32 pin_row_height = 22.f;
         constexpr f32 pin_radius = 5.f;
         constexpr f32 grid_step = 32.f;
+        constexpr f32 palette_width = 300.f;
+        constexpr f32 palette_height = 360.f;
 
         constexpr ui::color g_CategoryPalette[] = {
             {0.46f, 0.22f, 0.28f, 0.90f},
@@ -100,6 +102,82 @@ namespace oblo
                 ctx.add_draw_command(dot, &clip);
             }
         }
+        bool are_pin_types_compatible(const node_graph_registry& registry, const uuid& srcType, const uuid& dstType)
+        {
+            if (srcType == dstType || srcType == uuid{} || dstType == uuid{})
+            {
+                return true;
+            }
+
+            return registry.find_promotion_rule(srcType, dstType) != uuid{};
+        }
+
+        void populate_compatible_nodes(const node_graph_registry& registry,
+            const uuid& pinType,
+            bool matchInputs,
+            dynamic_array<const node_descriptor*>& outDescs)
+        {
+            outDescs.clear();
+
+            dynamic_array<const node_descriptor*> allDescs;
+            registry.fetch_nodes(allDescs);
+
+            node_graph probe;
+            probe.init(registry);
+
+            dynamic_array<h32<node_graph_in_pin>> probeInPins;
+            dynamic_array<h32<node_graph_out_pin>> probeOutPins;
+
+            for (const node_descriptor* desc : allDescs)
+            {
+                if (!desc)
+                {
+                    continue;
+                }
+
+                const h32<node_graph_node> n = probe.add_node(desc->id);
+                if (!n)
+                {
+                    continue;
+                }
+
+                bool compatible = false;
+
+                if (matchInputs)
+                {
+                    probeInPins.clear();
+                    probe.fetch_in_pins(n, probeInPins);
+                    for (const auto p : probeInPins)
+                    {
+                        if (are_pin_types_compatible(registry, pinType, probe.get_deduced_type(p)))
+                        {
+                            compatible = true;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    probeOutPins.clear();
+                    probe.fetch_out_pins(n, probeOutPins);
+                    for (const auto p : probeOutPins)
+                    {
+                        if (are_pin_types_compatible(registry, probe.get_deduced_type(p), pinType))
+                        {
+                            compatible = true;
+                            break;
+                        }
+                    }
+                }
+
+                probe.remove_node(n);
+
+                if (compatible)
+                {
+                    outDescs.push_back(desc);
+                }
+            }
+        }
     }
 
     void node_graph_canvas::init(node_graph& graph)
@@ -111,6 +189,8 @@ namespace oblo
         m_marqueeActive = false;
         m_wiringFromOut = {};
         m_wiringFromIn = {};
+        m_pendingWireOut = {};
+        m_pendingWireIn = {};
     }
 
     bool node_graph_canvas::update(ui::context& ctx, ui::rect bounds)
@@ -522,6 +602,8 @@ namespace oblo
             }
         }
 
+        const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
+
         if (m_wiringFromOut || m_wiringFromIn)
         {
             vec2 p0 = mp;
@@ -552,19 +634,38 @@ namespace oblo
                     m_graph->connect(hoveredOutPin, m_wiringFromIn);
                     modified = true;
                 }
+                else if (hoveredCanvas && !hoveredInPin && !hoveredOutPin)
+                {
+                    m_pendingWireOut = m_wiringFromOut;
+                    m_pendingWireIn = m_wiringFromIn;
+                    m_addPopupPos = mp;
+                    m_addPopupGraphPos = screen_to_graph(bounds, mp);
+                    m_addSearchLen = 0;
+                    m_addSearchBuf[0] = '\0';
+
+                    const uuid draggedType = m_pendingWireOut ? m_graph->get_deduced_type(m_pendingWireOut)
+                                                              : m_graph->get_deduced_type(m_pendingWireIn);
+                    populate_compatible_nodes(registry, draggedType, bool(m_pendingWireOut), m_addNodeDescs);
+
+                    ctx.focus_text_input(ctx.make_id("add_search"));
+                    ui::open_popup(ctx, addPopupId);
+                }
                 m_wiringFromOut = {};
                 m_wiringFromIn = {};
             }
         }
 
         // Right-click "Add Node" searchable palette popup
-        const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
-        if (hoveredCanvas && ctx.mouse_released_this_frame(mouse_key::right))
+        if (hoveredCanvas && !hoveredInPin && !hoveredOutPin && ctx.mouse_released_this_frame(mouse_key::right))
         {
+            m_pendingWireOut = {};
+            m_pendingWireIn = {};
             m_addPopupPos = mp;
             m_addPopupGraphPos = screen_to_graph(bounds, mp);
             m_addSearchLen = 0;
             m_addSearchBuf[0] = '\0';
+            m_addNodeDescs.clear();
+            registry.fetch_nodes(m_addNodeDescs);
             ctx.focus_text_input(ctx.make_id("add_search"));
             ui::open_popup(ctx, addPopupId);
         }
@@ -577,16 +678,14 @@ namespace oblo
                 m_addSearchLen,
                 u32(sizeof(m_addSearchBuf) - 1),
                 "Search nodes..."_hsv,
-                {.width = ui::fixed_size(220.f)});
+                {.width = ui::fixed_size(palette_width)});
 
             auto listScroll = ui::scroll_area(ctx,
                 ctx.make_id("add_list"),
-                {.width = ui::fixed_size(220.f), .height = ui::fixed_size(220.f)});
+                {.width = ui::fixed_size(palette_width), .height = ui::fixed_size(palette_height)});
 
             const string_view filter{m_addSearchBuf, m_addSearchLen};
 
-            m_addNodeDescs.clear();
-            registry.fetch_nodes(m_addNodeDescs);
             u32 idx = 0;
             for (const node_descriptor* desc : m_addNodeDescs)
             {
@@ -607,8 +706,40 @@ namespace oblo
                     {
                         m_graph->set_ui_position(newNode, m_addPopupGraphPos);
                         m_selectedNode = newNode;
+
+                        if (m_pendingWireOut)
+                        {
+                            const uuid srcType = m_graph->get_deduced_type(m_pendingWireOut);
+                            inPins.clear();
+                            m_graph->fetch_in_pins(newNode, inPins);
+                            for (const auto p : inPins)
+                            {
+                                if (are_pin_types_compatible(registry, srcType, m_graph->get_deduced_type(p)))
+                                {
+                                    m_graph->connect(m_pendingWireOut, p);
+                                    break;
+                                }
+                            }
+                        }
+                        else if (m_pendingWireIn)
+                        {
+                            const uuid dstType = m_graph->get_deduced_type(m_pendingWireIn);
+                            outPins.clear();
+                            m_graph->fetch_out_pins(newNode, outPins);
+                            for (const auto p : outPins)
+                            {
+                                if (are_pin_types_compatible(registry, m_graph->get_deduced_type(p), dstType))
+                                {
+                                    m_graph->connect(p, m_pendingWireIn);
+                                    break;
+                                }
+                            }
+                        }
+
                         modified = true;
                     }
+                    m_pendingWireOut = {};
+                    m_pendingWireIn = {};
                     ui::close_popup(ctx, addPopupId);
                 }
             }

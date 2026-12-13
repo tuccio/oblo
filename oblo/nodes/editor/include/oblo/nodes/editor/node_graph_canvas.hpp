@@ -66,6 +66,8 @@ namespace oblo
 
         h32<node_graph_out_pin> m_wiringFromOut{};
         h32<node_graph_in_pin> m_wiringFromIn{};
+        h32<node_graph_out_pin> m_pendingWireOut{};
+        h32<node_graph_in_pin> m_pendingWireIn{};
 
         bool m_panning{false};
         vec2 m_addPopupPos{};
