@@ -18,6 +18,7 @@ namespace oblo::editor
 
         ui::color badgeBg{0.f, 0.f, 0.f, 0.35f};
         f32 subtleTintAlpha{0.14f};
+        f32 smallCornerRadius{3.f};
 
         f32 cardWidth{116.f};
         f32 cardHeight{92.f};

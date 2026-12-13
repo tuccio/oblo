@@ -22,21 +22,19 @@ namespace oblo
         constexpr f32 grid_step = 32.f;
 
         constexpr ui::color g_CategoryPalette[] = {
-            {0.62f, 0.22f, 0.30f, 1.f},
-            {0.22f, 0.52f, 0.34f, 1.f},
-            {0.24f, 0.36f, 0.64f, 1.f},
-            {0.66f, 0.42f, 0.18f, 1.f},
-            {0.46f, 0.26f, 0.58f, 1.f},
-            {0.20f, 0.52f, 0.52f, 1.f},
+            {0.46f, 0.22f, 0.28f, 0.90f},
+            {0.20f, 0.42f, 0.30f, 0.90f},
+            {0.22f, 0.32f, 0.52f, 0.90f},
+            {0.52f, 0.35f, 0.18f, 0.90f},
+            {0.38f, 0.24f, 0.48f, 0.90f},
+            {0.18f, 0.42f, 0.44f, 0.90f},
         };
 
-        constexpr ui::color g_PinTypePalette[] = {
-            {0.90f, 0.32f, 0.32f, 1.f},
-            {0.32f, 0.72f, 0.92f, 1.f},
-            {0.96f, 0.74f, 0.26f, 1.f},
-            {0.38f, 0.86f, 0.50f, 1.f},
-            {0.72f, 0.42f, 0.86f, 1.f},
-            {0.96f, 0.52f, 0.26f, 1.f},
+        constexpr ui::color g_CustomPinPalette[] = {
+            {0.58f, 0.52f, 0.86f, 1.f},
+            {0.44f, 0.66f, 0.92f, 1.f},
+            {0.82f, 0.52f, 0.72f, 1.f},
+            {0.52f, 0.76f, 0.68f, 1.f},
         };
 
         ui::color category_color(string_view category)
@@ -49,10 +47,58 @@ namespace oblo
             return g_CategoryPalette[h % (sizeof(g_CategoryPalette) / sizeof(g_CategoryPalette[0]))];
         }
 
-        ui::color pin_type_color(const uuid& typeId)
+        bool is_execution_pin(const node_graph_registry& registry, const uuid& typeId)
         {
+            const auto* const pt = registry.find_primitive_type(typeId);
+            return pt && pt->kind == node_primitive_kind::execution;
+        }
+
+        ui::color pin_type_color(const node_graph_registry& registry, const uuid& typeId)
+        {
+            if (const auto* const pt = registry.find_primitive_type(typeId))
+            {
+                switch (pt->kind)
+                {
+                case node_primitive_kind::execution:
+                    return {0.92f, 0.94f, 0.98f, 1.f};
+                case node_primitive_kind::boolean:
+                    return {0.86f, 0.28f, 0.34f, 1.f};
+                case node_primitive_kind::i32:
+                    return {0.24f, 0.78f, 0.72f, 1.f};
+                case node_primitive_kind::f32:
+                    return {0.46f, 0.84f, 0.44f, 1.f};
+                case node_primitive_kind::vec3:
+                    return {0.94f, 0.72f, 0.28f, 1.f};
+                default:
+                    break;
+                }
+            }
+
             const usize h = hash<uuid>{}(typeId);
-            return g_PinTypePalette[h % (sizeof(g_PinTypePalette) / sizeof(g_PinTypePalette[0]))];
+            return g_CustomPinPalette[h % (sizeof(g_CustomPinPalette) / sizeof(g_CustomPinPalette[0]))];
+        }
+
+        void draw_pin_shape(
+            ui::context& ctx, vec2 center, f32 radius, ui::color col, bool isExecution, const ui::rect& clip)
+        {
+            if (isExecution)
+            {
+                const vec2 p0{center.x - radius, center.y - radius * 1.15f};
+                const vec2 p1{center.x + radius * 1.25f, center.y};
+                const vec2 p2{center.x - radius, center.y + radius * 1.15f};
+                ctx.draw_triangle(p0, p1, p2, col, &clip);
+            }
+            else
+            {
+                ui::draw_command dot{};
+                dot.kind = ui::draw_command_kind::rect;
+                dot.fill = col;
+                dot.rect = {
+                    .bounds = {center.x - radius, center.y - radius, radius * 2.f, radius * 2.f},
+                    .cornerRadius = vec4::splat(radius),
+                };
+                ctx.add_draw_command(dot, &clip);
+            }
         }
     }
 
@@ -177,7 +223,7 @@ namespace oblo
             m_pan = vec2{bounds.width * 0.5f, bounds.height * 0.5f} - center * m_zoom;
         }
 
-        auto is_node_selected = [&](h32<node_graph_node> n) -> bool
+        auto isNodeSelected = [&](h32<node_graph_node> n) -> bool
         {
             if (m_selectedNode == n)
             {
@@ -205,6 +251,10 @@ namespace oblo
         dynamic_array<h32<node_graph_in_pin>> inPins;
         dynamic_array<h32<node_graph_out_pin>> outPins;
 
+        const f32 pr = pin_radius * m_zoom;
+        const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
+
+        // Pass 1: compute node bounds, pin positions, and hover targets
         for (const h32<node_graph_node> nodeId : nodes)
         {
             const vec2 gPos = m_graph->get_ui_position(nodeId);
@@ -224,12 +274,89 @@ namespace oblo
                 hoveredNode = nodeId;
             }
 
-            const bool isSelected = is_node_selected(nodeId);
+            for (u32 i = 0; i < inPins.size(); ++i)
+            {
+                const h32<node_graph_in_pin> pin = inPins[i];
+                const vec2 p{sPos.x, sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f) * m_zoom};
+                inPinPos[pin] = p;
 
-            // Node card
+                const vec2 d = mp - p;
+                if ((d.x * d.x + d.y * d.y) <= hitR2)
+                {
+                    hoveredInPin = pin;
+                }
+            }
+
+            for (u32 i = 0; i < outPins.size(); ++i)
+            {
+                const h32<node_graph_out_pin> pin = outPins[i];
+                const vec2 p{sPos.x + w, sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f) * m_zoom};
+                outPinPos[pin] = p;
+
+                const vec2 d = mp - p;
+                if ((d.x * d.x + d.y * d.y) <= hitR2)
+                {
+                    hoveredOutPin = pin;
+                }
+            }
+        }
+
+        // Pass 2: draw existing wires behind nodes and pins
+        for (const h32<node_graph_node> nodeId : nodes)
+        {
+            inPins.clear();
+            m_graph->fetch_in_pins(nodeId, inPins);
+            for (const h32<node_graph_in_pin> inPin : inPins)
+            {
+                const h32<node_graph_out_pin> outPin = m_graph->get_connected_output(inPin);
+                if (!outPin)
+                {
+                    continue;
+                }
+
+                const auto itA = outPinPos.find(outPin);
+                const auto itB = inPinPos.find(inPin);
+                if (itA != outPinPos.end() && itB != inPinPos.end())
+                {
+                    const vec2 p0 = itA->second;
+                    const vec2 p3 = itB->second;
+                    const f32 dx = min(max(std::abs(p3.x - p0.x) * 0.45f, 36.f * m_zoom), 160.f * m_zoom);
+                    const uuid outType = m_graph->get_deduced_type(outPin);
+                    ui::color wireCol = pin_type_color(registry, outType);
+                    wireCol.a = is_execution_pin(registry, outType) ? 0.92f : 0.78f;
+                    const f32 wireThickness =
+                        is_execution_pin(registry, outType) ? max(2.5f * m_zoom, 1.75f) : max(2.f * m_zoom, 1.5f);
+                    ctx.draw_cubic_bezier(p0,
+                        p0 + vec2{dx, 0.f},
+                        p3 - vec2{dx, 0.f},
+                        p3,
+                        wireCol,
+                        wireThickness,
+                        &bounds);
+                }
+            }
+        }
+
+        // Pass 3: draw nodes and pins on top of wires
+        for (const h32<node_graph_node> nodeId : nodes)
+        {
+            const vec2 gPos = m_graph->get_ui_position(nodeId);
+            inPins.clear();
+            outPins.clear();
+            m_graph->fetch_in_pins(nodeId, inPins);
+            m_graph->fetch_out_pins(nodeId, outPins);
+            const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
+
+            const vec2 sPos = graph_to_screen(bounds, gPos);
+            const f32 w = node_width * m_zoom;
+            const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+            const ui::rect nodeRect{sPos.x, sPos.y, w, h};
+            const bool isSelected = isNodeSelected(nodeId);
+
+            // Node card (subtle translucency so wires/grid softly show through)
             ui::draw_command card{};
             card.kind = ui::draw_command_kind::rect;
-            card.fill = {0.13f, 0.14f, 0.18f, 0.95f};
+            card.fill = {0.12f, 0.13f, 0.17f, 0.84f};
             card.rect = {
                 .bounds = nodeRect,
                 .cornerRadius = vec4::splat(6.f * m_zoom),
@@ -241,7 +368,7 @@ namespace oblo
             const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
             const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
             const ui::color headerCol =
-                desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 1.f};
+                desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 0.90f};
 
             // Title bar
             const ui::rect titleRect{sPos.x, sPos.y, w, title_height * m_zoom};
@@ -262,29 +389,15 @@ namespace oblo
                 scaledFont,
                 &titleRect);
 
-            const f32 pr = pin_radius * m_zoom;
-            const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
-
             // Input pins (left edge)
             for (u32 i = 0; i < inPins.size(); ++i)
             {
                 const h32<node_graph_in_pin> pin = inPins[i];
-                const vec2 p{sPos.x, sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f) * m_zoom};
-                inPinPos[pin] = p;
-
-                const vec2 d = mp - p;
-                const bool hov = (d.x * d.x + d.y * d.y) <= hitR2;
-                if (hov)
-                {
-                    hoveredInPin = pin;
-                }
-
-                const ui::color pCol = pin_type_color(m_graph->get_deduced_type(pin));
-                ui::draw_command dot{};
-                dot.kind = ui::draw_command_kind::rect;
-                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pCol;
-                dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
-                ctx.add_draw_command(dot, &bounds);
+                const vec2 p = inPinPos[pin];
+                const bool hov = hoveredInPin == pin;
+                const uuid pinType = m_graph->get_deduced_type(pin);
+                const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
+                draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
 
                 const cstring_view pinName = m_graph->get_name(pin);
                 if (!pinName.empty())
@@ -302,53 +415,11 @@ namespace oblo
             for (u32 i = 0; i < outPins.size(); ++i)
             {
                 const h32<node_graph_out_pin> pin = outPins[i];
-                const vec2 p{sPos.x + w, sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f) * m_zoom};
-                outPinPos[pin] = p;
-
-                const vec2 d = mp - p;
-                const bool hov = (d.x * d.x + d.y * d.y) <= hitR2;
-                if (hov)
-                {
-                    hoveredOutPin = pin;
-                }
-
-                const ui::color pCol = pin_type_color(m_graph->get_deduced_type(pin));
-                ui::draw_command dot{};
-                dot.kind = ui::draw_command_kind::rect;
-                dot.fill = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pCol;
-                dot.rect = {.bounds = {p.x - pr, p.y - pr, pr * 2.f, pr * 2.f}, .cornerRadius = vec4::splat(pr)};
-                ctx.add_draw_command(dot, &bounds);
-            }
-        }
-
-        // Draw existing wires as cubic beziers
-        for (const h32<node_graph_node> nodeId : nodes)
-        {
-            inPins.clear();
-            m_graph->fetch_in_pins(nodeId, inPins);
-            for (const h32<node_graph_in_pin> inPin : inPins)
-            {
-                const h32<node_graph_out_pin> outPin = m_graph->get_connected_output(inPin);
-                if (!outPin)
-                {
-                    continue;
-                }
-
-                const auto itA = outPinPos.find(outPin);
-                const auto itB = inPinPos.find(inPin);
-                if (itA != outPinPos.end() && itB != inPinPos.end())
-                {
-                    const vec2 p0 = itA->second;
-                    const vec2 p3 = itB->second;
-                    const f32 dx = min(max(std::abs(p3.x - p0.x) * 0.45f, 36.f * m_zoom), 160.f * m_zoom);
-                    ctx.draw_cubic_bezier(p0,
-                        p0 + vec2{dx, 0.f},
-                        p3 - vec2{dx, 0.f},
-                        p3,
-                        {0.85f, 0.90f, 0.98f, 0.9f},
-                        max(2.f * m_zoom, 1.5f),
-                        &bounds);
-                }
+                const vec2 p = outPinPos[pin];
+                const bool hov = hoveredOutPin == pin;
+                const uuid pinType = m_graph->get_deduced_type(pin);
+                const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
+                draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
             }
         }
 
@@ -372,7 +443,7 @@ namespace oblo
             }
             else if (hoveredNode)
             {
-                if (!is_node_selected(hoveredNode))
+                if (!isNodeSelected(hoveredNode))
                 {
                     m_multiSelected.clear();
                     m_selectedNode = hoveredNode;

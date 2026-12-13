@@ -315,7 +315,7 @@ namespace oblo::editor
                                         .width(ui::fixed_size(g_badgeWidth))
                                         .height(ui::fit_size())
                                         .background_color({sevCol.r, sevCol.g, sevCol.b, g_editorTheme.subtleTintAlpha})
-                                        .corner_radius(th.smallCornerRadius)
+                                        .corner_radius(g_editorTheme.smallCornerRadius)
                                         .padding({4.f, 4.f, 1.f, 1.f})
                                         .align(ui::alignment::center())
                                         .build(u.get_layout());

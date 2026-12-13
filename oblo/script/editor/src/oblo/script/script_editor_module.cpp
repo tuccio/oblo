@@ -121,59 +121,16 @@ namespace oblo::editor
             }
         }
 
-        class visualize_ast_window
-        {
-        public:
-            explicit visualize_ast_window(abstract_syntax_tree ast) : m_ast{std::move(ast)} {}
-
-            bool update(const window_update_context& ctx)
-            {
-                bool isOpen = true;
-                auto* const shell = ctx.services.find<ui_shell>();
-                if (!shell)
-                {
-                    return isOpen;
-                }
-
-                if (shell->begin_panel("visualize_ast"_hsv, "Visualize AST", &isOpen, ui::dock_zone::right))
-                {
-                    ui::context& u = shell->ui();
-                    auto scroll = ui::scroll_area(u,
-                        u.make_id("ast_scroll"),
-                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
-
-                    if (m_ast.is_initialized())
-                    {
-                        const h32 root = m_ast.get_root();
-                        string_builder builder;
-                        draw_ast_node(u, builder, m_ast, root);
-                    }
-                    else
-                    {
-                        ui::label(u, {}, "AST is empty."_hsv);
-                    }
-
-                    shell->end_panel();
-                }
-
-                if (!isOpen)
-                {
-                    shell->remove_panel("visualize_ast"_hsv);
-                }
-
-                return isOpen;
-            }
-
-        private:
-            abstract_syntax_tree m_ast;
-        };
-
         class script_graph_window
         {
         public:
             script_graph_window(asset_registry& assetRegistry, uuid assetId) :
                 m_assetRegistry{assetRegistry}, m_assetId{assetId}
             {
+                string_builder sb;
+                sb.format("script_editor_{}", assetId);
+                m_panelId = sb.as<string>();
+                m_title = "Node Editor";
             }
 
             bool init(const window_update_context&)
@@ -207,11 +164,15 @@ namespace oblo::editor
                     return isOpen;
                 }
 
-                if (shell->begin_panel("node_editor"_hsv, "Node Editor", &isOpen, ui::dock_zone::center))
+                const hashed_string_view panelId{m_panelId};
+
+                if (shell->begin_panel(panelId, m_title, &isOpen, ui::dock_zone::none))
                 {
                     ui::context& u = shell->ui();
                     const ui::rect panelRect = shell->current_panel_rect();
                     constexpr f32 barH = 26.f;
+
+                    const ui::context::id_scope editorScope{u, panelId.as<string_view>()};
 
                     {
                         auto bar = ui::container_builder{}
@@ -245,26 +206,83 @@ namespace oblo::editor
                                     log::error("Failed to generate AST");
                                 }
 
-                                ctx.windowManager.create_child_window<visualize_ast_window>(ctx.windowHandle,
-                                    window_flags::unique_sibling,
-                                    {},
-                                    std::move(ast));
+                                m_ast = std::move(ast);
+                                m_showAst = true;
                             }
                         }
                     }
 
-                    const ui::rect canvasRect{panelRect.x,
+                    const ui::rect dockRect{
+                        panelRect.x,
                         panelRect.y + barH,
                         panelRect.width,
-                        max(panelRect.height - barH, 1.f)};
-                    m_editor.update(u, canvasRect);
+                        max(panelRect.height - barH, 1.f),
+                    };
+
+                    const ui::layout_id graphPanelId = u.make_id("graph");
+                    const ui::layout_id astPanelId = u.make_id("ast");
+
+                    if (!m_dockSpace.find_panel_leaf(graphPanelId))
+                    {
+                        m_dockSpace.add_panel(graphPanelId, "Graph"_hsv, {}, ui::dock_zone::center, false);
+                    }
+
+                    if (m_showAst && !m_dockSpace.find_panel_leaf(astPanelId))
+                    {
+                        m_dockSpace.add_panel(astPanelId, "Visualize AST"_hsv, {}, ui::dock_zone::right, true);
+                    }
+
+                    m_dockSpace.begin_dock_space(u, dockRect);
+
+                    if (m_showAst && !m_dockSpace.find_panel_leaf(astPanelId))
+                    {
+                        m_showAst = false;
+                    }
+
+                    for (const auto& vp : m_dockSpace.get_visible_panels())
+                    {
+                        if (vp.panelId == graphPanelId)
+                        {
+                            m_editor.update(u, vp.contentRect);
+                        }
+                        else if (vp.panelId == astPanelId && m_showAst)
+                        {
+                            auto astBox = ui::container_builder{}
+                                              .id(u.make_id("ast_panel"))
+                                              .floating({
+                                                  .offset = {vp.contentRect.x, vp.contentRect.y},
+                                              })
+                                              .width(ui::fixed_size(vp.contentRect.width))
+                                              .height(ui::fixed_size(vp.contentRect.height))
+                                              .background_color(u.get_theme().panelBg)
+                                              .clip_children(true)
+                                              .build(u.get_layout());
+
+                            auto scroll = ui::scroll_area(u,
+                                u.make_id("ast_scroll"),
+                                {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+
+                            if (m_ast.is_initialized())
+                            {
+                                const h32 root = m_ast.get_root();
+                                string_builder builder;
+                                draw_ast_node(u, builder, m_ast, root);
+                            }
+                            else
+                            {
+                                ui::label(u, {}, "AST is empty."_hsv);
+                            }
+                        }
+                    }
+
+                    m_dockSpace.end_dock_space(u);
 
                     shell->end_panel();
                 }
 
                 if (!isOpen)
                 {
-                    shell->remove_panel("node_editor"_hsv);
+                    shell->remove_panel(panelId);
                 }
 
                 return isOpen;
@@ -278,8 +296,13 @@ namespace oblo::editor
         private:
             asset_registry& m_assetRegistry;
             uuid m_assetId;
+            string m_panelId;
+            string m_title;
             any_asset m_asset;
             node_editor m_editor;
+            ui::dock_space m_dockSpace;
+            abstract_syntax_tree m_ast;
+            bool m_showAst{false};
         };
 
         class script_editor final : public asset_editor
