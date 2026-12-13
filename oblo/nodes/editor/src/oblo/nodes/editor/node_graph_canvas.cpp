@@ -159,7 +159,8 @@ namespace oblo
         m_graph->fetch_nodes(nodes);
 
         // Press 'F' to frame all nodes
-        if (hoveredCanvas && !ctx.want_capture_keyboard() && ctx.key_pressed_this_frame(keyboard_key::f) && !nodes.empty())
+        if (hoveredCanvas && !ctx.want_capture_keyboard() && ctx.key_pressed_this_frame(keyboard_key::f) &&
+            !nodes.empty())
         {
             vec2 mn{1e9f, 1e9f};
             vec2 mx{-1e9f, -1e9f};
@@ -239,7 +240,8 @@ namespace oblo
 
             const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
             const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
-            const ui::color headerCol = desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 1.f};
+            const ui::color headerCol =
+                desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 1.f};
 
             // Title bar
             const ui::rect titleRect{sPos.x, sPos.y, w, title_height * m_zoom};
@@ -253,7 +255,12 @@ namespace oblo
             ctx.add_draw_command(titleBar, &bounds);
 
             const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
-            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom}, title, t.text, {}, scaledFont, &titleRect);
+            ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom},
+                title,
+                t.text,
+                {},
+                scaledFont,
+                &titleRect);
 
             const f32 pr = pin_radius * m_zoom;
             const f32 hitR2 = (pr + 4.f) * (pr + 4.f);

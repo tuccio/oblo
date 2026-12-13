@@ -128,7 +128,10 @@ namespace oblo::editor
             }
 
             {
-                auto sp = ui::container_builder{}.width(ui::fixed_size(6.f)).height(ui::fixed_size(1.f)).build(uiCtx.get_layout());
+                auto sp = ui::container_builder{}
+                              .width(ui::fixed_size(6.f))
+                              .height(ui::fixed_size(1.f))
+                              .build(uiCtx.get_layout());
             }
 
             const ui::layout_id fileId = uiCtx.make_id("menu_file");

@@ -116,10 +116,12 @@ namespace oblo::editor
             if (m_impl->selectedOutputType == get_type_id<frame_graph_texture_impl>())
             {
                 ui::rect previewRect{};
-                if (u.get_last_frame_rect(previewId, previewRect) && previewRect.width > 1.f && previewRect.height > 1.f)
+                if (u.get_last_frame_rect(previewId, previewRect) && previewRect.width > 1.f &&
+                    previewRect.height > 1.f)
                 {
-                    const auto texId = m_impl->shell->add_external_image(
-                        *m_impl->frameGraph, m_impl->selectedGraph, m_impl->selectedOutputName);
+                    const auto texId = m_impl->shell->add_external_image(*m_impl->frameGraph,
+                        m_impl->selectedGraph,
+                        m_impl->selectedOutputName);
 
                     ui::draw_command imgCmd{};
                     imgCmd.kind = ui::draw_command_kind::textured_rect;

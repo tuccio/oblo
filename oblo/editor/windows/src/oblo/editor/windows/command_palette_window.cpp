@@ -24,11 +24,6 @@ namespace oblo::editor
             const auto h = wm.find_child<viewport>(root, true);
             return wm.try_access<viewport>(h);
         }
-
-        bool matches_filter(string_view haystack, string_view needle)
-        {
-            return contains_icase(haystack, needle);
-        }
     }
 
     command_palette_window::~command_palette_window() = default;
@@ -87,112 +82,113 @@ namespace oblo::editor
             };
             ui::begin_container(u.get_layout(), modalDesc);
 
-                {
-                    auto root = ui::panel(u,
-                        u.make_id("palette_root"),
-                        {
-                            .backgroundColor = u.get_theme().popupBg,
-                            .cornerRadius = 6.f,
-                            .padding = {12.f, 12.f, 12.f, 12.f},
-                            .direction = ui::layout_direction::top_to_bottom,
-                            .gap = 8.f,
-                            .width = ui::percent_size(1.f),
-                            .height = ui::percent_size(1.f),
-                        });
-
-                    const ui::layout_id searchId = u.make_id("search");
-                    if (m_focusSearch)
+            {
+                auto root = ui::panel(u,
+                    u.make_id("palette_root"),
                     {
-                        u.focus_text_input(searchId);
-                        m_focusSearch = false;
+                        .backgroundColor = u.get_theme().popupBg,
+                        .cornerRadius = 6.f,
+                        .padding = {12.f, 12.f, 12.f, 12.f},
+                        .direction = ui::layout_direction::top_to_bottom,
+                        .gap = 8.f,
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
+                    });
+
+                const ui::layout_id searchId = u.make_id("search");
+                if (m_focusSearch)
+                {
+                    u.focus_text_input(searchId);
+                    m_focusSearch = false;
+                }
+
+                ui::text_input(u,
+                    searchId,
+                    m_filterBuf,
+                    m_filterLen,
+                    u32(array_size(m_filterBuf) - 1),
+                    "Search commands..."_hsv);
+
+                auto scroll = ui::scroll_area(u,
+                    u.make_id("cmd_list"),
+                    {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+
+                const string_view filterView{m_filterBuf, m_filterLen};
+
+                if (m_commands)
+                {
+                    // Count matching commands for wrap-around keyboard navigation.
+                    u32 matchCount = 0;
+                    for (const auto& spawnCmd : m_commands->spawnEntityCommands)
+                    {
+                        if (contains_icase(spawnCmd.name, filterView))
+                        {
+                            ++matchCount;
+                        }
                     }
 
-                    ui::text_input(u,
-                        searchId,
-                        m_filterBuf,
-                        m_filterLen,
-                        u32(array_size(m_filterBuf) - 1),
-                        "Search commands..."_hsv);
-
-                    auto scroll = ui::scroll_area(u,
-                        u.make_id("cmd_list"),
-                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
-
-                    const string_view filterView{m_filterBuf, m_filterLen};
-
-                    if (m_commands)
+                    if (matchCount > 0)
                     {
-                        // Count matching commands for wrap-around keyboard navigation.
-                        u32 matchCount = 0;
-                        for (const auto& spawnCmd : m_commands->spawnEntityCommands)
+                        const bool shift =
+                            u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
+                        if (u.key_pressed_this_frame(keyboard_key::down) ||
+                            (!shift && u.key_pressed_this_frame(keyboard_key::tab)))
                         {
-                            if (matches_filter(spawnCmd.name, filterView))
-                            {
-                                ++matchCount;
-                            }
+                            m_selectedIndex = (m_selectedIndex + 1u) % matchCount;
+                        }
+                        else if (u.key_pressed_this_frame(keyboard_key::up) ||
+                            (shift && u.key_pressed_this_frame(keyboard_key::tab)))
+                        {
+                            m_selectedIndex = (m_selectedIndex + matchCount - 1u) % matchCount;
                         }
 
-                        if (matchCount > 0)
+                        if (m_selectedIndex >= matchCount)
                         {
-                            const bool shift = u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
-                            if (u.key_pressed_this_frame(keyboard_key::down) ||
-                                (!shift && u.key_pressed_this_frame(keyboard_key::tab)))
-                            {
-                                m_selectedIndex = (m_selectedIndex + 1u) % matchCount;
-                            }
-                            else if (u.key_pressed_this_frame(keyboard_key::up) ||
-                                (shift && u.key_pressed_this_frame(keyboard_key::tab)))
-                            {
-                                m_selectedIndex = (m_selectedIndex + matchCount - 1u) % matchCount;
-                            }
+                            m_selectedIndex = 0;
+                        }
+                    }
 
-                            if (m_selectedIndex >= matchCount)
-                            {
-                                m_selectedIndex = 0;
-                            }
+                    const bool activateSelected = u.key_pressed_this_frame(keyboard_key::enter);
+
+                    u32 idx = 0;
+                    u32 visibleIdx = 0;
+                    for (auto& spawnCmd : m_commands->spawnEntityCommands)
+                    {
+                        ++idx;
+                        if (!contains_icase(spawnCmd.name, filterView))
+                        {
+                            continue;
                         }
 
-                        const bool activateSelected = u.key_pressed_this_frame(keyboard_key::enter);
+                        const bool isSelected = (visibleIdx == m_selectedIndex);
+                        const bool clicked =
+                            ui::selectable(u, u.make_id(idx), hashed_string_view{spawnCmd.name}, isSelected);
 
-                        u32 idx = 0;
-                        u32 visibleIdx = 0;
-                        for (auto& spawnCmd : m_commands->spawnEntityCommands)
+                        if (clicked || (isSelected && activateSelected))
                         {
-                            ++idx;
-                            if (!matches_filter(spawnCmd.name, filterView))
+                            auto* const entities = m_editorWorld->get_entity_registry();
+                            const auto e = spawnCmd.spawn(*entities);
+                            if (auto* const p = entities->try_get<position_component>(e))
                             {
-                                continue;
-                            }
-
-                            const bool isSelected = (visibleIdx == m_selectedIndex);
-                            const bool clicked =
-                                ui::selectable(u, u.make_id(idx), hashed_string_view{spawnCmd.name}, isSelected);
-
-                            if (clicked || (isSelected && activateSelected))
-                            {
-                                auto* const entities = m_editorWorld->get_entity_registry();
-                                const auto e = spawnCmd.spawn(*entities);
-                                if (auto* const p = entities->try_get<position_component>(e))
+                                if (auto* v = find_viewport(ctx.windowManager,
+                                        ctx.windowManager.get_parent(ctx.windowHandle)))
                                 {
-                                    if (auto* v = find_viewport(
-                                            ctx.windowManager, ctx.windowManager.get_parent(ctx.windowHandle)))
-                                    {
-                                        p->value = v->get_spawn_location();
-                                    }
+                                    p->value = v->get_spawn_location();
                                 }
-
-                                auto* const selection = m_editorWorld->get_selected_entities();
-                                selection->clear();
-                                selection->add(e);
-                                selection->push_refresh_event();
-
-                                isOpen = false;
                             }
 
-                            ++visibleIdx;
+                            auto* const selection = m_editorWorld->get_selected_entities();
+                            selection->clear();
+                            selection->add(e);
+                            selection->push_refresh_event();
+
+                            isOpen = false;
                         }
+
+                        ++visibleIdx;
                     }
                 }
+            }
 
             ui::end_container(u.get_layout());
         }

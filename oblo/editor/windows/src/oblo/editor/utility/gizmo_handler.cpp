@@ -271,7 +271,8 @@ namespace oblo::editor
 
             bool shift_down() const
             {
-                return uiCtx && (uiCtx->key_down(keyboard_key::left_shift) || uiCtx->key_down(keyboard_key::right_shift));
+                return uiCtx &&
+                    (uiCtx->key_down(keyboard_key::left_shift) || uiCtx->key_down(keyboard_key::right_shift));
             }
         };
 
@@ -957,8 +958,9 @@ namespace oblo::editor
 
                 const bool highlighted = active == handle || hovered == handle;
 
-                const ui::color color = highlighted ? with_alpha(ActiveColor, PlaneAlpha)
-                                                    : with_alpha(blend_colors(axis_color(i), axis_color(j)), PlaneAlpha);
+                const ui::color color = highlighted
+                    ? with_alpha(ActiveColor, PlaneAlpha)
+                    : with_alpha(blend_colors(axis_color(i), axis_color(j)), PlaneAlpha);
 
                 draw_quad(frame.drawList, corners, color);
             }

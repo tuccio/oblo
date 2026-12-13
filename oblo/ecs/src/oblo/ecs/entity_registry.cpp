@@ -154,8 +154,7 @@ namespace oblo::ecs
             });
     }
 
-    void entity_registry::create_with_reserved_ids(const component_and_tag_sets& types,
-        span<const entity> entityIds)
+    void entity_registry::create_with_reserved_ids(const component_and_tag_sets& types, span<const entity> entityIds)
     {
         if (entityIds.empty())
         {
@@ -379,8 +378,7 @@ namespace oblo::ecs
         }
     }
 
-    void entity_registry::get(
-        entity e, const span<const component_type> components, span<std::byte*> outComponents)
+    void entity_registry::get(entity e, const span<const component_type> components, span<std::byte*> outComponents)
     {
         get(e, components, {const_cast<const std::byte**>(outComponents.data()), outComponents.size()});
     }

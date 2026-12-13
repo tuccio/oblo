@@ -86,24 +86,21 @@ namespace oblo::editor
                             if (node.type == get_type_id<mat4>())
                             {
                                 auto* const v = new (ptr) mat4;
-                                modified |=
-                                    property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *v);
+                                modified |= property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *v);
                                 return visit_result::sibling;
                             }
 
                             if (node.type == get_type_id<radians>())
                             {
                                 auto* const r = new (ptr) radians;
-                                modified |=
-                                    property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
+                                modified |= property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
                                 return visit_result::sibling;
                             }
 
                             if (node.type == get_type_id<degrees>())
                             {
                                 auto* const r = new (ptr) degrees;
-                                modified |=
-                                    property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
+                                modified |= property_table::add(int(hash_mix(node.offset, 0)), nameBuilder.c_str(), *r);
                                 return visit_result::sibling;
                             }
 
@@ -262,8 +259,7 @@ namespace oblo::editor
                                     break;
                                 };
 
-                                modified |=
-                                    property_table::add_human_readable_bytes(makeId(), property.name, bytes);
+                                modified |= property_table::add_human_readable_bytes(makeId(), property.name, bytes);
 
                                 return visit_result::recurse;
                             }
@@ -309,8 +305,7 @@ namespace oblo::editor
                                 }
                                 else
                                 {
-                                    modified |=
-                                        property_table::add(makeId(), property.name, *new (propertyPtr) uuid);
+                                    modified |= property_table::add(makeId(), property.name, *new (propertyPtr) uuid);
                                 }
                             }
 

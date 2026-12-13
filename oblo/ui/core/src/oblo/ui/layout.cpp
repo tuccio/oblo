@@ -460,8 +460,8 @@ namespace oblo::ui
 
                 if (desc.clipChildren)
                 {
-                    combinedClip =
-                        element.hasClipRect ? intersect_rects(element.clipRect, element.effectiveRect) : element.effectiveRect;
+                    combinedClip = element.hasClipRect ? intersect_rects(element.clipRect, element.effectiveRect)
+                                                       : element.effectiveRect;
                     childClip = &combinedClip;
                 }
 
@@ -1788,7 +1788,8 @@ namespace oblo::ui
                 continue;
             }
 
-            const auto glyph = state.fonts.get_or_add_glyph({resolved.font, fontSize, resolved.glyphIndex}, resolved.face);
+            const auto glyph =
+                state.fonts.get_or_add_glyph({resolved.font, fontSize, resolved.glyphIndex}, resolved.face);
             if (glyph)
             {
                 width += glyph->advanceX;

@@ -250,7 +250,11 @@ namespace oblo::ui
 
                 if (begin_menu(m_ui, m_ui.make_id("view"), "View"_hsv))
                 {
-                    if (menu_item(m_ui, m_ui.make_id("toggle_panel"), "Show Animated Panel"_hsv, {}, m_showAnimatedPanel))
+                    if (menu_item(m_ui,
+                            m_ui.make_id("toggle_panel"),
+                            "Show Animated Panel"_hsv,
+                            {},
+                            m_showAnimatedPanel))
                     {
                         m_showAnimatedPanel = !m_showAnimatedPanel;
                         close_popup(m_ui, m_ui.make_id("view"));
@@ -425,7 +429,11 @@ namespace oblo::ui
             if (m_ui.get_last_frame_rect(canvasId, canvasRect))
             {
                 const vec2 o{canvasRect.x, canvasRect.y};
-                m_ui.draw_line(o + vec2{12.f, 32.f}, o + vec2{68.f, 12.f}, {0.95f, 0.35f, 0.35f, 1.f}, 2.5f, &canvasRect);
+                m_ui.draw_line(o + vec2{12.f, 32.f},
+                    o + vec2{68.f, 12.f},
+                    {0.95f, 0.35f, 0.35f, 1.f},
+                    2.5f,
+                    &canvasRect);
                 m_ui.draw_cubic_bezier(o + vec2{76.f, 34.f},
                     o + vec2{106.f, 4.f},
                     o + vec2{126.f, 40.f},

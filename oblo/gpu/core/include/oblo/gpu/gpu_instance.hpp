@@ -100,8 +100,8 @@ namespace oblo::gpu
 
         virtual usize get_acceleration_structure_instance_size() const = 0;
 
-        virtual void write_acceleration_structure_instances(
-            span<const acceleration_structure_instance> instances, span<byte> dst) const = 0;
+        virtual void write_acceleration_structure_instances(span<const acceleration_structure_instance> instances,
+            span<byte> dst) const = 0;
 
         virtual result<h32<acceleration_structure>> create_acceleration_structure(
             const acceleration_structure_descriptor& descriptor) = 0;
@@ -196,10 +196,8 @@ namespace oblo::gpu
 
         // Transfer commands
 
-        virtual void cmd_copy_buffer(hptr<command_buffer> cmd,
-            h32<buffer> src,
-            h32<buffer> dst,
-            span<const buffer_copy_descriptor> copies) = 0;
+        virtual void cmd_copy_buffer(
+            hptr<command_buffer> cmd, h32<buffer> src, h32<buffer> dst, span<const buffer_copy_descriptor> copies) = 0;
 
         virtual void cmd_copy_buffer_to_image(hptr<command_buffer> cmd,
             h32<buffer> src,
@@ -239,8 +237,8 @@ namespace oblo::gpu
         virtual void cmd_trace_rays(
             hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPipeline, u32 width, u32 height, u32 depth) = 0;
 
-        virtual void cmd_build_acceleration_structures(
-            hptr<command_buffer> cmd, span<const acceleration_structure_build_descriptor> builds) = 0;
+        virtual void cmd_build_acceleration_structures(hptr<command_buffer> cmd,
+            span<const acceleration_structure_build_descriptor> builds) = 0;
 
         virtual void cmd_set_viewport(hptr<command_buffer> cmd,
             u32 firstViewport,
@@ -248,8 +246,7 @@ namespace oblo::gpu
             f32 minDepth,
             f32 maxDepth) = 0;
 
-        virtual void cmd_set_scissor(
-            hptr<command_buffer> cmd, u32 firstScissor, span<const rectangle> scissors) = 0;
+        virtual void cmd_set_scissor(hptr<command_buffer> cmd, u32 firstScissor, span<const rectangle> scissors) = 0;
 
         virtual void cmd_bind_index_buffer(
             hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset, gpu::mesh_index_type format) = 0;

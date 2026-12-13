@@ -344,10 +344,7 @@ namespace oblo
             return false;
         }
 
-        auto foldAscii = [](char c) noexcept -> char
-        {
-            return (c >= 'A' && c <= 'Z') ? char(c + ('a' - 'A')) : c;
-        };
+        auto foldAscii = [](char c) noexcept -> char { return (c >= 'A' && c <= 'Z') ? char(c + ('a' - 'A')) : c; };
 
         for (usize i = 0; i + needle.size() <= haystack.size(); ++i)
         {

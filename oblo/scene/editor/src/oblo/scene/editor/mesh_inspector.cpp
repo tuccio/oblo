@@ -192,9 +192,7 @@ namespace oblo::editor
 
                                 uiCtx.push_id(i);
 
-                                if (ui::tree_node(uiCtx,
-                                        uiCtx.make_id("topo_node"),
-                                        hashed_string_view{labels[i]}))
+                                if (ui::tree_node(uiCtx, uiCtx.make_id("topo_node"), hashed_string_view{labels[i]}))
                                 {
                                     const auto bytes = mesh.get_attribute(kind);
                                     const auto format = mesh.get_attribute_format(kind);
@@ -359,8 +357,10 @@ namespace oblo::editor
                                         if (is_vertex_attribute(kind) && mesh.has_attribute(kind) &&
                                             m_enabledAttributesMask.contains(kind))
                                         {
-                                            ui::table_setup_column(
-                                                uiCtx, setupCol++, hashed_string_view{labels[u8(kind)]}, 1.f);
+                                            ui::table_setup_column(uiCtx,
+                                                setupCol++,
+                                                hashed_string_view{labels[u8(kind)]},
+                                                1.f);
                                         }
                                     }
 
@@ -411,7 +411,6 @@ namespace oblo::editor
                         }
                     }
                 }
-
             }
 
             shell->end_panel();

@@ -8,6 +8,5 @@ namespace oblo
     class file_importers_provider;
     class resource_types_provider;
 
-    void register_resource_types(resource_registry& registry,
-        span<const resource_types_provider* const> providers);
+    void register_resource_types(resource_registry& registry, span<const resource_types_provider* const> providers);
 }

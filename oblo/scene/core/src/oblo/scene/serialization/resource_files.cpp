@@ -135,8 +135,7 @@ namespace oblo
             const expected name = doc.read_string(nameNode);
             const expected parentIndex = doc.read_u32(parentIndexNode);
 
-            const expected position =
-                read_child_array(doc, child, "translation"_hsv, span{&joint.translation[0], 3});
+            const expected position = read_child_array(doc, child, "translation"_hsv, span{&joint.translation[0], 3});
 
             const expected rotation = read_child_array(doc, child, "rotation"_hsv, span{&joint.rotation[0], 4});
 

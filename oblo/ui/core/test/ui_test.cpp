@@ -49,7 +49,7 @@ namespace oblo::ui
             e.mouseRelease = {mouse_key::left, x, y};
             return e;
         }
-    input_event ev_rpress(f32 x, f32 y)
+        input_event ev_rpress(f32 x, f32 y)
         {
             input_event e{};
             e.kind = input_event_kind::mouse_press;
@@ -565,7 +565,8 @@ namespace oblo::ui
 
         auto build = [&]()
         {
-            auto s = scroll_area(ctx, scrollId, scroll_area_style{.width = fixed_size(200.f), .height = fixed_size(60.f)});
+            auto s =
+                scroll_area(ctx, scrollId, scroll_area_style{.width = fixed_size(200.f), .height = fixed_size(60.f)});
             for (u32 i = 0; i < 10; ++i)
             {
                 button(ctx, layout_id{firstChildId.value + i}, "Row"_hsv, button_style{.height = fixed_size(24.f)});
@@ -817,7 +818,8 @@ namespace oblo::ui
 
         const vec2 layoutSize{800, 600};
 
-        auto draw = [&](span<const input_event> events) {
+        auto draw = [&](span<const input_event> events)
+        {
             ctx.begin_frame(events, time{}, layoutSize);
             {
                 auto p = panel(ctx, {1}, {.width = percent_size(1.f), .height = percent_size(1.f)});

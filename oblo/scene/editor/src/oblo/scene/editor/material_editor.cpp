@@ -235,7 +235,9 @@ namespace oblo::editor
                                         if (property_table::add_color(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
-                                            mutableMaterial->set_property<material_type_tag::linear_color>(property.name, *r);
+                                            mutableMaterial->set_property<material_type_tag::linear_color>(
+                                                property.name,
+                                                *r);
                                         }
 
                                         isCorrectType = true;
@@ -322,7 +324,6 @@ namespace oblo::editor
 
                     property_table::set_ui_context(nullptr);
                 }
-
             }
 
             shell->end_panel();

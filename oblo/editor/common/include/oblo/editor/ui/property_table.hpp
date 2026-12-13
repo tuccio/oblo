@@ -43,7 +43,7 @@ namespace oblo::editor
         using id_t = i32;
 
         void set_ui_context(ui::context* ctx);
-    ui::context* get_ui_context();
+        ui::context* get_ui_context();
 
         [[nodiscard]] bool begin();
         [[nodiscard]] bool begin(const vec2& size, f32 rowHeight);

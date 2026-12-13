@@ -141,8 +141,7 @@ namespace oblo
         const span meshDataColumns{start_lifetime_as<buffer_table_column_description>(initializer.meshData.data()),
             initializer.meshData.size()};
 
-        const span attributesColumns{
-            start_lifetime_as<buffer_table_column_description>(initializer.attributes.data()),
+        const span attributesColumns{start_lifetime_as<buffer_table_column_description>(initializer.attributes.data()),
             initializer.attributes.size()};
 
         m_attributes.assign(attributesColumns.begin(), attributesColumns.end());

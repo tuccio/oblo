@@ -96,8 +96,7 @@ namespace oblo::editor
         return written == out.size();
     }
 
-    void ui_shell::begin_frame(
-        frame_graph& fg, span<const input_event> events, time dt, vec2u resolution, f32 dpiScale)
+    void ui_shell::begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution, f32 dpiScale)
     {
         for (const auto h : m_pushSubgraphs)
         {
@@ -132,8 +131,7 @@ namespace oblo::editor
         m_dockAreaActive = true;
     }
 
-    bool ui_shell::begin_panel(
-        hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone)
+    bool ui_shell::begin_panel(hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone)
     {
         const ui::layout_id id{u32(panelId.hash())};
 
@@ -164,7 +162,11 @@ namespace oblo::editor
             else
             {
                 const h32<ui::dock_node> rootLeaf = m_dockSpace.root();
-                m_dockSpace.add_panel(id, hashed_string_view{string_view{it->second}}, rootLeaf, defaultZone, pOpen != nullptr);
+                m_dockSpace.add_panel(id,
+                    hashed_string_view{string_view{it->second}},
+                    rootLeaf,
+                    defaultZone,
+                    pOpen != nullptr);
             }
         }
         else if (!m_panelTitles.contains(id))

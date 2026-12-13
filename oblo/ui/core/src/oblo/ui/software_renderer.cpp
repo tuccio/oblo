@@ -194,8 +194,10 @@ namespace oblo::ui
             }
         }
 
-        void rasterize_rect(
-            const software_render_target& target, const color& fill, const draw_rect_data& data, const clip_bounds& clip)
+        void rasterize_rect(const software_render_target& target,
+            const color& fill,
+            const draw_rect_data& data,
+            const clip_bounds& clip)
         {
             if (data.bounds.width <= 0.f || data.bounds.height <= 0.f)
             {

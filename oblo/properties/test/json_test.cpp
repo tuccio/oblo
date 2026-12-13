@@ -43,7 +43,7 @@ namespace oblo
             u32 i = 0;
 
             for (auto arrayElement = doc.child_next(array, data_node::Invalid); arrayElement != data_node::Invalid;
-                 arrayElement = doc.child_next(array, arrayElement))
+                arrayElement = doc.child_next(array, arrayElement))
             {
                 doc.make_value(arrayElement, property_kind::u32, as_bytes(span{&expected.myArray[i], 1}));
                 ++i;

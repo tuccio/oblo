@@ -106,8 +106,7 @@ namespace oblo::filesystem
         return unique_ptr<byte[]>(span.data(), span.size(), allocator);
     }
 
-    expected<span<byte>> load_binary_file_into_memory(
-        frame_allocator& allocator, cstring_view path, usize alignment)
+    expected<span<byte>> load_binary_file_into_memory(frame_allocator& allocator, cstring_view path, usize alignment)
     {
         const auto e = load_impl(allocator, path, "rb", alignment);
 

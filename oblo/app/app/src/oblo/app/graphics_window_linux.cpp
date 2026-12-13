@@ -142,8 +142,7 @@ namespace oblo
             flags |= SDL_WINDOW_MAXIMIZED;
         }
 
-        SDL_Window* const sdlWindow = SDL_CreateWindow(
-            initializer.title.c_str(),
+        SDL_Window* const sdlWindow = SDL_CreateWindow(initializer.title.c_str(),
             SDL_WINDOWPOS_CENTERED,
             SDL_WINDOWPOS_CENTERED,
             i32(w),
@@ -281,8 +280,7 @@ namespace oblo
         SDL_Window* const sdlWindow = static_cast<SDL_Window*>(m_impl);
 
         // Our pixel data is laid out as BGRA in memory, i.e. little-endian value b | (g << 8) | (r << 16) | (a << 24)
-        SDL_Surface* const surface = SDL_CreateRGBSurfaceFrom(
-            const_cast<byte*>(data.data()),
+        SDL_Surface* const surface = SDL_CreateRGBSurfaceFrom(const_cast<byte*>(data.data()),
             i32(w),
             i32(h),
             32,

@@ -213,25 +213,26 @@ namespace oblo::editor
                     uiOverlayHovered = hovMode || openMode;
 
                     {
-                        auto modeBox = ui::container_builder{}
-                                           .id(modeBtnId)
-                                           .direction(ui::layout_direction::left_to_right)
-                                           .width(ui::fixed_size(128.f))
-                                           .height(ui::fixed_size(24.f))
-                                           .background_color(
-                                               (hovMode || openMode) ? t.frameBgHovered : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
-                                           .border_color(openMode ? t.accent : t.border)
-                                           .border_width(1.f)
-                                           .corner_radius(t.cornerRadius)
-                                           .padding({8.f, 22.f, 0.f, 0.f})
-                                           .align_y(ui::alignment_y::center)
-                                           .floating({
-                                               .anchorPoint = ui::alignment::top_right(),
-                                               .selfPoint = ui::alignment::top_right(),
-                                               .offset = {-6.f, 6.f},
-                                               .zIndex = 20.f,
-                                           })
-                                           .build(uiCtx.get_layout());
+                        auto modeBox =
+                            ui::container_builder{}
+                                .id(modeBtnId)
+                                .direction(ui::layout_direction::left_to_right)
+                                .width(ui::fixed_size(128.f))
+                                .height(ui::fixed_size(24.f))
+                                .background_color(
+                                    (hovMode || openMode) ? t.frameBgHovered : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                .border_color(openMode ? t.accent : t.border)
+                                .border_width(1.f)
+                                .corner_radius(t.cornerRadius)
+                                .padding({8.f, 22.f, 0.f, 0.f})
+                                .align_y(ui::alignment_y::center)
+                                .floating({
+                                    .anchorPoint = ui::alignment::top_right(),
+                                    .selfPoint = ui::alignment::top_right(),
+                                    .offset = {-6.f, 6.f},
+                                    .zIndex = 20.f,
+                                })
+                                .build(uiCtx.get_layout());
 
                         ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
 
@@ -392,7 +393,8 @@ namespace oblo::editor
 
                 if (uiCtx.begin_drag_drop_target(uiCtx.make_id("vp_root")))
                 {
-                    if (const auto artifactData = uiCtx.accept_drag_drop_payload(hashed_string_view{payloads::Artifact});
+                    if (const auto artifactData =
+                            uiCtx.accept_drag_drop_payload(hashed_string_view{payloads::Artifact});
                         !artifactData.empty())
                     {
                         const uuid id = payloads::unpack_artifact(artifactData.data());

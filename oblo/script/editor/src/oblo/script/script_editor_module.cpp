@@ -253,8 +253,10 @@ namespace oblo::editor
                         }
                     }
 
-                    const ui::rect canvasRect{
-                        panelRect.x, panelRect.y + barH, panelRect.width, max(panelRect.height - barH, 1.f)};
+                    const ui::rect canvasRect{panelRect.x,
+                        panelRect.y + barH,
+                        panelRect.width,
+                        max(panelRect.height - barH, 1.f)};
                     m_editor.update(u, canvasRect);
 
                     shell->end_panel();

@@ -144,4 +144,3 @@ namespace oblo
         return m_primitiveKindToTypeId[u32(outKind)];
     }
 }
-

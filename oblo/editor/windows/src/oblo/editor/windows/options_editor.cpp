@@ -34,88 +34,88 @@ namespace oblo::editor
             ui::context& u = shell->ui();
             auto editorLayer = m_options->get_highest_layer();
 
+            {
+                auto scroll = ui::scroll_area(u,
+                    u.make_id("options_scroll"),
+                    {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+
+                if (ui::begin_table(u, u.make_id("options_table"), 3))
                 {
-                    auto scroll = ui::scroll_area(u,
-                        u.make_id("options_scroll"),
-                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                    ui::table_setup_column(u, 0, "Name"_hsv, 2.f);
+                    ui::table_setup_column(u, 1, "Value"_hsv, 1.f);
+                    ui::table_setup_column(u, 2, "Reset"_hsv, 0.f, 70.f);
+                    ui::table_headers_row(u);
 
-                    if (ui::begin_table(u, u.make_id("options_table"), 3))
+                    for (const auto option : m_options->get_options_range())
                     {
-                        ui::table_setup_column(u, 0, "Name"_hsv, 2.f);
-                        ui::table_setup_column(u, 1, "Value"_hsv, 1.f);
-                        ui::table_setup_column(u, 2, "Reset"_hsv, 0.f, 70.f);
-                        ui::table_headers_row(u);
-
-                        for (const auto option : m_options->get_options_range())
+                        const auto value = m_options->get_option_value(option);
+                        if (!value)
                         {
-                            const auto value = m_options->get_option_value(option);
-                            if (!value)
-                            {
-                                continue;
-                            }
-
-                            u.push_id(option.value);
-                            const cstring_view name = m_options->get_option_name(option);
-
-                            ui::table_next_row(u);
-
-                            ui::table_set_column_index(u, 0);
-                            ui::label(u, u.make_id("name"), hashed_string_view{name});
-
-                            ui::table_set_column_index(u, 1);
-                            switch (value->get_kind())
-                            {
-                            case property_kind::boolean:
-                                if (bool v = value->get_bool(); ui::checkbox(u, u.make_id("val"), v, ""_hsv))
-                                {
-                                    m_options->set_option_value(editorLayer, option, property_value_wrapper{v})
-                                        .assert_value();
-                                }
-                                break;
-
-                            case property_kind::u32: {
-                                const auto [minV, maxV] = m_options->get_option_value_ranges(option);
-                                const f32 minF = minV.get_kind() == property_kind::u32 ? f32(minV.get_u32()) : 0.f;
-                                const f32 maxF = maxV.get_kind() == property_kind::u32 ? f32(maxV.get_u32()) : 0.f;
-                                f32 fv = f32(value->get_u32());
-                                if (ui::drag_float(u, u.make_id("val"), fv, 1.f, minF, maxF))
-                                {
-                                    const u32 newV = fv < 0.f ? 0u : u32(fv + 0.5f);
-                                    m_options->set_option_value(editorLayer, option, property_value_wrapper{newV})
-                                        .assert_value();
-                                }
-                                break;
-                            }
-
-                            case property_kind::f32: {
-                                const auto [minV, maxV] = m_options->get_option_value_ranges(option);
-                                const f32 minF = minV.get_kind() == property_kind::f32 ? minV.get_f32() : 0.f;
-                                const f32 maxF = maxV.get_kind() == property_kind::f32 ? maxV.get_f32() : 0.f;
-                                f32 fv = value->get_f32();
-                                if (ui::drag_float(u, u.make_id("val"), fv, 0.1f, minF, maxF))
-                                {
-                                    m_options->set_option_value(editorLayer, option, property_value_wrapper{fv})
-                                        .assert_value();
-                                }
-                                break;
-                            }
-
-                            default:
-                                break;
-                            }
-
-                            ui::table_set_column_index(u, 2);
-                            if (ui::button(u, u.make_id("reset"), "Reset"_hsv))
-                            {
-                                m_options->clear_option_value(editorLayer, option).assert_value();
-                            }
-
-                            u.pop_id();
+                            continue;
                         }
 
-                        ui::end_table(u);
+                        u.push_id(option.value);
+                        const cstring_view name = m_options->get_option_name(option);
+
+                        ui::table_next_row(u);
+
+                        ui::table_set_column_index(u, 0);
+                        ui::label(u, u.make_id("name"), hashed_string_view{name});
+
+                        ui::table_set_column_index(u, 1);
+                        switch (value->get_kind())
+                        {
+                        case property_kind::boolean:
+                            if (bool v = value->get_bool(); ui::checkbox(u, u.make_id("val"), v, ""_hsv))
+                            {
+                                m_options->set_option_value(editorLayer, option, property_value_wrapper{v})
+                                    .assert_value();
+                            }
+                            break;
+
+                        case property_kind::u32: {
+                            const auto [minV, maxV] = m_options->get_option_value_ranges(option);
+                            const f32 minF = minV.get_kind() == property_kind::u32 ? f32(minV.get_u32()) : 0.f;
+                            const f32 maxF = maxV.get_kind() == property_kind::u32 ? f32(maxV.get_u32()) : 0.f;
+                            f32 fv = f32(value->get_u32());
+                            if (ui::drag_float(u, u.make_id("val"), fv, 1.f, minF, maxF))
+                            {
+                                const u32 newV = fv < 0.f ? 0u : u32(fv + 0.5f);
+                                m_options->set_option_value(editorLayer, option, property_value_wrapper{newV})
+                                    .assert_value();
+                            }
+                            break;
+                        }
+
+                        case property_kind::f32: {
+                            const auto [minV, maxV] = m_options->get_option_value_ranges(option);
+                            const f32 minF = minV.get_kind() == property_kind::f32 ? minV.get_f32() : 0.f;
+                            const f32 maxF = maxV.get_kind() == property_kind::f32 ? maxV.get_f32() : 0.f;
+                            f32 fv = value->get_f32();
+                            if (ui::drag_float(u, u.make_id("val"), fv, 0.1f, minF, maxF))
+                            {
+                                m_options->set_option_value(editorLayer, option, property_value_wrapper{fv})
+                                    .assert_value();
+                            }
+                            break;
+                        }
+
+                        default:
+                            break;
+                        }
+
+                        ui::table_set_column_index(u, 2);
+                        if (ui::button(u, u.make_id("reset"), "Reset"_hsv))
+                        {
+                            m_options->clear_option_value(editorLayer, option).assert_value();
+                        }
+
+                        u.pop_id();
                     }
+
+                    ui::end_table(u);
                 }
+            }
 
             shell->end_panel();
         }

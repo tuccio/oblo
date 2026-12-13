@@ -24,11 +24,8 @@ namespace oblo
         shutdown();
     }
 
-    expected<u64> buffer_table::init(u64 memStartOffset,
-        u64 memTotalSize,
-        span<const column_description> columns,
-        u64 rows,
-        u64 bufferAlignment)
+    expected<u64> buffer_table::init(
+        u64 memStartOffset, u64 memTotalSize, span<const column_description> columns, u64 rows, u64 bufferAlignment)
     {
         if (!is_power_of_two(bufferAlignment))
         {

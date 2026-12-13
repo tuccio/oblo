@@ -336,8 +336,7 @@ namespace oblo
         }
     }
 
-    bool mesh_table::allocate_meshes(span<const mesh_table_entry> meshes,
-        span<mesh_table_entry_id> outHandles)
+    bool mesh_table::allocate_meshes(span<const mesh_table_entry> meshes, span<mesh_table_entry_id> outHandles)
     {
         OBLO_ASSERT(meshes.size() == outHandles.size());
 

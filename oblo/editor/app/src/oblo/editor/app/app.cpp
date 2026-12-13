@@ -32,13 +32,13 @@
 #include <oblo/log/sinks/file_sink.hpp>
 #include <oblo/log/sinks/linux_debug_sink.hpp>
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
 #endif
 
 #include <oblo/log/sinks/win32_debug_sink.hpp>
@@ -447,16 +447,16 @@ namespace oblo::editor
                 CloseClipboard();
                 return {scratch.data(), scratch.size()};
             },
-            .set = [](void*, string_view text)
+            .set =
+                [](void*, string_view text)
             {
                 if (!OpenClipboard(nullptr))
                 {
                     return;
                 }
                 EmptyClipboard();
-                const int wlen = text.empty()
-                    ? 1
-                    : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
+                const int wlen =
+                    text.empty() ? 1 : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
                 if (wlen > 0)
                 {
                     if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, usize(wlen) * sizeof(wchar_t)))

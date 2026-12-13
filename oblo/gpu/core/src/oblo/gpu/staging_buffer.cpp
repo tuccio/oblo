@@ -308,9 +308,8 @@ namespace oblo::gpu
         m_impl.gpu->cmd_copy_buffer(commandBuffer, m_impl.buffer, buffer, {copyRegions, regionsCount});
     }
 
-    void staging_buffer::upload(hptr<command_buffer> commandBuffer,
-        h32<image> image,
-        span<const buffer_image_copy_descriptor> copies) const
+    void staging_buffer::upload(
+        hptr<command_buffer> commandBuffer, h32<image> image, span<const buffer_image_copy_descriptor> copies) const
     {
         m_impl.gpu->cmd_copy_buffer_to_image(commandBuffer, m_impl.buffer, image, copies);
     }

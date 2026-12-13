@@ -477,7 +477,10 @@ namespace oblo::ui
             ctx.add_layer_draw_command(titleCmd, baseZ, &r);
 
             const bool closable = infoIt->second.closable;
-            const rect titleClip{titleBar.x + 8.f, titleBar.y, max(0.f, titleBar.width - (closable ? 30.f : 12.f)), titleBar.height};
+            const rect titleClip{titleBar.x + 8.f,
+                titleBar.y,
+                max(0.f, titleBar.width - (closable ? 30.f : 12.f)),
+                titleBar.height};
             {
                 const container_descriptor titleScope{
                     .width = fixed_size(0.f),

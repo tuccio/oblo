@@ -92,7 +92,8 @@ namespace oblo::ui
 
         // Frame 1: element settles at x = 10
         store.begin_frame(time::from_seconds(.5f));
-        const auto* result = store.update({1}, {}, {}, make_values(10, 20, 100, 50), linear_config(time::from_seconds(1.f)));
+        const auto* result =
+            store.update({1}, {}, {}, make_values(10, 20, 100, 50), linear_config(time::from_seconds(1.f)));
         ASSERT_NE(result, nullptr);
         EXPECT_FLOAT_EQ(result->boundingBox.x, 10.f);
         store.end_frame();
@@ -162,7 +163,8 @@ namespace oblo::ui
 
         // Frame 2: both parent and element move by 10; relative position unchanged, no x animation
         store.begin_frame(time::from_seconds(.5f));
-        const auto* result = store.update({1}, {2}, {10, 0}, make_values(20, 0, 100, 50), linear_config(time::from_seconds(1.f)));
+        const auto* result =
+            store.update({1}, {2}, {10, 0}, make_values(20, 0, 100, 50), linear_config(time::from_seconds(1.f)));
         ASSERT_NE(result, nullptr);
         EXPECT_EQ(store.records()[0].state, animation_state::idle);
         EXPECT_FLOAT_EQ(result->boundingBox.x, 20.f);
@@ -188,7 +190,8 @@ namespace oblo::ui
         // The element keeps the same relative offset, but its parent changed and moved.
         // Without reparenting detection this would be attributed to the parent moving.
         store.begin_frame(time::from_seconds(.5f));
-        const auto* result = store.update({1}, {3}, {5, 0}, make_values(15, 0, 100, 50), linear_config(time::from_seconds(1.f)));
+        const auto* result =
+            store.update({1}, {3}, {5, 0}, make_values(15, 0, 100, 50), linear_config(time::from_seconds(1.f)));
         ASSERT_NE(result, nullptr);
         EXPECT_EQ(store.records()[0].state, animation_state::animationing);
         EXPECT_FLOAT_EQ(result->boundingBox.x, 10.f);
@@ -721,12 +724,14 @@ namespace oblo::ui
         {
             const auto root = container_builder{}.width(fixed_size(800)).height(fixed_size(600)).build(*state);
             {
-                const auto panel =
-                    container_builder{}.id({1}).animation(config).build(*state);
+                const auto panel = container_builder{}.id({1}).animation(config).build(*state);
                 {
-                    const auto child =
-                        container_builder{}.id({2}).animation(config).width(fixed_size(childWidth)).height(
-                            fixed_size(50)).build(*state);
+                    const auto child = container_builder{}
+                                           .id({2})
+                                           .animation(config)
+                                           .width(fixed_size(childWidth))
+                                           .height(fixed_size(50))
+                                           .build(*state);
                 }
             }
         };
@@ -779,15 +784,11 @@ namespace oblo::ui
                                   .height(fixed_size(600))
                                   .build(*state);
             {
-                const auto middle = container_builder{}
-                                        .id({1})
-                                        .direction(layout_direction::top_to_bottom)
-                                        .build(*state);
+                const auto middle =
+                    container_builder{}.id({1}).direction(layout_direction::top_to_bottom).build(*state);
                 {
-                    const auto sidebar = container_builder{}
-                                             .width(fixed_size(200))
-                                             .height(fixed_size(100))
-                                             .build(*state);
+                    const auto sidebar =
+                        container_builder{}.width(fixed_size(200)).height(fixed_size(100)).build(*state);
                 }
                 {
                     const auto panel = container_builder{}
@@ -799,10 +800,7 @@ namespace oblo::ui
                 }
             }
             {
-                const auto footer = container_builder{}
-                                        .width(fixed_size(800))
-                                        .height(fixed_size(40))
-                                        .build(*state);
+                const auto footer = container_builder{}.width(fixed_size(800)).height(fixed_size(40)).build(*state);
             }
         };
 
@@ -854,8 +852,12 @@ namespace oblo::ui
                 {
                     const auto inner = container_builder{}.build(*state);
                     {
-                        const auto leaf = container_builder{}.id({2}).animation(config).width(fixed_size(leafWidth)).height(
-                            fixed_size(50)).build(*state);
+                        const auto leaf = container_builder{}
+                                              .id({2})
+                                              .animation(config)
+                                              .width(fixed_size(leafWidth))
+                                              .height(fixed_size(50))
+                                              .build(*state);
                     }
                 }
             }
@@ -902,12 +904,15 @@ namespace oblo::ui
         {
             const auto root = container_builder{}.width(fixed_size(800)).height(fixed_size(600)).build(*state);
             {
-                const auto a = container_builder{}.id({1}).animation(config).width(fixed_size(firstWidth)).height(
-                    fixed_size(50)).build(*state);
+                const auto a = container_builder{}
+                                   .id({1})
+                                   .animation(config)
+                                   .width(fixed_size(firstWidth))
+                                   .height(fixed_size(50))
+                                   .build(*state);
             }
             {
-                const auto b =
-                    container_builder{}.width(fixed_size(100)).height(fixed_size(50)).build(*state);
+                const auto b = container_builder{}.width(fixed_size(100)).height(fixed_size(50)).build(*state);
             }
         };
 
@@ -949,10 +954,15 @@ namespace oblo::ui
         {
             const auto root = container_builder{}.width(fixed_size(800)).height(fixed_size(600)).build(*state);
             {
-                const auto parent = container_builder{}.id({1}).animation(config).width(fixed_size(parentWidth)).height(
-                    fixed_size(100)).build(*state);
+                const auto parent = container_builder{}
+                                        .id({1})
+                                        .animation(config)
+                                        .width(fixed_size(parentWidth))
+                                        .height(fixed_size(100))
+                                        .build(*state);
                 {
-                    const auto child = container_builder{}.width(percent_size(1.f)).height(fixed_size(50)).build(*state);
+                    const auto child =
+                        container_builder{}.width(percent_size(1.f)).height(fixed_size(50)).build(*state);
                 }
             }
         };
@@ -1162,17 +1172,10 @@ namespace oblo::ui
 
         {
             // bottom: large element with id "bottom"
-            const auto bottom = container_builder{}
-                                    .id({1})
-                                    .width(fixed_size(400))
-                                    .height(fixed_size(400))
-                                    .build(*state);
+            const auto bottom =
+                container_builder{}.id({1}).width(fixed_size(400)).height(fixed_size(400)).build(*state);
             // top: smaller element on top of bottom, overlapping, with id "top"
-            const auto top = container_builder{}
-                                 .id({2})
-                                 .width(fixed_size(100))
-                                 .height(fixed_size(100))
-                                 .build(*state);
+            const auto top = container_builder{}.id({2}).width(fixed_size(100)).height(fixed_size(100)).build(*state);
         }
 
         end_frame(*state);

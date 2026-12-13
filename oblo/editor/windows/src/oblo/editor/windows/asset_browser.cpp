@@ -678,10 +678,7 @@ namespace oblo::editor
             }
         }
 
-        auto matchesSearch = [&](string_view name) -> bool
-        {
-            return contains_icase(name, {searchBuf, searchLen});
-        };
+        auto matchesSearch = [&](string_view name) -> bool { return contains_icase(name, {searchBuf, searchLen}); };
 
         {
             auto root = ui::panel(uiCtx,

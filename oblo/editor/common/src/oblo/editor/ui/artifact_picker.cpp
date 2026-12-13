@@ -141,8 +141,12 @@ namespace oblo::editor
 
         bool selectionChanged = false;
 
-        if (ui::begin_popup_anchored(
-                ctx, popupId, btnId, ui::alignment::bottom_left(), ui::alignment::top_left(), {0.f, 2.f}))
+        if (ui::begin_popup_anchored(ctx,
+                popupId,
+                btnId,
+                ui::alignment::bottom_left(),
+                ui::alignment::top_left(),
+                {0.f, 2.f}))
         {
             const ui::text_input_style filterStyle{
                 .backgroundColor = t.frameBg,
@@ -170,8 +174,7 @@ namespace oblo::editor
                 ctx.make_id("picker_scroll"),
                 {.width = ui::fixed_size(240.f), .height = ui::fixed_size(200.f)});
 
-            if (matchesFilter("None") &&
-                ui::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
+            if (matchesFilter("None") && ui::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
             {
                 m_currentRef = {};
                 selectionChanged = true;
@@ -193,8 +196,10 @@ namespace oblo::editor
                             return true;
                         }
 
-                        if (ui::selectable(
-                                ctx, ctx.make_id(idx), builder.as<hashed_string_view>(), artifactId == m_currentRef))
+                        if (ui::selectable(ctx,
+                                ctx.make_id(idx),
+                                builder.as<hashed_string_view>(),
+                                artifactId == m_currentRef))
                         {
                             m_currentRef = artifactId;
                             selectionChanged = true;

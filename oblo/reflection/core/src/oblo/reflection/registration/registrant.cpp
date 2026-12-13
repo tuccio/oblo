@@ -178,8 +178,7 @@ namespace oblo::reflection
         rte.moveAssign(dst, src, 1u);
     }
 
-    void reflection_registry::registrant::add_enumerator(
-        u32 entityIndex, cstring_view name, span<const byte> value)
+    void reflection_registry::registrant::add_enumerator(u32 entityIndex, cstring_view name, span<const byte> value)
     {
         const ecs::entity e{entityIndex};
 

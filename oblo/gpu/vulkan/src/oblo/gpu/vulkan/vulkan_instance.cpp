@@ -1294,9 +1294,8 @@ namespace oblo::gpu::vk
                     .indexType = convert_enum(g.triangles.indexType),
                     .indexData =
                         {
-                            .deviceAddress = g.triangles.indexBuffer.buffer
-                                ? get_device_address(g.triangles.indexBuffer).value
-                                : 0,
+                            .deviceAddress =
+                                g.triangles.indexBuffer.buffer ? get_device_address(g.triangles.indexBuffer).value : 0,
                         },
                 };
                 break;
@@ -1351,8 +1350,8 @@ namespace oblo::gpu::vk
         return sizeof(VkAccelerationStructureInstanceKHR);
     }
 
-    void vulkan_instance::write_acceleration_structure_instances(
-        span<const acceleration_structure_instance> instances, span<byte> dst) const
+    void vulkan_instance::write_acceleration_structure_instances(span<const acceleration_structure_instance> instances,
+        span<byte> dst) const
     {
         OBLO_ASSERT(dst.size_bytes() >= instances.size() * sizeof(VkAccelerationStructureInstanceKHR));
 
@@ -2924,8 +2923,8 @@ namespace oblo::gpu::vk
             depth);
     }
 
-    void vulkan_instance::cmd_build_acceleration_structures(
-        hptr<command_buffer> cmd, span<const acceleration_structure_build_descriptor> builds)
+    void vulkan_instance::cmd_build_acceleration_structures(hptr<command_buffer> cmd,
+        span<const acceleration_structure_build_descriptor> builds)
     {
         if (builds.empty())
         {
@@ -3064,8 +3063,7 @@ namespace oblo::gpu::vk
         vkCmdSetViewport(unwrap_handle<VkCommandBuffer>(cmd), firstScissor, vkViewports.size32(), vkViewports.data());
     }
 
-    void vulkan_instance::cmd_set_scissor(
-        hptr<command_buffer> cmd, u32 firstScissor, span<const rectangle> scissors)
+    void vulkan_instance::cmd_set_scissor(hptr<command_buffer> cmd, u32 firstScissor, span<const rectangle> scissors)
     {
         buffered_array<VkRect2D, 8> vkRects;
         vkRects.reserve(scissors.size());
@@ -3121,10 +3119,8 @@ namespace oblo::gpu::vk
             bindGroups);
     }
 
-    void vulkan_instance::cmd_bind_groups(hptr<command_buffer> cmd,
-        h32<compute_pipeline> pipeline,
-        u32 firstSet,
-        span<const hptr<bind_group>> bindGroups)
+    void vulkan_instance::cmd_bind_groups(
+        hptr<command_buffer> cmd, h32<compute_pipeline> pipeline, u32 firstSet, span<const hptr<bind_group>> bindGroups)
     {
         auto& pipelineImpl = m_computePipelines.at(pipeline);
 
@@ -3400,8 +3396,7 @@ namespace oblo::gpu::vk
         return no_error;
     }
 
-    void vulkan_instance::initialize_descriptor_set(VkDescriptorSet descriptorSet,
-        span<const bind_group_data> data)
+    void vulkan_instance::initialize_descriptor_set(VkDescriptorSet descriptorSet, span<const bind_group_data> data)
     {
         constexpr u32 MaxWrites{64};
 

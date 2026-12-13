@@ -374,19 +374,15 @@ namespace oblo
         create_property_path(builder, tree, node, {});
     }
 
-    void create_property_path(string_builder& builder,
-        const property_tree& tree,
-        const property& property,
-        span<const usize> arrayIndices)
+    void create_property_path(
+        string_builder& builder, const property_tree& tree, const property& property, span<const usize> arrayIndices)
     {
         post_visit_append(builder, tree, property.parent, arrayIndices);
         builder.append(property.name);
     }
 
-    void create_property_path(string_builder& builder,
-        const property_tree& tree,
-        const property_node& node,
-        span<const usize> arrayIndices)
+    void create_property_path(
+        string_builder& builder, const property_tree& tree, const property_node& node, span<const usize> arrayIndices)
     {
         post_visit_append(builder, tree, narrow_cast<u32>(&node - tree.nodes.data()), arrayIndices);
 
