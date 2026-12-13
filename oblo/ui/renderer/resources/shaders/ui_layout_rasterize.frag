@@ -31,8 +31,8 @@ void main()
     const uint flagRgba = 1u;
     const uint flagLine = 2u;
     const uint flagTriangle = 4u;
-    const uint flagHsvSv = 8u;
-    const uint flagHsvHue = 16u;
+    const uint flagGradientH = 8u;
+    const uint flagGradientV = 16u;
 
     if ((in_Flags & flagTriangle) != 0u)
     {
@@ -99,16 +99,15 @@ void main()
     }
 
     vec4 finalColor = in_Data.color;
-    if ((in_Flags & flagHsvSv) != 0u)
+    if ((in_Flags & flagGradientH) != 0u)
     {
-        const vec2 localUv = clamp((in_Data.position + in_Data.halfSize) / max(in_Data.halfSize * 2.0, vec2(1e-4)), 0.0, 1.0);
-        finalColor = vec4(mix(vec3(1.0), in_Data.color.rgb, localUv.x) * (1.0 - localUv.y), in_Data.color.a);
+        const float t = clamp((in_Data.position.x + in_Data.halfSize.x) / max(in_Data.halfSize.x * 2.0, 1e-4), 0.0, 1.0);
+        finalColor = mix(in_Data.color, in_Data.borderColor, t);
     }
-    else if ((in_Flags & flagHsvHue) != 0u)
+    else if ((in_Flags & flagGradientV) != 0u)
     {
         const float t = clamp((in_Data.position.y + in_Data.halfSize.y) / max(in_Data.halfSize.y * 2.0, 1e-4), 0.0, 1.0);
-        const vec3 hueRgb = clamp(abs(mod(t * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-        finalColor = vec4(hueRgb, in_Data.color.a);
+        finalColor = mix(in_Data.color, in_Data.borderColor, t);
     }
     if (in_Data.borderWidth > 0.0)
     {

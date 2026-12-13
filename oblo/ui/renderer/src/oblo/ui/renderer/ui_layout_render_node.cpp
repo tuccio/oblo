@@ -117,8 +117,8 @@ namespace oblo
         constexpr u32 flag_rgba = 1u;
         constexpr u32 flag_line = 2u;
         constexpr u32 flag_triangle = 4u;
-        constexpr u32 flag_hsv_sv = 8u;
-        constexpr u32 flag_hsv_hue = 16u;
+        constexpr u32 flag_gradient_h = 8u;
+        constexpr u32 flag_gradient_v = 16u;
 
         i32 curScissorX = 0;
         i32 curScissorY = 0;
@@ -174,16 +174,16 @@ namespace oblo
                 break;
 
             case ui::draw_command_kind::rect:
-            case ui::draw_command_kind::hsv_sv_rect:
-            case ui::draw_command_kind::hsv_hue_rect: {
+            case ui::draw_command_kind::gradient_rect_h:
+            case ui::draw_command_kind::gradient_rect_v: {
                 u32 rectFlags = 0u;
-                if (cmd.kind == ui::draw_command_kind::hsv_sv_rect)
+                if (cmd.kind == ui::draw_command_kind::gradient_rect_h)
                 {
-                    rectFlags = flag_hsv_sv;
+                    rectFlags = flag_gradient_h;
                 }
-                else if (cmd.kind == ui::draw_command_kind::hsv_hue_rect)
+                else if (cmd.kind == ui::draw_command_kind::gradient_rect_v)
                 {
-                    rectFlags = flag_hsv_hue;
+                    rectFlags = flag_gradient_v;
                 }
 
                 pushInstance({

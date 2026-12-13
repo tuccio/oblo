@@ -58,8 +58,8 @@ namespace oblo::ui
         line,
         cubic_bezier,
         triangle,
-        hsv_sv_rect,
-        hsv_hue_rect,
+        gradient_rect_h,
+        gradient_rect_v,
         clip,
     };
 

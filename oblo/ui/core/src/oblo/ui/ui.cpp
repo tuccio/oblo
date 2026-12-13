@@ -110,8 +110,8 @@ namespace oblo::ui
             switch (cmd.kind)
             {
             case draw_command_kind::rect:
-            case draw_command_kind::hsv_sv_rect:
-            case draw_command_kind::hsv_hue_rect:
+            case draw_command_kind::gradient_rect_h:
+            case draw_command_kind::gradient_rect_v:
                 cmd.rect.bounds.x *= s;
                 cmd.rect.bounds.y *= s;
                 cmd.rect.bounds.width *= s;
@@ -2188,16 +2188,39 @@ namespace oblo::ui
                         f32 hueB = 0.f;
                         hsv_to_rgb(h, 1.f, 1.f, hueR, hueG, hueB);
 
-                        draw_command svCmd{};
-                        svCmd.kind = draw_command_kind::hsv_sv_rect;
-                        svCmd.fill = {hueR, hueG, hueB, 1.f};
-                        svCmd.rect = {
+                        // Horizontal White -> Hue gradient, then vertical Transparent -> Black gradient
+                        draw_command svHoriz{};
+                        svHoriz.kind = draw_command_kind::gradient_rect_h;
+                        svHoriz.fill = {1.f, 1.f, 1.f, 1.f};
+                        svHoriz.rect = {
+                            .bounds = svRect,
+                            .cornerRadius = vec4::splat(4.f),
+                            .borderColor = {hueR, hueG, hueB, 1.f},
+                            .borderWidth = 0.f,
+                        };
+                        ctx.add_draw_command(svHoriz, &svRect);
+
+                        draw_command svVert{};
+                        svVert.kind = draw_command_kind::gradient_rect_v;
+                        svVert.fill = {0.f, 0.f, 0.f, 0.f};
+                        svVert.rect = {
+                            .bounds = svRect,
+                            .cornerRadius = vec4::splat(4.f),
+                            .borderColor = {0.f, 0.f, 0.f, 1.f},
+                            .borderWidth = 0.f,
+                        };
+                        ctx.add_draw_command(svVert, &svRect);
+
+                        draw_command svBorder{};
+                        svBorder.kind = draw_command_kind::rect;
+                        svBorder.fill = {0.f, 0.f, 0.f, 0.f};
+                        svBorder.rect = {
                             .bounds = svRect,
                             .cornerRadius = vec4::splat(4.f),
                             .borderColor = t.border,
                             .borderWidth = 1.f,
                         };
-                        ctx.add_draw_command(svCmd, &svRect);
+                        ctx.add_draw_command(svBorder, &svRect);
 
                         // Double-ring crosshair marker (dark outer + white inner for contrast on any color)
                         const f32 cx = svRect.x + s * svRect.width;
@@ -2247,16 +2270,44 @@ namespace oblo::ui
                             changed = true;
                         }
 
-                        draw_command hueCmd{};
-                        hueCmd.kind = draw_command_kind::hsv_hue_rect;
-                        hueCmd.fill = {1.f, 1.f, 1.f, 1.f};
-                        hueCmd.rect = {
+                        constexpr color hueStops[7] = {
+                            {1.f, 0.f, 0.f, 1.f},
+                            {1.f, 1.f, 0.f, 1.f},
+                            {0.f, 1.f, 0.f, 1.f},
+                            {0.f, 1.f, 1.f, 1.f},
+                            {0.f, 0.f, 1.f, 1.f},
+                            {1.f, 0.f, 1.f, 1.f},
+                            {1.f, 0.f, 0.f, 1.f},
+                        };
+
+                        const f32 segH = hueRect.height / 6.f;
+                        for (u32 i = 0; i < 6; ++i)
+                        {
+                            const vec4 cr = (i == 0) ? vec4{4.f, 4.f, 0.f, 0.f}
+                                : (i == 5)           ? vec4{0.f, 0.f, 4.f, 4.f}
+                                                     : vec4::splat(0.f);
+                            draw_command seg{};
+                            seg.kind = draw_command_kind::gradient_rect_v;
+                            seg.fill = hueStops[i];
+                            seg.rect = {
+                                .bounds = {hueRect.x, hueRect.y + f32(i) * segH, hueRect.width, segH + 0.5f},
+                                .cornerRadius = cr,
+                                .borderColor = hueStops[i + 1],
+                                .borderWidth = 0.f,
+                            };
+                            ctx.add_draw_command(seg, &hueRect);
+                        }
+
+                        draw_command hueBorder{};
+                        hueBorder.kind = draw_command_kind::rect;
+                        hueBorder.fill = {0.f, 0.f, 0.f, 0.f};
+                        hueBorder.rect = {
                             .bounds = hueRect,
                             .cornerRadius = vec4::splat(4.f),
                             .borderColor = t.border,
                             .borderWidth = 1.f,
                         };
-                        ctx.add_draw_command(hueCmd, &hueRect);
+                        ctx.add_draw_command(hueBorder, &hueRect);
 
                         const f32 hy = hueRect.y + h * hueRect.height;
                         draw_command marker{};

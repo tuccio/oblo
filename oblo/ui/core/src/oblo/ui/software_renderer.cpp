@@ -468,8 +468,8 @@ namespace oblo::ui
             switch (cmd.kind)
             {
             case draw_command_kind::rect:
-            case draw_command_kind::hsv_sv_rect:
-            case draw_command_kind::hsv_hue_rect:
+            case draw_command_kind::gradient_rect_h:
+            case draw_command_kind::gradient_rect_v:
                 rasterize_rect(target, cmd.fill, cmd.rect, clip);
                 break;
 
