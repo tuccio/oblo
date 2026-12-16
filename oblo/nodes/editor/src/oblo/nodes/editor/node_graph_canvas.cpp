@@ -257,7 +257,8 @@ namespace oblo
         const ui::theme& t = ctx.get_theme();
         const vec2 mp = ctx.mouse_position();
         const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
-        const bool hoveredCanvas = bounds.contains(mp) && !ctx.is_popup_open(addPopupId);
+        const bool hoveredCanvas =
+            bounds.contains(mp) && ctx.is_current_container_hovered() && !ctx.is_popup_open(addPopupId);
 
         // Background rect
         {
@@ -725,7 +726,7 @@ namespace oblo
         }
 
         // Right-click "Add Node" searchable palette popup
-        if (hoveredCanvas && !hoveredInPin && !hoveredOutPin && ctx.mouse_released_this_frame(mouse_key::right))
+        if (hoveredCanvas && !hoveredInPin && !hoveredOutPin && ctx.was_clicked_in_current_container(mouse_key::right))
         {
             m_pendingWireOut = {};
             m_pendingWireIn = {};

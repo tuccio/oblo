@@ -518,6 +518,37 @@ namespace oblo::ui
             return m_rightPressedId;
         }
 
+        void consume_mouse_wheel()
+        {
+            m_mouseWheel = {};
+        }
+
+        bool is_hovered_or_descendant(layout_id id) const
+        {
+            return m_layout && ui::is_ancestor_or_self(*m_layout, id, m_hoveredId);
+        }
+
+        bool is_current_container_hovered() const
+        {
+            return m_layout && is_hovered_or_descendant(ui::get_current_container_id(*m_layout));
+        }
+
+        bool was_clicked_in(layout_id containerId, mouse_key key = mouse_key::left) const
+        {
+            if (!m_layout || !mouse_released_this_frame(key))
+            {
+                return false;
+            }
+            const layout_id pressId = m_releasedActiveId[u32(key)];
+            return ui::is_ancestor_or_self(*m_layout, containerId, pressId) &&
+                ui::is_ancestor_or_self(*m_layout, containerId, m_hoveredId);
+        }
+
+        bool was_clicked_in_current_container(mouse_key key = mouse_key::left) const
+        {
+            return m_layout && was_clicked_in(ui::get_current_container_id(*m_layout), key);
+        }
+
         bool key_down(keyboard_key key) const
         {
             return m_keysDown.contains(key);
@@ -744,6 +775,8 @@ namespace oblo::ui
         layout_id m_pressedId{};
         layout_id m_rightPressedId{};
         layout_id m_activeId{};
+        layout_id m_rightActiveId{};
+        layout_id m_releasedActiveId[u32(mouse_key::enum_max)]{};
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
         layout_id m_itemDoubleClickedThisFrame{};
         layout_id m_lastClickedId{};

@@ -178,6 +178,9 @@ namespace oblo::ui
         // Resolved draw order for floating elements; higher draws on top.
         z_order zOrder{};
 
+        // Nearest ancestor with a non-empty elementId (populated in end_frame for previousElements).
+        layout_id parentId{};
+
         u32 parentIndex{invalid_index};
         u32 firstChild{invalid_index};
         u32 nextSibling{invalid_index};

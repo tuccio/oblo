@@ -1018,6 +1018,44 @@ namespace oblo::ui
                                                    : state.elements[state.openContainerIdxStack.back()].zOrder;
     }
 
+    layout_id get_current_container_id(const layout_state& state)
+    {
+        for (usize i = state.openContainerIdxStack.size(); i-- > 0;)
+        {
+            const layout_id id = state.elements[state.openContainerIdxStack[i]].elementId;
+            if (id != layout_id{})
+            {
+                return id;
+            }
+        }
+        return {};
+    }
+
+    bool is_ancestor_or_self(const layout_state& state, layout_id ancestor, layout_id descendant)
+    {
+        if (ancestor == layout_id{} || descendant == layout_id{})
+        {
+            return false;
+        }
+
+        layout_id cur = descendant;
+        while (cur != layout_id{})
+        {
+            if (cur == ancestor)
+            {
+                return true;
+            }
+            const auto it = state.previousElementIndex.find(cur);
+            if (it == state.previousElementIndex.end())
+            {
+                return false;
+            }
+            cur = state.previousElements[it->second].parentId;
+        }
+
+        return false;
+    }
+
     bool get_current_clip_rect(const layout_state& state, rect& out)
     {
         bool hasClip = false;
@@ -1245,6 +1283,13 @@ namespace oblo::ui
             }
 
             snapshot.animated = nullptr;
+
+            u32 parentIdx = e.parentIndex;
+            while (parentIdx != invalid_index && state.elements[parentIdx].elementId == layout_id{})
+            {
+                parentIdx = state.elements[parentIdx].parentIndex;
+            }
+            snapshot.parentId = parentIdx != invalid_index ? state.elements[parentIdx].elementId : layout_id{};
 
             state.previousElements.push_back(snapshot);
         }

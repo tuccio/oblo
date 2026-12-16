@@ -342,14 +342,27 @@ namespace oblo::ui
             ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::right))
             : layout_id{};
 
+        for (auto& id : m_releasedActiveId)
+        {
+            id = {};
+        }
+
         if (mouse_clicked_this_frame(mouse_key::left) && m_activeId == layout_id{} && m_pressedId != layout_id{})
         {
             m_activeId = m_pressedId;
         }
 
+        if (mouse_clicked_this_frame(mouse_key::right) && m_rightActiveId == layout_id{} &&
+            m_rightPressedId != layout_id{})
+        {
+            m_rightActiveId = m_rightPressedId;
+        }
+
         if (mouse_released_this_frame(mouse_key::left) && m_activeId != layout_id{})
         {
-            if (ui::hit_test(*m_layout, m_mousePosition) == m_activeId)
+            m_releasedActiveId[u32(mouse_key::left)] = m_activeId;
+
+            if (m_hoveredId == m_activeId)
             {
                 m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
                 if (m_activeId != layout_id{} && m_activeId == m_lastClickedId && m_timeSinceLastClick <= 0.35f)
@@ -365,6 +378,18 @@ namespace oblo::ui
             }
 
             m_activeId = layout_id{};
+        }
+
+        if (mouse_released_this_frame(mouse_key::right) && m_rightActiveId != layout_id{})
+        {
+            m_releasedActiveId[u32(mouse_key::right)] = m_rightActiveId;
+
+            if (m_hoveredId == m_rightActiveId)
+            {
+                m_itemClickedThisFrame[u32(mouse_key::right)] = m_rightActiveId;
+            }
+
+            m_rightActiveId = layout_id{};
         }
     }
 
@@ -967,16 +992,10 @@ namespace oblo::ui
 
         const bool hasBar = hasBounds && maxScrollY > 0.f;
 
-        if (hasBounds)
+        if (hasBounds && ctx.mouse_wheel().y != 0.f && ctx.is_hovered_or_descendant(id))
         {
-            const vec2 mp = ctx.mouse_position();
-            const bool inside = mp.x >= bounds.x && mp.x <= bounds.x + bounds.width && mp.y >= bounds.y &&
-                mp.y <= bounds.y + bounds.height;
-
-            if (inside && ctx.mouse_wheel().y != 0.f)
-            {
-                offset.y -= ctx.mouse_wheel().y * style.scrollSpeed;
-            }
+            offset.y -= ctx.mouse_wheel().y * style.scrollSpeed;
+            ctx.consume_mouse_wheel();
         }
 
         if (hasBar && ctx.is_active(trackId))
