@@ -594,6 +594,8 @@ namespace oblo
     template <typename T>
     void dynamic_array<T>::pop_back()
     {
+        OBLO_ASSERT(m_size > 0);
+
         if constexpr (!std::is_trivially_destructible_v<T>)
         {
             back().~T();

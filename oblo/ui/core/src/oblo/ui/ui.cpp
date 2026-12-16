@@ -1192,6 +1192,8 @@ namespace oblo::ui
             .clipChildren = true,
         };
 
+        ctx.push_popup(id);
+
         ui::begin_container(ctx.get_layout(), desc);
         return true;
     }

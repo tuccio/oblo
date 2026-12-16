@@ -440,6 +440,7 @@ namespace oblo::ui
 
         void pop_popup()
         {
+            OBLO_ASSERT(!m_popupStack.empty());
             m_popupStack.pop_back();
         }
 
