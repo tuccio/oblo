@@ -47,6 +47,8 @@ namespace oblo
 
         // Applies the immersive dark mode to the non-client area (title bar, caption buttons, menus) of the window,
         // matching the system color setting. Without this a top-level window always gets a white title bar on
+        constexpr UINT_PTR k_modal_loop_timer_id = 1u;
+
         // Windows 11.
         void apply_dark_title_bar(HWND hWnd)
         {
@@ -255,6 +257,40 @@ namespace oblo
                     window->destroy();
                 }
                 return 0;
+
+            case WM_ENTERSIZEMOVE:
+                if (window)
+                {
+                    window->set_moving(true);
+                    SetTimer(hWnd, k_modal_loop_timer_id, 16, nullptr);
+                }
+                return 0;
+
+            case WM_EXITSIZEMOVE:
+                if (window)
+                {
+                    KillTimer(hWnd, k_modal_loop_timer_id);
+                    window->set_moving(false);
+                }
+                return 0;
+
+            case WM_MOVING:
+                if (window)
+                {
+                    window->invoke_modal_loop_callback();
+                }
+                break;
+
+            case WM_TIMER:
+                if (wParam == k_modal_loop_timer_id)
+                {
+                    if (window)
+                    {
+                        window->invoke_modal_loop_callback();
+                    }
+                    return 0;
+                }
+                break;
 
             case WM_DWMCOLORIZATIONCOLORCHANGED:
                 if (window)
@@ -634,13 +670,16 @@ namespace oblo
         const auto w = initializer.windowWidth ? initializer.windowWidth : 1280;
         const auto h = initializer.windowHeight ? initializer.windowHeight : 720;
 
+        const int x = initializer.hasPosition ? initializer.windowX : CW_USEDEFAULT;
+        const int y = initializer.hasPosition ? initializer.windowY : CW_USEDEFAULT;
+
         const HWND hWnd = CreateWindowExA(0,
             g_wndClass.class_name,
             // We should actually convert the title from utf8 to utf16 and use CreateWindowExW
             initializer.title.c_str(),
             style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            x,
+            y,
             w,
             h,
             nullptr,
@@ -758,11 +797,92 @@ namespace oblo
         m_hitTest = f;
     }
 
+    void graphics_window::set_modal_loop_callback(const modal_loop_fn& f)
+    {
+        m_modalLoopCallback = f;
+    }
+
+    void graphics_window::invoke_modal_loop_callback()
+    {
+        if (m_modalLoopCallback && !m_inModalLoopCallback)
+        {
+            m_inModalLoopCallback = true;
+            m_modalLoopCallback();
+            m_inModalLoopCallback = false;
+        }
+    }
+
     vec2u graphics_window::get_size() const
     {
         RECT rect;
         GetClientRect(std::bit_cast<HWND>(m_impl), &rect);
         return {static_cast<u32>(rect.right - rect.left), static_cast<u32>(rect.bottom - rect.top)};
+    }
+
+    vec2i graphics_window::get_position() const
+    {
+        RECT rect{};
+        GetWindowRect(std::bit_cast<HWND>(m_impl), &rect);
+        return {i32(rect.left), i32(rect.top)};
+    }
+
+    void graphics_window::set_position(vec2i pos)
+    {
+        if (m_impl)
+        {
+            SetWindowPos(std::bit_cast<HWND>(m_impl),
+                nullptr,
+                pos.x,
+                pos.y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    vec2i graphics_window::client_to_screen(vec2i clientPos) const
+    {
+        POINT pt{clientPos.x, clientPos.y};
+        if (m_impl)
+        {
+            ClientToScreen(std::bit_cast<HWND>(m_impl), &pt);
+        }
+        return {i32(pt.x), i32(pt.y)};
+    }
+
+    vec2i graphics_window::screen_to_client(vec2i screenPos) const
+    {
+        POINT pt{screenPos.x, screenPos.y};
+        if (m_impl)
+        {
+            ScreenToClient(std::bit_cast<HWND>(m_impl), &pt);
+        }
+        return {i32(pt.x), i32(pt.y)};
+    }
+
+    bool graphics_window::is_moving() const
+    {
+        return m_isMoving;
+    }
+
+    vec2i graphics_window::get_cursor_screen_position()
+    {
+        POINT pt{};
+        GetCursorPos(&pt);
+        return {i32(pt.x), i32(pt.y)};
+    }
+
+    bool graphics_window::is_left_mouse_down()
+    {
+        return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    }
+
+    void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
+    {
+        if (m_graphicsContext)
+        {
+            m_graphicsContext->set_output(sg, output);
+        }
     }
 
     f32 graphics_window::get_dpi_scale() const

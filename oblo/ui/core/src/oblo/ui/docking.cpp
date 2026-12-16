@@ -408,6 +408,11 @@ namespace oblo::ui
             resolve_node(ctx, m_root, bounds);
         }
 
+        if (m_externalFloating)
+        {
+            return;
+        }
+
         // Render floating (undocked) panels on top of docked leaves.
         const theme& t = ctx.get_theme();
         const vec2 mp = ctx.mouse_position();
@@ -561,6 +566,53 @@ namespace oblo::ui
         {
             close_panel(floatingToClose);
         }
+    }
+
+    bool dock_space::preview_and_dock_external(context& ctx, layout_id panelId, vec2 mainClientPos, bool commit)
+    {
+        h32<dock_node> targetLeaf{};
+        rect targetRect{};
+
+        for (u32 i = 0; i < m_nodes.size32(); ++i)
+        {
+            const dock_node& n = m_nodes[i];
+            if (n.alive && n.is_leaf() && n.lastRect.contains(mainClientPos))
+            {
+                targetLeaf = h32<dock_node>{i + 1u};
+                targetRect = n.lastRect;
+                break;
+            }
+        }
+
+        if (!targetLeaf)
+        {
+            return false;
+        }
+
+        const dock_zone zone = compute_drop_zone(targetRect, mainClientPos);
+        if (zone == dock_zone::none)
+        {
+            return false;
+        }
+
+        if (commit)
+        {
+            return move_panel(panelId, targetLeaf, zone);
+        }
+
+        const theme& t = ctx.get_theme();
+        const rect preview = compute_zone_preview_rect(targetRect, zone);
+        draw_command previewCmd{};
+        previewCmd.kind = draw_command_kind::rect;
+        previewCmd.fill = {t.accent.r, t.accent.g, t.accent.b, 0.25f};
+        previewCmd.rect = {
+            .bounds = preview,
+            .cornerRadius = vec4::splat(4.f),
+            .borderColor = t.accent,
+            .borderWidth = 2.f,
+        };
+        ctx.add_layer_draw_command(previewCmd, draw_layer::overlay);
+        return false;
     }
 
     void dock_space::resolve_node(context& ctx, h32<dock_node> nodeHandle, rect bounds)

@@ -5,6 +5,8 @@
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string.hpp>
+#include <oblo/core/types.hpp>
+#include <oblo/core/unique_ptr.hpp>
 #include <oblo/core/unordered_map.hpp>
 #include <oblo/input/input_event.hpp>
 #include <oblo/math/vec2u.hpp>
@@ -16,11 +18,18 @@
 
 namespace oblo::editor
 {
+    class ui_window_host;
+
     class ui_shell
     {
     public:
-        bool init(frame_graph& fg);
+        ui_shell();
+        ~ui_shell();
+
+        bool init(frame_graph& fg, ui_window_host* windowHost = nullptr);
         void shutdown(frame_graph& fg);
+
+        void set_modal_loop_callback(function_ref<void()> fn);
 
         bool load_layout_from_file(cstring_view path);
         bool save_layout_to_file(cstring_view path) const;
@@ -50,7 +59,7 @@ namespace oblo::editor
 
         ui::context& ui()
         {
-            return m_ui;
+            return *m_activeUi;
         }
 
         ui::dock_space& dock_space()
@@ -74,14 +83,30 @@ namespace oblo::editor
         }
 
     private:
+        struct native_panel_window;
+
+        native_panel_window* find_native_window(ui::layout_id id);
+        native_panel_window* create_native_window(
+            frame_graph& fg, ui::layout_id id, string_view title, ui::rect bounds);
+        void destroy_native_window(frame_graph& fg, native_panel_window& win);
+
+    private:
+        ui_window_host* m_windowHost{};
+        function_ref<void()> m_modalLoopCallback{};
         ui::context m_ui;
+        ui::context* m_activeUi{&m_ui};
         ui::dock_space m_dockSpace;
         ui_atlas_cache m_atlasCache;
         frame_graph_template m_graphTemplate;
         frame_graph_template m_pushImageTemplate;
         h32<frame_graph_subgraph> m_subgraph{};
+        h32<frame_graph_subgraph> m_activeSubgraph{};
         dynamic_array<h32<frame_graph_subgraph>> m_pushSubgraphs;
+        dynamic_array<h32<frame_graph_subgraph>>* m_activePushSubgraphs{&m_pushSubgraphs};
+        dynamic_array<unique_ptr<native_panel_window>> m_nativeWindows;
         unordered_map<ui::layout_id, string> m_panelTitles;
+        frame_graph* m_currentFrameGraph{};
+        time m_currentDt{};
         vec2u m_resolution{};
         f32 m_dtSeconds{0.016f};
         ui::rect m_currentPanelRect{};

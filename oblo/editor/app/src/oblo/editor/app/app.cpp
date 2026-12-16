@@ -22,6 +22,7 @@
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
+#include <oblo/editor/ui/ui_window_host.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/windows/asset_browser.hpp>
 #include <oblo/editor/windows/console_window.hpp>
@@ -412,9 +413,198 @@ namespace oblo::editor
         // Before accessing any resource (run a first update to make sure they are available)
         m_impl->update_registries();
 
+        struct graphics_native_window final : ui_native_window
+        {
+            struct hit_tester
+            {
+                const graphics_window* window{};
+                f32 titleBarHeight{};
+                f32 rightButtonsWidth{};
+
+                hit_test_result operator()(const vec2u& p) const
+                {
+                    const vec2u size = window->get_size();
+                    constexpr u32 border = 6;
+                    const bool left = p.x < border;
+                    const bool right = p.x + border >= size.x;
+                    const bool top = p.y < border;
+                    const bool bottom = p.y + border >= size.y;
+
+                    if (top && left)
+                    {
+                        return hit_test_result::resize_top_left;
+                    }
+                    if (top && right)
+                    {
+                        return hit_test_result::resize_top_right;
+                    }
+                    if (bottom && left)
+                    {
+                        return hit_test_result::resize_bottom_left;
+                    }
+                    if (bottom && right)
+                    {
+                        return hit_test_result::resize_bottom_right;
+                    }
+                    if (left)
+                    {
+                        return hit_test_result::resize_left;
+                    }
+                    if (right)
+                    {
+                        return hit_test_result::resize_right;
+                    }
+                    if (top)
+                    {
+                        return hit_test_result::resize_top;
+                    }
+                    if (bottom)
+                    {
+                        return hit_test_result::resize_bottom;
+                    }
+
+                    const f32 scale = window->get_dpi_scale() > 0.25f ? window->get_dpi_scale() : 1.f;
+                    const u32 titleBarH = u32(titleBarHeight * scale);
+                    const u32 buttonsW = u32(rightButtonsWidth * scale);
+                    if (p.y < titleBarH && p.x + buttonsW < size.x)
+                    {
+                        return hit_test_result::draggable;
+                    }
+
+                    return hit_test_result::normal;
+                }
+            };
+
+            explicit graphics_native_window(graphics_window* nonOwning) : m_window{nonOwning} {}
+            graphics_native_window() : m_window{&m_owned} {}
+
+            void destroy() override
+            {
+                if (m_window == &m_owned)
+                {
+                    m_owned.destroy();
+                }
+            }
+            bool is_open() const override
+            {
+                return m_window->is_open();
+            }
+            bool is_ready() const override
+            {
+                return m_window->is_ready();
+            }
+            bool is_minimized() const override
+            {
+                return m_window->is_minimized();
+            }
+            bool is_maximized() const override
+            {
+                return m_window->is_maximized();
+            }
+            bool is_moving() const override
+            {
+                return m_window->is_moving();
+            }
+            bool consume_finished_moving() override
+            {
+                return m_window->consume_finished_moving();
+            }
+            void minimize() override
+            {
+                m_window->minimize();
+            }
+            void maximize() override
+            {
+                m_window->maximize();
+            }
+            void restore() override
+            {
+                m_window->restore();
+            }
+            vec2u get_size() const override
+            {
+                return m_window->get_size();
+            }
+            f32 get_dpi_scale() const override
+            {
+                return m_window->get_dpi_scale();
+            }
+            vec2i client_to_screen(vec2i clientPos) const override
+            {
+                return m_window->client_to_screen(clientPos);
+            }
+            vec2i screen_to_client(vec2i screenPos) const override
+            {
+                return m_window->screen_to_client(screenPos);
+            }
+            void set_input_queue(input_queue* queue) override
+            {
+                m_window->set_input_queue(queue);
+            }
+            void set_output(h32<frame_graph_subgraph> sg, string_view output) override
+            {
+                m_window->set_output(sg, output);
+            }
+            void set_modal_loop_callback(function_ref<void()> fn) override
+            {
+                m_window->set_modal_loop_callback(fn);
+            }
+
+            graphics_window m_owned;
+            graphics_window* m_window{};
+            hit_tester m_hitTester{};
+        };
+
+        struct graphics_window_host final : ui_window_host
+        {
+            explicit graphics_window_host(graphics_window& mainWin) : m_main{&mainWin} {}
+
+            ui_native_window* get_main_window() override
+            {
+                return &m_main;
+            }
+
+            unique_ptr<ui_native_window> create_window(
+                cstring_view title, vec2i screenPos, vec2u size, f32 titleBarHeight, f32 rightButtonsWidth) override
+            {
+                auto win = allocate_unique<graphics_native_window>();
+                const graphics_window_initializer init{
+                    .title = title,
+                    .windowWidth = size.x,
+                    .windowHeight = size.y,
+                    .windowX = screenPos.x,
+                    .windowY = screenPos.y,
+                    .style = window_style::app,
+                    .hasPosition = true,
+                    .isHidden = false,
+                    .isMaximized = false,
+                    .isBorderless = true,
+                };
+
+                if (!win->m_owned.create(init) || !win->m_owned.initialize_graphics())
+                {
+                    win->m_owned.destroy();
+                    return nullptr;
+                }
+
+                win->m_hitTester = {&win->m_owned, titleBarHeight, rightButtonsWidth};
+                win->m_owned.set_custom_hit_test(win->m_hitTester);
+                return win;
+            }
+
+            vec2i get_cursor_screen_position() const override
+            {
+                return graphics_window::get_cursor_screen_position();
+            }
+
+            graphics_native_window m_main;
+        };
+
+        graphics_window_host windowHost{app.get_main_window()};
+
         ui_shell uiShell;
         auto& frameGraph = m_impl->m_vkEngine->get_frame_graph();
-        if (!uiShell.init(frameGraph))
+        if (!uiShell.init(frameGraph, &windowHost))
         {
             return;
         }
@@ -575,7 +765,7 @@ namespace oblo::editor
 
         time lastFrameTime = clock::now();
 
-        for (; OBLO_PROFILE_FRAME_BEGIN(); OBLO_PROFILE_FRAME_END())
+        auto renderFrame = [&]()
         {
             const time now = clock::now();
             const time dt = now - lastFrameTime;
@@ -583,19 +773,9 @@ namespace oblo::editor
 
             m_impl->m_mainWindow->set_is_maximized(mainWindow.is_maximized());
 
-            if constexpr (can_hotreload())
-            {
-                m_impl->m_moduleManager.poll_hotreload();
-            }
-
-            if (!app.process_events())
-            {
-                break;
-            }
-
             if (!app.acquire_images())
             {
-                continue;
+                return;
             }
 
             const auto events = m_impl->m_inputQueue.get_events();
@@ -604,9 +784,11 @@ namespace oblo::editor
             uiShell.end_frame(frameGraph);
 
 #ifdef _WIN32
+            if (const ui::cursor_shape cursorShape = uiShell.ui().requested_cursor();
+                cursorShape != ui::cursor_shape::arrow)
             {
                 LPCTSTR idc = IDC_ARROW;
-                switch (uiShell.ui().requested_cursor())
+                switch (cursorShape)
                 {
                 case ui::cursor_shape::arrow:
                     idc = IDC_ARROW;
@@ -643,6 +825,23 @@ namespace oblo::editor
             app.present();
 
             m_impl->m_inputQueue.clear();
+        };
+
+        uiShell.set_modal_loop_callback(renderFrame);
+
+        for (; OBLO_PROFILE_FRAME_BEGIN(); OBLO_PROFILE_FRAME_END())
+        {
+            if constexpr (can_hotreload())
+            {
+                m_impl->m_moduleManager.poll_hotreload();
+            }
+
+            if (!app.process_events())
+            {
+                break;
+            }
+
+            renderFrame();
 
             switch (m_impl->m_mainWindow->get_last_window_event())
             {
@@ -660,12 +859,14 @@ namespace oblo::editor
                 break;
 
             case editor_window_event::close:
+                uiShell.set_modal_loop_callback({});
                 uiShell.save_layout_to_file(layoutPath.c_str());
                 uiShell.shutdown(frameGraph);
                 return;
             }
         }
 
+        uiShell.set_modal_loop_callback({});
         uiShell.save_layout_to_file(layoutPath.c_str());
         uiShell.shutdown(frameGraph);
     }

@@ -4,10 +4,13 @@
 #include <oblo/core/invoke/function_ref.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/cstring_view.hpp>
+#include <oblo/core/string/string_view.hpp>
+#include <oblo/math/vec2i.hpp>
 #include <oblo/math/vec2u.hpp>
 
 namespace oblo
 {
+    struct frame_graph_subgraph;
     class graphics_app;
     class graphics_window_context;
     class input_queue;
@@ -26,7 +29,10 @@ namespace oblo
         cstring_view title;
         u32 windowWidth{};
         u32 windowHeight{};
+        i32 windowX{};
+        i32 windowY{};
         window_style style{window_style::game};
+        bool hasPosition{};
         bool isHidden{};
         bool isMaximized{};
         bool isBorderless{};
@@ -50,6 +56,7 @@ namespace oblo
     };
 
     using hit_test_fn = function_ref<hit_test_result(const vec2u&)>;
+    using modal_loop_fn = function_ref<void()>;
 
     class graphics_window
     {
@@ -82,8 +89,37 @@ namespace oblo
         void set_hidden(bool hide);
 
         void set_custom_hit_test(const hit_test_fn& f);
+        void set_modal_loop_callback(const modal_loop_fn& f);
+        void invoke_modal_loop_callback();
 
         vec2u get_size() const;
+        vec2i get_position() const;
+        void set_position(vec2i pos);
+
+        vec2i client_to_screen(vec2i clientPos) const;
+        vec2i screen_to_client(vec2i screenPos) const;
+
+        bool is_moving() const;
+        void set_moving(bool moving) noexcept
+        {
+            if (m_isMoving && !moving)
+            {
+                m_justFinishedMoving = true;
+            }
+            m_isMoving = moving;
+        }
+
+        bool consume_finished_moving() noexcept
+        {
+            const bool res = m_justFinishedMoving;
+            m_justFinishedMoving = false;
+            return res;
+        }
+
+        static vec2i get_cursor_screen_position();
+        static bool is_left_mouse_down();
+
+        void set_output(h32<frame_graph_subgraph> sg, string_view output);
 
         f32 get_dpi_scale() const;
 
@@ -103,5 +139,9 @@ namespace oblo
         graphics_window_context* m_graphicsContext{};
         input_queue* m_inputQueue{};
         hit_test_fn m_hitTest{};
+        modal_loop_fn m_modalLoopCallback{};
+        bool m_isMoving{};
+        bool m_justFinishedMoving{};
+        bool m_inModalLoopCallback{};
     };
 }

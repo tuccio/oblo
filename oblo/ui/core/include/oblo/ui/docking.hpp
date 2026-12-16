@@ -116,6 +116,18 @@ namespace oblo::ui
             return m_visiblePanels;
         }
 
+        span<const floating_panel> get_floating_panels() const
+        {
+            return m_floatingPanels;
+        }
+
+        void set_external_floating_windows(bool enabled) noexcept
+        {
+            m_externalFloating = enabled;
+        }
+
+        bool preview_and_dock_external(context& ctx, layout_id panelId, vec2 mainClientPos, bool commit);
+
     private:
         dock_node* get_node_mut(h32<dock_node> handle) noexcept
         {
@@ -146,5 +158,6 @@ namespace oblo::ui
         vec2 m_floatingDragOffset{};
         h32<dock_node> m_hoveredDropLeaf{};
         dock_zone m_hoveredDropZone{dock_zone::none};
+        bool m_externalFloating{};
     };
 }
