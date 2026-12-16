@@ -359,10 +359,19 @@ namespace oblo::ui
             auto& element = elements[index];
 
             // Percentage sizing is resolved against the parent's inner size (the parent's
-            // padding has already been removed).
+            // padding has already been removed). Along the main axis, fill sizing takes the
+            // remaining space after preceding siblings.
+            const f32 availW =
+                (parentDirection == layout_direction::left_to_right && element.width.kind == sizing_kind::fill)
+                ? max(parentInnerSize.x - mainCursor, 0.f)
+                : parentInnerSize.x;
+            const f32 availH =
+                (parentDirection == layout_direction::top_to_bottom && element.height.kind == sizing_kind::fill)
+                ? max(parentInnerSize.y - mainCursor, 0.f)
+                : parentInnerSize.y;
             const vec2 resolved{
-                resolve_axis_size(element.width, element.contentSize.x, parentInnerSize.x),
-                resolve_axis_size(element.height, element.contentSize.y, parentInnerSize.y),
+                resolve_axis_size(element.width, element.contentSize.x, availW),
+                resolve_axis_size(element.height, element.contentSize.y, availH),
             };
 
             vec2 flowPos = parentOrigin;

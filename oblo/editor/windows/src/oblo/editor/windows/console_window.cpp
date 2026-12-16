@@ -254,7 +254,7 @@ namespace oblo::editor
 
                     auto scroll = ui::scroll_area(u,
                         scrollId,
-                        {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                        {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::fill_size()});
 
                     const string_view filterView{m_state->filterBuf, m_state->filterLen};
                     m_state->filteredIndices.clear();

@@ -107,8 +107,7 @@ namespace oblo::editor
 
             {
                 const ui::layout_id scrollId = u.make_id("hierarchy_scroll");
-                auto scroll =
-                    ui::scroll_area(u, scrollId, {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                auto scroll = ui::scroll_area(u, scrollId, {.width = ui::percent_size(1.f), .height = ui::fill_size()});
 
                 ecs::entity entityToSelect{};
                 if (const auto eventId = selection->get_last_refresh_event_id(); m_lastRefreshEvent != eventId)

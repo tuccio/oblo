@@ -109,7 +109,7 @@ namespace oblo::editor
 
                 auto scroll = ui::scroll_area(ctx,
                     ctx.make_id("metrics_scroll"),
-                    {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                    {.width = ui::percent_size(1.f), .height = ui::fill_size()});
 
                 property_table::set_ui_context(&ctx);
                 inspector.begin();

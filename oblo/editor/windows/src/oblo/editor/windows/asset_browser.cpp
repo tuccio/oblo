@@ -793,7 +793,7 @@ namespace oblo::editor
                         .padding = {0.f, 0.f, 0.f, 0.f},
                         .direction = ui::layout_direction::top_to_bottom,
                         .gap = 6.f,
-                        .width = ui::percent_size(1.f),
+                        .width = ui::fill_size(),
                         .height = ui::percent_size(1.f),
                     });
 
@@ -922,7 +922,7 @@ namespace oblo::editor
                     const ui::layout_id gridScrollId = uiCtx.make_id("ab_grid");
                     auto gridScroll = ui::scroll_area(uiCtx,
                         gridScrollId,
-                        {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                        {.width = ui::percent_size(1.f), .height = ui::fill_size()});
 
                     constexpr f32 cardW = g_editorTheme.cardWidth;
                     constexpr f32 cardH = g_editorTheme.cardHeight;

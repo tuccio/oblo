@@ -107,7 +107,7 @@ namespace oblo::editor
             {
                 auto preview = ui::container_builder{}
                                    .id(previewId)
-                                   .width(ui::percent_size(1.f))
+                                   .width(ui::fill_size())
                                    .height(ui::percent_size(1.f))
                                    .background_color(u.get_theme().panelBg)
                                    .build(u.get_layout());

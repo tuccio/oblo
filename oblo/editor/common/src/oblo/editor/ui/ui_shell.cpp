@@ -178,7 +178,7 @@ namespace oblo::editor
                 .elementId = ui.make_id("oblo_native_panel_content"),
                 .direction = ui::layout_direction::top_to_bottom,
                 .width = ui::percent_size(1.f),
-                .height = ui::percent_size(1.f),
+                .height = ui::fill_size(),
                 .backgroundColor = t.panelBg,
                 .clipChildren = true,
             };
