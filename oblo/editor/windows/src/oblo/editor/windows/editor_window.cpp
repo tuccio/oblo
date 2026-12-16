@@ -256,7 +256,6 @@ namespace oblo::editor
                                  .anchorPoint = ui::alignment::top_right(),
                                  .selfPoint = ui::alignment::top_right(),
                                  .offset = {offsetX, 0.f},
-                                 .zIndex = 10.f,
                              })
                              .build(uiCtx.get_layout());
 

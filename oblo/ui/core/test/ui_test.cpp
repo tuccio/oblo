@@ -205,7 +205,7 @@ namespace oblo::ui
             auto popup = container_builder{}
                              .id({4})
                              .direction(layout_direction::top_to_bottom)
-                             .floating(floating_config{.zIndex = 100.f})
+                             .floating(floating_config{.layer = draw_layer::popup})
                              .build(ctx.get_layout());
 
             button(ctx, {5}, "Item0");
@@ -234,7 +234,7 @@ namespace oblo::ui
 
             if (id == layout_id{4} || id == layout_id{5} || id == layout_id{6})
             {
-                EXPECT_GT(els[i].zIndex, 0.f) << "element " << id.value << " zIndex";
+                EXPECT_TRUE(els[i].zOrder.is_lifted()) << "element " << id.value << " zOrder";
             }
         }
 
@@ -295,7 +295,7 @@ namespace oblo::ui
             else if (id == layout_id{103})
                 idxItem2 = i;
 
-            if (els[i].zIndex > 0.f)
+            if (els[i].zOrder.is_lifted())
             {
                 ++countFloating;
             }
@@ -393,8 +393,11 @@ namespace oblo::ui
 
         ctx.begin_frame({}, time{}, layoutSize);
         {
-            // A floating ancestor (e.g. a tool window) with a high zIndex.
-            auto outer = container_builder{}.id({1}).floating(floating_config{.zIndex = 150.f}).build(ctx.get_layout());
+            // A floating ancestor (e.g. a tool window).
+            auto outer = container_builder{}
+                             .id({1})
+                             .floating(floating_config{.layer = draw_layer::floating, .layerGroup = 1})
+                             .build(ctx.get_layout());
 
             // Non-floating descendant (the combo box) — must NOT end up above its own popup.
             auto inner = container_builder{}.id({2}).direction(layout_direction::top_to_bottom).build(ctx.get_layout());
@@ -403,7 +406,7 @@ namespace oblo::ui
             auto popup = container_builder{}
                              .id({4})
                              .direction(layout_direction::top_to_bottom)
-                             .floating(floating_config{.zIndex = 100.f})
+                             .floating(floating_config{.layer = draw_layer::popup})
                              .build(ctx.get_layout());
 
             button(ctx, {5}, "Item0");
@@ -855,5 +858,71 @@ namespace oblo::ui
 
             EXPECT_EQ(ctx.right_pressed_id(), ctx.make_id(i + 1000u)) << "card " << i;
         }
+    }
+
+    TEST(ui_game, floating_window_local_overlays_stay_below_higher_window)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        ctx.begin_frame({}, time{}, {800.f, 600.f});
+        {
+            {
+                auto win0 = container_builder{}
+                                .id({1})
+                                .width(fixed_size(200.f))
+                                .height(fixed_size(200.f))
+                                .floating(floating_config{.layer = draw_layer::floating, .layerGroup = 0})
+                                .build(ctx.get_layout());
+
+                auto localOverlay = container_builder{}
+                                        .id({2})
+                                        .width(fixed_size(10.f))
+                                        .height(fixed_size(100.f))
+                                        .floating(floating_config{})
+                                        .build(ctx.get_layout());
+
+                auto nestedOverlay = container_builder{}
+                                         .id({3})
+                                         .width(fixed_size(10.f))
+                                         .height(fixed_size(20.f))
+                                         .floating(floating_config{})
+                                         .build(ctx.get_layout());
+            }
+
+            {
+                auto win1 = container_builder{}
+                                .id({4})
+                                .width(fixed_size(200.f))
+                                .height(fixed_size(200.f))
+                                .floating(floating_config{.layer = draw_layer::floating, .layerGroup = 1})
+                                .build(ctx.get_layout());
+            }
+        }
+        ctx.end_frame();
+
+        const auto& els = ctx.get_layout().previousElements;
+        i32 idxWin0 = -1, idxLocal = -1, idxNested = -1, idxWin1 = -1;
+
+        for (i32 i = 0; i < i32(els.size()); ++i)
+        {
+            if (els[i].elementId == layout_id{1})
+                idxWin0 = i;
+            else if (els[i].elementId == layout_id{2})
+                idxLocal = i;
+            else if (els[i].elementId == layout_id{3})
+                idxNested = i;
+            else if (els[i].elementId == layout_id{4})
+                idxWin1 = i;
+        }
+
+        ASSERT_NE(idxWin0, -1);
+        ASSERT_NE(idxLocal, -1);
+        ASSERT_NE(idxNested, -1);
+        ASSERT_NE(idxWin1, -1);
+
+        EXPECT_LT(idxWin0, idxLocal);
+        EXPECT_LT(idxLocal, idxNested);
+        EXPECT_LT(idxNested, idxWin1);
     }
 }

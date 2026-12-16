@@ -176,7 +176,7 @@ namespace oblo::ui
         rect clipRect{};
 
         // Resolved draw order for floating elements; higher draws on top.
-        f32 zIndex{};
+        z_order zOrder{};
 
         u32 parentIndex{invalid_index};
         u32 firstChild{invalid_index};

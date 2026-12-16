@@ -197,7 +197,6 @@ namespace oblo::editor
                                                 .anchorPoint = ui::alignment::center_left(),
                                                 .selfPoint = ui::alignment::center_left(),
                                                 .offset = {textOffsetX, 0.f},
-                                                .zIndex = 150.f,
                                                 .ignoreParentClip = true,
                                             },
                                         .isFloating = true,

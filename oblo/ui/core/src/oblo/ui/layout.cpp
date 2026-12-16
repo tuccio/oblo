@@ -910,18 +910,31 @@ namespace oblo::ui
         // from inheriting a zIndex larger than its own floating child and wrongly covering it.
         element.isFloating = desc.isFloating;
 
-        const f32 parentZ = parentIndex != invalid_index ? elements[parentIndex].zIndex : 0.f;
+        const z_order parentZ = parentIndex != invalid_index ? elements[parentIndex].zOrder : z_order{};
 
         if (desc.isFloating)
         {
-            // Floating elements always draw above the flow; guarantee a positive contribution even
-            // when the caller leaves zIndex at its default.
-            const f32 localZ = desc.floating.zIndex > 1.f ? desc.floating.zIndex : 1.f;
-            element.zIndex = parentZ + localZ;
+            if (desc.floating.layer == draw_layer::inherit)
+            {
+                const u16 step = desc.floating.localOffset > 0 ? desc.floating.localOffset : u16{1};
+                element.zOrder = {
+                    .layer = parentZ.layer,
+                    .group = parentZ.group,
+                    .local = u16(parentZ.local + step),
+                };
+            }
+            else
+            {
+                element.zOrder = {
+                    .layer = desc.floating.layer,
+                    .group = desc.floating.layerGroup,
+                    .local = desc.floating.localOffset,
+                };
+            }
         }
         else
         {
-            element.zIndex = parentZ;
+            element.zOrder = parentZ;
         }
 
         finalize_append_child(state, parentIndex, index);
@@ -999,9 +1012,10 @@ namespace oblo::ui
         element.effectiveRect.height = resolve_axis_size(element.height, element.contentSize.y, 0.f);
     }
 
-    f32 get_current_z_index(const layout_state& state)
+    z_order get_current_z_order(const layout_state& state)
     {
-        return state.openContainerIdxStack.empty() ? 0.f : state.elements[state.openContainerIdxStack.back()].zIndex;
+        return state.openContainerIdxStack.empty() ? z_order{}
+                                                   : state.elements[state.openContainerIdxStack.back()].zOrder;
     }
 
     bool get_current_clip_rect(const layout_state& state, rect& out)
@@ -1069,7 +1083,7 @@ namespace oblo::ui
         // accumulated zIndex (not just when the parent is floating).
         if (parentIndex != invalid_index)
         {
-            element.zIndex = elements[parentIndex].zIndex;
+            element.zOrder = elements[parentIndex].zOrder;
         }
 
         // Just fit for now, not sure if we need to set size externally
@@ -1114,7 +1128,7 @@ namespace oblo::ui
 
         if (parentIndex != invalid_index)
         {
-            element.zIndex = elements[parentIndex].zIndex;
+            element.zOrder = elements[parentIndex].zOrder;
         }
 
         element.width = fit_size();
@@ -1245,7 +1259,7 @@ namespace oblo::ui
 
             for (const auto& e : state.previousElements)
             {
-                if (e.zIndex <= 0.f)
+                if (!e.zOrder.is_lifted())
                 {
                     reordered.push_back(e);
                 }
@@ -1256,20 +1270,20 @@ namespace oblo::ui
 
             for (const auto& e : state.previousElements)
             {
-                if (e.zIndex > 0.f)
+                if (e.zOrder.is_lifted())
                 {
                     floating.push_back(e);
                 }
             }
 
-            // Stable insertion sort by zIndex.
+            // Stable insertion sort by zOrder.
             for (usize i = 1; i < floating.size(); ++i)
             {
                 layout_element value = floating[i];
 
                 usize j = i;
 
-                while (j > 0 && floating[j - 1].zIndex > value.zIndex)
+                while (j > 0 && floating[j - 1].zOrder > value.zOrder)
                 {
                     floating[j] = floating[j - 1];
                     --j;

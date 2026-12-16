@@ -190,7 +190,6 @@ namespace oblo::editor
                                .anchorPoint = ui::alignment::top_left(),
                                .selfPoint = ui::alignment::top_left(),
                                .offset = {0.f, 28.f},
-                               .zIndex = 5.f,
                                .ignoreParentClip = true,
                                .anchorToViewport = true,
                            })

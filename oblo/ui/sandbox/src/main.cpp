@@ -299,7 +299,7 @@ namespace oblo::ui
                                            .anchorPoint = alignment::top_left(),
                                            .selfPoint = alignment::top_left(),
                                            .offset = {contentRect.x, contentRect.y},
-                                           .zIndex = 10.f,
+                                           .layer = draw_layer::docked,
                                            .ignoreParentClip = true,
                                        })
                                        .build(m_ui.get_layout());

@@ -452,7 +452,7 @@ namespace oblo::ui
                 fp.bounds.height = max(140.f, mp.y - fp.bounds.y);
             }
 
-            const f32 baseZ = draw_layer::floating + f32(i) * 4.f;
+            const z_order baseZ{draw_layer::floating, u16(i), 0};
             const rect& r = fp.bounds;
             const rect titleBar{r.x, r.y, r.width, tab_bar_height};
             const rect closeRect{r.x + r.width - 20.f, r.y + 4.f, 15.f, 15.f};
@@ -489,7 +489,11 @@ namespace oblo::ui
                 const container_descriptor titleScope{
                     .width = fixed_size(0.f),
                     .height = fixed_size(0.f),
-                    .floating = {.zIndex = baseZ, .ignoreParentClip = true, .anchorToViewport = true},
+                    .floating = {.layer = baseZ.layer,
+                        .layerGroup = baseZ.group,
+                        .localOffset = baseZ.local,
+                        .ignoreParentClip = true,
+                        .anchorToViewport = true},
                     .isFloating = true,
                 };
                 begin_container(ctx.get_layout(), titleScope);
@@ -543,7 +547,7 @@ namespace oblo::ui
                 max(r.width - 2.f, 0.f),
                 max(r.height - tab_bar_height - 1.f, 0.f),
             };
-            m_visiblePanels.push_back({{}, fp.panelId, contentRect, baseZ + 1.f});
+            m_visiblePanels.push_back({{}, fp.panelId, contentRect, z_order{draw_layer::floating, u16(i), 1}});
         }
 
         if (bringToFrontIdx + 1 < m_floatingPanels.size())

@@ -73,7 +73,7 @@ namespace oblo::editor
                     {
                         .anchorPoint = ui::alignment::center(),
                         .selfPoint = ui::alignment::center(),
-                        .zIndex = 300.f,
+                        .layer = ui::draw_layer::modal,
                         .ignoreParentClip = true,
                         .anchorToViewport = true,
                     },

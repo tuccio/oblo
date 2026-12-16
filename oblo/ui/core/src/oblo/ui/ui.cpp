@@ -401,7 +401,7 @@ namespace oblo::ui
                 m_pendingDrawCommands.push_back({
                     .cmd = cmd,
                     .clipRect = e.clipRect,
-                    .zIndex = e.zIndex,
+                    .zOrder = e.zOrder,
                     .hasClipRect = e.hasClipRect,
                 });
             }
@@ -482,7 +482,7 @@ namespace oblo::ui
                     m_pendingDrawCommands.push_back({
                         .cmd = cmd,
                         .clipRect = e.clipRect,
-                        .zIndex = e.zIndex,
+                        .zOrder = e.zOrder,
                         .hasClipRect = e.hasClipRect,
                     });
 
@@ -503,7 +503,7 @@ namespace oblo::ui
                 const auto value = m_pendingDrawCommands[i];
                 usize j = i;
 
-                while (j > 0 && m_pendingDrawCommands[j - 1].zIndex > value.zIndex)
+                while (j > 0 && m_pendingDrawCommands[j - 1].zOrder > value.zOrder)
                 {
                     m_pendingDrawCommands[j] = m_pendingDrawCommands[j - 1];
                     --j;
@@ -752,11 +752,16 @@ namespace oblo::ui
 
     void context::add_draw_command(const draw_command& cmd, const rect* clip)
     {
-        const f32 baseZ = m_layout ? get_current_z_index(*m_layout) : 0.f;
+        const z_order baseZ = m_layout ? get_current_z_order(*m_layout) : z_order{};
         add_layer_draw_command(cmd, baseZ, clip);
     }
 
-    void context::add_layer_draw_command(const draw_command& cmd, f32 layerZ, const rect* clip)
+    void context::add_layer_draw_command(const draw_command& cmd, draw_layer layer, const rect* clip)
+    {
+        add_layer_draw_command(cmd, z_order{layer}, clip);
+    }
+
+    void context::add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip)
     {
         rect effectiveClip{};
         bool hasClip = m_layout && get_current_clip_rect(*m_layout, effectiveClip);
@@ -781,7 +786,7 @@ namespace oblo::ui
         m_customDrawCommands.push_back({
             .cmd = cmd,
             .clipRect = effectiveClip,
-            .zIndex = layerZ,
+            .zOrder = order,
             .hasClipRect = hasClip,
         });
     }
@@ -1024,7 +1029,6 @@ namespace oblo::ui
                                      .anchorPoint = alignment::top_right(),
                                      .selfPoint = alignment::top_right(),
                                      .offset = {-2.f, 2.f},
-                                     .zIndex = 50.f,
                                  })
                                  .build(ctx.get_layout());
 
@@ -1039,7 +1043,6 @@ namespace oblo::ui
                             .anchorPoint = alignment::top_left(),
                             .selfPoint = alignment::top_left(),
                             .offset = {0.f, thumbY - trackY},
-                            .zIndex = 1.f,
                         })
                         .build(ctx.get_layout());
             }
@@ -1094,7 +1097,7 @@ namespace oblo::ui
         }
 
         const theme& t = ctx.get_theme();
-        const f32 zIndex = modal ? 300.f : 200.f;
+        const draw_layer layer = modal ? draw_layer::modal : draw_layer::popup;
 
         if (modal)
         {
@@ -1102,7 +1105,7 @@ namespace oblo::ui
             dimCmd.kind = draw_command_kind::rect;
             dimCmd.fill = {0.f, 0.f, 0.f, 0.5f};
             dimCmd.rect = {.bounds = {0.f, 0.f, 10000.f, 10000.f}};
-            ctx.add_layer_draw_command(dimCmd, zIndex - 1.f);
+            ctx.add_layer_draw_command(dimCmd, z_order{layer, 0, 0});
         }
 
         const container_descriptor desc{
@@ -1122,7 +1125,8 @@ namespace oblo::ui
                     .anchorPoint = modal ? alignment::center() : alignment::top_left(),
                     .selfPoint = modal ? alignment::center() : alignment::top_left(),
                     .offset = position,
-                    .zIndex = zIndex,
+                    .layer = layer,
+                    .localOffset = modal ? u16{1} : u16{0},
                     .ignoreParentClip = true,
                     .anchorToViewport = true,
                 },
@@ -1181,7 +1185,7 @@ namespace oblo::ui
                     .anchorPoint = anchorPoint,
                     .selfPoint = selfPoint,
                     .offset = offset,
-                    .zIndex = 200.f,
+                    .layer = draw_layer::popup,
                     .ignoreParentClip = true,
                 },
             .isFloating = true,
@@ -1316,7 +1320,6 @@ namespace oblo::ui
                         .anchorPoint = {alignment_x::right, alignment_y::top},
                         .selfPoint = alignment::top_left(),
                         .offset = {2.f, -2.f},
-                        .zIndex = 220.f,
                         .ignoreParentClip = true,
                     },
                 .isFloating = true,
@@ -1396,7 +1399,7 @@ namespace oblo::ui
                     .anchorPoint = alignment::bottom_left(),
                     .selfPoint = alignment::top_left(),
                     .offset = {0.f, 2.f},
-                    .zIndex = 220.f,
+                    .layer = draw_layer::popup,
                     .ignoreParentClip = true,
                 },
             .isFloating = true,
@@ -1739,7 +1742,7 @@ namespace oblo::ui
                     .anchorPoint = alignment::top_left(),
                     .selfPoint = alignment::top_left(),
                     .offset = offset,
-                    .zIndex = 400.f,
+                    .layer = draw_layer::tooltip,
                     .ignoreParentClip = true,
                 },
             .isFloating = true,
@@ -2874,7 +2877,7 @@ namespace oblo::ui
                         .anchorPoint = alignment::bottom_left(),
                         .selfPoint = alignment::top_left(),
                         .offset = {0.f, 4.f},
-                        .zIndex = 100.f,
+                        .layer = draw_layer::popup,
                         .ignoreParentClip = true,
                     },
                 .isFloating = true,
@@ -2981,7 +2984,6 @@ namespace oblo::ui
                                          .anchorPoint = alignment::center_left(),
                                          .selfPoint = alignment::center_left(),
                                          .offset = {},
-                                         .zIndex = 1.f,
                                      })
                                      .build(ctx.get_layout());
         }
@@ -2994,8 +2996,7 @@ namespace oblo::ui
                                                .anchorPoint = alignment::center_left(),
                                                .selfPoint = alignment::center_left(),
                                                .offset = {},
-                                               // Z needs to be on top of the track
-                                               .zIndex = 2.f,
+                                               .localOffset = 2,
                                            })
                                            .direction(layout_direction::left_to_right)
                                            .align_x(alignment_x::right)

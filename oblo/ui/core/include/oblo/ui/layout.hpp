@@ -190,10 +190,36 @@ namespace oblo::ui
         }
     };
 
+    enum class draw_layer : u8
+    {
+        inherit = 0,
+        base,
+        docked,
+        floating,
+        popup,
+        modal,
+        tooltip,
+        overlay,
+    };
+
+    struct z_order
+    {
+        draw_layer layer{draw_layer::base};
+        u16 group{0};
+        u16 local{0};
+
+        constexpr bool is_lifted() const noexcept
+        {
+            return layer > draw_layer::base || group > 0 || local > 0;
+        }
+
+        auto operator<=>(const z_order&) const = default;
+    };
+
     // Describes how a "floating" element is positioned. A floating element is laid out like a
     // normal child for sizing, but it does not occupy space in its parent's flow and is instead
     // placed at an absolute position derived from an anchor. It (and its whole subtree) is drawn
-    // and hit-tested on top of non-floating elements according to its zIndex.
+    // and hit-tested on top of non-floating elements according to its z_order.
     struct floating_config
     {
         // Element to anchor against. Empty means the floating element's own parent.
@@ -208,8 +234,11 @@ namespace oblo::ui
         // Extra pixel offset applied after anchoring.
         vec2 offset{};
 
-        // Higher values draw on top; floating elements are always drawn after non-floating ones.
-        f32 zIndex{0.f};
+        // Stacking layer for this floating element.
+        // draw_layer::inherit stays in the parent's layer/group and increments local order.
+        draw_layer layer{draw_layer::inherit};
+        u16 layerGroup{0};
+        u16 localOffset{0};
 
         // Clamp the floating element to stay within its anchor's bounds.
         bool clipToAnchor{false};
@@ -379,20 +408,9 @@ namespace oblo::ui
     void add_text(layout_state& state, const text_descriptor& desc);
     void add_rich_text(layout_state& state, const rich_text_descriptor& desc);
 
-    // Measures the width of a text string in pixels for the given font.
-    namespace draw_layer
-    {
-        constexpr f32 base = 0.f;
-        constexpr f32 docked = 10.f;
-        constexpr f32 floating = 100.f;
-        constexpr f32 popup = 200.f;
-        constexpr f32 tooltip = 300.f;
-        constexpr f32 overlay = 400.f;
-    }
-
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);
     f32 measure_text_width(layout_state& state, string_view text, font_id font, u16 fontSize);
-    f32 get_current_z_index(const layout_state& state);
+    z_order get_current_z_order(const layout_state& state);
     bool get_current_clip_rect(const layout_state& state, rect& out);
 
     class container_scope

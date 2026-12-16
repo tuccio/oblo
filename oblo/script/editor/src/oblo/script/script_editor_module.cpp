@@ -169,8 +169,9 @@ namespace oblo::editor
                 if (shell->begin_panel(panelId, m_title, &isOpen, ui::dock_zone::none, {960.f, 640.f}))
                 {
                     ui::context& u = shell->ui();
+                    const ui::theme& t = u.get_theme();
                     const ui::rect panelRect = shell->current_panel_rect();
-                    constexpr f32 barH = 26.f;
+                    constexpr f32 barH = 32.f;
 
                     const ui::context::id_scope editorScope{u, panelId.as<string_view>()};
 
@@ -179,13 +180,120 @@ namespace oblo::editor
                                        .direction(ui::layout_direction::left_to_right)
                                        .width(ui::percent_size(1.f))
                                        .height(ui::fixed_size(barH))
-                                       .background_color(u.get_theme().panelBg)
-                                       .padding({6.f, 6.f, 0.f, 0.f})
+                                       .background_color(t.panelBg)
+                                       .padding({8.f, 8.f, 0.f, 0.f})
                                        .gap(6.f)
                                        .align_y(ui::alignment_y::center)
                                        .build(u.get_layout());
 
-                        if (ui::button(u, u.make_id("ne_save"), "Save"_hsv))
+                        const auto toolbarButton =
+                            [&](ui::layout_id id, hashed_string_view label, bool active, auto&& drawIcon) -> bool
+                        {
+                            const bool hov = u.is_hovered(id);
+                            const bool pressed = u.is_active(id);
+
+                            const ui::color bg = active
+                                ? ui::color{t.accent.r, t.accent.g, t.accent.b, hov ? 0.28f : 0.20f}
+                                : (pressed ? t.frameBgActive
+                                           : (hov ? t.frameBgHovered : ui::color{1.f, 1.f, 1.f, 0.04f}));
+                            const ui::color border = active ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.55f}
+                                                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.16f} : t.border);
+                            const ui::color fg = (active || hov) ? t.text : t.textDisabled;
+
+                            u.push_id(id.value);
+                            const ui::layout_id iconId = u.make_id("icon");
+                            u.pop_id();
+
+                            {
+                                auto pill = ui::container_builder{}
+                                                .id(id)
+                                                .direction(ui::layout_direction::left_to_right)
+                                                .width(ui::fit_size())
+                                                .height(ui::fixed_size(22.f))
+                                                .background_color(bg)
+                                                .border_color(border)
+                                                .border_width(1.f)
+                                                .corner_radius(5.f)
+                                                .padding({8.f, 9.f, 0.f, 0.f})
+                                                .gap(6.f)
+                                                .align_y(ui::alignment_y::center)
+                                                .build(u.get_layout());
+
+                                {
+                                    auto iconSlot = ui::container_builder{}
+                                                        .id(iconId)
+                                                        .width(ui::fixed_size(12.f))
+                                                        .height(ui::fixed_size(12.f))
+                                                        .build(u.get_layout());
+                                }
+
+                                ui::rect iconRect{};
+                                if (u.get_last_frame_rect(iconId, iconRect))
+                                {
+                                    drawIcon(iconRect, fg);
+                                }
+
+                                ui::label(u, {}, label, {.textColor = fg});
+                            }
+
+                            return u.was_clicked(id);
+                        };
+
+                        const auto drawSaveIcon = [&](const ui::rect& r, ui::color col)
+                        {
+                            const f32 l = r.x + 1.f;
+                            const f32 top = r.y + 1.f;
+                            const f32 ri = r.x + r.width - 1.f;
+                            const f32 b = r.y + r.height - 1.f;
+                            const f32 notch = 3.f;
+
+                            u.draw_line({l, top}, {ri - notch, top}, col, 1.2f);
+                            u.draw_line({ri - notch, top}, {ri, top + notch}, col, 1.2f);
+                            u.draw_line({ri, top + notch}, {ri, b}, col, 1.2f);
+                            u.draw_line({ri, b}, {l, b}, col, 1.2f);
+                            u.draw_line({l, b}, {l, top}, col, 1.2f);
+
+                            u.draw_line({l + 2.5f, top}, {l + 2.5f, top + 3.5f}, col, 1.1f);
+                            u.draw_line({l + 2.5f, top + 3.5f}, {ri - 3.5f, top + 3.5f}, col, 1.1f);
+                            u.draw_line({ri - 3.5f, top + 3.5f}, {ri - 3.5f, top}, col, 1.1f);
+
+                            u.draw_line({l + 2.5f, b}, {l + 2.5f, b - 4.f}, col, 1.1f);
+                            u.draw_line({l + 2.5f, b - 4.f}, {ri - 2.5f, b - 4.f}, col, 1.1f);
+                            u.draw_line({ri - 2.5f, b - 4.f}, {ri - 2.5f, b}, col, 1.1f);
+                        };
+
+                        const auto drawAstIcon = [&](const ui::rect& r, ui::color col)
+                        {
+                            const f32 cx = r.x + r.width * 0.5f;
+                            const f32 topY = r.y + 2.5f;
+                            const f32 midY = r.y + r.height * 0.52f;
+                            const f32 botY = r.y + r.height - 2.5f;
+                            const f32 lx = r.x + 2.5f;
+                            const f32 rx = r.x + r.width - 2.5f;
+
+                            u.draw_line({cx, topY + 1.5f}, {cx, midY}, col, 1.2f);
+                            u.draw_line({lx, midY}, {rx, midY}, col, 1.2f);
+                            u.draw_line({lx, midY}, {lx, botY - 1.5f}, col, 1.2f);
+                            u.draw_line({rx, midY}, {rx, botY - 1.5f}, col, 1.2f);
+
+                            const auto drawNode = [&](vec2 center)
+                            {
+                                ui::draw_command cmd{};
+                                cmd.kind = ui::draw_command_kind::rect;
+                                cmd.fill = col;
+                                cmd.rect = {
+                                    .bounds = {center.x - 1.75f, center.y - 1.75f, 3.5f, 3.5f},
+                                    .cornerRadius = vec4::splat(1.75f),
+                                };
+                                u.add_draw_command(cmd);
+                            };
+
+                            drawNode({cx, topY});
+                            drawNode({lx, botY});
+                            drawNode({rx, botY});
+                        };
+
+                        if (toolbarButton(u.make_id("ne_save"), "Save"_hsv, false, drawSaveIcon))
                         {
                             if (!save_asset(m_assetRegistry))
                             {
@@ -193,7 +301,7 @@ namespace oblo::editor
                             }
                         }
 
-                        if (ui::button(u, u.make_id("ne_ast"), "AST"_hsv))
+                        if (toolbarButton(u.make_id("ne_ast"), "AST"_hsv, m_showAst, drawAstIcon))
                         {
                             auto* const sg = m_asset.as<script_graph>();
 
@@ -211,6 +319,11 @@ namespace oblo::editor
                             }
                         }
                     }
+
+                    u.draw_line({panelRect.x, panelRect.y + barH - 0.5f},
+                        {panelRect.x + panelRect.width, panelRect.y + barH - 0.5f},
+                        t.border,
+                        1.f);
 
                     const ui::rect dockRect{
                         panelRect.x,

@@ -102,7 +102,7 @@ namespace oblo::ui
             h32<dock_node> leaf;
             layout_id panelId;
             rect contentRect;
-            f32 zIndex{2.f};
+            z_order zOrder{draw_layer::docked, 0, 0};
         };
 
         struct floating_panel

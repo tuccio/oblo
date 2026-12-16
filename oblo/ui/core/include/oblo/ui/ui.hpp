@@ -537,7 +537,8 @@ namespace oblo::ui
         }
 
         void add_draw_command(const draw_command& cmd, const rect* clip = nullptr);
-        void add_layer_draw_command(const draw_command& cmd, f32 layerZ, const rect* clip = nullptr);
+        void add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip = nullptr);
+        void add_layer_draw_command(const draw_command& cmd, draw_layer layer, const rect* clip = nullptr);
 
         void draw_line(vec2 p0, vec2 p1, color c, f32 thickness = 1.f, const rect* clip = nullptr);
 
@@ -719,7 +720,7 @@ namespace oblo::ui
         {
             draw_command cmd;
             rect clipRect;
-            f32 zIndex;
+            z_order zOrder;
             bool hasClipRect;
         };
 
