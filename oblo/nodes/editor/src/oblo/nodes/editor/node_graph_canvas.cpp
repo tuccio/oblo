@@ -21,7 +21,7 @@ namespace oblo
         constexpr f32 pin_row_height = 22.f;
         constexpr f32 pin_radius = 5.f;
         constexpr f32 grid_step = 32.f;
-        constexpr f32 palette_width = 380.f;
+        constexpr f32 palette_width = 440.f;
         constexpr f32 palette_height = 420.f;
 
         constexpr ui::color g_CategoryPalette[] = {
@@ -760,10 +760,27 @@ namespace oblo
                 });
 
             const string_view filter{m_addSearchBuf, m_addSearchLen};
-            string_view lastCategory{};
-            bool hasLastCategory = false;
+            const bool hasFilter = !filter.empty();
 
-            const ui::context::id_scope itemsScope{ctx, "palette_items"};
+            constexpr u32 max_cat_depth = 8;
+            string_view openPath[max_cat_depth]{};
+            bool openState[max_cat_depth]{};
+            u32 openDepth = 0;
+
+            const auto popCategoriesTo = [&](u32 targetDepth)
+            {
+                while (openDepth > targetDepth)
+                {
+                    --openDepth;
+                    if (openState[openDepth])
+                    {
+                        ui::tree_pop(ctx);
+                        ctx.pop_id();
+                    }
+                }
+            };
+
+            const ui::context::id_scope itemsScope{ctx, hasFilter ? "palette_filter" : "palette_browse"};
             u32 idx = 0;
             for (const node_descriptor* desc : m_addNodeDescs)
             {
@@ -774,60 +791,72 @@ namespace oblo
                 ++idx;
                 const string_view nameView = desc->name.as<string_view>();
                 const string_view catView = desc->category.as<string_view>();
-                if (!contains_icase(nameView, filter) && !contains_icase(catView, filter))
+                if (hasFilter && !contains_icase(nameView, filter) && !contains_icase(catView, filter))
                 {
                     continue;
                 }
 
-                if (!hasLastCategory || catView != lastCategory)
+                string_view curPath[max_cat_depth]{};
+                u32 curDepth = 0;
+                const string_view effectiveCat = catView.empty() ? string_view{"General"} : catView;
                 {
-                    lastCategory = catView;
-                    hasLastCategory = true;
+                    usize pos = 0;
+                    while (pos < effectiveCat.size() && curDepth < max_cat_depth)
+                    {
+                        const usize slash = effectiveCat.find('/', pos);
+                        const usize end = slash == string_view::npos ? effectiveCat.size() : slash;
+                        if (end > pos)
+                        {
+                            curPath[curDepth++] = effectiveCat.substr(pos, end - pos);
+                        }
+                        if (slash == string_view::npos)
+                        {
+                            break;
+                        }
+                        pos = slash + 1;
+                    }
+                }
 
-                    auto catRow = ui::container_builder{}
-                                      .direction(ui::layout_direction::left_to_right)
-                                      .width(ui::percent_size(1.f))
-                                      .height(ui::fixed_size(20.f))
-                                      .padding({6.f, 6.f, 2.f, 0.f})
-                                      .gap(6.f)
-                                      .align_y(ui::alignment_y::center)
-                                      .build(ctx.get_layout());
+                u32 commonDepth = 0;
+                while (
+                    commonDepth < openDepth && commonDepth < curDepth && openPath[commonDepth] == curPath[commonDepth])
+                {
+                    ++commonDepth;
+                }
 
-                    auto dot = ui::container_builder{}
-                                   .width(ui::fixed_size(7.f))
-                                   .height(ui::fixed_size(7.f))
-                                   .background_color(category_color(catView))
-                                   .corner_radius(3.5f)
-                                   .build(ctx.get_layout());
+                popCategoriesTo(commonDepth);
 
-                    ui::label(ctx,
-                        {},
-                        hashed_string_view{catView.empty() ? string_view{"General"} : catView},
-                        {.textColor = t.textDisabled, .padding = {0.f, 0.f, 0.f, 0.f}});
+                for (u32 d = commonDepth; d < curDepth; ++d)
+                {
+                    const bool parentOpen = d == 0 || openState[d - 1];
+                    openPath[d] = curPath[d];
+
+                    if (!parentOpen)
+                    {
+                        openState[d] = false;
+                        openDepth = d + 1;
+                        continue;
+                    }
+
+                    const ui::layout_id catId = ctx.make_id(curPath[d]);
+                    const bool opened =
+                        ui::tree_node(ctx, catId, hashed_string_view{curPath[d]}, {.defaultOpen = hasFilter});
+                    openState[d] = opened;
+                    openDepth = d + 1;
+
+                    if (opened)
+                    {
+                        ctx.push_id(catId.value);
+                    }
+                }
+
+                if (curDepth > 0 && !openState[curDepth - 1])
+                {
+                    continue;
                 }
 
                 const ui::layout_id itemId = ctx.make_id(idx);
-                const bool hovItem = ctx.is_hovered(itemId);
-                {
-                    auto itemRow = ui::container_builder{}
-                                       .id(itemId)
-                                       .direction(ui::layout_direction::left_to_right)
-                                       .width(ui::percent_size(1.f))
-                                       .height(ui::fixed_size(22.f))
-                                       .background_color(hovItem ? t.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f})
-                                       .corner_radius(3.f)
-                                       .padding({14.f, 6.f, 0.f, 0.f})
-                                       .align_y(ui::alignment_y::center)
-                                       .clip_children(true)
-                                       .build(ctx.get_layout());
-
-                    ui::label(ctx,
-                        {},
-                        hashed_string_view{desc->name.c_str()},
-                        {.textColor = t.text, .padding = {0.f, 0.f, 0.f, 0.f}});
-                }
-
-                if (ctx.was_clicked(itemId))
+                if (ui::selectable(ctx, itemId, hashed_string_view{desc->name.c_str()}))
                 {
                     const auto newNode = m_graph->add_node(desc->id);
                     if (newNode)
@@ -869,8 +898,10 @@ namespace oblo
                     m_pendingWireOut = {};
                     m_pendingWireIn = {};
                     ui::close_popup(ctx, addPopupId);
+                    break;
                 }
             }
+            popCategoriesTo(0);
             ui::end_popup(ctx);
         }
 
