@@ -27,6 +27,9 @@ namespace oblo::editor
 
         artifact_picker picker;
         data_inspector inspector;
+        char addCompFilter[128]{};
+        u32 addCompFilterLen{};
+        bool focusAddCompFilter{};
     };
 
     inspector::inspector() = default;
@@ -96,6 +99,9 @@ namespace oblo::editor
 
                     if (ui::button(uiCtx, addBtnId, "+ Add Component"_hsv, {.width = ui::percent_size(1.f)}))
                     {
+                        m_ctx->addCompFilter[0] = '\0';
+                        m_ctx->addCompFilterLen = 0;
+                        m_ctx->focusAddCompFilter = true;
                         ui::open_popup(uiCtx, addPopupId);
                     }
 
@@ -103,29 +109,116 @@ namespace oblo::editor
                     vec2 popupPos{};
                     if (uiCtx.get_last_frame_rect(addBtnId, btnRect))
                     {
-                        popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
+                        popupPos = {btnRect.x, btnRect.y + btnRect.height + 4.f};
                     }
 
                     if (ui::begin_popup(uiCtx, addPopupId, popupPos))
                     {
-                        auto listScroll = ui::scroll_area(uiCtx,
-                            uiCtx.make_id("add_comp_scroll"),
-                            {.width = ui::fixed_size(240.f), .height = ui::fixed_size(220.f)});
+                        const f32 popupInnerW = max(btnRect.width - 12.f, 260.f);
+                        const ui::theme& t = uiCtx.get_theme();
 
-                        ecs::component_type type{};
-                        for (const auto& component : typeRegistry.get_component_types())
+                        auto popupBody = ui::container_builder{}
+                                             .direction(ui::layout_direction::top_to_bottom)
+                                             .width(ui::fixed_size(popupInnerW))
+                                             .height(ui::fit_size())
+                                             .gap(6.f)
+                                             .build(uiCtx.get_layout());
+
+                        const ui::layout_id filterId = uiCtx.make_id("add_comp_filter");
+                        if (m_ctx->focusAddCompFilter)
                         {
-                            ++type.value;
-                            builder.clear().append(component.type.name);
-                            if (ui::selectable(uiCtx, uiCtx.make_id(type.value), builder.as<hashed_string_view>()))
+                            uiCtx.focus_text_input(filterId);
+                            m_ctx->focusAddCompFilter = false;
+                        }
+
+                        ui::filter_input(uiCtx,
+                            filterId,
+                            m_ctx->addCompFilter,
+                            m_ctx->addCompFilterLen,
+                            sizeof(m_ctx->addCompFilter) - 1,
+                            "Filter components..."_hsv,
+                            {.width = ui::percent_size(1.f)});
+
+                        {
+                            auto sep = ui::container_builder{}
+                                           .width(ui::percent_size(1.f))
+                                           .height(ui::fixed_size(1.f))
+                                           .background_color(t.border)
+                                           .build(uiCtx.get_layout());
+                        }
+
+                        const string_view filterView{m_ctx->addCompFilter, m_ctx->addCompFilterLen};
+                        const bool submitFirst = uiCtx.key_pressed_this_frame(keyboard_key::enter);
+                        bool added = false;
+                        u32 availableCount = 0;
+                        u32 matchCount = 0;
+
+                        {
+                            auto listScroll = ui::scroll_area(uiCtx,
+                                uiCtx.make_id("add_comp_scroll"),
+                                {
+                                    .gap = 2.f,
+                                    .width = ui::percent_size(1.f),
+                                    .height = ui::fixed_size(260.f),
+                                });
+
+                            ecs::component_type type{};
+                            for (const auto& component : typeRegistry.get_component_types())
                             {
+                                ++type.value;
+
+                                bool allHaveComponent = true;
                                 for (const auto e : selectedEntities)
                                 {
-                                    m_factory->add(*entityRegistry, e, type);
+                                    if (e && entityRegistry->contains(e) && !entityRegistry->try_get(e, type))
+                                    {
+                                        allHaveComponent = false;
+                                        break;
+                                    }
                                 }
-                                ui::close_popup(uiCtx, addPopupId);
+
+                                if (allHaveComponent)
+                                {
+                                    continue;
+                                }
+
+                                ++availableCount;
+
+                                if (!filterView.empty() && !contains_icase(component.type.name, filterView))
+                                {
+                                    continue;
+                                }
+
+                                ++matchCount;
+                                builder.clear().append(component.type.name);
+
+                                const bool clicked =
+                                    ui::selectable(uiCtx, uiCtx.make_id(type.value), builder.as<hashed_string_view>());
+                                if (clicked || (submitFirst && !added && matchCount == 1))
+                                {
+                                    for (const auto e : selectedEntities)
+                                    {
+                                        if (e && entityRegistry->contains(e) && !entityRegistry->try_get(e, type))
+                                        {
+                                            m_factory->add(*entityRegistry, e, type);
+                                        }
+                                    }
+                                    added = true;
+                                    ui::close_popup(uiCtx, addPopupId);
+                                    break;
+                                }
+                            }
+
+                            if (matchCount == 0)
+                            {
+                                ui::label(uiCtx,
+                                    {},
+                                    availableCount == 0 ? "All components already added"_hsv
+                                                        : "No matching components"_hsv,
+                                    {.textColor = t.textDisabled});
                             }
                         }
+
                         ui::end_popup(uiCtx);
                     }
                 }
