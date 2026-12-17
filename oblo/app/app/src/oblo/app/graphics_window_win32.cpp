@@ -447,6 +447,16 @@ namespace oblo
             case WM_LBUTTONDOWN:
             case WM_RBUTTONDOWN:
             case WM_MBUTTONDOWN: {
+                if (GetCapture() != hWnd)
+                {
+                    SetCapture(hWnd);
+                }
+
+                if (!window)
+                {
+                    break;
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     const WPARAM key = uMsg == WM_LBUTTONDOWN ? VK_LBUTTON
@@ -470,6 +480,16 @@ namespace oblo
             case WM_LBUTTONUP:
             case WM_RBUTTONUP:
             case WM_MBUTTONUP: {
+                if (GetCapture() == hWnd && (wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0)
+                {
+                    ReleaseCapture();
+                }
+
+                if (!window)
+                {
+                    break;
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     const WPARAM key = uMsg == WM_LBUTTONUP ? VK_LBUTTON
@@ -582,13 +602,13 @@ namespace oblo
             }
             }
 
-            return DefWindowProc(hWnd, uMsg, wParam, lParam);
+            return DefWindowProcW(hWnd, uMsg, wParam, lParam);
         }
 
         class win32_window_class
         {
         public:
-            static constexpr const char* class_name = "oblo::graphics_window";
+            static constexpr const wchar_t* class_name = L"oblo::graphics_window";
 
             inline static ATOM class_atom{};
 
@@ -596,22 +616,22 @@ namespace oblo
             {
                 m_wc = {
                     .lpfnWndProc = WindowProc,
-                    .hInstance = GetModuleHandle(nullptr),
+                    .hInstance = GetModuleHandleW(nullptr),
                     .hCursor = LoadCursor(nullptr, IDC_ARROW),
                     .lpszClassName = class_name,
                 };
 
                 SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-                class_atom = RegisterClassA(&m_wc);
+                class_atom = RegisterClassW(&m_wc);
             }
 
             ~win32_window_class()
             {
-                UnregisterClassA(m_wc.lpszClassName, m_wc.hInstance);
+                UnregisterClassW(m_wc.lpszClassName, m_wc.hInstance);
             }
 
         private:
-            WNDCLASSA m_wc{};
+            WNDCLASSW m_wc{};
         };
 
         static win32_window_class g_wndClass;
@@ -692,10 +712,20 @@ namespace oblo
         const int x = initializer.hasPosition ? initializer.windowX : CW_USEDEFAULT;
         const int y = initializer.hasPosition ? initializer.windowY : CW_USEDEFAULT;
 
-        const HWND hWnd = CreateWindowExA(0,
+        wchar_t wideTitle[256]{};
+        if (!initializer.title.empty())
+        {
+            MultiByteToWideChar(CP_UTF8,
+                0,
+                initializer.title.c_str(),
+                int(initializer.title.size()),
+                wideTitle,
+                int(std::size(wideTitle) - 1));
+        }
+
+        const HWND hWnd = CreateWindowExW(0,
             g_wndClass.class_name,
-            // We should actually convert the title from utf8 to utf16 and use CreateWindowExW
-            initializer.title.c_str(),
+            wideTitle,
             style,
             x,
             y,
@@ -703,7 +733,7 @@ namespace oblo
             h,
             nullptr,
             nullptr,
-            GetModuleHandleA(nullptr),
+            GetModuleHandleW(nullptr),
             nullptr);
 
         if (!hWnd)
@@ -711,7 +741,7 @@ namespace oblo
             return false;
         }
 
-        SetWindowLongPtrA(hWnd, GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
+        SetWindowLongPtrW(hWnd, GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
 
         m_impl = hWnd;
 

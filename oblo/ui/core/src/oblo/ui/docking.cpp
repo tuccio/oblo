@@ -680,7 +680,21 @@ namespace oblo::ui
                 rectB = {bounds.x, bounds.y + hA + splitter_thickness, bounds.width, hB};
             }
 
-            const bool hoveredSplitter = splitterRect.contains(ctx.mouse_position());
+            bool coveredByFloating = false;
+            if (!m_externalFloating)
+            {
+                const vec2 mp = ctx.mouse_position();
+                for (const auto& fp : m_floatingPanels)
+                {
+                    if (fp.bounds.contains(mp))
+                    {
+                        coveredByFloating = true;
+                        break;
+                    }
+                }
+            }
+
+            const bool hoveredSplitter = !coveredByFloating && splitterRect.contains(ctx.mouse_position());
             if (hoveredSplitter || m_draggingSplitter == nodeHandle)
             {
                 ctx.set_cursor(
@@ -767,6 +781,20 @@ namespace oblo::ui
         tabBorderCmd.rect = {.bounds = {tabBarRect.x, tabBarRect.y + tabBarRect.height - 1.f, tabBarRect.width, 1.f}};
         ctx.add_draw_command(tabBorderCmd, &bounds);
 
+        bool coveredByFloating = false;
+        if (!m_externalFloating)
+        {
+            const vec2 mp = ctx.mouse_position();
+            for (const auto& fp : m_floatingPanels)
+            {
+                if (fp.bounds.contains(mp))
+                {
+                    coveredByFloating = true;
+                    break;
+                }
+            }
+        }
+
         // Render live tabs along tabBarRect.
         f32 tabX = tabBarRect.x + 2.f;
         layout_id panelToClose{};
@@ -784,7 +812,7 @@ namespace oblo::ui
 
             const f32 tabW = min(156.f, max(76.f, f32(title.size()) * 7.6f + (closable ? 38.f : 22.f)));
             const rect tabRect{tabX, tabBarRect.y + 3.f, tabW, tabBarRect.height - 3.f};
-            const bool hoveredTab = tabRect.contains(ctx.mouse_position());
+            const bool hoveredTab = !coveredByFloating && tabRect.contains(ctx.mouse_position());
 
             if (isActive)
             {
@@ -900,9 +928,11 @@ namespace oblo::ui
             const vec2 mp = ctx.mouse_position();
             const bool draggedFar =
                 m_draggingTab && (std::abs(mp.x - m_dragStartPos.x) > 28.f || std::abs(mp.y - m_dragStartPos.y) > 28.f);
+            const dock_node* const originNode = get_node(m_draggingTabOriginLeaf);
+            const bool samePlaceDrop = m_hoveredDropLeaf == m_draggingTabOriginLeaf &&
+                (m_hoveredDropZone == dock_zone::center || (originNode && originNode->tabs.size() <= 1));
             const bool wouldUndock = m_draggingTab && draggedFar &&
-                (!m_hoveredDropLeaf || m_hoveredDropZone == dock_zone::none ||
-                    (m_hoveredDropLeaf == m_draggingTabOriginLeaf && m_hoveredDropZone == dock_zone::center));
+                (!m_hoveredDropLeaf || m_hoveredDropZone == dock_zone::none || samePlaceDrop);
 
             if (!wouldUndock)
             {
@@ -930,13 +960,30 @@ namespace oblo::ui
                     }
                 }
             }
-            else if (ctx.mouse_released_this_frame(mouse_key::left))
+            else
             {
                 constexpr f32 defaultW = 480.f;
                 constexpr f32 defaultH = 360.f;
-                undock_panel(m_draggingTab, {mp.x - defaultW * 0.5f, mp.y - 12.f, defaultW, defaultH});
-                m_draggingTab = {};
-                m_draggingTabOriginLeaf = {};
+                const rect floatRect{mp.x - defaultW * 0.5f, mp.y - 12.f, defaultW, defaultH};
+
+                const theme& t = ctx.get_theme();
+                draw_command previewCmd{};
+                previewCmd.kind = draw_command_kind::rect;
+                previewCmd.fill = {t.panelBg.r, t.panelBg.g, t.panelBg.b, 0.55f};
+                previewCmd.rect = {
+                    .bounds = floatRect,
+                    .cornerRadius = vec4::splat(6.f),
+                    .borderColor = t.accent,
+                    .borderWidth = 2.f,
+                };
+                ctx.add_layer_draw_command(previewCmd, draw_layer::overlay);
+
+                if (ctx.mouse_released_this_frame(mouse_key::left))
+                {
+                    undock_panel(m_draggingTab, floatRect);
+                    m_draggingTab = {};
+                    m_draggingTabOriginLeaf = {};
+                }
             }
 
             if (m_draggingTab && !ctx.mouse_down_this_frame(mouse_key::left))

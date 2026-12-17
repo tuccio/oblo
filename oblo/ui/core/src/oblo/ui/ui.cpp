@@ -254,6 +254,8 @@ namespace oblo::ui
         m_keysPressedThisFrame = {};
 
         m_popupOpenedThisFrame.clear();
+        m_popupStack.clear();
+        m_submenuOwners.clear();
         m_mouseWheel = {};
         m_customDrawCommands.clear();
         m_dtSeconds = to_f32_seconds(dt);

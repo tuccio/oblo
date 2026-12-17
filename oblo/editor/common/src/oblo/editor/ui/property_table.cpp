@@ -97,10 +97,10 @@ namespace oblo::editor
         }
 
         ui_setup_property(name);
-        f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 0.f, ui::percent_size(1.f)))
+        i64 val = v;
+        if (ui::drag_int(*g_uiCtx, g_uiCtx->make_id(u32(id)), val, 0.5f, 0, 0, ui::percent_size(1.f)))
         {
-            v = i32(f);
+            v = i32(val);
             return true;
         }
         return false;
@@ -114,13 +114,7 @@ namespace oblo::editor
         }
 
         ui_setup_property(name);
-        f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 0.f, ui::percent_size(1.f)))
-        {
-            v = i64(f);
-            return true;
-        }
-        return false;
+        return ui::drag_int(*g_uiCtx, g_uiCtx->make_id(u32(id)), v, 0.5f, 0, 0, ui::percent_size(1.f));
     }
 
     bool property_table::add(id_t id, string_view name, u32& v)
@@ -131,10 +125,16 @@ namespace oblo::editor
         }
 
         ui_setup_property(name);
-        f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 1e9f, ui::percent_size(1.f)))
+        i64 val = i64(v);
+        if (ui::drag_int(*g_uiCtx,
+                g_uiCtx->make_id(u32(id)),
+                val,
+                0.5f,
+                0,
+                i64(std::numeric_limits<u32>::max()),
+                ui::percent_size(1.f)))
         {
-            v = u32(max(0.f, f));
+            v = u32(max(i64(0), val));
             return true;
         }
         return false;
@@ -148,10 +148,16 @@ namespace oblo::editor
         }
 
         ui_setup_property(name);
-        f32 f = f32(v);
-        if (ui::drag_float(*g_uiCtx, g_uiCtx->make_id(u32(id)), f, 0.5f, 0.f, 1e12f, ui::percent_size(1.f)))
+        i64 val = i64(min(v, u64(std::numeric_limits<i64>::max())));
+        if (ui::drag_int(*g_uiCtx,
+                g_uiCtx->make_id(u32(id)),
+                val,
+                0.5f,
+                0,
+                std::numeric_limits<i64>::max(),
+                ui::percent_size(1.f)))
         {
-            v = u64(max(0.f, f));
+            v = u64(max(i64(0), val));
             return true;
         }
         return false;
