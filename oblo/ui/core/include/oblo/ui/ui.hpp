@@ -271,11 +271,19 @@ namespace oblo::ui
 
     struct text_input_state
     {
+        struct snapshot
+        {
+            dynamic_array<char> text;
+            u32 cursor{0};
+        };
+
         u32 cursor{0};
         f32 blinkTimer{0.f};
         f32 scrollX{0.f};
         bool focused{false};
         bool selectAll{false};
+        dynamic_array<snapshot> undoStack;
+        dynamic_array<snapshot> redoStack;
     };
 
     class context

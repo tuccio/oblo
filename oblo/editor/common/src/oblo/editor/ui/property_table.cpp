@@ -567,24 +567,19 @@ namespace oblo::editor
         return modified;
     }
 
-    bool property_table::add_input_text(id_t id, string_view name, char* buffer, usize size)
+    bool property_table::add_input_text(id_t id, string_view name, char* buffer, u32& length, u32 capacity)
     {
-        if (!g_uiCtx || !buffer || size == 0)
+        if (!g_uiCtx || !buffer || capacity == 0)
         {
             return false;
         }
 
         ui_setup_property(name);
-        u32 len = 0;
-        while (len + 1 < size && buffer[len] != '\0')
-        {
-            ++len;
-        }
         return ui::text_input(*g_uiCtx,
             g_uiCtx->make_id(u32(id)),
             buffer,
-            len,
-            u32(size - 1),
+            length,
+            capacity,
             {},
             {.width = ui::percent_size(1.f)});
     }

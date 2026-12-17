@@ -324,18 +324,18 @@ namespace oblo::editor
                                 auto& stringBuffer = m_stringBuffers[nextStringBufferIdx];
                                 ++nextStringBufferIdx;
 
-                                const auto numChars = min(src.size(), sizeof(string_buffer) - 1);
+                                u32 numChars = u32(min(src.size(), sizeof(string_buffer)));
                                 std::memcpy(stringBuffer.buffer, src.data(), numChars);
-                                stringBuffer.buffer[numChars] = '\0';
 
                                 modified |= property_table::add_input_text(makeId(),
                                     property.name,
                                     stringBuffer.buffer,
-                                    sizeof(string_buffer));
+                                    numChars,
+                                    u32(sizeof(string_buffer)));
 
                                 if (modified)
                                 {
-                                    property_value_wrapper inputTextWrapper{string_view{stringBuffer.buffer}};
+                                    property_value_wrapper inputTextWrapper{string_view{stringBuffer.buffer, numChars}};
                                     inputTextWrapper.assign_to(property.kind, propertyPtr);
                                 }
 

@@ -83,6 +83,6 @@ namespace oblo::editor
             const type_id& typeId,
             const reflection::reflection_registry& reflection);
 
-        bool add_input_text(id_t id, string_view name, char* buffer, usize size);
+        bool add_input_text(id_t id, string_view name, char* buffer, u32& length, u32 capacity);
     };
 }

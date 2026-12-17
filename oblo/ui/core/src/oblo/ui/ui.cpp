@@ -3140,10 +3140,68 @@ namespace oblo::ui
             const bool primaryMod = ctx.primary_mod_down();
             const bool shiftMod = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
 
+            auto makeSnapshot = [&]() -> text_input_state::snapshot
+            {
+                text_input_state::snapshot snap;
+                snap.text.resize_default(length);
+                if (length > 0)
+                {
+                    std::memcpy(snap.text.data(), buffer, length);
+                }
+                snap.cursor = state.cursor;
+                return snap;
+            };
+
+            auto pushUndo = [&]()
+            {
+                constexpr usize maxUndo = 64;
+                if (state.undoStack.size() >= maxUndo)
+                {
+                    state.undoStack.erase(state.undoStack.begin());
+                }
+                state.undoStack.push_back(makeSnapshot());
+                state.redoStack.clear();
+            };
+
+            auto applySnapshot = [&](const text_input_state::snapshot& snap)
+            {
+                const u32 copyLen = min(u32(snap.text.size()), capacity);
+                if (copyLen > 0)
+                {
+                    std::memcpy(buffer, snap.text.data(), copyLen);
+                }
+                length = copyLen;
+                state.cursor = min(snap.cursor, length);
+                state.selectAll = false;
+                state.blinkTimer = 0.f;
+                changed = true;
+            };
+
             if (ctx.key_pressed_this_frame(keyboard_key::escape))
             {
                 state.focused = false;
                 state.selectAll = false;
+            }
+            else if (primaryMod && !shiftMod && ctx.key_pressed_this_frame(keyboard_key::z))
+            {
+                if (!state.undoStack.empty())
+                {
+                    state.redoStack.push_back(makeSnapshot());
+                    const auto snap = std::move(state.undoStack.back());
+                    state.undoStack.pop_back();
+                    applySnapshot(snap);
+                }
+            }
+            else if ((primaryMod && ctx.key_pressed_this_frame(keyboard_key::y)) ||
+                (primaryMod && shiftMod && ctx.key_pressed_this_frame(keyboard_key::z)))
+            {
+                if (!state.redoStack.empty())
+                {
+                    state.undoStack.push_back(makeSnapshot());
+                    const auto snap = std::move(state.redoStack.back());
+                    state.redoStack.pop_back();
+                    applySnapshot(snap);
+                }
             }
             else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::a))
             {
@@ -3162,6 +3220,7 @@ namespace oblo::ui
             {
                 if (length > 0u)
                 {
+                    pushUndo();
                     ctx.set_clipboard_text({buffer, length});
                     length = 0u;
                     state.cursor = 0u;
@@ -3174,6 +3233,7 @@ namespace oblo::ui
                 const string_view clip = ctx.get_clipboard_text();
                 if (!clip.empty())
                 {
+                    pushUndo();
                     if (state.selectAll)
                     {
                         length = 0u;
@@ -3201,10 +3261,21 @@ namespace oblo::ui
             }
             else
             {
+                bool undoPushedThisFrame = false;
+                auto pushUndoOnce = [&]()
+                {
+                    if (!undoPushedThisFrame)
+                    {
+                        pushUndo();
+                        undoPushedThisFrame = true;
+                    }
+                };
+
                 auto deleteAll = [&]()
                 {
                     if (length > 0u)
                     {
+                        pushUndoOnce();
                         length = 0u;
                         state.cursor = 0u;
                         state.selectAll = false;
@@ -3221,6 +3292,7 @@ namespace oblo::ui
 
                     if (length < capacity)
                     {
+                        pushUndoOnce();
                         for (u32 i = length; i > state.cursor; --i)
                         {
                             buffer[i] = buffer[i - 1u];
@@ -3261,6 +3333,39 @@ namespace oblo::ui
                     return pos;
                 };
 
+                auto isWordChar = [](char c) -> bool
+                {
+                    const u8 ch = u8(c);
+                    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+                        ch == '_' || ch >= 0x80u;
+                };
+
+                auto wordPrevBoundary = [&](u32 pos) -> u32
+                {
+                    while (pos > 0u && !isWordChar(buffer[pos - 1u]))
+                    {
+                        pos = utf8PrevBoundary(pos);
+                    }
+                    while (pos > 0u && isWordChar(buffer[pos - 1u]))
+                    {
+                        pos = utf8PrevBoundary(pos);
+                    }
+                    return pos;
+                };
+
+                auto wordNextBoundary = [&](u32 pos) -> u32
+                {
+                    while (pos < length && isWordChar(buffer[pos]))
+                    {
+                        pos = utf8NextBoundary(pos);
+                    }
+                    while (pos < length && !isWordChar(buffer[pos]))
+                    {
+                        pos = utf8NextBoundary(pos);
+                    }
+                    return pos;
+                };
+
                 if (ctx.key_pressed_this_frame(keyboard_key::left))
                 {
                     if (state.selectAll)
@@ -3270,7 +3375,7 @@ namespace oblo::ui
                     }
                     else if (state.cursor > 0u)
                     {
-                        state.cursor = utf8PrevBoundary(state.cursor);
+                        state.cursor = primaryMod ? wordPrevBoundary(state.cursor) : utf8PrevBoundary(state.cursor);
                     }
                     state.blinkTimer = 0.f;
                 }
@@ -3284,7 +3389,7 @@ namespace oblo::ui
                     }
                     else if (state.cursor < length)
                     {
-                        state.cursor = utf8NextBoundary(state.cursor);
+                        state.cursor = primaryMod ? wordNextBoundary(state.cursor) : utf8NextBoundary(state.cursor);
                     }
                     state.blinkTimer = 0.f;
                 }
@@ -3311,7 +3416,8 @@ namespace oblo::ui
                     }
                     else if (state.cursor > 0u)
                     {
-                        const u32 prev = utf8PrevBoundary(state.cursor);
+                        pushUndoOnce();
+                        const u32 prev = primaryMod ? wordPrevBoundary(state.cursor) : utf8PrevBoundary(state.cursor);
                         const u32 count = state.cursor - prev;
                         for (u32 i = prev; i + count < length; ++i)
                         {
@@ -3332,7 +3438,8 @@ namespace oblo::ui
                     }
                     else if (state.cursor < length)
                     {
-                        const u32 next = utf8NextBoundary(state.cursor);
+                        pushUndoOnce();
+                        const u32 next = primaryMod ? wordNextBoundary(state.cursor) : utf8NextBoundary(state.cursor);
                         const u32 count = next - state.cursor;
                         for (u32 i = state.cursor; i + count < length; ++i)
                         {
