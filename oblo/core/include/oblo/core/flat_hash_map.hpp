@@ -10,7 +10,10 @@
 #include <oblo/core/utility.hpp>
 #include <oblo/math/power_of_two.hpp>
 
+#include <functional>
 #include <iterator>
+#include <new>
+#include <type_traits>
 #include <utility>
 
 namespace oblo
@@ -116,6 +119,12 @@ namespace oblo
 
         pair<iterator, bool> emplace(Key key, Value value)
         {
+            return try_emplace(std::move(key), std::move(value));
+        }
+
+        template <typename K, typename... Args>
+        pair<iterator, bool> try_emplace(K&& key, Args&&... args)
+        {
             if (m_capacity == 0 || needs_grow())
             {
                 grow();
@@ -157,8 +166,8 @@ namespace oblo
 
             const usize insertIndex = firstDeleted != sentinel ? firstDeleted : index;
 
-            new (m_keys.data() + insertIndex) Key{std::move(key)};
-            new (m_values.data() + insertIndex) Value{std::move(value)};
+            new (m_keys.data() + insertIndex) Key(std::forward<K>(key));
+            new (m_values.data() + insertIndex) Value(std::forward<Args>(args)...);
             m_ctrl[insertIndex] = want;
 
             ++m_size;
@@ -173,14 +182,7 @@ namespace oblo
 
         Value& operator[](const Key& key)
         {
-            const auto it = find(key);
-
-            if (it != end())
-            {
-                return it->second;
-            }
-
-            return emplace(Key{key}, Value{}).first->second;
+            return try_emplace(key).first->second;
         }
 
         usize erase(const Key& key)
@@ -207,7 +209,7 @@ namespace oblo
                     ++m_tombstones;
                     --m_size;
 
-                    if (m_tombstones > m_size)
+                    if (m_tombstones > m_capacity / 4)
                     {
                         compact();
                     }
@@ -468,6 +470,7 @@ namespace oblo
             const usize alignment = storage_alignment();
 
             byte* const mem = m_allocator->allocate(total, alignment);
+            OBLO_ASSERT(mem != nullptr);
 
             Key* const k = reinterpret_cast<Key*>(mem);
             const usize keySize = capacity * sizeof(Key);

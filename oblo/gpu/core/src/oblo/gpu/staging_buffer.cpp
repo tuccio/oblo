@@ -162,7 +162,7 @@ namespace oblo::gpu
         {
             stage_allocate_internal(padding).assert_value();
         }
-        else if (available - availableFirstSegment >= padding + size)
+        else if (available - availableFirstSegment >= size)
         {
             stage_allocate_internal(availableFirstSegment).assert_value();
             OBLO_ASSERT(m_impl.ring.first_unused() == 0);

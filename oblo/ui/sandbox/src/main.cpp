@@ -55,8 +55,11 @@ namespace oblo::ui
 
         constexpr u32 comboEasingId = 3000;
         constexpr u32 radioDirectionId = 3200;
-        constexpr layout_id dirVerticalId{radioDirectionId + 1u};
-        constexpr layout_id dirHorizontalId{radioDirectionId + 2u};
+        constexpr u32 dirVerticalIdRaw = 3201;
+        constexpr u32 dirHorizontalIdRaw = 3202;
+        constexpr layout_id dirVerticalId{dirVerticalIdRaw};
+        constexpr layout_id dirHorizontalId{dirHorizontalIdRaw};
+        constexpr u32 sliderCornerLabelId = 3299;
         constexpr u32 sliderCornerId = 3300;
 
         constexpr hashed_string_view easing_names[] = {
@@ -489,9 +492,10 @@ namespace oblo::ui
                         easing_names[u32(m_selectedEasing)],
                         ui::combo_style{.width = fixed_size(200.f)}};
 
+                    const ui::context::id_scope easingScope{m_ui, "easing_items"};
                     for (u32 i = 0; i < array_size(easing_names); ++i)
                     {
-                        if (combo.add_item({comboEasingId + 50u + i}, easing_names[i]))
+                        if (combo.add_item(m_ui.make_id(i), easing_names[i]))
                         {
                             m_selectedEasing = easing_function(i);
                         }
@@ -505,7 +509,7 @@ namespace oblo::ui
                     directionGroup.add_option(dirHorizontalId, "Horizontal");
                 }
 
-                label(m_ui, {sliderCornerId - 1}, "Corner radius"_hsv);
+                label(m_ui, {sliderCornerLabelId}, "Corner radius"_hsv);
                 slider(m_ui, {sliderCornerId}, m_panelCornerRadius, ui::slider_style{}, 0.f, 40.f);
             }
 
@@ -592,7 +596,7 @@ namespace oblo::ui
         bool m_expandedAnimatedPanel{};
 
         easing_function m_selectedEasing = easing_function::ease_out_bounce;
-        layout_id m_middleDirection{radioDirectionId + 1u};
+        layout_id m_middleDirection{dirVerticalId};
         f32 m_panelCornerRadius{12.f};
 
         f32 m_avgFrameTime{1.f / 60.f};

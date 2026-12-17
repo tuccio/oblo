@@ -132,7 +132,8 @@ namespace oblo::ui
             const clip_bounds& clip,
             const texture& tex)
         {
-            if (data.bounds.width <= 0.f || data.bounds.height <= 0.f || fill.a <= 0.001f)
+            if (data.bounds.width <= 0.f || data.bounds.height <= 0.f || fill.a <= 0.001f || tex.width == 0 ||
+                tex.height == 0 || tex.data.empty())
             {
                 return;
             }
@@ -193,9 +194,9 @@ namespace oblo::ui
                         {
                             continue;
                         }
-                        const f32 r = sr * (static_cast<f32>(px[0]) / 255.f);
-                        const f32 g = sg * (static_cast<f32>(px[1]) / 255.f);
-                        const f32 b = sb * (static_cast<f32>(px[2]) / 255.f);
+                        const u8 r = static_cast<u8>(sr * (static_cast<f32>(px[0]) / 255.f) + 0.5f);
+                        const u8 g = static_cast<u8>(sg * (static_cast<f32>(px[1]) / 255.f) + 0.5f);
+                        const u8 b = static_cast<u8>(sb * (static_cast<f32>(px[2]) / 255.f) + 0.5f);
                         blend_pixel(dstRow[x], r, g, b, alpha, target.format);
                     }
                     else

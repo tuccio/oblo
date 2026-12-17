@@ -158,6 +158,12 @@ namespace oblo::ui
 
         if (!placed)
         {
+            if (paddedWidth > textureAtlasResolution || paddedHeight > textureAtlasResolution)
+            {
+                OBLO_ASSERT(false);
+                return;
+            }
+
             auto& atlas = create_atlas();
             if (!atlas.try_place(paddedWidth, paddedHeight, x, y))
             {
@@ -181,14 +187,23 @@ namespace oblo::ui
 
         // Blit the FreeType bitmap (8-bit coverage) into the atlas texture data.
         texture* const atlasTexture = textures->find_texture(atlas.id);
+        if (!atlasTexture)
+        {
+            OBLO_ASSERT(false);
+            return;
+        }
+
         const FT_Bitmap& bitmap = face->glyph->bitmap;
+        const i32 pitch = bitmap.pitch;
 
         for (u32 row = 0; row < glyphHeight; ++row)
         {
+            const u8* const srcRow =
+                pitch >= 0 ? bitmap.buffer + row * u32(pitch) : bitmap.buffer + (glyphHeight - 1 - row) * u32(-pitch);
+
             for (u32 col = 0; col < glyphWidth; ++col)
             {
-                const u8 coverage = bitmap.buffer[row * u32(bitmap.pitch) + col];
-                atlasTexture->data[(atlasY + row) * atlasTexture->rowPitch + (atlasX + col)] = coverage;
+                atlasTexture->data[(atlasY + row) * atlasTexture->rowPitch + (atlasX + col)] = srcRow[col];
             }
         }
 

@@ -847,8 +847,9 @@ namespace oblo
         const auto w = initializer.windowWidth ? initializer.windowWidth : 1280;
         const auto h = initializer.windowHeight ? initializer.windowHeight : 720;
 
-        const int x = initializer.hasPosition ? initializer.windowX : CW_USEDEFAULT;
-        const int y = initializer.hasPosition ? initializer.windowY : CW_USEDEFAULT;
+        const int defaultPos = initializer.isBorderless ? 0 : CW_USEDEFAULT;
+        const int x = initializer.hasPosition ? initializer.windowX : defaultPos;
+        const int y = initializer.hasPosition ? initializer.windowY : defaultPos;
 
         wchar_t wideTitle[256]{};
         if (!initializer.title.empty())

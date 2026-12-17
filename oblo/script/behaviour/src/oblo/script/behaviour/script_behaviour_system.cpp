@@ -46,6 +46,9 @@ namespace oblo
             reflection::invoker_fn invoker{};
             u32 paramCount{};
         };
+        struct script_behaviour_failed_tag
+        {
+        };
     }
 
     class script_behaviour_system::script_api_impl
@@ -637,11 +640,14 @@ namespace oblo
             {
                 if (state.script.is_invalidated() || state.native.is_invalidated() || state.script.as_ref() != b.script)
                 {
-                    deferred.remove<script_behaviour_state_component, script_behaviour_update_tag>(e);
+                    deferred.remove<script_behaviour_state_component,
+                        script_behaviour_update_tag,
+                        script_behaviour_failed_tag>(e);
                     continue;
                 }
 
-                if (ctx.entities->has<script_behaviour_update_tag>(e))
+                if (ctx.entities->has<script_behaviour_update_tag>(e) ||
+                    ctx.entities->has<script_behaviour_failed_tag>(e))
                 {
                     continue;
                 }
@@ -668,6 +674,7 @@ namespace oblo
                     if (!state.native)
                     {
                         log::error("No compiled native code for script {}", state.script.get_id());
+                        deferred.add<script_behaviour_failed_tag>(e);
                     }
                 }
                 else if (state.native.is_currently_loading())
@@ -686,11 +693,13 @@ namespace oblo
                     else
                     {
                         log::error("Failed to initialize native module for script {}", state.script.get_id());
+                        deferred.add<script_behaviour_failed_tag>(e);
                     }
                 }
                 else
                 {
                     log::error("Failed to load native binary for script {}", state.script.get_id());
+                    deferred.add<script_behaviour_failed_tag>(e);
                 }
             }
         }

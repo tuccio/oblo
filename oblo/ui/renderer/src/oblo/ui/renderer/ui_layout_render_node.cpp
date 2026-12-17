@@ -231,14 +231,9 @@ namespace oblo
                 else if (cmd.texturedRect.texture)
                 {
                     textureId = atlasCache->get_resident(ctx, cmd.texturedRect.texture);
-                    for (const auto& t : textures)
+                    if (atlasCache->is_rgba(cmd.texturedRect.texture))
                     {
-                        if (t.id == cmd.texturedRect.texture &&
-                            (t.format == ui::texture_format::rgba8_unorm || t.format == ui::texture_format::rgba8_srgb))
-                        {
-                            flags = flag_rgba;
-                            break;
-                        }
+                        flags = flag_rgba;
                     }
                 }
 

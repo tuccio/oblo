@@ -73,6 +73,19 @@ namespace oblo::ui
     {
         m_panels[panelId] = {title, closable};
 
+        if (const h32<dock_node> existingLeaf = find_panel_leaf(panelId))
+        {
+            return existingLeaf;
+        }
+
+        for (const auto& fp : m_floatingPanels)
+        {
+            if (fp.panelId == panelId)
+            {
+                return {};
+            }
+        }
+
         if (!m_root)
         {
             m_root = allocate_node();
@@ -180,6 +193,14 @@ namespace oblo::ui
 
         leafNode->alive = false;
         parent->alive = false;
+        if (m_draggingTabOriginLeaf == leaf || m_draggingTabOriginLeaf == parentHandle)
+        {
+            m_draggingTabOriginLeaf = {};
+        }
+        if (m_draggingSplitter == leaf || m_draggingSplitter == parentHandle)
+        {
+            m_draggingSplitter = {};
+        }
         if (dock_node* const sibling = get_node_mut(siblingHandle))
         {
             sibling->parent = grandParentHandle;
@@ -207,6 +228,7 @@ namespace oblo::ui
         if (m_draggingTab == panelId)
         {
             m_draggingTab = {};
+            m_draggingTabOriginLeaf = {};
         }
         if (m_draggingFloating == panelId)
         {

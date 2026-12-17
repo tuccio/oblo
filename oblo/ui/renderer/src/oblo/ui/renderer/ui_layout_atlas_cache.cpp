@@ -64,7 +64,7 @@ namespace oblo
             case ui::texture_command_kind::create: {
                 if (const auto existing = m_atlases.find(cmd.create.id); existing != m_atlases.end())
                 {
-                    ctx.destroy_retained_texture(existing->second);
+                    ctx.destroy_retained_texture(existing->second.texture);
                 }
 
                 const h32 retained = ctx.create_retained_texture(
@@ -76,7 +76,10 @@ namespace oblo
                     },
                     texture_usage::transfer_destination | texture_usage::shader_read);
 
-                m_atlases[cmd.create.id] = retained;
+                const bool isRgba = cmd.create.format == ui::texture_format::rgba8_unorm ||
+                    cmd.create.format == ui::texture_format::rgba8_srgb;
+
+                m_atlases[cmd.create.id] = {retained, isRgba};
             }
             break;
 
@@ -110,7 +113,7 @@ namespace oblo
                     m_transferPass = ctx.transfer_pass();
                 }
 
-                const pin::texture resource = ctx.get_resource(it->second);
+                const pin::texture resource = ctx.get_resource(it->second.texture);
 
                 ctx.acquire(resource, texture_usage::transfer_destination);
 
@@ -145,7 +148,7 @@ namespace oblo
 
                 if (it != m_atlases.end())
                 {
-                    ctx.destroy_retained_texture(it->second);
+                    ctx.destroy_retained_texture(it->second.texture);
                     m_atlases.erase(it);
                 }
             }
@@ -178,11 +181,17 @@ namespace oblo
             return {};
         }
 
-        const h32 t = ctx.get_resource(it->second);
+        const h32 t = ctx.get_resource(it->second.texture);
         const h32 resident = ctx.acquire_bindless(t, texture_usage::shader_read);
         m_resident.emplace(id, resident);
 
         return resident;
+    }
+
+    bool ui_atlas_cache::is_rgba(h32<ui::texture> id) const
+    {
+        const auto it = m_atlases.find(id);
+        return it != m_atlases.end() && it->second.isRgba;
     }
 
     void ui_atlas_cache::execute(const frame_graph_execute_context& ctx)

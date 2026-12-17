@@ -152,8 +152,9 @@ namespace oblo::editor
 
             auto& v = m_entities->get<viewport_component>(m_entity);
 
-            v.width = u32(windowSize.x);
-            v.height = u32(windowSize.y);
+            const f32 dpiScale = uiCtx.dpi_scale();
+            v.width = max(1u, u32(windowSize.x * dpiScale));
+            v.height = max(1u, u32(windowSize.y * dpiScale));
             v.graph = m_viewGraph;
 
             if (auto const viewportGraph = m_viewGraph)

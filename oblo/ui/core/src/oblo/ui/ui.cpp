@@ -479,6 +479,12 @@ namespace oblo::ui
                         continue;
                     }
 
+                    if (m_layout->fonts.fonts[sg.font.value - 1].currentPixelSize != e.data.text.fontSize)
+                    {
+                        FT_Set_Pixel_Sizes(glyphFace, 0, e.data.text.fontSize);
+                        m_layout->fonts.fonts[sg.font.value - 1].currentPixelSize = e.data.text.fontSize;
+                    }
+
                     const expected rendered =
                         m_layout->fonts.get_rendered_glyph({sg.font, e.data.text.fontSize, sg.glyphIndex}, glyphFace);
 

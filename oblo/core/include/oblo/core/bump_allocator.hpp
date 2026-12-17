@@ -5,6 +5,8 @@
 #include <oblo/core/types.hpp>
 #include <oblo/math/power_of_two.hpp>
 
+#include <new>
+
 namespace oblo
 {
     class bump_allocator final : public allocator

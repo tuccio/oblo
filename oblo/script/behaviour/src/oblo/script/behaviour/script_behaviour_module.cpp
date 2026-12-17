@@ -16,42 +16,12 @@
 
 namespace oblo
 {
-    namespace
-    {
-        class script_resource_types_provider final : public resource_types_provider
-        {
-        public:
-            void fetch_resource_types(deque<resource_type_descriptor>& outResourceTypes) const
-            {
-                outResourceTypes.push_back({
-                    .typeId = get_type_id<compiled_script>(),
-                    .typeUuid = resource_type<compiled_script>,
-                    .create = []() -> void* { return new compiled_script{}; },
-                    .destroy = [](void* ptr) { delete static_cast<compiled_script*>(ptr); },
-                    .load = [](void* r, cstring_view source, const any&) -> expected<>
-                    {
-                        auto* script = reinterpret_cast<compiled_script*>(r);
-
-                        if (!load(*script, source))
-                        {
-                            return "Failed to load script"_err;
-                        }
-
-                        return no_error;
-                    },
-                });
-            }
-        };
-    }
-
     class script_resource_module final : public module_interface
     {
     public:
         bool startup(const module_initializer& initializer) override
         {
             reflection::gen::load_module_and_register();
-
-            initializer.services->add<script_resource_types_provider>().as<resource_types_provider>().unique();
 
             initializer.services->add<ecs::world_builder>().unique({
                 .systems =

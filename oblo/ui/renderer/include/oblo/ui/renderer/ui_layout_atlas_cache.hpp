@@ -24,6 +24,8 @@ namespace oblo
 
         h32<resident_texture> get_resident(const frame_graph_build_context& ctx, h32<ui::texture> id);
 
+        bool is_rgba(h32<ui::texture> id) const;
+
         // Runs the pending atlas uploads queued during sync(). Call once per frame from the
         // render node's execute().
         void execute(const frame_graph_execute_context& ctx);
@@ -42,7 +44,13 @@ namespace oblo
             u32 height;
         };
 
-        unordered_map<h32<ui::texture>, h32<retained_texture>, hash<h32<ui::texture>>> m_atlases;
+        struct atlas_entry
+        {
+            h32<retained_texture> texture;
+            bool isRgba{};
+        };
+
+        unordered_map<h32<ui::texture>, atlas_entry, hash<h32<ui::texture>>> m_atlases;
         unordered_map<h32<ui::texture>, h32<resident_texture>, hash<h32<ui::texture>>> m_resident;
 
         dynamic_array<pending_upload> m_uploads;

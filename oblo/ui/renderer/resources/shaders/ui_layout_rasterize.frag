@@ -111,7 +111,7 @@ void main()
         const float t = clamp((in_Data.position.y + in_Data.halfSize.y) / max(in_Data.halfSize.y * 2.0, 1e-4), 0.0, 1.0);
         finalColor = mix(in_Data.color, in_Data.borderColor, t);
     }
-    if (in_Data.borderWidth > 0.0)
+    else if (in_Data.borderWidth > 0.0)
     {
         const float borderMix = smoothstep(-in_Data.borderWidth - aa, -in_Data.borderWidth + aa, d);
         finalColor = mix(finalColor, in_Data.borderColor, borderMix);
