@@ -395,6 +395,11 @@ namespace oblo::ui
 
         bool get_last_frame_rect(layout_id id, rect& out) const;
 
+        bool is_any_popup_open() const
+        {
+            return !m_openPopups.empty();
+        }
+
         bool is_popup_open(layout_id id) const
         {
             const auto it = m_openPopups.find(id);
@@ -617,6 +622,16 @@ namespace oblo::ui
             return m_fontStack.empty() ? font_state{} : m_fontStack.back();
         }
 
+        layout_id& color_picker_id()
+        {
+            return m_colorPickerId;
+        }
+
+        f32& color_picker_hue()
+        {
+            return m_colorPickerHue;
+        }
+
         f32 dt_seconds() const
         {
             return m_dtSeconds;
@@ -772,6 +787,8 @@ namespace oblo::ui
         layout_id m_hoveredId{};
         layout_id m_tooltipCandidate{};
         f32 m_tooltipHoverTime{};
+        layout_id m_colorPickerId{};
+        f32 m_colorPickerHue{};
         layout_id m_pressedId{};
         layout_id m_rightPressedId{};
         layout_id m_activeId{};

@@ -8,6 +8,7 @@
 #include <oblo/core/algorithm/fill.hpp>
 #include <oblo/core/utility.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 
@@ -524,19 +525,10 @@ namespace oblo::ui
                 m_pendingDrawCommands.push_back(cmd);
             }
 
-            for (usize i = 1; i < m_pendingDrawCommands.size(); ++i)
-            {
-                const auto value = m_pendingDrawCommands[i];
-                usize j = i;
-
-                while (j > 0 && m_pendingDrawCommands[j - 1].zOrder > value.zOrder)
-                {
-                    m_pendingDrawCommands[j] = m_pendingDrawCommands[j - 1];
-                    --j;
-                }
-
-                m_pendingDrawCommands[j] = value;
-            }
+            std::stable_sort(m_pendingDrawCommands.begin(),
+                m_pendingDrawCommands.end(),
+                [](const layered_draw_command& a, const layered_draw_command& b) noexcept
+                { return a.zOrder < b.zOrder; });
         }
 
         bool activeClip = false;
@@ -2156,22 +2148,22 @@ namespace oblo::ui
 
         if (begin_popup(ctx, popupId, popupPos))
         {
-            static layout_id s_lastPickerId{};
-            static f32 s_savedHue{0.f};
+            auto& lastPickerId = ctx.color_picker_id();
+            auto& savedHue = ctx.color_picker_hue();
 
             f32 h = 0.f;
             f32 s = 0.f;
             f32 v = 0.f;
             rgb_to_hsv(rgb[0], rgb[1], rgb[2], h, s, v);
 
-            if (s_lastPickerId == id && (s <= 1e-4f || v <= 1e-4f))
+            if (lastPickerId == id && (s <= 1e-4f || v <= 1e-4f))
             {
-                h = s_savedHue;
+                h = savedHue;
             }
             else
             {
-                s_lastPickerId = id;
-                s_savedHue = h;
+                lastPickerId = id;
+                savedHue = h;
             }
 
             constexpr f32 svW = 200.f;
@@ -2300,7 +2292,7 @@ namespace oblo::ui
                             {
                                 const vec2 mp = ctx.mouse_position();
                                 h = min(max((mp.y - hueRect.y) / max(hueRect.height, 1.f), 0.f), 0.9999f);
-                                s_savedHue = h;
+                                savedHue = h;
                                 hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
                                 changed = true;
                             }
@@ -3105,15 +3097,22 @@ namespace oblo::ui
         rect boxRect{};
         const bool hasBoxRect = ctx.get_last_frame_rect(id, boxRect);
 
-        if (ctx.is_hovered(id))
+        const bool disabled = ctx.is_disabled();
+
+        if (disabled)
+        {
+            state.focused = false;
+            state.selectAll = false;
+        }
+
+        if (!disabled && ctx.is_hovered(id))
         {
             ctx.set_cursor(cursor_shape::ibeam);
         }
 
-        if (ctx.mouse_clicked_this_frame(mouse_key::left))
+        if (!disabled && ctx.mouse_clicked_this_frame(mouse_key::left))
         {
-            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
-            if (hasBoxRect && boxRect.contains(clickPos))
+            if (ctx.pressed_id() == id)
             {
                 state.focused = true;
                 state.selectAll = false;
@@ -3232,6 +3231,34 @@ namespace oblo::ui
                     }
                 };
 
+                auto utf8PrevBoundary = [&](u32 pos) -> u32
+                {
+                    if (pos == 0u)
+                    {
+                        return 0u;
+                    }
+                    --pos;
+                    while (pos > 0u && (u8(buffer[pos]) & 0xC0u) == 0x80u)
+                    {
+                        --pos;
+                    }
+                    return pos;
+                };
+
+                auto utf8NextBoundary = [&](u32 pos) -> u32
+                {
+                    if (pos >= length)
+                    {
+                        return length;
+                    }
+                    ++pos;
+                    while (pos < length && (u8(buffer[pos]) & 0xC0u) == 0x80u)
+                    {
+                        ++pos;
+                    }
+                    return pos;
+                };
+
                 if (ctx.key_pressed_this_frame(keyboard_key::left))
                 {
                     if (state.selectAll)
@@ -3241,7 +3268,7 @@ namespace oblo::ui
                     }
                     else if (state.cursor > 0u)
                     {
-                        --state.cursor;
+                        state.cursor = utf8PrevBoundary(state.cursor);
                     }
                     state.blinkTimer = 0.f;
                 }
@@ -3255,7 +3282,7 @@ namespace oblo::ui
                     }
                     else if (state.cursor < length)
                     {
-                        ++state.cursor;
+                        state.cursor = utf8NextBoundary(state.cursor);
                     }
                     state.blinkTimer = 0.f;
                 }
@@ -3282,12 +3309,14 @@ namespace oblo::ui
                     }
                     else if (state.cursor > 0u)
                     {
-                        for (u32 i = state.cursor - 1u; i + 1u < length; ++i)
+                        const u32 prev = utf8PrevBoundary(state.cursor);
+                        const u32 count = state.cursor - prev;
+                        for (u32 i = prev; i + count < length; ++i)
                         {
-                            buffer[i] = buffer[i + 1u];
+                            buffer[i] = buffer[i + count];
                         }
-                        --length;
-                        --state.cursor;
+                        length -= count;
+                        state.cursor = prev;
                         changed = true;
                     }
                     state.blinkTimer = 0.f;
@@ -3301,11 +3330,13 @@ namespace oblo::ui
                     }
                     else if (state.cursor < length)
                     {
-                        for (u32 i = state.cursor; i + 1u < length; ++i)
+                        const u32 next = utf8NextBoundary(state.cursor);
+                        const u32 count = next - state.cursor;
+                        for (u32 i = state.cursor; i + count < length; ++i)
                         {
-                            buffer[i] = buffer[i + 1u];
+                            buffer[i] = buffer[i + count];
                         }
-                        --length;
+                        length -= count;
                         changed = true;
                     }
                     state.blinkTimer = 0.f;

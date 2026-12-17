@@ -60,6 +60,11 @@ namespace oblo
             switch (cmd.kind)
             {
             case ui::texture_command_kind::create: {
+                if (const auto existing = m_atlases.find(cmd.create.id); existing != m_atlases.end())
+                {
+                    ctx.destroy_retained_texture(existing->second);
+                }
+
                 const h32 retained = ctx.create_retained_texture(
                     {
                         .width = cmd.create.width,
@@ -106,16 +111,24 @@ namespace oblo
                 const u32 rowPitch = texturePtr->rowPitch;
                 const auto* const src = texturePtr->data.data();
 
-                dynamic_array<u8> subRect;
-                subRect.resize_default(w * h * bpp);
-
-                for (u32 row = 0; row < h; ++row)
+                gpu::staging_buffer_span staged{};
+                if (x == 0 && w * bpp == rowPitch)
                 {
-                    const u8* const srcRow = &src[(y + row) * rowPitch + x * bpp];
-                    std::memcpy(&subRect[row * w * bpp], srcRow, w * bpp);
+                    staged = ctx.stage_upload_image(as_bytes(span<const u8>{&src[y * rowPitch], w * h * bpp}), bpp);
                 }
+                else
+                {
+                    dynamic_array<u8> subRect;
+                    subRect.resize_default(w * h * bpp);
 
-                const auto staged = ctx.stage_upload_image(as_bytes(span{subRect}), bpp);
+                    for (u32 row = 0; row < h; ++row)
+                    {
+                        const u8* const srcRow = &src[(y + row) * rowPitch + x * bpp];
+                        std::memcpy(&subRect[row * w * bpp], srcRow, w * bpp);
+                    }
+
+                    staged = ctx.stage_upload_image(as_bytes(span{subRect}), bpp);
+                }
 
                 m_uploads.push_back({resource, staged, x, y, w, h});
             }

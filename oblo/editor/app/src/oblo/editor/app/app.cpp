@@ -334,6 +334,7 @@ namespace oblo::editor
         expected<> init(const run_config& cfg);
         expected<> startup();
         void startup_ui(ui_shell& uiShell);
+        void shutdown_ui(ui_shell& uiShell, const char* layoutPath);
         void update_runtime();
         void update_registries();
         void update_ui();
@@ -611,7 +612,7 @@ namespace oblo::editor
 
 #ifdef _WIN32
         dynamic_array<char> clipboardScratch;
-        uiShell.ui().set_clipboard_callbacks({
+        uiShell.set_clipboard_callbacks({
             .get = [](void* user) -> string_view
             {
                 auto& scratch = *static_cast<dynamic_array<char>*>(user);
@@ -784,9 +785,8 @@ namespace oblo::editor
             uiShell.end_frame(frameGraph);
 
 #ifdef _WIN32
-            if (const ui::cursor_shape cursorShape = uiShell.ui().requested_cursor();
-                cursorShape != ui::cursor_shape::arrow)
             {
+                const ui::cursor_shape cursorShape = uiShell.requested_cursor();
                 LPCTSTR idc = IDC_ARROW;
                 switch (cursorShape)
                 {
@@ -859,16 +859,12 @@ namespace oblo::editor
                 break;
 
             case editor_window_event::close:
-                uiShell.set_modal_loop_callback({});
-                uiShell.save_layout_to_file(layoutPath.c_str());
-                uiShell.shutdown(frameGraph);
+                m_impl->shutdown_ui(uiShell, layoutPath.c_str());
                 return;
             }
         }
 
-        uiShell.set_modal_loop_callback({});
-        uiShell.save_layout_to_file(layoutPath.c_str());
-        uiShell.shutdown(frameGraph);
+        m_impl->shutdown_ui(uiShell, layoutPath.c_str());
     }
 
     expected<> app::impl::init(const run_config& cfg)
@@ -981,6 +977,14 @@ namespace oblo::editor
         resourceRegistry.register_provider(resourceProvider);
 
         return no_error;
+    }
+
+    void app::impl::shutdown_ui(ui_shell& uiShell, const char* layoutPath)
+    {
+        uiShell.set_modal_loop_callback({});
+        uiShell.save_layout_to_file(layoutPath);
+        m_windowManager.shutdown();
+        uiShell.shutdown(m_vkEngine->get_frame_graph());
     }
 
     void app::impl::startup_ui(ui_shell& uiShell)

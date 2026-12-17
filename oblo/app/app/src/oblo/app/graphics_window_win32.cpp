@@ -363,16 +363,25 @@ namespace oblo
             }
 
             case WM_NCMOUSELEAVE: {
-                if (window)
+                if (!window)
                 {
-                    if (input_queue* const inputQueue = window->get_input_queue())
-                    {
-                        inputQueue->push({
-                            .kind = input_event_kind::mouse_move,
-                            .timestamp = win32_convert_time(GetMessageTime()),
-                            .mouseMove = {.x = -10000.f, .y = -10000.f},
-                        });
-                    }
+                    break;
+                }
+
+                POINT pt{};
+                RECT rc{};
+                if (GetCursorPos(&pt) && ScreenToClient(hWnd, &pt) && GetClientRect(hWnd, &rc) && PtInRect(&rc, pt))
+                {
+                    break;
+                }
+
+                if (input_queue* const inputQueue = window->get_input_queue())
+                {
+                    inputQueue->push({
+                        .kind = input_event_kind::mouse_move,
+                        .timestamp = win32_convert_time(GetMessageTime()),
+                        .mouseMove = {.x = -10000.f, .y = -10000.f},
+                    });
                 }
 
                 break;

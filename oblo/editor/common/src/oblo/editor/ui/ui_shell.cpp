@@ -24,6 +24,7 @@ namespace oblo::editor
         vec2u resolution{1, 1};
         bool frameActive{};
         bool closeRequested{};
+        bool closable{true};
     };
 
     namespace
@@ -37,6 +38,7 @@ namespace oblo::editor
             span<const input_event> events,
             time dt,
             vec2u& outResolution,
+            bool closable,
             bool& closeRequested)
         {
             const vec2u sz = window.get_size();
@@ -106,18 +108,24 @@ namespace oblo::editor
                     }
                 };
 
-                windowButton(closeBtnId,
-                    0.f,
-                    true,
-                    [&](const ui::rect& r, ui::color col)
-                    {
-                        const vec2 c{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
-                        ui.draw_line({c.x - 4.5f, c.y - 4.5f}, {c.x + 4.5f, c.y + 4.5f}, col, 1.2f);
-                        ui.draw_line({c.x - 4.5f, c.y + 4.5f}, {c.x + 4.5f, c.y - 4.5f}, col, 1.2f);
-                    });
+                if (closable)
+                {
+                    windowButton(closeBtnId,
+                        0.f,
+                        true,
+                        [&](const ui::rect& r, ui::color col)
+                        {
+                            const vec2 c{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+                            ui.draw_line({c.x - 4.5f, c.y - 4.5f}, {c.x + 4.5f, c.y + 4.5f}, col, 1.2f);
+                            ui.draw_line({c.x - 4.5f, c.y + 4.5f}, {c.x + 4.5f, c.y - 4.5f}, col, 1.2f);
+                        });
+                }
+
+                const f32 maxOffset = closable ? -btnW : 0.f;
+                const f32 minOffset = closable ? -2.f * btnW : -btnW;
 
                 windowButton(maxBtnId,
-                    -btnW,
+                    maxOffset,
                     false,
                     [&](const ui::rect& r, ui::color col)
                     {
@@ -144,7 +152,7 @@ namespace oblo::editor
                     });
 
                 windowButton(minBtnId,
-                    -2.f * btnW,
+                    minOffset,
                     false,
                     [&](const ui::rect& r, ui::color col)
                     {
@@ -153,7 +161,7 @@ namespace oblo::editor
                     });
             }
 
-            if (ui.was_clicked(closeBtnId))
+            if (closable && ui.was_clicked(closeBtnId))
             {
                 closeRequested = true;
             }
@@ -286,8 +294,40 @@ namespace oblo::editor
         return nullptr;
     }
 
+    void ui_shell::set_clipboard_callbacks(ui::clipboard_callbacks cb)
+    {
+        m_clipboardCallbacks = cb;
+        m_ui.set_clipboard_callbacks(cb);
+        for (auto& winPtr : m_nativeWindows)
+        {
+            if (winPtr)
+            {
+                winPtr->ui.set_clipboard_callbacks(cb);
+            }
+        }
+    }
+
+    ui::cursor_shape ui_shell::requested_cursor() const
+    {
+        if (const auto c = m_ui.requested_cursor(); c != ui::cursor_shape::arrow)
+        {
+            return c;
+        }
+        for (const auto& winPtr : m_nativeWindows)
+        {
+            if (winPtr)
+            {
+                if (const auto c = winPtr->ui.requested_cursor(); c != ui::cursor_shape::arrow)
+                {
+                    return c;
+                }
+            }
+        }
+        return ui::cursor_shape::arrow;
+    }
+
     ui_shell::native_panel_window* ui_shell::create_native_window(
-        frame_graph& fg, ui::layout_id id, string_view title, ui::rect bounds)
+        frame_graph& fg, ui::layout_id id, string_view title, ui::rect bounds, bool closable)
     {
         if (!m_windowHost)
         {
@@ -297,6 +337,7 @@ namespace oblo::editor
         auto win = allocate_unique<native_panel_window>();
         win->panelId = id;
         win->title = title;
+        win->closable = closable;
 
         ui_native_window* const mainWin = m_windowHost->get_main_window();
         const f32 scale = mainWin ? mainWin->get_dpi_scale() : 1.f;
@@ -323,6 +364,7 @@ namespace oblo::editor
             win->window->destroy();
             return nullptr;
         }
+        win->ui.set_clipboard_callbacks(m_clipboardCallbacks);
 
         win->subgraph = fg.instantiate(m_graphTemplate);
         win->window->set_output(win->subgraph, ui_layout_view::OutLayoutImage);
@@ -450,6 +492,7 @@ namespace oblo::editor
                     win.inputQueue.get_events(),
                     dt,
                     win.resolution,
+                    win.closable,
                     win.closeRequested);
                 win.frameActive = true;
             }
@@ -543,11 +586,12 @@ namespace oblo::editor
                         break;
                     }
                 }
-                win = create_native_window(*m_currentFrameGraph, id, title, initialBounds);
+                win = create_native_window(*m_currentFrameGraph, id, title, initialBounds, pOpen != nullptr);
             }
 
             if (win && win->window && win->window->is_ready() && !win->window->is_minimized())
             {
+                win->closable = (pOpen != nullptr);
                 if (!win->frameActive)
                 {
                     begin_native_window_frame(win->ui,
@@ -556,6 +600,7 @@ namespace oblo::editor
                         {},
                         m_currentDt,
                         win->resolution,
+                        win->closable,
                         win->closeRequested);
                     win->frameActive = true;
                 }
@@ -672,8 +717,11 @@ namespace oblo::editor
                 if (win.closeRequested)
                 {
                     win.closeRequested = false;
-                    m_dockSpace.close_panel(win.panelId);
-                    continue;
+                    if (win.closable)
+                    {
+                        m_dockSpace.close_panel(win.panelId);
+                        continue;
+                    }
                 }
 
                 if (win.window->is_moving())

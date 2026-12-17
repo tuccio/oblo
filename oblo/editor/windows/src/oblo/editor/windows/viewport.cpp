@@ -158,7 +158,7 @@ namespace oblo::editor
 
             if (auto const viewportGraph = m_viewGraph)
             {
-                const bool hovered = panelRect.contains(uiCtx.mouse_position());
+                const bool hovered = panelRect.contains(uiCtx.mouse_position()) && !uiCtx.is_any_popup_open();
                 const bool hasFocus = hovered && !uiCtx.want_capture_keyboard();
 
                 const string_view graphOutput = get_viewport_mode_graph_output(v.mode);

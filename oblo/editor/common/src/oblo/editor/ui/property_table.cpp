@@ -26,10 +26,7 @@ namespace oblo::editor
         {
             ui::table_next_row(*g_uiCtx);
             ui::table_set_column_index(*g_uiCtx, 0);
-            ui::label(*g_uiCtx,
-                g_uiCtx->make_id(name),
-                hashed_string_view{name},
-                {.width = ui::percent_size(1.f), .ellipsis = true});
+            ui::label(*g_uiCtx, {}, hashed_string_view{name}, {.width = ui::percent_size(1.f), .ellipsis = true});
             ui::table_set_column_index(*g_uiCtx, 1);
         }
     }
@@ -564,15 +561,25 @@ namespace oblo::editor
         return modified;
     }
 
-    bool property_table::add_input_text(id_t id, string_view name, char* buffer, usize)
+    bool property_table::add_input_text(id_t id, string_view name, char* buffer, usize size)
     {
-        if (!g_uiCtx)
+        if (!g_uiCtx || !buffer || size == 0)
         {
             return false;
         }
 
         ui_setup_property(name);
-        ui::label(*g_uiCtx, g_uiCtx->make_id(u32(id)), hashed_string_view{buffer ? buffer : ""});
-        return false;
+        u32 len = 0;
+        while (len + 1 < size && buffer[len] != '\0')
+        {
+            ++len;
+        }
+        return ui::text_input(*g_uiCtx,
+            g_uiCtx->make_id(u32(id)),
+            buffer,
+            len,
+            u32(size - 1),
+            {},
+            {.width = ui::percent_size(1.f)});
     }
 }

@@ -57,6 +57,9 @@ namespace oblo::editor
 
         h32<ui::texture> add_external_image(frame_graph& fg, h32<frame_graph_subgraph> subgraph, string_view output);
 
+        void set_clipboard_callbacks(ui::clipboard_callbacks cb);
+        ui::cursor_shape requested_cursor() const;
+
         ui::context& ui()
         {
             return *m_activeUi;
@@ -87,12 +90,13 @@ namespace oblo::editor
 
         native_panel_window* find_native_window(ui::layout_id id);
         native_panel_window* create_native_window(
-            frame_graph& fg, ui::layout_id id, string_view title, ui::rect bounds);
+            frame_graph& fg, ui::layout_id id, string_view title, ui::rect bounds, bool closable);
         void destroy_native_window(frame_graph& fg, native_panel_window& win);
 
     private:
         ui_window_host* m_windowHost{};
         function_ref<void()> m_modalLoopCallback{};
+        ui::clipboard_callbacks m_clipboardCallbacks{};
         ui::context m_ui;
         ui::context* m_activeUi{&m_ui};
         ui::dock_space m_dockSpace;

@@ -2,12 +2,16 @@
 
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/uuid.hpp>
-#include <oblo/ui/ui.hpp>
 
 namespace oblo
 {
     class resource_registry;
     class asset_registry;
+
+    namespace ui
+    {
+        class context;
+    }
 
     namespace editor
     {

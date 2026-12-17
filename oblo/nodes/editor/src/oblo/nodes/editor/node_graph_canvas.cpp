@@ -1,5 +1,7 @@
 #include <oblo/nodes/editor/node_graph_canvas.hpp>
 
+#include <oblo/core/stack_allocator.hpp>
+
 #include <oblo/core/array_size.hpp>
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/string_builder.hpp>
@@ -337,6 +339,7 @@ namespace oblo
         }
 
         dynamic_array<h32<node_graph_node>> nodes;
+        nodes.reserve(256);
         m_graph->fetch_nodes(nodes);
 
         // Press 'F' to frame all nodes
@@ -385,6 +388,8 @@ namespace oblo
 
         dynamic_array<h32<node_graph_in_pin>> inPins;
         dynamic_array<h32<node_graph_out_pin>> outPins;
+        inPins.reserve(32);
+        outPins.reserve(32);
 
         const f32 pr = pin_radius * m_zoom;
         const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
