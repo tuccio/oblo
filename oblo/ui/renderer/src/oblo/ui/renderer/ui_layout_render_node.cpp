@@ -233,7 +233,8 @@ namespace oblo
                     textureId = atlasCache->get_resident(ctx, cmd.texturedRect.texture);
                     for (const auto& t : textures)
                     {
-                        if (t.id == cmd.texturedRect.texture && t.format == ui::texture_format::rgba8_srgb)
+                        if (t.id == cmd.texturedRect.texture &&
+                            (t.format == ui::texture_format::rgba8_unorm || t.format == ui::texture_format::rgba8_srgb))
                         {
                             flags = flag_rgba;
                             break;

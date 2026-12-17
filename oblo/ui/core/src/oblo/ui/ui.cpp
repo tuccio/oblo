@@ -639,7 +639,7 @@ namespace oblo::ui
             return {};
         }
 
-        const h32<texture> id = m_textureStorage->create_texture(width, height, texture_format::rgba8_srgb);
+        const h32<texture> id = m_textureStorage->create_texture(width, height, texture_format::rgba8_unorm);
         texture* const tex = m_textureStorage->find_texture(id);
         if (!tex)
         {
@@ -654,7 +654,7 @@ namespace oblo::ui
 
         m_textureStorage->commands.push_back({
             .kind = texture_command_kind::create,
-            .create = {.id = id, .width = width, .height = height, .format = texture_format::rgba8_srgb},
+            .create = {.id = id, .width = width, .height = height, .format = texture_format::rgba8_unorm},
         });
         m_textureStorage->commands.push_back({
             .kind = texture_command_kind::update,

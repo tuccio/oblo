@@ -20,6 +20,8 @@ namespace oblo
             {
             case ui::texture_format::r8_unorm:
                 return gpu::image_format::r8_unorm;
+            case ui::texture_format::rgba8_unorm:
+                return gpu::image_format::r8g8b8a8_unorm;
             case ui::texture_format::rgba8_srgb:
                 return gpu::image_format::r8g8b8a8_srgb;
             default:
@@ -29,7 +31,7 @@ namespace oblo
 
         u32 bytes_per_pixel(ui::texture_format format)
         {
-            return format == ui::texture_format::rgba8_srgb ? 4u : 1u;
+            return (format == ui::texture_format::rgba8_unorm || format == ui::texture_format::rgba8_srgb) ? 4u : 1u;
         }
 
         const ui::texture* find_texture(span<const ui::texture> textures, h32<ui::texture> id)
