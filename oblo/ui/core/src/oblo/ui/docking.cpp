@@ -351,8 +351,8 @@ namespace oblo::ui
             return dock_zone::center;
         }
 
-        const f32 edgeX = min(48.f, r.width * 0.14f);
-        const f32 edgeY = min(48.f, r.height * 0.14f);
+        const f32 edgeX = r.width * 0.25f;
+        const f32 edgeY = r.height * 0.25f;
 
         if (p.x < r.x + edgeX)
         {
@@ -371,7 +371,7 @@ namespace oblo::ui
             return dock_zone::bottom;
         }
 
-        return dock_zone::none;
+        return dock_zone::center;
     }
 
     rect dock_space::compute_zone_preview_rect(rect r, dock_zone zone) const
