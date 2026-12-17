@@ -532,8 +532,8 @@ namespace oblo
         m_frameGraph.add_transient_resource(resource, poolIndex);
     }
 
-    void frame_graph_build_context::register_acceleration_structure(
-        pin::acceleration_structure resource, h32<gpu::acceleration_structure> accelerationStructure) const
+    void frame_graph_build_context::register_acceleration_structure(pin::acceleration_structure resource,
+        h32<gpu::acceleration_structure> accelerationStructure) const
     {
         const auto storageHandle = h32<frame_graph_pin_storage>{resource.value};
         m_frameGraph.pinStorage.at(storageHandle).accelerationStructure = accelerationStructure;

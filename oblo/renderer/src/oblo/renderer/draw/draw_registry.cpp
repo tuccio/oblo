@@ -484,8 +484,7 @@ namespace oblo
                 .meshletCount = range.meshletCount,
             };
 
-            defer_upload(as_bytes(span{&drawRange, 1}),
-                meshDataBuffers[u32(mesh_data_buffers::mesh_draw_range)]);
+            defer_upload(as_bytes(span{&drawRange, 1}), meshDataBuffers[u32(mesh_data_buffers::mesh_draw_range)]);
         }
 
         {
@@ -830,13 +829,13 @@ namespace oblo
                     const auto indexBufferByteSize = narrow_cast<u32>(indexData.size_bytes());
 
                     allocatedIndexBuffer =
-                        m_ctx->create_buffer(
-                                 {
-                                     .size = indexBufferByteSize,
-                                     .usages = gpu::buffer_usage::transfer_destination | gpu::buffer_usage::index |
-                                         gpu::buffer_usage::storage | gpu::buffer_usage::device_address |
-                                         gpu::buffer_usage::acceleration_structure_build_input,
-                                 })
+                        m_ctx
+                            ->create_buffer({
+                                .size = indexBufferByteSize,
+                                .usages = gpu::buffer_usage::transfer_destination | gpu::buffer_usage::index |
+                                    gpu::buffer_usage::storage | gpu::buffer_usage::device_address |
+                                    gpu::buffer_usage::acceleration_structure_build_input,
+                            })
                             .assert_value_or({});
 
                     if (!allocatedIndexBuffer)
@@ -906,7 +905,8 @@ namespace oblo
                     blasBuild.geometry = geometry;
                     blasBuild.ranges = ranges;
                     blasBuild.accelerationStructure = blas->as;
-                    blasBuild.scratchSize = round_up_multiple<u64>(sizeInfo.buildScratchSize, m_rtScratchBufferAlignment);
+                    blasBuild.scratchSize =
+                        round_up_multiple<u64>(sizeInfo.buildScratchSize, m_rtScratchBufferAlignment);
 
                     m_rt->pendingBlasScratchSize += blasBuild.scratchSize;
 
@@ -985,10 +985,11 @@ namespace oblo
             .maxPrimitiveCounts = {&instanceCount, 1},
         });
 
-        m_rt->tlas = m_ctx->create_acceleration_structure({
-                                .type = gpu::acceleration_structure_type::top_level,
-                                .size = sizeInfo.accelerationStructureSize,
-                            })
+        m_rt->tlas = m_ctx
+                         ->create_acceleration_structure({
+                             .type = gpu::acceleration_structure_type::top_level,
+                             .size = sizeInfo.accelerationStructureSize,
+                         })
                          .assert_value_or({});
 
         m_rt->scratchBuffer.resize_discard(narrow_cast<u32>(sizeInfo.buildScratchSize));

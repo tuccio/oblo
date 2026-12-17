@@ -1,12 +1,12 @@
 ﻿#include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 
 #include <oblo/editor/providers/asset_editor_provider.hpp>
 #include <oblo/editor/providers/resource_viewer_provider.hpp>
+#include <oblo/editor/service_context.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -52,42 +52,63 @@ namespace oblo::editor
                 bool save = false;
                 bool cancel = false;
 
-                constexpr auto popupName = "Save and close?##save_and_close";
-
-                ImGui::OpenPopup(popupName);
-
-                if (ImGui::BeginPopupModal(popupName, nullptr, ImGuiWindowFlags_NoSavedSettings))
+                auto* const shell = ctx.services.find<ui_shell>();
+                if (!shell)
                 {
-                    ImGui::TextUnformatted("An asset is being closed, do you wish to save it before closing?");
+                    return false;
+                }
 
-                    if (ImGui::Button("Save"))
+                ui::context& u = shell->ui();
+                const ui::layout_id modalId = u.make_id("save_and_close_modal");
+                if (!opened)
+                {
+                    ui::open_popup(u, modalId);
+                    opened = true;
+                }
+
+                if (ui::begin_popup(u, modalId, {}, true))
+                {
+                    ui::label(u, {}, "An asset is being closed, do you wish to save it before closing?"_hsv);
+
                     {
-                        save = true;
-                        cancel = false;
-                        isOpen = false;
+                        auto row = ui::container_builder{}
+                                       .direction(ui::layout_direction::left_to_right)
+                                       .width(ui::fit_size())
+                                       .height(ui::fit_size())
+                                       .gap(8.f)
+                                       .build(u.get_layout());
+
+                        if (ui::button(u, u.make_id("btn_save"), "Save"_hsv))
+                        {
+                            save = true;
+                            cancel = false;
+                            isOpen = false;
+                            ui::close_popup(u, modalId);
+                        }
+
+                        if (ui::button(u, u.make_id("btn_discard"), "Discard"_hsv))
+                        {
+                            save = false;
+                            cancel = false;
+                            isOpen = false;
+                            ui::close_popup(u, modalId);
+                        }
+
+                        if (ui::button(u, u.make_id("btn_cancel"), "Cancel"_hsv))
+                        {
+                            save = false;
+                            cancel = true;
+                            isOpen = false;
+                            ui::close_popup(u, modalId);
+                        }
                     }
 
-                    ImGui::SameLine();
-
-                    if (ImGui::Button("Discard"))
-                    {
-                        save = false;
-                        cancel = false;
-                        isOpen = false;
-                    }
-
-                    ImGui::SameLine();
-
-                    if (ImGui::Button("Cancel"))
-                    {
-                        save = false;
-                        cancel = true;
-                        isOpen = false;
-                    }
-
-                    ImGui::SameLine();
-
-                    ImGui::EndPopup();
+                    ui::end_popup(u);
+                }
+                else
+                {
+                    cancel = true;
+                    isOpen = false;
                 }
 
                 if (!isOpen)
@@ -119,6 +140,7 @@ namespace oblo::editor
             asset_editor_manager* assetEditorManager{};
             asset_editor_descriptor descriptor{};
             uuid assetId{};
+            mutable bool opened{false};
         };
     }
 

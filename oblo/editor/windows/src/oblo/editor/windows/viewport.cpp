@@ -1,6 +1,5 @@
 #include <oblo/editor/windows/viewport.hpp>
 
-#include <oblo/app/imgui_texture.hpp>
 #include <oblo/asset/asset_meta.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/core/algorithm/find.hpp>
@@ -15,6 +14,7 @@
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/graphics/components/camera_component.hpp>
 #include <oblo/graphics/components/mesh_component.hpp>
@@ -36,8 +36,6 @@
 #include <oblo/scene/resources/model.hpp>
 #include <oblo/scene/resources/texture.hpp>
 #include <oblo/scene/utility/ecs_utility.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -96,6 +94,8 @@ namespace oblo::editor
 
         m_gizmoHandler.init();
 
+        m_frameGraph = ctx.services.find<frame_graph>();
+
         return true;
     }
 
@@ -109,19 +109,24 @@ namespace oblo::editor
 
         bool open{true};
 
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
+        {
+            return open;
+        }
+
         string_builder buffer;
+        buffer.format("viewport_{}", m_viewportId);
+        const hashed_string_view panelId = buffer.as<hashed_string_view>();
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-
-        if (ImGui::Begin(buffer.format("Viewport##{}", m_viewportId).c_str(), &open))
+        if (shell->begin_panel(panelId, "Viewport", &open, ui::dock_zone::center))
         {
             buffer.clear();
 
-            const auto regionMin = ImGui::GetWindowContentRegionMin();
-            const auto regionMax = ImGui::GetWindowContentRegionMax();
-
-            const auto windowSize = ImVec2{regionMax.x - regionMin.x, regionMax.y - regionMin.y};
+            ui::context& uiCtx = shell->ui();
+            const ui::theme& t = uiCtx.get_theme();
+            const ui::rect panelRect = shell->current_panel_rect();
+            const vec2 windowSize{max(1.f, panelRect.width), max(1.f, panelRect.height)};
 
             if (!m_entity)
             {
@@ -147,49 +152,144 @@ namespace oblo::editor
 
             auto& v = m_entities->get<viewport_component>(m_entity);
 
-            v.width = u32(max(1.f, windowSize.x));
-            v.height = u32(max(1.f, windowSize.y));
+            const f32 dpiScale = uiCtx.dpi_scale();
+            v.width = max(1u, u32(windowSize.x * dpiScale));
+            v.height = max(1u, u32(windowSize.y * dpiScale));
             v.graph = m_viewGraph;
-
-            const auto topLeft = ImGui::GetCursorPos();
 
             if (auto const viewportGraph = m_viewGraph)
             {
-                const bool hasFocus = ImGui::IsWindowFocused(ImGuiFocusedFlags_DockHierarchy);
+                const bool hovered = uiCtx.is_current_container_hovered() && !uiCtx.is_any_popup_open();
+                const bool hasFocus = hovered && !uiCtx.want_capture_keyboard();
 
                 const string_view graphOutput = get_viewport_mode_graph_output(v.mode);
                 OBLO_ASSERT(!graphOutput.empty());
 
-                const auto textureId = imgui::add_image(v.graph, graphOutput);
-                ImGui::Image(textureId, windowSize);
-
-                const bool isClicked = ImGui::IsItemClicked();
-
-                m_gizmoHandler.set_id(m_viewportId);
-
-                // The gizmo rect matches the image rect, so its picking coordinates line up with the render buffer
-                const auto itemRectMin = ImGui::GetItemRectMin();
-                const auto itemRectSize = ImGui::GetItemRectSize();
-
-                const auto gizmoActive = m_gizmoHandler.handle(*m_resources,
-                    *m_entities,
-                    m_selection->get(),
-                    {itemRectMin.x, itemRectMin.y},
-                    {itemRectSize.x, itemRectSize.y},
-                    m_entity,
-                    &v);
-
-                const auto getMouseCoordinates = []() -> vec2
+                if (m_frameGraph)
                 {
-                    const auto [viewportX, viewportY] = ImGui::GetItemRectMin();
-                    const auto [mouseX, mouseY] = ImGui::GetMousePos();
-                    return {mouseX - viewportX, mouseY - viewportY};
+                    const auto texId = shell->add_external_image(*m_frameGraph, v.graph, graphOutput);
+                    ui::draw_command imgCmd{};
+                    imgCmd.kind = ui::draw_command_kind::textured_rect;
+                    imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                    imgCmd.texturedRect = {
+                        .bounds = panelRect,
+                        .uvRect = {0.f, 0.f, 1.f, 1.f},
+                        .texture = texId,
+                    };
+                    uiCtx.add_draw_command(imgCmd);
+                }
+
+                const bool isClicked = hovered && uiCtx.mouse_clicked_this_frame(mouse_key::left);
+
+                bool gizmoActive = false;
+                bool uiOverlayHovered = false;
+
+                {
+                    auto root = ui::panel(uiCtx,
+                        uiCtx.make_id("vp_root"),
+                        {
+                            .backgroundColor = {0.f, 0.f, 0.f, 0.f},
+                            .width = ui::percent_size(1.f),
+                            .height = ui::percent_size(1.f),
+                        });
+
+                    m_gizmoHandler.set_id(m_viewportId);
+                    m_gizmoHandler.set_ui_context(&uiCtx);
+
+                    gizmoActive = m_gizmoHandler.handle(*m_resources,
+                        *m_entities,
+                        m_selection->get(),
+                        {panelRect.x, panelRect.y},
+                        windowSize,
+                        m_entity,
+                        &v);
+
+                    m_gizmoHandler.set_ui_context(nullptr);
+
+                    // Top-right viewport mode selector
+                    const ui::layout_id modeBtnId = uiCtx.make_id("vp_mode_btn");
+                    const ui::layout_id modePopupId = uiCtx.make_id("vp_mode_popup");
+                    const bool hovMode = uiCtx.is_hovered(modeBtnId);
+                    const bool openMode = uiCtx.is_popup_open(modePopupId);
+                    uiOverlayHovered = hovMode || openMode;
+
+                    {
+                        auto modeBox =
+                            ui::container_builder{}
+                                .id(modeBtnId)
+                                .direction(ui::layout_direction::left_to_right)
+                                .width(ui::fixed_size(128.f))
+                                .height(ui::fixed_size(24.f))
+                                .background_color(
+                                    (hovMode || openMode) ? t.frameBgHovered : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                .border_color(openMode ? t.accent : t.border)
+                                .border_width(1.f)
+                                .corner_radius(t.cornerRadius)
+                                .padding({8.f, 22.f, 0.f, 0.f})
+                                .align_y(ui::alignment_y::center)
+                                .floating({
+                                    .anchorPoint = ui::alignment::top_right(),
+                                    .selfPoint = ui::alignment::top_right(),
+                                    .offset = {-6.f, 6.f},
+                                })
+                                .build(uiCtx.get_layout());
+
+                        ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
+
+                        ui::rect btnRect{};
+                        if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
+                        {
+                            const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
+                            ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f);
+                        }
+                    }
+
+                    if (uiCtx.was_clicked(modeBtnId))
+                    {
+                        if (openMode)
+                        {
+                            ui::close_popup(uiCtx, modePopupId);
+                        }
+                        else
+                        {
+                            ui::open_popup(uiCtx, modePopupId);
+                        }
+                    }
+
+                    if (ui::begin_popup_anchored(uiCtx,
+                            modePopupId,
+                            modeBtnId,
+                            ui::alignment::bottom_right(),
+                            ui::alignment::top_right(),
+                            {0.f, 2.f}))
+                    {
+                        const ui::context::id_scope modeScope{uiCtx, "viewport_mode"};
+                        for (usize i = 0; i < m_viewportModes.size(); ++i)
+                        {
+                            if (ui::selectable(uiCtx,
+                                    uiCtx.make_id(u32(i)),
+                                    hashed_string_view{string_view{m_viewportModes[i]}},
+                                    usize(v.mode) == i))
+                            {
+                                v.mode = viewport_mode(i);
+                                ui::close_popup(uiCtx, modePopupId);
+                            }
+                        }
+
+                        ui::end_popup(uiCtx);
+                    }
+                }
+
+                const auto getMouseCoordinates = [panelRect, &uiCtx]() -> vec2
+                {
+                    const vec2 mp = uiCtx.mouse_position();
+                    return {mp.x - panelRect.x, mp.y - panelRect.y};
                 };
 
                 switch (v.picking.state)
                 {
                 case picking_request::state::none:
-                    if (hasFocus && !gizmoActive && isClicked)
+                    if (hasFocus && !gizmoActive && !uiOverlayHovered && isClicked)
                     {
                         v.picking.coordinates = getMouseCoordinates();
                         v.picking.state = picking_request::state::requested;
@@ -246,7 +346,7 @@ namespace oblo::editor
 
                 if (hasFocus)
                 {
-                    if (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsKeyDown(ImGuiKey_LeftCtrl))
+                    if (uiCtx.mouse_down_this_frame(mouse_key::right) || uiCtx.key_down(keyboard_key::left_ctrl))
                     {
                         m_cameraController.set_common_wasd_bindings();
                     }
@@ -257,23 +357,23 @@ namespace oblo::editor
 
                         if (!gizmoActive)
                         {
-                            if (ImGui::IsKeyPressed(ImGuiKey_W))
+                            if (uiCtx.key_pressed_this_frame(keyboard_key::w))
                             {
                                 m_gizmoHandler.set_operation(gizmo_handler::operation::translation);
                             }
 
-                            if (ImGui::IsKeyPressed(ImGuiKey_E))
+                            if (uiCtx.key_pressed_this_frame(keyboard_key::e))
                             {
                                 m_gizmoHandler.set_operation(gizmo_handler::operation::rotation);
                             }
 
-                            if (ImGui::IsKeyPressed(ImGuiKey_R))
+                            if (uiCtx.key_pressed_this_frame(keyboard_key::r))
                             {
                                 m_gizmoHandler.set_operation(gizmo_handler::operation::scale);
                             }
                         }
 
-                        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+                        if (uiCtx.key_pressed_this_frame(keyboard_key::escape))
                         {
                             m_selection->clear();
                         }
@@ -283,9 +383,8 @@ namespace oblo::editor
 
                     auto&& [p, r] = m_entities->get<position_component, rotation_component>(m_entity);
 
-                    const auto [w, h] = ImGui::GetItemRectSize();
-                    m_cameraController.set_screen_size({w, h});
-                    m_cameraController.process(m_inputQueue->get_events(), dt);
+                    m_cameraController.set_screen_size(windowSize);
+                    m_cameraController.process(shell->active_input_events(), dt);
 
                     p.value = m_cameraController.get_position();
                     r.value = m_cameraController.get_orientation();
@@ -293,23 +392,23 @@ namespace oblo::editor
                     m_entities->notify(m_entity);
                 }
 
-                if (ImGui::BeginDragDropTarget())
+                if (uiCtx.begin_drag_drop_target(uiCtx.make_id("vp_root")))
                 {
-                    if (auto* const artifactPayload = ImGui::AcceptDragDropPayload(payloads::Artifact))
+                    if (const auto artifactData =
+                            uiCtx.accept_drag_drop_payload(hashed_string_view{payloads::Artifact});
+                        !artifactData.empty())
                     {
-                        const uuid id = payloads::unpack_artifact(artifactPayload->Data);
+                        const uuid id = payloads::unpack_artifact(artifactData.data());
                         spawn_artifact(ctx, id);
                     }
-                    else if (auto* const assetPayload = ImGui::AcceptDragDropPayload(payloads::Asset))
+                    else if (const auto assetData = uiCtx.accept_drag_drop_payload(hashed_string_view{payloads::Asset});
+                        !assetData.empty())
                     {
-                        const uuid id = payloads::unpack_asset(assetPayload->Data);
-
-                        artifact_meta artifactMeta;
+                        const uuid id = payloads::unpack_asset(assetData.data());
 
                         if (auto* assets = ctx.services.find<asset_registry>())
                         {
                             dynamic_array<uuid> artifacts;
-
                             uuid bestArtifactId{};
 
                             if (assets->find_asset_artifacts(id, artifacts))
@@ -328,9 +427,9 @@ namespace oblo::editor
 
                                 ptrdiff currentIndex = 0;
 
-                                for (const uuid& id : artifacts)
+                                for (const uuid& artId : artifacts)
                                 {
-                                    if (assets->find_artifact_by_id(id, artifactMeta))
+                                    if (assets->find_artifact_by_id(artId, artifactMeta))
                                     {
                                         const auto it = find(begin, end, artifactMeta.type);
 
@@ -339,7 +438,7 @@ namespace oblo::editor
                                             if (const ptrdiff d = it - begin; d > currentIndex)
                                             {
                                                 currentIndex = d;
-                                                bestArtifactId = id;
+                                                bestArtifactId = artId;
                                             }
                                         }
                                     }
@@ -352,45 +451,15 @@ namespace oblo::editor
                             }
                         }
                     }
-
-                    ImGui::EndDragDropTarget();
                 }
             }
 
-            ImGui::SetWindowFontScale(.95f);
-
-            constexpr f32 viewportModeWidth = 128.f;
-            constexpr f32 padding = 2.f;
-
-            ImGui::SetCursorPosX(regionMax.x - viewportModeWidth - padding);
-            ImGui::SetCursorPosY(topLeft.y + padding);
-
-            ImGui::SetNextItemWidth(viewportModeWidth);
-
-            if (ImGui::BeginCombo("##viewport_mode",
-                    m_viewportModes[usize(v.mode)].c_str(),
-                    ImGuiComboFlags_HeightLarge))
-            {
-                for (usize i = 0; i < m_viewportModes.size(); ++i)
-                {
-                    bool isSelected{false};
-
-                    if (ImGui::Selectable(m_viewportModes[i].c_str(), &isSelected))
-                    {
-                        v.mode = viewport_mode(i);
-                    }
-                }
-
-                ImGui::EndCombo();
-            }
+            shell->end_panel();
         }
-
-        ImGui::End();
-
-        ImGui::PopStyleVar(2);
 
         if (!open)
         {
+            shell->remove_panel(panelId);
             on_close();
         }
 

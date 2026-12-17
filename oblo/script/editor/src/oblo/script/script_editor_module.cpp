@@ -9,6 +9,7 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor.hpp>
 #include <oblo/editor/services/editor_directories.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_interface.hpp>
@@ -18,16 +19,11 @@
 #include <oblo/script/assets/script_graph.hpp>
 #include <oblo/script/assets/traits.hpp>
 
-#include <IconsFontAwesome6.h>
-
-#include <imgui.h>
-#include <imgui_internal.h>
-
 namespace oblo::editor
 {
     namespace
     {
-        void draw_ast_node(string_builder& builder, const abstract_syntax_tree& ast, h32<ast_node> node)
+        void draw_ast_node(ui::context& u, string_builder& builder, const abstract_syntax_tree& ast, h32<ast_node> node)
         {
             // If the node has children, open a tree node
             builder.clear().format("Node {}", node.value);
@@ -104,59 +100,26 @@ namespace oblo::editor
             }
 
             auto children = ast.children(node);
+            const bool hasChildren = children.begin() != children.end();
+            const ui::layout_id nodeId = u.make_id(node.value);
 
-            if (children.begin() != children.end())
+            if (hasChildren)
             {
-                if (ImGui::TreeNodeEx(builder.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+                if (ui::tree_node(u, nodeId, builder.as<hashed_string_view>(), {.defaultOpen = true}))
                 {
                     for (const h32 child : children)
                     {
-                        draw_ast_node(builder, ast, child);
+                        draw_ast_node(u, builder, ast, child);
                     }
 
-                    ImGui::TreePop();
+                    ui::tree_pop(u);
                 }
             }
             else
             {
-                ImGui::TreeNodeEx(builder.c_str(), ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+                ui::tree_node(u, nodeId, builder.as<hashed_string_view>(), {.leaf = true});
             }
         }
-
-        class visualize_ast_window
-        {
-        public:
-            explicit visualize_ast_window(abstract_syntax_tree ast) : m_ast{std::move(ast)} {}
-
-            bool update(const window_update_context&)
-            {
-                bool isOpen = true;
-
-                if (ImGui::Begin("Visualize AST",
-                        &isOpen,
-                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
-                {
-
-                    if (m_ast.is_initialized())
-                    {
-                        const h32 root = m_ast.get_root();
-                        string_builder builder;
-                        draw_ast_node(builder, m_ast, root);
-                    }
-                    else
-                    {
-                        ImGui::TextUnformatted("AST is empty.");
-                    }
-                }
-
-                ImGui::End();
-
-                return isOpen;
-            }
-
-        private:
-            abstract_syntax_tree m_ast;
-        };
 
         class script_graph_window
         {
@@ -164,20 +127,14 @@ namespace oblo::editor
             script_graph_window(asset_registry& assetRegistry, uuid assetId) :
                 m_assetRegistry{assetRegistry}, m_assetId{assetId}
             {
+                string_builder sb;
+                sb.format("script_editor_{}", assetId);
+                m_panelId = sb.as<string>();
+                m_title = "Node Editor";
             }
 
-            bool init(const window_update_context& ctx)
+            bool init(const window_update_context&)
             {
-                // Since we run from a DLL, ImGui globals might not be set here
-                auto* const imguiCtx = ctx.services.find<ImGuiContext>();
-
-                if (!imguiCtx)
-                {
-                    return false;
-                }
-
-                ImGui::SetCurrentContext(imguiCtx);
-
                 auto asset = m_assetRegistry.load_asset(m_assetId);
 
                 if (!asset)
@@ -201,19 +158,142 @@ namespace oblo::editor
             bool update(const window_update_context& ctx)
             {
                 bool isOpen = true;
-
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
-
-                if (ImGui::Begin("Node Editor",
-                        &isOpen,
-                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_MenuBar))
+                auto* const shell = ctx.services.find<ui_shell>();
+                if (!shell)
                 {
-                    if (ImGui::BeginMenuBar())
-                    {
-                        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5, 0));
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+                    return isOpen;
+                }
 
-                        if (ImGui::Button(ICON_FA_FLOPPY_DISK))
+                const hashed_string_view panelId{m_panelId};
+
+                if (shell->begin_panel(panelId, m_title, &isOpen, ui::dock_zone::none, {960.f, 640.f}))
+                {
+                    ui::context& u = shell->ui();
+                    const ui::theme& t = u.get_theme();
+                    const ui::rect panelRect = shell->current_panel_rect();
+                    constexpr f32 barH = 32.f;
+
+                    const ui::context::id_scope editorScope{u, panelId.as<string_view>()};
+
+                    {
+                        auto bar = ui::container_builder{}
+                                       .direction(ui::layout_direction::left_to_right)
+                                       .width(ui::percent_size(1.f))
+                                       .height(ui::fixed_size(barH))
+                                       .background_color(t.panelBg)
+                                       .padding({8.f, 8.f, 0.f, 0.f})
+                                       .gap(6.f)
+                                       .align_y(ui::alignment_y::center)
+                                       .build(u.get_layout());
+
+                        const auto toolbarButton =
+                            [&](ui::layout_id id, hashed_string_view label, bool active, auto&& drawIcon) -> bool
+                        {
+                            const bool hov = u.is_hovered(id);
+                            const bool pressed = u.is_active(id);
+
+                            const ui::color bg = active
+                                ? ui::color{t.accent.r, t.accent.g, t.accent.b, hov ? 0.28f : 0.20f}
+                                : (pressed ? t.frameBgActive
+                                           : (hov ? t.frameBgHovered : ui::color{1.f, 1.f, 1.f, 0.04f}));
+                            const ui::color border = active ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.55f}
+                                                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.16f} : t.border);
+                            const ui::color fg = (active || hov) ? t.text : t.textDisabled;
+
+                            u.push_id(id.value);
+                            const ui::layout_id iconId = u.make_id("icon");
+                            u.pop_id();
+
+                            {
+                                auto pill = ui::container_builder{}
+                                                .id(id)
+                                                .direction(ui::layout_direction::left_to_right)
+                                                .width(ui::fit_size())
+                                                .height(ui::fixed_size(22.f))
+                                                .background_color(bg)
+                                                .border_color(border)
+                                                .border_width(1.f)
+                                                .corner_radius(5.f)
+                                                .padding({8.f, 9.f, 0.f, 0.f})
+                                                .gap(6.f)
+                                                .align_y(ui::alignment_y::center)
+                                                .build(u.get_layout());
+
+                                {
+                                    auto iconSlot = ui::container_builder{}
+                                                        .id(iconId)
+                                                        .width(ui::fixed_size(12.f))
+                                                        .height(ui::fixed_size(12.f))
+                                                        .build(u.get_layout());
+                                }
+
+                                ui::rect iconRect{};
+                                if (u.get_last_frame_rect(iconId, iconRect))
+                                {
+                                    drawIcon(iconRect, fg);
+                                }
+
+                                ui::label(u, {}, label, {.textColor = fg});
+                            }
+
+                            return u.was_clicked(id);
+                        };
+
+                        const auto drawSaveIcon = [&](const ui::rect& r, ui::color col)
+                        {
+                            const f32 l = r.x + 1.f;
+                            const f32 top = r.y + 1.f;
+                            const f32 ri = r.x + r.width - 1.f;
+                            const f32 b = r.y + r.height - 1.f;
+                            const f32 notch = 3.f;
+
+                            u.draw_line({l, top}, {ri - notch, top}, col, 1.2f);
+                            u.draw_line({ri - notch, top}, {ri, top + notch}, col, 1.2f);
+                            u.draw_line({ri, top + notch}, {ri, b}, col, 1.2f);
+                            u.draw_line({ri, b}, {l, b}, col, 1.2f);
+                            u.draw_line({l, b}, {l, top}, col, 1.2f);
+
+                            u.draw_line({l + 2.5f, top}, {l + 2.5f, top + 3.5f}, col, 1.1f);
+                            u.draw_line({l + 2.5f, top + 3.5f}, {ri - 3.5f, top + 3.5f}, col, 1.1f);
+                            u.draw_line({ri - 3.5f, top + 3.5f}, {ri - 3.5f, top}, col, 1.1f);
+
+                            u.draw_line({l + 2.5f, b}, {l + 2.5f, b - 4.f}, col, 1.1f);
+                            u.draw_line({l + 2.5f, b - 4.f}, {ri - 2.5f, b - 4.f}, col, 1.1f);
+                            u.draw_line({ri - 2.5f, b - 4.f}, {ri - 2.5f, b}, col, 1.1f);
+                        };
+
+                        const auto drawAstIcon = [&](const ui::rect& r, ui::color col)
+                        {
+                            const f32 cx = r.x + r.width * 0.5f;
+                            const f32 topY = r.y + 2.5f;
+                            const f32 midY = r.y + r.height * 0.52f;
+                            const f32 botY = r.y + r.height - 2.5f;
+                            const f32 lx = r.x + 2.5f;
+                            const f32 rx = r.x + r.width - 2.5f;
+
+                            u.draw_line({cx, topY + 1.5f}, {cx, midY}, col, 1.2f);
+                            u.draw_line({lx, midY}, {rx, midY}, col, 1.2f);
+                            u.draw_line({lx, midY}, {lx, botY - 1.5f}, col, 1.2f);
+                            u.draw_line({rx, midY}, {rx, botY - 1.5f}, col, 1.2f);
+
+                            const auto drawNode = [&](vec2 center)
+                            {
+                                ui::draw_command cmd{};
+                                cmd.kind = ui::draw_command_kind::rect;
+                                cmd.fill = col;
+                                cmd.rect = {
+                                    .bounds = {center.x - 1.75f, center.y - 1.75f, 3.5f, 3.5f},
+                                    .cornerRadius = vec4::splat(1.75f),
+                                };
+                                u.add_draw_command(cmd);
+                            };
+
+                            drawNode({cx, topY});
+                            drawNode({lx, botY});
+                            drawNode({rx, botY});
+                        };
+
+                        if (toolbarButton(u.make_id("ne_save"), "Save"_hsv, false, drawSaveIcon))
                         {
                             if (!save_asset(m_assetRegistry))
                             {
@@ -221,7 +301,7 @@ namespace oblo::editor
                             }
                         }
 
-                        if (ImGui::Button(ICON_FA_TREE))
+                        if (toolbarButton(u.make_id("ne_ast"), "AST"_hsv, m_showAst, drawAstIcon))
                         {
                             auto* const sg = m_asset.as<script_graph>();
 
@@ -234,27 +314,90 @@ namespace oblo::editor
                                     log::error("Failed to generate AST");
                                 }
 
-                                ctx.windowManager.create_child_window<visualize_ast_window>(ctx.windowHandle,
-                                    window_flags::unique_sibling,
-                                    {},
-                                    std::move(ast));
+                                m_ast = std::move(ast);
+                                m_showAst = true;
                             }
                         }
-
-                        ImGui::Separator();
-
-                        ImGui::PopStyleColor();
-                        ImGui::PopStyleVar();
-
-                        ImGui::EndMenuBar();
                     }
 
-                    m_editor.update();
+                    u.draw_line({panelRect.x, panelRect.y + barH - 0.5f},
+                        {panelRect.x + panelRect.width, panelRect.y + barH - 0.5f},
+                        t.border,
+                        1.f);
+
+                    const ui::rect dockRect{
+                        panelRect.x,
+                        panelRect.y + barH,
+                        panelRect.width,
+                        max(panelRect.height - barH, 1.f),
+                    };
+
+                    const ui::layout_id graphPanelId = u.make_id("graph");
+                    const ui::layout_id astPanelId = u.make_id("ast");
+
+                    if (!m_dockSpace.find_panel_leaf(graphPanelId))
+                    {
+                        m_dockSpace.add_panel(graphPanelId, "Graph"_hsv, {}, ui::dock_zone::center, false);
+                    }
+
+                    if (m_showAst && !m_dockSpace.find_panel_leaf(astPanelId))
+                    {
+                        m_dockSpace.add_panel(astPanelId, "Visualize AST"_hsv, {}, ui::dock_zone::right, true);
+                    }
+
+                    m_dockSpace.begin_dock_space(u, dockRect);
+
+                    if (m_showAst && !m_dockSpace.find_panel_leaf(astPanelId))
+                    {
+                        m_showAst = false;
+                    }
+
+                    for (const auto& vp : m_dockSpace.get_visible_panels())
+                    {
+                        if (vp.panelId == graphPanelId)
+                        {
+                            m_editor.update(u, vp.contentRect);
+                        }
+                        else if (vp.panelId == astPanelId && m_showAst)
+                        {
+                            auto astBox = ui::container_builder{}
+                                              .id(u.make_id("ast_panel"))
+                                              .floating({
+                                                  .offset = {vp.contentRect.x, vp.contentRect.y},
+                                                  .anchorToViewport = true,
+                                              })
+                                              .width(ui::fixed_size(vp.contentRect.width))
+                                              .height(ui::fixed_size(vp.contentRect.height))
+                                              .background_color(u.get_theme().panelBg)
+                                              .clip_children(true)
+                                              .build(u.get_layout());
+
+                            auto scroll = ui::scroll_area(u,
+                                u.make_id("ast_scroll"),
+                                {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+
+                            if (m_ast.is_initialized())
+                            {
+                                const h32 root = m_ast.get_root();
+                                string_builder builder;
+                                draw_ast_node(u, builder, m_ast, root);
+                            }
+                            else
+                            {
+                                ui::label(u, {}, "AST is empty."_hsv);
+                            }
+                        }
+                    }
+
+                    m_dockSpace.end_dock_space(u);
+
+                    shell->end_panel();
                 }
 
-                ImGui::End();
-
-                ImGui::PopStyleVar();
+                if (!isOpen)
+                {
+                    shell->remove_panel(panelId);
+                }
 
                 return isOpen;
             }
@@ -267,8 +410,13 @@ namespace oblo::editor
         private:
             asset_registry& m_assetRegistry;
             uuid m_assetId;
+            string m_panelId;
+            string m_title;
             any_asset m_asset;
             node_editor m_editor;
+            ui::dock_space m_dockSpace;
+            abstract_syntax_tree m_ast;
+            bool m_showAst{false};
         };
 
         class script_editor final : public asset_editor

@@ -97,8 +97,8 @@ namespace oblo::gpu::vk
 
         usize get_acceleration_structure_instance_size() const override;
 
-        void write_acceleration_structure_instances(
-            span<const acceleration_structure_instance> instances, span<byte> dst) const override;
+        void write_acceleration_structure_instances(span<const acceleration_structure_instance> instances,
+            span<byte> dst) const override;
 
         result<h32<acceleration_structure>> create_acceleration_structure(
             const acceleration_structure_descriptor& descriptor) override;
@@ -208,8 +208,8 @@ namespace oblo::gpu::vk
             u32 height,
             u32 depth) override;
 
-        void cmd_build_acceleration_structures(
-            hptr<command_buffer> cmd, span<const acceleration_structure_build_descriptor> builds) override;
+        void cmd_build_acceleration_structures(hptr<command_buffer> cmd,
+            span<const acceleration_structure_build_descriptor> builds) override;
 
         void cmd_set_viewport(hptr<command_buffer> cmd,
             u32 firstScissor,

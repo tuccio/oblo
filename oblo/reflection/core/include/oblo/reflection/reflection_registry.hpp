@@ -9,7 +9,6 @@
 #include <oblo/reflection/handles.hpp>
 #include <oblo/reflection/reflection_data.hpp>
 
-
 #include <optional>
 
 namespace oblo::reflection

@@ -10,6 +10,7 @@
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
 #include <oblo/editor/ui/property_table.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/log/log.hpp>
@@ -23,8 +24,6 @@
 #include <oblo/scene/resources/material.hpp>
 #include <oblo/scene/resources/pbr_properties.hpp>
 #include <oblo/scene/resources/traits.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -51,7 +50,7 @@ namespace oblo::editor
         any_asset m_asset;
         resource_ptr<material> m_resource;
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
-        unique_ptr<ui::artifact_picker> m_artifactPicker;
+        unique_ptr<artifact_picker> m_artifactPicker;
         bool m_isResourceOnly{};
     };
 
@@ -123,11 +122,11 @@ namespace oblo::editor
 
         if (m_assetRegistry)
         {
-            m_artifactPicker = allocate_unique<ui::artifact_picker>(*m_assetRegistry, assetEditors);
+            m_artifactPicker = allocate_unique<artifact_picker>(*m_assetRegistry, assetEditors);
         }
         else
         {
-            m_artifactPicker = allocate_unique<ui::artifact_picker>(*m_resourceRegistry, assetEditors);
+            m_artifactPicker = allocate_unique<artifact_picker>(*m_resourceRegistry, assetEditors);
         }
 
         return true;
@@ -135,15 +134,18 @@ namespace oblo::editor
 
     bool material_editor_window::update(const window_update_context& ctx)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2, 2));
-
         bool isOpen{true};
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
+        {
+            return isOpen;
+        }
 
         string_builder builder;
-        builder.format("Material Editor##{}", m_id);
+        builder.format("material_editor_{}", m_id);
+        const hashed_string_view panelId = builder.as<hashed_string_view>();
 
-        if (ImGui::Begin(builder.c_str(), &isOpen))
+        if (shell->begin_panel(panelId, "Material Editor", &isOpen, ui::dock_zone::none))
         {
             const material* readOnlyMaterial{};
             material* mutableMaterial{};
@@ -163,145 +165,174 @@ namespace oblo::editor
                 readOnlyMaterial = mutableMaterial;
             }
 
-            if (readOnlyMaterial && ui::property_table::begin())
             {
-                if (!mutableMaterial)
+                ui::context& uiCtx = shell->ui();
+
                 {
-                    ImGui::BeginDisabled();
-                }
-
-                bool modified = false;
-
-                m_artifactPicker->set_window_manager(&ctx.windowManager);
-
-                for (const auto& property : readOnlyMaterial->get_properties())
-                {
-                    builder.clear().format("{}", property.name);
-                    const cstring_view propertyName{builder};
-                    const auto id = ImGui::GetID(property.name.begin(), property.name.end());
-
-                    const auto propertyIt = m_propertyEditor.find(property.name);
-
-                    [[maybe_unused]] bool isCorrectType = false;
-
-                    if (propertyIt != m_propertyEditor.end())
-                    {
-                        switch (propertyIt->second.type)
+                    auto root = ui::scroll_area(uiCtx,
+                        uiCtx.make_id("mat_scroll"),
                         {
-                        case material_property_type::f32: {
+                            .backgroundColor = uiCtx.get_theme().panelBg,
+                            .borderWidth = 0.f,
+                            .cornerRadius = 0.f,
+                            .padding = {6.f, 14.f, 6.f, 6.f},
+                            .gap = 4.f,
+                            .width = ui::percent_size(1.f),
+                            .height = ui::percent_size(1.f),
+                        });
 
-                            auto r = property.as<f32>();
+                    property_table::set_ui_context(&uiCtx);
 
-                            if (r)
-                            {
-                                if (ui::property_table::add(id, propertyName, *r) && mutableMaterial)
-                                {
-                                    modified = true;
-                                    mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
-                                }
-
-                                isCorrectType = true;
-                            }
-                        }
-                        break;
-
-                        case material_property_type::linear_color_rgb_f32: {
-                            auto r = property.as<vec3>();
-
-                            if (r)
-                            {
-                                if (ui::property_table::add_color(id, propertyName, *r) && mutableMaterial)
-                                {
-                                    modified = true;
-                                    mutableMaterial->set_property<material_type_tag::linear_color>(property.name, *r);
-                                }
-
-                                isCorrectType = true;
-                            }
-                        }
-                        break;
-
-                        case material_property_type::vec2: {
-                            auto r = property.as<vec2>();
-
-                            if (r)
-                            {
-                                if (ui::property_table::add(id, propertyName, *r) && mutableMaterial)
-                                {
-                                    modified = true;
-                                    mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
-                                }
-
-                                isCorrectType = true;
-                            }
-                        }
-                        break;
-
-                        case material_property_type::vec3: {
-                            auto r = property.as<vec3>();
-
-                            if (r)
-                            {
-                                if (ui::property_table::add(id, propertyName, *r) && mutableMaterial)
-                                {
-                                    modified = true;
-                                    mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
-                                }
-
-                                isCorrectType = true;
-                            }
-                        }
-                        break;
-
-                        case material_property_type::texture: {
-                            auto r = property.as<resource_ref<texture>>();
-
-                            if (r)
-                            {
-                                if (ui::property_table::add(id,
-                                        propertyName,
-                                        r->id,
-                                        *m_artifactPicker,
-                                        resource_type<texture>) &&
-                                    mutableMaterial)
-                                {
-                                    modified = true;
-                                    mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
-                                }
-
-                                isCorrectType = true;
-                            }
-                        }
-                        break;
-
-                        default:
-                            break;
-                        }
-
-                        OBLO_ASSERT(isCorrectType);
-                    }
-                }
-
-                ui::property_table::end();
-
-                if (!mutableMaterial)
-                {
-                    ImGui::EndDisabled();
-                }
-
-                if (modified)
-                {
-                    if (!save_asset(*m_assetRegistry))
+                    if (readOnlyMaterial && property_table::begin())
                     {
-                        log::error("Failed to save material {}", m_assetId);
+                        if (!mutableMaterial)
+                        {
+                            uiCtx.begin_disabled();
+                        }
+
+                        bool modified = false;
+
+                        m_artifactPicker->set_window_manager(&ctx.windowManager);
+
+                        u32 propIdx = 0;
+                        for (const auto& property : readOnlyMaterial->get_properties())
+                        {
+                            ++propIdx;
+                            builder.clear().format("{}", property.name);
+                            const cstring_view propertyName{builder};
+                            const int id = int(propIdx);
+
+                            const auto propertyIt = m_propertyEditor.find(property.name);
+
+                            [[maybe_unused]] bool isCorrectType = false;
+
+                            if (propertyIt != m_propertyEditor.end())
+                            {
+                                switch (propertyIt->second.type)
+                                {
+                                case material_property_type::f32: {
+
+                                    auto r = property.as<f32>();
+
+                                    if (r)
+                                    {
+                                        if (property_table::add(id, propertyName, *r) && mutableMaterial)
+                                        {
+                                            modified = true;
+                                            mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                        }
+
+                                        isCorrectType = true;
+                                    }
+                                }
+                                break;
+
+                                case material_property_type::linear_color_rgb_f32: {
+                                    auto r = property.as<vec3>();
+
+                                    if (r)
+                                    {
+                                        if (property_table::add_color(id, propertyName, *r) && mutableMaterial)
+                                        {
+                                            modified = true;
+                                            mutableMaterial->set_property<material_type_tag::linear_color>(
+                                                property.name,
+                                                *r);
+                                        }
+
+                                        isCorrectType = true;
+                                    }
+                                }
+                                break;
+
+                                case material_property_type::vec2: {
+                                    auto r = property.as<vec2>();
+
+                                    if (r)
+                                    {
+                                        if (property_table::add(id, propertyName, *r) && mutableMaterial)
+                                        {
+                                            modified = true;
+                                            mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                        }
+
+                                        isCorrectType = true;
+                                    }
+                                }
+                                break;
+
+                                case material_property_type::vec3: {
+                                    auto r = property.as<vec3>();
+
+                                    if (r)
+                                    {
+                                        if (property_table::add(id, propertyName, *r) && mutableMaterial)
+                                        {
+                                            modified = true;
+                                            mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                        }
+
+                                        isCorrectType = true;
+                                    }
+                                }
+                                break;
+
+                                case material_property_type::texture: {
+                                    auto r = property.as<resource_ref<texture>>();
+
+                                    if (r)
+                                    {
+                                        if (property_table::add(id,
+                                                propertyName,
+                                                r->id,
+                                                *m_artifactPicker,
+                                                resource_type<texture>) &&
+                                            mutableMaterial)
+                                        {
+                                            modified = true;
+                                            mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                        }
+
+                                        isCorrectType = true;
+                                    }
+                                }
+                                break;
+
+                                default:
+                                    break;
+                                }
+
+                                OBLO_ASSERT(isCorrectType);
+                            }
+                        }
+
+                        property_table::end();
+
+                        if (!mutableMaterial)
+                        {
+                            uiCtx.end_disabled();
+                        }
+
+                        if (modified)
+                        {
+                            if (!save_asset(*m_assetRegistry))
+                            {
+                                log::error("Failed to save material {}", m_assetId);
+                            }
+                        }
                     }
+
+                    property_table::set_ui_context(nullptr);
                 }
             }
+
+            shell->end_panel();
         }
 
-        ImGui::End();
-
-        ImGui::PopStyleVar(2);
+        if (!isOpen)
+        {
+            shell->remove_panel(panelId);
+        }
 
         return isOpen;
     }

@@ -29,8 +29,7 @@
 #include <oblo/scene/components/scale_component.hpp>
 #include <oblo/scene/resources/mesh.hpp>
 #include <oblo/scene/resources/skeleton.hpp>
-
-#include <imgui.h>
+#include <oblo/ui/ui.hpp>
 
 #include <cmath>
 
@@ -56,12 +55,17 @@ namespace oblo::editor
         constexpr u32 RingSegments = 48;
         constexpr f32 ScaleBoxSizePixels = 7.f;
 
-        constexpr ImU32 ActiveColor = IM_COL32(255, 200, 60, 255);
-        constexpr ImU32 HoverColor = IM_COL32(255, 255, 255, 255);
-        constexpr ImU32 ViewRingColor = IM_COL32(255, 255, 255, 160);
-        constexpr u32 PlaneAlpha = 0x50u;
+        constexpr ui::color rgba8(u8 r, u8 g, u8 b, u8 a = 255)
+        {
+            return {f32(r) / 255.f, f32(g) / 255.f, f32(b) / 255.f, f32(a) / 255.f};
+        }
 
-        constexpr ImU32 axis_color(u32 axis)
+        constexpr ui::color ActiveColor = rgba8(255, 200, 60, 255);
+        constexpr ui::color HoverColor = rgba8(255, 255, 255, 255);
+        constexpr ui::color ViewRingColor = rgba8(255, 255, 255, 160);
+        constexpr f32 PlaneAlpha = 80.f / 255.f;
+
+        ui::color axis_color(u32 axis)
         {
             switch (axis)
             {
@@ -76,22 +80,14 @@ namespace oblo::editor
             }
         }
 
-        constexpr ImU32 with_alpha(ImU32 rgb, u32 alpha)
+        constexpr ui::color with_alpha(ui::color c, f32 alpha)
         {
-            return (rgb & 0x00FFFFFFu) | (alpha << 24u);
+            return {c.r, c.g, c.b, alpha};
         }
 
-        constexpr u32 color_channel(ImU32 c, u8 shift)
+        constexpr ui::color blend_colors(ui::color a, ui::color b)
         {
-            return (c >> shift) & 0xFFu;
-        }
-
-        ImU32 blend_colors(ImU32 a, ImU32 b)
-        {
-            return IM_COL32((color_channel(a, IM_COL32_R_SHIFT) + color_channel(b, IM_COL32_R_SHIFT)) / 2,
-                (color_channel(a, IM_COL32_G_SHIFT) + color_channel(b, IM_COL32_G_SHIFT)) / 2,
-                (color_channel(a, IM_COL32_B_SHIFT) + color_channel(b, IM_COL32_B_SHIFT)) / 2,
-                255);
+            return {(a.r + b.r) * 0.5f, (a.g + b.g) * 0.5f, (a.b + b.b) * 0.5f, 1.f};
         }
 
         vec2 world_to_screen(const mat4& viewProj, vec2 origin, vec2 size, const vec3& p)
@@ -202,9 +198,88 @@ namespace oblo::editor
             return desiredPixels * worldPerPixel;
         }
 
-        void draw_arrow(ImDrawList* drawList, vec2 from, vec2 to, ImU32 color, f32 thickness, f32 headSize)
+        struct gizmo_canvas
         {
-            drawList->AddLine({from.x, from.y}, {to.x, to.y}, color, thickness);
+            ui::context* uiCtx{};
+            ui::rect clipRect{};
+
+            void add_line(vec2 from, vec2 to, ui::color color, f32 thickness) const
+            {
+                if (uiCtx)
+                {
+                    uiCtx->draw_line(from, to, color, thickness, &clipRect);
+                }
+            }
+
+            void add_triangle_filled(vec2 p0, vec2 p1, vec2 p2, ui::color color) const
+            {
+                if (uiCtx)
+                {
+                    uiCtx->draw_triangle(p0, p1, p2, color, &clipRect);
+                }
+            }
+
+            void add_quad_filled(const vec2 (&corners)[4], ui::color color) const
+            {
+                if (uiCtx)
+                {
+                    uiCtx->draw_triangle(corners[0], corners[1], corners[2], color, &clipRect);
+                    uiCtx->draw_triangle(corners[0], corners[2], corners[3], color, &clipRect);
+                }
+            }
+
+            void add_rect_filled(vec2 mn, vec2 mx, ui::color color) const
+            {
+                if (uiCtx)
+                {
+                    ui::draw_command cmd{};
+                    cmd.kind = ui::draw_command_kind::rect;
+                    cmd.fill = color;
+                    cmd.rect = {.bounds = {mn.x, mn.y, mx.x - mn.x, mx.y - mn.y}};
+                    uiCtx->add_draw_command(cmd, &clipRect);
+                }
+            }
+
+            void add_polyline_closed(span<const vec2> pts, ui::color color, f32 thickness) const
+            {
+                if (pts.size() < 2 || !uiCtx)
+                {
+                    return;
+                }
+                for (usize i = 0; i < pts.size(); ++i)
+                {
+                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], color, thickness, &clipRect);
+                }
+            }
+
+            void add_text(vec2 pos, ui::color color, string_view text) const
+            {
+                if (uiCtx)
+                {
+                    uiCtx->draw_text(pos, text, color, {}, 0, &clipRect);
+                }
+            }
+
+            bool mouse_clicked_left() const
+            {
+                return uiCtx && uiCtx->mouse_clicked_this_frame(mouse_key::left);
+            }
+
+            bool mouse_down_left() const
+            {
+                return uiCtx && uiCtx->mouse_down_this_frame(mouse_key::left);
+            }
+
+            bool shift_down() const
+            {
+                return uiCtx &&
+                    (uiCtx->key_down(keyboard_key::left_shift) || uiCtx->key_down(keyboard_key::right_shift));
+            }
+        };
+
+        void draw_arrow(const gizmo_canvas& canvas, vec2 from, vec2 to, ui::color color, f32 thickness, f32 headSize)
+        {
+            canvas.add_line(from, to, color, thickness);
 
             const vec2 dir = to - from;
             const f32 len = length(dir);
@@ -220,20 +295,17 @@ namespace oblo::editor
             const vec2 base = to - n * headSize;
             const vec2 halfWidth = p * headSize * .5f;
 
-            drawList->AddTriangleFilled({tip.x, tip.y},
-                {(base + halfWidth).x, (base + halfWidth).y},
-                {(base - halfWidth).x, (base - halfWidth).y},
-                color);
+            canvas.add_triangle_filled(tip, base + halfWidth, base - halfWidth, color);
         }
 
-        void draw_ring(ImDrawList* drawList,
+        void draw_ring(const gizmo_canvas& canvas,
             const mat4& viewProj,
             vec2 origin,
             vec2 size,
             const vec3& center,
             const vec3& normal,
             f32 radius,
-            ImU32 color,
+            ui::color color,
             f32 thickness,
             u32 segments)
         {
@@ -249,26 +321,21 @@ namespace oblo::editor
 
             const vec3 v = normalize(cross(normal, u));
 
-            ImVec2 points[MaxSegments];
+            vec2 points[MaxSegments];
 
             for (u32 i = 0; i < segments; ++i)
             {
                 const f32 angle = f32(i) / f32(segments) * 2.f * pi;
                 const vec3 pointOnRing = center + u * (std::cos(angle) * radius) + v * (std::sin(angle) * radius);
-                const vec2 screen = world_to_screen(viewProj, origin, size, pointOnRing);
-                points[i] = {screen.x, screen.y};
+                points[i] = world_to_screen(viewProj, origin, size, pointOnRing);
             }
 
-            drawList->AddPolyline(points, int(segments), color, ImDrawFlags_Closed, thickness);
+            canvas.add_polyline_closed({points, segments}, color, thickness);
         }
 
-        void draw_quad(ImDrawList* drawList, const vec2 (&corners)[4], ImU32 color)
+        void draw_quad(const gizmo_canvas& canvas, const vec2 (&corners)[4], ui::color color)
         {
-            drawList->AddQuadFilled({corners[0].x, corners[0].y},
-                {corners[1].x, corners[1].y},
-                {corners[2].x, corners[2].y},
-                {corners[3].x, corners[3].y},
-                color);
+            canvas.add_quad_filled(corners, color);
         }
 
         struct trs
@@ -336,7 +403,7 @@ namespace oblo::editor
             vec3 pivot;
             f32 pixelsToWorld;
             vec2 mouse;
-            ImDrawList* drawList;
+            gizmo_canvas drawList;
         };
 
         vec2 project_point(const gizmo_frame& frame, const vec3& p)
@@ -661,7 +728,7 @@ namespace oblo::editor
 
             hovered = pick_translation_handle(frame);
 
-            if (hovered != gizmo_handle_type::none && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            if (hovered != gizmo_handle_type::none && frame.drawList.mouse_clicked_left())
             {
                 if (is_axis(hovered))
                 {
@@ -750,7 +817,7 @@ namespace oblo::editor
 
             hovered = pick_rotation_handle(frame);
 
-            if (hovered != gizmo_handle_type::none && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            if (hovered != gizmo_handle_type::none && frame.drawList.mouse_clicked_left())
             {
                 const vec3 axis = hovered == gizmo_handle_type::ring_view
                     ? normalize(frame.cameraPosition - frame.pivot)
@@ -836,7 +903,7 @@ namespace oblo::editor
 
             hovered = pick_scale_handle(frame);
 
-            if (hovered != gizmo_handle_type::none && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            if (hovered != gizmo_handle_type::none && frame.drawList.mouse_clicked_left())
             {
                 const vec3 planeNormal = normalize(frame.cameraPosition - frame.pivot);
                 const vec3 axisDir =
@@ -892,8 +959,9 @@ namespace oblo::editor
 
                 const bool highlighted = active == handle || hovered == handle;
 
-                const ImU32 color = highlighted ? with_alpha(ActiveColor, PlaneAlpha)
-                                                : with_alpha(blend_colors(axis_color(i), axis_color(j)), PlaneAlpha);
+                const ui::color color = highlighted
+                    ? with_alpha(ActiveColor, PlaneAlpha)
+                    : with_alpha(blend_colors(axis_color(i), axis_color(j)), PlaneAlpha);
 
                 draw_quad(frame.drawList, corners, color);
             }
@@ -902,7 +970,7 @@ namespace oblo::editor
             {
                 const auto handle = gizmo_handle_type(u32(gizmo_handle_type::axis_x) + i);
                 const bool highlighted = active == handle || hovered == handle;
-                const ImU32 color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
+                const ui::color color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
 
                 draw_arrow(frame.drawList,
                     project_point(frame, frame.pivot),
@@ -921,7 +989,7 @@ namespace oblo::editor
             {
                 const auto handle = gizmo_handle_type(u32(gizmo_handle_type::ring_x) + i);
                 const bool highlighted = active == handle || hovered == handle;
-                const ImU32 color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
+                const ui::color color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
 
                 draw_ring(frame.drawList,
                     frame.viewProj,
@@ -937,7 +1005,7 @@ namespace oblo::editor
 
             const vec3 viewDir = normalize(frame.cameraPosition - frame.pivot);
             const bool highlighted = active == gizmo_handle_type::ring_view || hovered == gizmo_handle_type::ring_view;
-            const ImU32 color =
+            const ui::color color =
                 highlighted ? (active == gizmo_handle_type::ring_view ? ActiveColor : HoverColor) : ViewRingColor;
 
             draw_ring(frame.drawList,
@@ -958,7 +1026,7 @@ namespace oblo::editor
             {
                 const auto handle = gizmo_handle_type(u32(gizmo_handle_type::axis_x) + i);
                 const bool highlighted = active == handle || hovered == handle;
-                const ImU32 color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
+                const ui::color color = highlighted ? (active == handle ? ActiveColor : HoverColor) : axis_color(i);
 
                 draw_arrow(frame.drawList,
                     project_point(frame, frame.pivot),
@@ -968,17 +1036,17 @@ namespace oblo::editor
                     ArrowHeadSize * .5f);
 
                 const vec2 tip = project_point(frame, axis_end(frame, i));
-                frame.drawList->AddRectFilled({tip.x - ScaleBoxSizePixels, tip.y - ScaleBoxSizePixels},
+                frame.drawList.add_rect_filled({tip.x - ScaleBoxSizePixels, tip.y - ScaleBoxSizePixels},
                     {tip.x + ScaleBoxSizePixels, tip.y + ScaleBoxSizePixels},
                     color);
             }
 
             const vec2 center = project_point(frame, frame.pivot);
             const bool highlighted = active == gizmo_handle_type::center || hovered == gizmo_handle_type::center;
-            const ImU32 color = highlighted ? (active == gizmo_handle_type::center ? ActiveColor : HoverColor)
-                                            : IM_COL32(120, 120, 120, 220);
+            const ui::color color = highlighted ? (active == gizmo_handle_type::center ? ActiveColor : HoverColor)
+                                                : rgba8(120, 120, 120, 220);
 
-            frame.drawList->AddRectFilled({center.x - ScaleBoxSizePixels, center.y - ScaleBoxSizePixels},
+            frame.drawList.add_rect_filled({center.x - ScaleBoxSizePixels, center.y - ScaleBoxSizePixels},
                 {center.x + ScaleBoxSizePixels, center.y + ScaleBoxSizePixels},
                 color);
         }
@@ -1005,8 +1073,13 @@ namespace oblo::editor
             }
         }
 
-        void draw_joints(
-            const resource_registry& resources, ecs::entity_registry& reg, ecs::entity e, const mat4 viewProj)
+        void draw_joints(ui::context* uiCtx,
+            vec2 viewportPos,
+            vec2 viewportSize,
+            const resource_registry& resources,
+            ecs::entity_registry& reg,
+            ecs::entity e,
+            const mat4 viewProj)
         {
             auto* const transformCompPtr = reg.try_get<global_transform_component>(e);
             auto* const skinningChunksPtr = reg.try_get<joint_skinning_transform_chunks_component>(e);
@@ -1037,8 +1110,7 @@ namespace oblo::editor
             dynamic_array<mat4> transforms;
             transforms.resize_default(skinningChunks.numJoints);
 
-            const auto project2d = [&viewProj, pos = ImGui::GetWindowPos(), size = ImGui::GetWindowSize()](
-                                       const vec4& p) -> vec2
+            const auto project2d = [&viewProj, pos = viewportPos, size = viewportSize](const vec4& p) -> vec2
             {
                 const vec4 projected = viewProj * p;
                 const vec2 ndc = vec2{projected.x, projected.y} / projected.w;
@@ -1049,7 +1121,7 @@ namespace oblo::editor
                 };
             };
 
-            auto* const drawList = ImGui::GetWindowDrawList();
+            const gizmo_canvas drawList{uiCtx, {viewportPos.x, viewportPos.y, viewportSize.x, viewportSize.y}};
 
             string_builder nameBuilder;
 
@@ -1085,28 +1157,25 @@ namespace oblo::editor
 
                     constexpr f32 jointThickness = 4.f;
 
-                    static constexpr ImU32 colors[13] = {
-                        IM_COL32(99, 110, 250, 255),  // Blue (#636EFA)
-                        IM_COL32(239, 85, 59, 255),   // Red (#EF553B)
-                        IM_COL32(0, 204, 150, 255),   // Green (#00CC96)
-                        IM_COL32(171, 99, 250, 255),  // Purple (#AB63FA)
-                        IM_COL32(255, 161, 90, 255),  // Orange (#FFA15A)
-                        IM_COL32(25, 211, 243, 255),  // Cyan (#19D3F3)
-                        IM_COL32(255, 102, 146, 255), // Pink (#FF6692)
-                        IM_COL32(182, 232, 128, 255), // Light Green (#B6E880)
-                        IM_COL32(255, 151, 255, 255), // Light Pink (#FF97FF)
-                        IM_COL32(254, 203, 82, 255),  // Yellow (#FECB52)
-                        IM_COL32(31, 119, 180, 255),  // Dark Blue (#1F77B4)
-                        IM_COL32(23, 190, 207, 255),  // Teal (#17BECF)
-                        IM_COL32(157, 0, 255, 255)    // Violet (#9D00FF)
+                    static constexpr ui::color colors[13] = {
+                        rgba8(99, 110, 250, 255),
+                        rgba8(239, 85, 59, 255),
+                        rgba8(0, 204, 150, 255),
+                        rgba8(171, 99, 250, 255),
+                        rgba8(255, 161, 90, 255),
+                        rgba8(25, 211, 243, 255),
+                        rgba8(255, 102, 146, 255),
+                        rgba8(182, 232, 128, 255),
+                        rgba8(255, 151, 255, 255),
+                        rgba8(254, 203, 82, 255),
+                        rgba8(31, 119, 180, 255),
+                        rgba8(23, 190, 207, 255),
+                        rgba8(157, 0, 255, 255),
                     };
 
                     const auto jointColor = colors[jointIndex % array_size(colors)];
 
-                    drawList->AddLine({previousPoint.x, previousPoint.y},
-                        {nextPoint.x, nextPoint.y},
-                        jointColor,
-                        jointThickness);
+                    drawList.add_line(previousPoint, nextPoint, jointColor, jointThickness);
 
                     if (skinPtr)
                     {
@@ -1114,7 +1183,7 @@ namespace oblo::editor
                         const vec2 textPos = nextPoint - jointDirection * vec2{16.f, 16.f};
 
                         nameBuilder.clear().format("{} [{}]", skinPtr->jointNames[jointIndex], jointIndex);
-                        drawList->AddText({textPos.x, textPos.y}, jointColor, nameBuilder.begin(), nameBuilder.end());
+                        drawList.add_text(textPos, jointColor, nameBuilder.view());
                     }
                 }
             }
@@ -1125,6 +1194,7 @@ namespace oblo::editor
     {
         u32 id{};
         operation op{};
+        ui::context* uiCtx{};
         gizmo_drag_state drag{};
         gizmo_handle_type hovered{};
 
@@ -1146,6 +1216,11 @@ namespace oblo::editor
     void gizmo_handler::set_id(u32 id)
     {
         m_impl->id = id;
+    }
+
+    void gizmo_handler::set_ui_context(ui::context* ctx)
+    {
+        m_impl->uiCtx = ctx;
     }
 
     gizmo_handler::operation gizmo_handler::get_operation() const
@@ -1223,8 +1298,13 @@ namespace oblo::editor
             cameraWorld.localToWorld.columns[2].z,
         };
 
-        const vec2 mouse = {ImGui::GetMousePos().x, ImGui::GetMousePos().y};
-        ImDrawList* const drawList = ImGui::GetWindowDrawList();
+        if (!m_impl->uiCtx)
+        {
+            return false;
+        }
+
+        const vec2 mouse = m_impl->uiCtx->mouse_position();
+        const gizmo_canvas drawList{m_impl->uiCtx, {origin.x, origin.y, size.x, size.y}};
 
         m_impl->hovered = gizmo_handle_type::none;
 
@@ -1330,13 +1410,13 @@ namespace oblo::editor
 
             if (auto* const parent = reg.try_get<parent_component>(e))
             {
-                draw_joints(resources, reg, parent->parent, projection * view);
+                draw_joints(m_impl->uiCtx, origin, size, resources, reg, parent->parent, projection * view);
             }
         }
 
         if (reg.has<joint_skinning_transform_chunks_component>(e))
         {
-            draw_joints(resources, reg, e, projection * view);
+            draw_joints(m_impl->uiCtx, origin, size, resources, reg, e, projection * view);
         }
 
         if (!interacting &&
@@ -1413,7 +1493,7 @@ namespace oblo::editor
             {
                 if (m_impl->op == operation::translation)
                 {
-                    const bool collisionAware = ImGui::IsKeyDown(ImGuiKey_LeftShift);
+                    const bool collisionAware = drawList.shift_down();
 
                     if (collisionAware && !m_impl->collisionReady)
                     {
@@ -1490,7 +1570,7 @@ namespace oblo::editor
             }
         }
 
-        if (m_impl->drag.active && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        if (m_impl->drag.active && !drawList.mouse_down_left())
         {
             endDrag();
         }

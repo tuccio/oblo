@@ -64,7 +64,13 @@ namespace oblo
 
     uuid node_graph_registry::find_primitive_type_id(node_primitive_kind kind) const
     {
-        return m_primitiveKindToTypeId[u32(kind)];
+        const auto kindIdx = u32(kind);
+        if (kindIdx >= u32(node_primitive_kind::enum_max))
+        {
+            return {};
+        }
+
+        return m_primitiveKindToTypeId[kindIdx];
     }
 
     void node_graph_registry::fetch_nodes(dynamic_array<const node_descriptor*>& outNodes) const
@@ -144,4 +150,3 @@ namespace oblo
         return m_primitiveKindToTypeId[u32(outKind)];
     }
 }
-

@@ -462,14 +462,16 @@ namespace oblo
         };
 
         {
-            const auto constants = get_function_constants("oblo_node_graph_fn_8bd4d44c_93bb_4b3c_8ea3_400000000001"_hsv);
+            const auto constants =
+                get_function_constants("oblo_node_graph_fn_8bd4d44c_93bb_4b3c_8ea3_400000000001"_hsv);
             ASSERT_EQ(constants.size(), 2);
             ASSERT_EQ(constants[0], 1.f);
             ASSERT_EQ(constants[1], 42.f);
         }
 
         {
-            const auto constants = get_function_constants("oblo_node_graph_fn_8bd4d44c_93bb_4b3c_8ea3_400000000002"_hsv);
+            const auto constants =
+                get_function_constants("oblo_node_graph_fn_8bd4d44c_93bb_4b3c_8ea3_400000000002"_hsv);
             ASSERT_EQ(constants.size(), 2);
             ASSERT_EQ(constants[0], 2.f);
             ASSERT_EQ(constants[1], 42.f);

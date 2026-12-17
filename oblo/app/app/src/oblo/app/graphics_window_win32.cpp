@@ -18,6 +18,14 @@
 
 namespace oblo
 {
+    struct win32_window_access
+    {
+        static u16& high_surrogate(graphics_window& w) noexcept
+        {
+            return w.m_highSurrogate;
+        }
+    };
+
     namespace
     {
         // This is used to handle WM_MOVE when moving maximized windows across different monitors
@@ -45,6 +53,8 @@ namespace oblo
         // DWMWA_USE_IMMERSIVE_DARK_MODE, available since Windows 10 20H1 (build 18985)
         constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
+        constexpr UINT_PTR k_modal_loop_timer_id = 1u;
+
         // Applies the immersive dark mode to the non-client area (title bar, caption buttons, menus) of the window,
         // matching the system color setting. Without this a top-level window always gets a white title bar on
         // Windows 11.
@@ -68,6 +78,17 @@ namespace oblo
             const BOOL useDarkMode = lightTheme == 0 ? TRUE : FALSE;
 
             DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
+        }
+
+        // DWMWA_WINDOW_CORNER_PREFERENCE, available since Windows 11 (build 22000). Fails harmlessly on older systems.
+        constexpr DWORD DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        constexpr DWORD DWMWCP_DONOTROUND = 1;
+        constexpr DWORD DWMWCP_ROUND = 2;
+
+        void apply_corner_preference(HWND hWnd, bool isMaximized)
+        {
+            const DWORD preference = isMaximized ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
+            DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(preference));
         }
 
         bool is_app_style_borderless(DWORD style)
@@ -104,12 +125,51 @@ namespace oblo
                 return keyboard_key(u32(keyboard_key::a) + (key - 'A'));
             }
 
+            if (key >= '0' && key <= '9')
+            {
+                return keyboard_key(u32(keyboard_key::num_0) + (key - '0'));
+            }
+
             switch (key)
             {
             case VK_CONTROL:
                 return keyboard_key::left_ctrl;
             case VK_SHIFT:
                 return keyboard_key::left_shift;
+            case VK_LWIN:
+                return keyboard_key::left_super;
+            case VK_RWIN:
+                return keyboard_key::right_super;
+            case VK_BACK:
+                return keyboard_key::backspace;
+            case VK_DELETE:
+                return keyboard_key::del;
+            case VK_ESCAPE:
+                return keyboard_key::escape;
+            case VK_RETURN:
+                return keyboard_key::enter;
+            case VK_SPACE:
+                return keyboard_key::space;
+            case VK_LEFT:
+                return keyboard_key::left;
+            case VK_RIGHT:
+                return keyboard_key::right;
+            case VK_UP:
+                return keyboard_key::up;
+            case VK_DOWN:
+                return keyboard_key::down;
+            case VK_TAB:
+                return keyboard_key::tab;
+            case VK_HOME:
+                return keyboard_key::home;
+            case VK_END:
+                return keyboard_key::end;
+            case VK_OEM_MINUS:
+                return keyboard_key::minus;
+            case VK_OEM_PERIOD:
+                return keyboard_key::period;
+            case VK_F2:
+                return keyboard_key::f2;
             }
 
             return keyboard_key::enum_max;
@@ -125,7 +185,7 @@ namespace oblo
             // Not sure yet if this can be obtained somehow from the Win32 API, maybe dwmapi has something
             static constexpr i32 invisibleBorderSize = 7;
 
-            graphics_window* const window = std::bit_cast<graphics_window*>(GetWindowLongPtrA(hWnd, GWLP_USERDATA));
+            graphics_window* const window = std::bit_cast<graphics_window*>(GetWindowLongPtrW(hWnd, GWLP_USERDATA));
 
             switch (uMsg)
             {
@@ -152,9 +212,15 @@ namespace oblo
                     }
 
                     auto* const minMaxInfo = reinterpret_cast<MINMAXINFO*>(lParam);
+                    const UINT dpi = GetDpiForWindow(hWnd);
+                    const i32 pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                    const i32 frameX = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + pad;
+                    const i32 frameY = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + pad;
 
-                    minMaxInfo->ptMaxSize.x = invisibleBorderSize + rect.right - rect.left;
-                    minMaxInfo->ptMaxSize.y = invisibleBorderSize + rect.bottom - rect.top;
+                    minMaxInfo->ptMaxPosition.x = rect.left - monitorInfo.rcMonitor.left - frameX;
+                    minMaxInfo->ptMaxPosition.y = rect.top - monitorInfo.rcMonitor.top - frameY;
+                    minMaxInfo->ptMaxSize.x = (rect.right - rect.left) + frameX * 2;
+                    minMaxInfo->ptMaxSize.y = (rect.bottom - rect.top) + frameY * 2;
                     return 0;
                 }
 
@@ -177,6 +243,12 @@ namespace oblo
             }
 
             case WM_SIZE:
+                if (is_app_style_borderless(GetWindowStyle(hWnd)))
+                {
+                    // Square corners when maximized, rounded otherwise (Windows 11)
+                    apply_corner_preference(hWnd, wParam == SIZE_MAXIMIZED);
+                }
+
                 if (window && get_graphics_window_context(window))
                 {
                     const UINT width = LOWORD(lParam);
@@ -194,6 +266,40 @@ namespace oblo
                 }
                 return 0;
 
+            case WM_ENTERSIZEMOVE:
+                if (window)
+                {
+                    window->set_moving(true);
+                    SetTimer(hWnd, k_modal_loop_timer_id, 16, nullptr);
+                }
+                return 0;
+
+            case WM_EXITSIZEMOVE:
+                if (window)
+                {
+                    KillTimer(hWnd, k_modal_loop_timer_id);
+                    window->set_moving(false);
+                }
+                return 0;
+
+            case WM_MOVING:
+                if (window)
+                {
+                    window->invoke_modal_loop_callback();
+                }
+                break;
+
+            case WM_TIMER:
+                if (wParam == k_modal_loop_timer_id)
+                {
+                    if (window)
+                    {
+                        window->invoke_modal_loop_callback();
+                    }
+                    return 0;
+                }
+                break;
+
             case WM_DWMCOLORIZATIONCOLORCHANGED:
                 if (window)
                 {
@@ -206,22 +312,87 @@ namespace oblo
                 if (const auto style = GetWindowStyle(hWnd); is_app_style_borderless(style))
                 {
                     // Our borderless windows have an invisible frame in order to be resizable and enable the Windows
-                    // aero snap features. This border seems to be 7x7.
-                    // When maximized the invisible border is out of screen (e.g. on the main display the window
-                    // position will be [-7;-7], we need to make sure to offset the client area to avoid clipping the
-                    // border.
-
-                    if (IsZoomed(hWnd))
+                    // aero snap features. When maximized we make the client area match the monitor work area exactly,
+                    // so the content is neither clipped by the invisible border nor drawn over the task bar.
+                    if (IsZoomed(hWnd) && wParam)
                     {
-
                         NCCALCSIZE_PARAMS* const params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
 
-                        params->rgrc->left += invisibleBorderSize;
-                        params->rgrc->top += invisibleBorderSize;
+                        const HMONITOR monitor = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+
+                        MONITORINFO monitorInfo{
+                            .cbSize = sizeof(MONITORINFO),
+                        };
+
+                        if (GetMonitorInfoA(monitor, &monitorInfo))
+                        {
+                            params->rgrc[0] = monitorInfo.rcWork;
+                        }
+                        else
+                        {
+                            params->rgrc[0].left += invisibleBorderSize;
+                            params->rgrc[0].top += invisibleBorderSize;
+                        }
                     }
 
                     return 0;
                 }
+
+                break;
+            }
+
+            case WM_NCMOUSEMOVE: {
+                // Keep the UI hover state in sync while the cursor is over the custom caption area, and ask for a
+                // leave notification so we can clear it afterwards.
+                if (window)
+                {
+                    if (input_queue* const inputQueue = window->get_input_queue())
+                    {
+                        POINT p = {.x = GET_X_LPARAM(lParam), .y = GET_Y_LPARAM(lParam)};
+                        ScreenToClient(hWnd, &p);
+
+                        inputQueue->push({
+                            .kind = input_event_kind::mouse_move,
+                            .timestamp = win32_convert_time(GetMessageTime()),
+                            .mouseMove = {.x = f32(p.x), .y = f32(p.y)},
+                        });
+                    }
+
+                    TRACKMOUSEEVENT track{
+                        .cbSize = sizeof(TRACKMOUSEEVENT),
+                        .dwFlags = TME_LEAVE | TME_NONCLIENT,
+                        .hwndTrack = hWnd,
+                    };
+
+                    TrackMouseEvent(&track);
+                }
+
+                break;
+            }
+
+            case WM_NCMOUSELEAVE: {
+                if (!window)
+                {
+                    break;
+                }
+
+                POINT pt{};
+                RECT rc{};
+                if (GetCursorPos(&pt) && ScreenToClient(hWnd, &pt) && GetClientRect(hWnd, &rc) && PtInRect(&rc, pt))
+                {
+                    break;
+                }
+
+                if (input_queue* const inputQueue = window->get_input_queue())
+                {
+                    inputQueue->push({
+                        .kind = input_event_kind::mouse_move,
+                        .timestamp = win32_convert_time(GetMessageTime()),
+                        .mouseMove = {.x = -10000.f, .y = -10000.f},
+                    });
+                }
+
+                break;
             }
 
             case WM_NCHITTEST: {
@@ -242,37 +413,47 @@ namespace oblo
                 }
                 }
 
-                if (auto& hitTest = get_graphics_window_hit_test(window))
+                if (window)
                 {
-                    POINT p = {
-                        .x = GET_X_LPARAM(lParam),
-                        .y = GET_Y_LPARAM(lParam),
-                    };
-
-                    ScreenToClient(hWnd, &p);
-
-                    switch (hitTest({u32(p.x), u32(p.y)}))
+                    if (auto& hitTest = get_graphics_window_hit_test(window))
                     {
-                    case hit_test_result::normal:
-                        return HTCLIENT;
-                    case hit_test_result::draggable:
-                        return HTCAPTION;
-                    case hit_test_result::resize_top_left:
-                        return HTTOPLEFT;
-                    case hit_test_result::resize_top:
-                        return HTTOP;
-                    case hit_test_result::resize_top_right:
-                        return HTTOPRIGHT;
-                    case hit_test_result::resize_right:
-                        return HTRIGHT;
-                    case hit_test_result::resize_bottom_right:
-                        return HTBOTTOMRIGHT;
-                    case hit_test_result::resize_bottom:
-                        return HTBOTTOM;
-                    case hit_test_result::resize_bottom_left:
-                        return HTBOTTOMLEFT;
-                    case hit_test_result::resize_left:
-                        return HTLEFT;
+                        POINT p = {
+                            .x = GET_X_LPARAM(lParam),
+                            .y = GET_Y_LPARAM(lParam),
+                        };
+
+                        ScreenToClient(hWnd, &p);
+
+                        if (p.x < 0 || p.y < 0)
+                        {
+                            return hit;
+                        }
+
+                        switch (hitTest({u32(p.x), u32(p.y)}))
+                        {
+                        case hit_test_result::normal:
+                            return HTCLIENT;
+                        case hit_test_result::draggable:
+                            return HTCAPTION;
+                        case hit_test_result::resize_top_left:
+                            return HTTOPLEFT;
+                        case hit_test_result::resize_top:
+                            return HTTOP;
+                        case hit_test_result::resize_top_right:
+                            return HTTOPRIGHT;
+                        case hit_test_result::resize_right:
+                            return HTRIGHT;
+                        case hit_test_result::resize_bottom_right:
+                            return HTBOTTOMRIGHT;
+                        case hit_test_result::resize_bottom:
+                            return HTBOTTOM;
+                        case hit_test_result::resize_bottom_left:
+                            return HTBOTTOMLEFT;
+                        case hit_test_result::resize_left:
+                            return HTLEFT;
+                        case hit_test_result::maximize_button:
+                            return HTMAXBUTTON;
+                        }
                     }
                 }
 
@@ -282,18 +463,30 @@ namespace oblo
             case WM_LBUTTONDOWN:
             case WM_RBUTTONDOWN:
             case WM_MBUTTONDOWN: {
+                if (!window)
+                {
+                    break;
+                }
+
+                const WPARAM key = uMsg == WM_LBUTTONDOWN ? VK_LBUTTON
+                    : uMsg == WM_RBUTTONDOWN              ? VK_RBUTTON
+                                                          : VK_MBUTTON;
+                const mouse_key mouseKey = win32_map_mouse_key(key);
+                window->set_captured_button(mouseKey, true);
+
+                if (GetCapture() != hWnd)
+                {
+                    SetCapture(hWnd);
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
-                    const WPARAM key = uMsg == WM_LBUTTONDOWN ? VK_LBUTTON
-                        : uMsg == WM_RBUTTONDOWN              ? VK_RBUTTON
-                                                              : VK_MBUTTON;
-
                     inputQueue->push({
                         .kind = input_event_kind::mouse_press,
                         .timestamp = win32_convert_time(GetMessageTime()),
                         .mousePress =
                             {
-                                .key = win32_map_mouse_key(key),
+                                .key = mouseKey,
                                 .x = f32(GET_X_LPARAM(lParam)),
                                 .y = f32(GET_Y_LPARAM(lParam)),
                             },
@@ -305,18 +498,32 @@ namespace oblo
             case WM_LBUTTONUP:
             case WM_RBUTTONUP:
             case WM_MBUTTONUP: {
+                const WPARAM key = uMsg == WM_LBUTTONUP ? VK_LBUTTON : uMsg == WM_RBUTTONUP ? VK_RBUTTON : VK_MBUTTON;
+                const mouse_key mouseKey = win32_map_mouse_key(key);
+
+                if (window)
+                {
+                    window->set_captured_button(mouseKey, false);
+                }
+
+                if (GetCapture() == hWnd && (wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0)
+                {
+                    ReleaseCapture();
+                }
+
+                if (!window)
+                {
+                    break;
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
-                    const WPARAM key = uMsg == WM_LBUTTONUP ? VK_LBUTTON
-                        : uMsg == WM_RBUTTONUP              ? VK_RBUTTON
-                                                            : VK_MBUTTON;
-
                     inputQueue->push({
                         .kind = input_event_kind::mouse_release,
                         .timestamp = win32_convert_time(GetMessageTime()),
                         .mouseRelease =
                             {
-                                .key = win32_map_mouse_key(key),
+                                .key = mouseKey,
                                 .x = f32(GET_X_LPARAM(lParam)),
                                 .y = f32(GET_Y_LPARAM(lParam)),
                             },
@@ -325,7 +532,49 @@ namespace oblo
                 break;
             }
 
+            case WM_CAPTURECHANGED: {
+                if (!window || std::bit_cast<HWND>(lParam) == hWnd)
+                {
+                    break;
+                }
+
+                const flags<mouse_key> heldButtons = window->consume_captured_buttons();
+
+                if (heldButtons != flags<mouse_key>{})
+                {
+                    if (input_queue* const inputQueue = window->get_input_queue())
+                    {
+                        POINT pt{};
+                        GetCursorPos(&pt);
+                        ScreenToClient(hWnd, &pt);
+                        const time ts = win32_convert_time(GetMessageTime());
+
+                        for (const mouse_key key : {mouse_key::left, mouse_key::right, mouse_key::middle})
+                        {
+                            if (heldButtons.contains(key))
+                            {
+                                inputQueue->push({
+                                    .kind = input_event_kind::mouse_release,
+                                    .timestamp = ts,
+                                    .mouseRelease =
+                                        {
+                                            .key = key,
+                                            .x = f32(pt.x),
+                                            .y = f32(pt.y),
+                                        },
+                                });
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+
             case WM_MOUSEMOVE: {
+                if (!window)
+                {
+                    break;
+                }
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -342,6 +591,10 @@ namespace oblo
             }
 
             case WM_KEYDOWN: {
+                if (!window)
+                {
+                    break;
+                }
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -357,6 +610,10 @@ namespace oblo
             }
 
             case WM_KEYUP: {
+                if (!window)
+                {
+                    break;
+                }
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -370,15 +627,91 @@ namespace oblo
                 }
                 break;
             }
+
+            case WM_CHAR: {
+                if (!window)
+                {
+                    break;
+                }
+
+                u16& highSurrogate = win32_window_access::high_surrogate(*window);
+                const u32 unit = u32(wParam);
+                u32 codepoint = 0;
+
+                if (unit >= 0xD800u && unit <= 0xDBFFu)
+                {
+                    highSurrogate = u16(unit);
+                    break;
+                }
+                else if (unit >= 0xDC00u && unit <= 0xDFFFu)
+                {
+                    if (highSurrogate != 0)
+                    {
+                        codepoint = 0x10000u + (((u32(highSurrogate) - 0xD800u) << 10) | (unit - 0xDC00u));
+                        highSurrogate = 0;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    highSurrogate = 0;
+                    if (unit < 0x20u || unit == 0x7Fu)
+                    {
+                        break;
+                    }
+                    codepoint = unit;
+                }
+
+                if (input_queue* const inputQueue = window->get_input_queue())
+                {
+                    inputQueue->push({
+                        .kind = input_event_kind::text_input,
+                        .timestamp = win32_convert_time(GetMessageTime()),
+                        .textInput =
+                            {
+                                .codepoint = codepoint,
+                            },
+                    });
+                }
+                break;
             }
 
-            return DefWindowProc(hWnd, uMsg, wParam, lParam);
+            case WM_MOUSEWHEEL: {
+                if (!window)
+                {
+                    break;
+                }
+
+                if (input_queue* const inputQueue = window->get_input_queue())
+                {
+                    POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                    ScreenToClient(hWnd, &pt);
+                    inputQueue->push({
+                        .kind = input_event_kind::mouse_wheel,
+                        .timestamp = win32_convert_time(GetMessageTime()),
+                        .mouseWheel =
+                            {
+                                .deltaX = 0.f,
+                                .deltaY = f32(GET_WHEEL_DELTA_WPARAM(wParam)) / f32(WHEEL_DELTA),
+                                .x = f32(pt.x),
+                                .y = f32(pt.y),
+                            },
+                    });
+                }
+                break;
+            }
+            }
+
+            return DefWindowProcW(hWnd, uMsg, wParam, lParam);
         }
 
         class win32_window_class
         {
         public:
-            static constexpr const char* class_name = "oblo::graphics_window";
+            static constexpr const wchar_t* class_name = L"oblo::graphics_window";
 
             inline static ATOM class_atom{};
 
@@ -386,21 +719,22 @@ namespace oblo
             {
                 m_wc = {
                     .lpfnWndProc = WindowProc,
-                    .hInstance = GetModuleHandle(nullptr),
+                    .hInstance = GetModuleHandleW(nullptr),
                     .hCursor = LoadCursor(nullptr, IDC_ARROW),
                     .lpszClassName = class_name,
                 };
 
-                class_atom = RegisterClassA(&m_wc);
+                SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+                class_atom = RegisterClassW(&m_wc);
             }
 
             ~win32_window_class()
             {
-                UnregisterClassA(m_wc.lpszClassName, m_wc.hInstance);
+                UnregisterClassW(m_wc.lpszClassName, m_wc.hInstance);
             }
 
         private:
-            WNDCLASSA m_wc{};
+            WNDCLASSW m_wc{};
         };
 
         static win32_window_class g_wndClass;
@@ -412,14 +746,29 @@ namespace oblo
     {
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
+        m_highSurrogate = other.m_highSurrogate;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
+        other.m_highSurrogate = 0;
 
         if (m_impl)
         {
-            SetWindowLongPtrA(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
+            SetWindowLongPtrW(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
         }
     }
 
@@ -430,18 +779,38 @@ namespace oblo
 
     graphics_window& graphics_window::operator=(graphics_window&& other) noexcept
     {
+        if (this == &other)
+        {
+            return *this;
+        }
+
         destroy();
 
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
+        m_highSurrogate = other.m_highSurrogate;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
+        other.m_highSurrogate = 0;
 
         if (m_impl)
         {
-            SetWindowLongPtrA(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
+            SetWindowLongPtrW(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
         }
 
         return *this;
@@ -478,18 +847,32 @@ namespace oblo
         const auto w = initializer.windowWidth ? initializer.windowWidth : 1280;
         const auto h = initializer.windowHeight ? initializer.windowHeight : 720;
 
-        const HWND hWnd = CreateWindowExA(0,
+        const int defaultPos = initializer.isBorderless ? 0 : CW_USEDEFAULT;
+        const int x = initializer.hasPosition ? initializer.windowX : defaultPos;
+        const int y = initializer.hasPosition ? initializer.windowY : defaultPos;
+
+        wchar_t wideTitle[256]{};
+        if (!initializer.title.empty())
+        {
+            MultiByteToWideChar(CP_UTF8,
+                0,
+                initializer.title.c_str(),
+                int(initializer.title.size()),
+                wideTitle,
+                int(std::size(wideTitle) - 1));
+        }
+
+        const HWND hWnd = CreateWindowExW(0,
             g_wndClass.class_name,
-            // We should actually convert the title from utf8 to utf16 and use CreateWindowExW
-            initializer.title.c_str(),
+            wideTitle,
             style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            x,
+            y,
             w,
             h,
             nullptr,
             nullptr,
-            GetModuleHandleA(nullptr),
+            GetModuleHandleW(nullptr),
             nullptr);
 
         if (!hWnd)
@@ -497,11 +880,20 @@ namespace oblo
             return false;
         }
 
-        SetWindowLongPtrA(hWnd, GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
+        SetWindowLongPtrW(hWnd, GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
 
         m_impl = hWnd;
 
         apply_dark_title_bar(hWnd);
+
+        if (initializer.isBorderless && initializer.style == window_style::app)
+        {
+            // Gives the borderless window a drop shadow
+            const MARGINS margins{0, 0, 0, 1};
+            DwmExtendFrameIntoClientArea(hWnd, &margins);
+
+            apply_corner_preference(hWnd, initializer.isMaximized);
+        }
 
         set_hidden(initializer.isHidden);
 
@@ -518,7 +910,9 @@ namespace oblo
 
         if (m_impl)
         {
-            DestroyWindow(std::bit_cast<HWND>(m_impl));
+            const HWND hWnd = std::bit_cast<HWND>(m_impl);
+            SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
+            DestroyWindow(hWnd);
             m_impl = nullptr;
         }
     }
@@ -593,11 +987,100 @@ namespace oblo
         m_hitTest = f;
     }
 
+    void graphics_window::set_modal_loop_callback(const modal_loop_fn& f)
+    {
+        m_modalLoopCallback = f;
+    }
+
+    void graphics_window::invoke_modal_loop_callback()
+    {
+        if (m_modalLoopCallback && !m_inModalLoopCallback)
+        {
+            m_inModalLoopCallback = true;
+            m_modalLoopCallback();
+            m_inModalLoopCallback = false;
+        }
+    }
+
     vec2u graphics_window::get_size() const
     {
         RECT rect;
         GetClientRect(std::bit_cast<HWND>(m_impl), &rect);
         return {static_cast<u32>(rect.right - rect.left), static_cast<u32>(rect.bottom - rect.top)};
+    }
+
+    vec2i graphics_window::get_position() const
+    {
+        RECT rect{};
+        GetWindowRect(std::bit_cast<HWND>(m_impl), &rect);
+        return {i32(rect.left), i32(rect.top)};
+    }
+
+    void graphics_window::set_position(vec2i pos)
+    {
+        if (m_impl)
+        {
+            SetWindowPos(std::bit_cast<HWND>(m_impl),
+                nullptr,
+                pos.x,
+                pos.y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    vec2i graphics_window::client_to_screen(vec2i clientPos) const
+    {
+        POINT pt{clientPos.x, clientPos.y};
+        if (m_impl)
+        {
+            ClientToScreen(std::bit_cast<HWND>(m_impl), &pt);
+        }
+        return {i32(pt.x), i32(pt.y)};
+    }
+
+    vec2i graphics_window::screen_to_client(vec2i screenPos) const
+    {
+        POINT pt{screenPos.x, screenPos.y};
+        if (m_impl)
+        {
+            ScreenToClient(std::bit_cast<HWND>(m_impl), &pt);
+        }
+        return {i32(pt.x), i32(pt.y)};
+    }
+
+    bool graphics_window::is_moving() const
+    {
+        return m_isMoving;
+    }
+
+    vec2i graphics_window::get_cursor_screen_position()
+    {
+        POINT pt{};
+        GetCursorPos(&pt);
+        return {i32(pt.x), i32(pt.y)};
+    }
+
+    bool graphics_window::is_left_mouse_down()
+    {
+        const int vk = GetSystemMetrics(SM_SWAPBUTTON) != 0 ? VK_RBUTTON : VK_LBUTTON;
+        return (GetAsyncKeyState(vk) & 0x8000) != 0;
+    }
+
+    void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
+    {
+        if (m_graphicsContext)
+        {
+            m_graphicsContext->set_output(sg, output);
+        }
+    }
+
+    f32 graphics_window::get_dpi_scale() const
+    {
+        const HWND hWnd = std::bit_cast<HWND>(m_impl);
+        const UINT dpi = hWnd ? GetDpiForWindow(hWnd) : USER_DEFAULT_SCREEN_DPI;
+        return dpi > 0u ? f32(dpi) / f32(USER_DEFAULT_SCREEN_DPI) : 1.f;
     }
 
     native_window_handle graphics_window::get_native_handle() const
@@ -689,7 +1172,7 @@ namespace oblo
     {
         MSG msg;
 
-        while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE))
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
         {
             if (msg.message == WM_QUIT)
             {
@@ -697,7 +1180,7 @@ namespace oblo
             }
 
             TranslateMessage(&msg);
-            DispatchMessageA(&msg);
+            DispatchMessageW(&msg);
 
             if (m_windowEventDispatcher.dispatch)
             {

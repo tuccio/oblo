@@ -88,8 +88,8 @@ namespace oblo
 
         void register_texture(pin::texture resource, h32<gpu::image> externalTexture) const;
 
-        void register_acceleration_structure(
-            pin::acceleration_structure resource, h32<gpu::acceleration_structure> accelerationStructure) const;
+        void register_acceleration_structure(pin::acceleration_structure resource,
+            h32<gpu::acceleration_structure> accelerationStructure) const;
 
         void acquire(pin::texture texture, gpu::image_resource_state usage) const;
 

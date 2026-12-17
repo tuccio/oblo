@@ -132,7 +132,8 @@ namespace oblo::ui
             const clip_bounds& clip,
             const texture& tex)
         {
-            if (data.bounds.width <= 0.f || data.bounds.height <= 0.f || fill.a <= 0.001f)
+            if (data.bounds.width <= 0.f || data.bounds.height <= 0.f || fill.a <= 0.001f || tex.width == 0 ||
+                tex.height == 0 || tex.data.empty())
             {
                 return;
             }
@@ -170,6 +171,9 @@ namespace oblo::ui
                 const u8* const texRow = tex.data.data() + static_cast<usize>(ty) * tex.rowPitch;
                 u32* const dstRow = target.pixels + static_cast<usize>(y) * target.stridePixels;
 
+                const bool isRgba =
+                    tex.format == texture_format::rgba8_unorm || tex.format == texture_format::rgba8_srgb;
+
                 for (i32 x = x0; x < x1; ++x)
                 {
                     const f32 uNorm = (static_cast<f32>(x) + 0.5f - data.bounds.x) * invW;
@@ -181,21 +185,40 @@ namespace oblo::ui
 
                     const f32 u = data.uvRect.x + uNorm * data.uvRect.z;
                     const i32 tx = clamp_value(static_cast<i32>(u * texW), 0, static_cast<i32>(tex.width) - 1);
-                    const u8 cov = texRow[tx];
 
-                    if (cov == 0)
+                    if (isRgba)
                     {
-                        continue;
+                        const u8* const px = texRow + static_cast<usize>(tx) * 4u;
+                        const f32 alpha = fill.a * (static_cast<f32>(px[3]) / 255.f);
+                        if (alpha <= 0.f)
+                        {
+                            continue;
+                        }
+                        const u8 r = static_cast<u8>(sr * (static_cast<f32>(px[0]) / 255.f) + 0.5f);
+                        const u8 g = static_cast<u8>(sg * (static_cast<f32>(px[1]) / 255.f) + 0.5f);
+                        const u8 b = static_cast<u8>(sb * (static_cast<f32>(px[2]) / 255.f) + 0.5f);
+                        blend_pixel(dstRow[x], r, g, b, alpha, target.format);
                     }
+                    else
+                    {
+                        const u8 cov = texRow[tx];
 
-                    const f32 alpha = fill.a * (static_cast<f32>(cov) / 255.f);
-                    blend_pixel(dstRow[x], sr, sg, sb, alpha, target.format);
+                        if (cov == 0)
+                        {
+                            continue;
+                        }
+
+                        const f32 alpha = fill.a * (static_cast<f32>(cov) / 255.f);
+                        blend_pixel(dstRow[x], sr, sg, sb, alpha, target.format);
+                    }
                 }
             }
         }
 
-        void rasterize_rect(
-            const software_render_target& target, const color& fill, const draw_rect_data& data, const clip_bounds& clip)
+        void rasterize_rect(const software_render_target& target,
+            const color& fill,
+            const draw_rect_data& data,
+            const clip_bounds& clip)
         {
             if (data.bounds.width <= 0.f || data.bounds.height <= 0.f)
             {
@@ -262,7 +285,7 @@ namespace oblo::ui
             const bool canFastInterior = hasFill && innerX0 < innerX1 && innerY0 < innerY1;
             const u32 packedFill = pack_color(fr, fg, fb, 255, target.format);
 
-            const auto shade_pixel = [&](u32& dst, f32 px, f32 py)
+            const auto shadePixel = [&](u32& dst, f32 px, f32 py)
             {
                 const vec2 p{px - center.x, py - center.y};
                 const f32 r = p.x >= 0.f ? (p.y < 0.f ? cr.y : cr.z) : (p.y < 0.f ? cr.x : cr.w);
@@ -301,7 +324,7 @@ namespace oblo::ui
                 {
                     for (i32 x = x0; x < innerX0; ++x)
                     {
-                        shade_pixel(row[x], static_cast<f32>(x) + 0.5f, py);
+                        shadePixel(row[x], static_cast<f32>(x) + 0.5f, py);
                     }
 
                     if (fill.a >= 0.999f)
@@ -318,14 +341,14 @@ namespace oblo::ui
 
                     for (i32 x = innerX1; x < x1; ++x)
                     {
-                        shade_pixel(row[x], static_cast<f32>(x) + 0.5f, py);
+                        shadePixel(row[x], static_cast<f32>(x) + 0.5f, py);
                     }
                 }
                 else
                 {
                     for (i32 x = x0; x < x1; ++x)
                     {
-                        shade_pixel(row[x], static_cast<f32>(x) + 0.5f, py);
+                        shadePixel(row[x], static_cast<f32>(x) + 0.5f, py);
                     }
                 }
             }
@@ -466,6 +489,8 @@ namespace oblo::ui
             switch (cmd.kind)
             {
             case draw_command_kind::rect:
+            case draw_command_kind::gradient_rect_h:
+            case draw_command_kind::gradient_rect_v:
                 rasterize_rect(target, cmd.fill, cmd.rect, clip);
                 break;
 
@@ -482,6 +507,9 @@ namespace oblo::ui
 
             case draw_command_kind::cubic_bezier:
                 rasterize_cubic_bezier(target, cmd.fill, cmd.cubicBezier, clip);
+                break;
+
+            case draw_command_kind::triangle:
                 break;
 
             case draw_command_kind::clip:

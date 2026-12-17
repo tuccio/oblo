@@ -203,8 +203,7 @@ namespace oblo::vk
 
             glsl_compilation_base(allocator& allocator) : m_preprocessor{allocator}, m_error{&allocator} {}
 
-            bool preprocess_from_file(
-                cstring_view path, string_view preamble, span<const string_builder> includeDirs)
+            bool preprocess_from_file(cstring_view path, string_view preamble, span<const string_builder> includeDirs)
             {
                 OBLO_ASSERT(m_state == state::idle);
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/flat_hash_map.hpp>
 #include <oblo/core/handle_flat_pool_map.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
@@ -18,6 +19,25 @@ namespace oblo::ui
 {
     struct font;
     using font_id = h16<font>;
+
+    enum class cursor_shape : u8
+    {
+        arrow,
+        ibeam,
+        hand,
+        resize_ew,
+        resize_ns,
+        resize_nesw,
+        resize_nwse,
+        move,
+    };
+
+    struct clipboard_callbacks
+    {
+        string_view (*get)(void* user){};
+        void (*set)(void* user, string_view text){};
+        void* user{};
+    };
 
     struct draw_intent
     {
@@ -37,6 +57,9 @@ namespace oblo::ui
         textured_rect,
         line,
         cubic_bezier,
+        triangle,
+        gradient_rect_h,
+        gradient_rect_v,
         clip,
     };
 
@@ -71,6 +94,13 @@ namespace oblo::ui
         f32 thickness;
     };
 
+    struct draw_triangle_data
+    {
+        vec2 p0;
+        vec2 p1;
+        vec2 p2;
+    };
+
     struct draw_clip_data
     {
         rect bounds;
@@ -86,6 +116,7 @@ namespace oblo::ui
             draw_textured_rect_data texturedRect;
             draw_line_data line;
             draw_cubic_bezier_data cubicBezier;
+            draw_triangle_data triangle;
             draw_clip_data clip;
         };
 
@@ -94,6 +125,32 @@ namespace oblo::ui
 
     static_assert(std::is_trivially_copyable_v<draw_command>);
     static_assert(sizeof(draw_command) <= 72);
+
+    struct theme
+    {
+        color text{0.91f, 0.92f, 0.94f, 1.f};
+        color textDisabled{0.52f, 0.55f, 0.61f, 1.f};
+        color windowBg{0.075f, 0.080f, 0.092f, 1.f};
+        color panelBg{0.098f, 0.104f, 0.118f, 1.f};
+        color rowAltBg{0.086f, 0.091f, 0.104f, 1.f};
+        color popupBg{0.110f, 0.116f, 0.132f, 1.f};
+        color border{0.155f, 0.165f, 0.190f, 1.f};
+        color accent{0.36f, 0.60f, 0.92f, 1.f};
+        color frameBg{0.125f, 0.132f, 0.150f, 1.f};
+        color frameBgHovered{0.160f, 0.170f, 0.194f, 1.f};
+        color frameBgActive{0.195f, 0.210f, 0.240f, 1.f};
+        color scrollbarTrack{0.0f, 0.0f, 0.0f, 0.0f};
+        color scrollbarThumb{0.24f, 0.26f, 0.31f, 0.55f};
+        color scrollbarThumbHovered{0.36f, 0.39f, 0.46f, 0.85f};
+        color hoverOverlay{1.f, 1.f, 1.f, 0.05f};
+        color subtleOverlay{1.f, 1.f, 1.f, 0.02f};
+        f32 selectionAlpha{0.18f};
+        f32 cornerRadius{6.f};
+        f32 borderWidth{1.f};
+        f32 scrollbarWidth{6.f};
+        f32 doubleClickSeconds{0.35f};
+        u16 fontSize{14};
+    };
 
     struct panel_style
     {
@@ -131,6 +188,7 @@ namespace oblo::ui
     struct label_style
     {
         color textColor{1.f, 1.f, 1.f, 1.f};
+        color backgroundColor{0.f, 0.f, 0.f, 0.f};
         padding padding{2.f, 2.f, 2.f, 2.f};
 
         sizing width{fit_size()};
@@ -138,14 +196,18 @@ namespace oblo::ui
 
         font_id font{};
         u16 fontSize{};
+
+        // Truncates the text with "..." to fit the width the label had last frame.
+        // Requires a non-empty id and a non-fit width (e.g. percent_size) to be meaningful.
+        bool ellipsis{};
     };
 
     struct checkbox_style
     {
         color boxColor{0.25f, 0.25f, 0.30f, 1.f};
-        color checkColor{0.40f, 0.50f, 0.90f, 1.f};
+        color checkColor{1.f, 1.f, 1.f, 1.f};
         color textColor{1.f, 1.f, 1.f, 1.f};
-        f32 cornerRadius{3.f};
+        f32 cornerRadius{4.f};
         f32 boxSize{18.f};
         f32 gap{8.f};
         padding padding{4.f, 4.f, 4.f, 4.f};
@@ -208,6 +270,23 @@ namespace oblo::ui
         u16 fontSize;
     };
 
+    struct text_input_state
+    {
+        struct snapshot
+        {
+            dynamic_array<char> text;
+            u32 cursor{0};
+        };
+
+        u32 cursor{0};
+        f32 blinkTimer{0.f};
+        f32 scrollX{0.f};
+        bool focused{false};
+        bool selectAll{false};
+        dynamic_array<snapshot> undoStack;
+        dynamic_array<snapshot> redoStack;
+    };
+
     class context
     {
     public:
@@ -222,8 +301,54 @@ namespace oblo::ui
         bool init();
         void shutdown();
 
-        void begin_frame(span<const input_event> events, time dt, vec2 layoutSize);
+        void begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale = 1.f);
         void end_frame();
+
+        f32 dpi_scale() const
+        {
+            return m_dpiScale;
+        }
+
+        void push_id(string_view str);
+        void push_id(u32 id);
+        void push_id(u64 id);
+        void pop_id();
+
+        layout_id make_id(string_view str) const;
+        layout_id make_id(u32 id) const;
+        layout_id make_id(u64 id) const;
+
+        class id_scope
+        {
+        public:
+            id_scope(context& ctx, string_view str) : m_ctx{&ctx}
+            {
+                m_ctx->push_id(str);
+            }
+
+            id_scope(context& ctx, u32 id) : m_ctx{&ctx}
+            {
+                m_ctx->push_id(id);
+            }
+
+            id_scope(context& ctx, u64 id) : m_ctx{&ctx}
+            {
+                m_ctx->push_id(id);
+            }
+
+            id_scope(const id_scope&) = delete;
+            id_scope(id_scope&&) noexcept = delete;
+            id_scope& operator=(const id_scope&) = delete;
+            id_scope& operator=(id_scope&&) noexcept = delete;
+
+            ~id_scope()
+            {
+                m_ctx->pop_id();
+            }
+
+        private:
+            context* m_ctx;
+        };
 
         OBLO_FORCEINLINE layout_state& get_layout()
         {
@@ -233,17 +358,132 @@ namespace oblo::ui
         bool is_active(layout_id id) const;
         bool is_hovered(layout_id id) const;
         bool was_clicked(layout_id id) const;
+        bool was_double_clicked(layout_id id) const;
+
+        struct drag_edit_state
+        {
+            layout_id id{};
+            char buffer[64]{};
+            u32 length{};
+        };
+
+        drag_edit_state& drag_edit()
+        {
+            return m_dragEdit;
+        }
+
+        text_input_state& text_input_state_for(layout_id id)
+        {
+            return m_textInputs[id];
+        }
+
+        void focus_text_input(layout_id id, bool selectAll = false)
+        {
+            for (auto& [otherId, st] : m_textInputs)
+            {
+                if (otherId != id)
+                {
+                    st.focused = false;
+                    st.selectAll = false;
+                }
+            }
+            auto& st = m_textInputs[id];
+            st.focused = true;
+            st.selectAll = selectAll;
+            st.cursor = ~u32{};
+            st.blinkTimer = 0.f;
+        }
+
+        bool is_text_input_focused(layout_id id) const
+        {
+            const auto it = m_textInputs.find(id);
+            return it != m_textInputs.end() && it->second.focused;
+        }
+
+        bool tooltip_ready(layout_id targetId, f32 delay = 0.4f);
 
         bool get_last_frame_rect(layout_id id, rect& out) const;
 
+        bool is_any_popup_open() const
+        {
+            return !m_openPopups.empty();
+        }
+
         bool is_popup_open(layout_id id) const
         {
+            const auto it = m_openPopups.find(id);
+            if (it != m_openPopups.end() && it->second)
+            {
+                return true;
+            }
             return ui::is_popup_open(*m_layout, id);
         }
 
         void set_popup_open(layout_id id, bool state)
         {
+            if (state)
+            {
+                m_openPopups[id] = true;
+            }
+            else
+            {
+                m_openPopups.erase(id);
+            }
             ui::set_popup_open(*m_layout, id, state);
+        }
+
+        void mark_popup_opened(layout_id id)
+        {
+            m_popupOpenedThisFrame[id] = true;
+        }
+
+        bool popup_opened_this_frame(layout_id id) const
+        {
+            return m_popupOpenedThisFrame.contains(id);
+        }
+
+        void set_submenu_owner(layout_id popupId, layout_id ownerId)
+        {
+            m_submenuOwners[popupId] = ownerId;
+        }
+
+        void push_popup(layout_id id)
+        {
+            m_popupStack.push_back(id);
+        }
+
+        void pop_popup()
+        {
+            OBLO_ASSERT(!m_popupStack.empty());
+            m_popupStack.pop_back();
+        }
+
+        layout_id current_popup() const
+        {
+            return m_popupStack.empty() ? layout_id{} : m_popupStack.back();
+        }
+
+        bool is_inside_submenu(layout_id ownerId, vec2 p) const
+        {
+            for (const auto& [popupId, owner] : m_prevSubmenuOwners)
+            {
+                if (owner == ownerId)
+                {
+                    rect r{};
+
+                    if (get_last_frame_rect(popupId, r) && r.contains(p))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        void add_fallback_font(font_id primary, font_id fallback)
+        {
+            ui::add_fallback_font(*m_layout, primary, fallback);
         }
 
         span<const texture_command> get_texture_commands() const;
@@ -251,6 +491,8 @@ namespace oblo::ui
         // Atlas textures generated from rendered glyphs, with their CPU-side pixel data.
         // Valid for as long as the context is alive.
         span<const texture> get_textures() const;
+
+        h32<texture> create_rgba_texture(u32 width, u32 height, span<const byte> rgbaPixels);
 
         // Draw commands generated from the layout at end_frame, in paint order.
         span<const draw_command> get_draw_commands() const;
@@ -290,9 +532,49 @@ namespace oblo::ui
             return m_rightPressedId;
         }
 
+        void consume_mouse_wheel()
+        {
+            m_mouseWheel = {};
+        }
+
+        bool is_hovered_or_descendant(layout_id id) const
+        {
+            return m_layout && ui::is_ancestor_or_self(*m_layout, id, m_hoveredId);
+        }
+
+        bool is_current_container_hovered() const
+        {
+            return m_layout && is_hovered_or_descendant(ui::get_current_container_id(*m_layout));
+        }
+
+        bool was_clicked_in(layout_id containerId, mouse_key key = mouse_key::left) const
+        {
+            if (!m_layout || !mouse_released_this_frame(key))
+            {
+                return false;
+            }
+            const layout_id pressId = m_releasedActiveId[u32(key)];
+            return ui::is_ancestor_or_self(*m_layout, containerId, pressId) &&
+                ui::is_ancestor_or_self(*m_layout, containerId, m_hoveredId);
+        }
+
+        bool was_clicked_in_current_container(mouse_key key = mouse_key::left) const
+        {
+            return m_layout && was_clicked_in(ui::get_current_container_id(*m_layout), key);
+        }
+
         bool key_down(keyboard_key key) const
         {
             return m_keysDown.contains(key);
+        }
+
+        bool primary_mod_down() const
+        {
+#ifdef __APPLE__
+            return key_down(keyboard_key::left_super) || key_down(keyboard_key::right_super);
+#else
+            return key_down(keyboard_key::left_ctrl) || key_down(keyboard_key::right_ctrl);
+#endif
         }
 
         bool key_pressed_this_frame(keyboard_key key) const
@@ -300,23 +582,19 @@ namespace oblo::ui
             return m_keysPressedThisFrame.contains(key);
         }
 
-        void add_draw_command(const draw_command& cmd, f32 zIndex = 0.f, const rect* clip = nullptr);
+        void add_draw_command(const draw_command& cmd, const rect* clip = nullptr);
+        void add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip = nullptr);
+        void add_layer_draw_command(const draw_command& cmd, draw_layer layer, const rect* clip = nullptr);
 
-        void draw_line(vec2 p0,
-            vec2 p1,
-            color c,
-            f32 thickness = 1.f,
-            f32 zIndex = 0.f,
-            const rect* clip = nullptr);
+        void draw_line(vec2 p0, vec2 p1, color c, f32 thickness = 1.f, const rect* clip = nullptr);
 
-        void draw_cubic_bezier(vec2 p0,
-            vec2 p1,
-            vec2 p2,
-            vec2 p3,
-            color c,
-            f32 thickness = 2.f,
-            f32 zIndex = 0.f,
-            const rect* clip = nullptr);
+        void draw_cubic_bezier(
+            vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness = 2.f, const rect* clip = nullptr);
+
+        void draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, const rect* clip = nullptr);
+
+        void draw_text(
+            vec2 pos, string_view text, color c, font_id font = {}, u16 fontSize = 0, const rect* clip = nullptr);
 
         bool mouse_clicked_this_frame(mouse_key key) const
         {
@@ -353,9 +631,142 @@ namespace oblo::ui
             return m_fontStack.empty() ? font_state{} : m_fontStack.back();
         }
 
+        layout_id& color_picker_id()
+        {
+            return m_colorPickerId;
+        }
+
+        f32& color_picker_hue()
+        {
+            return m_colorPickerHue;
+        }
+
         f32 dt_seconds() const
         {
             return m_dtSeconds;
+        }
+
+        span<const u32> text_input_codepoints() const
+        {
+            return m_textInputCodepoints;
+        }
+
+        void set_cursor(cursor_shape cursor)
+        {
+            m_requestedCursor = cursor;
+        }
+
+        cursor_shape requested_cursor() const
+        {
+            return m_requestedCursor;
+        }
+
+        void set_clipboard_callbacks(const clipboard_callbacks& cb)
+        {
+            m_clipboard = cb;
+        }
+
+        string_view get_clipboard_text() const
+        {
+            return m_clipboard.get ? m_clipboard.get(m_clipboard.user) : string_view{};
+        }
+
+        void set_clipboard_text(string_view text) const
+        {
+            if (m_clipboard.set)
+            {
+                m_clipboard.set(m_clipboard.user, text);
+            }
+        }
+
+        bool want_capture_mouse() const
+        {
+            return bool(m_hoveredId) || bool(m_activeId);
+        }
+
+        bool want_capture_keyboard() const
+        {
+            return m_wantCaptureKeyboard;
+        }
+
+        void set_want_capture_keyboard(bool capture)
+        {
+            m_wantCaptureKeyboard = capture;
+        }
+
+        const theme& get_theme() const
+        {
+            return m_theme;
+        }
+
+        void set_theme(const theme& t)
+        {
+            m_theme = t;
+        }
+
+        bool is_dragging() const
+        {
+            return m_dragDrop.active;
+        }
+
+        hashed_string_view drag_drop_type() const
+        {
+            return m_dragDrop.active ? m_dragDrop.type : hashed_string_view{};
+        }
+
+        bool begin_drag_drop_source(layout_id sourceId);
+        void set_drag_drop_payload(hashed_string_view type, span<const byte> data);
+        bool begin_drag_drop_target(layout_id targetId);
+        span<const byte> accept_drag_drop_payload(hashed_string_view type);
+
+        vec2 get_scroll_offset(layout_id id) const;
+        void set_scroll_offset(layout_id id, vec2 offset);
+
+        bool is_disabled() const
+        {
+            return m_disabledDepth > 0;
+        }
+
+        void begin_disabled(bool disabled = true)
+        {
+            if (disabled)
+            {
+                ++m_disabledDepth;
+            }
+        }
+
+        void end_disabled(bool disabled = true)
+        {
+            if (disabled && m_disabledDepth > 0)
+            {
+                --m_disabledDepth;
+            }
+        }
+
+        bool is_tree_open(layout_id id) const;
+        bool is_tree_open_or_init(layout_id id, bool defaultOpen);
+        void set_tree_open(layout_id id, bool open);
+
+        struct table_column
+        {
+            hashed_string_view label;
+            f32 widthWeight{1.f};
+            f32 fixedWidth{0.f};
+        };
+
+        struct table_state
+        {
+            layout_id id{};
+            dynamic_array<table_column> columns;
+            u32 currentRow{0};
+            i32 currentCol{-1};
+            bool rowOpen{false};
+            bool cellOpen{false};
+        };
+
+        dynamic_array<table_state>& table_stack()
+        {
+            return m_tableStack;
         }
 
     private:
@@ -365,7 +776,8 @@ namespace oblo::ui
         {
             draw_command cmd;
             rect clipRect;
-            f32 zIndex;
+            z_order zOrder;
+            u32 order{};
             bool hasClipRect;
         };
 
@@ -383,16 +795,53 @@ namespace oblo::ui
         flags<keyboard_key> m_keysDown{};
         flags<keyboard_key> m_keysPressedThisFrame{};
         layout_id m_hoveredId{};
+        layout_id m_tooltipCandidate{};
+        f32 m_tooltipHoverTime{};
+        layout_id m_colorPickerId{};
+        f32 m_colorPickerHue{};
         layout_id m_pressedId{};
         layout_id m_rightPressedId{};
         layout_id m_activeId{};
+        layout_id m_rightActiveId{};
+        layout_id m_releasedActiveId[u32(mouse_key::enum_max)]{};
         layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
+        layout_id m_itemDoubleClickedThisFrame{};
+        layout_id m_lastClickedId{};
+        f32 m_timeSinceLastClick{10.f};
+        drag_edit_state m_dragEdit{};
         dynamic_array<font_state> m_fontStack;
+        dynamic_array<u32> m_idStack;
+        dynamic_array<u32> m_textInputCodepoints;
         dynamic_array<draw_command> m_drawCommands;
         dynamic_array<layered_draw_command> m_customDrawCommands;
         dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        struct drag_drop_state
+        {
+            layout_id sourceId{};
+            hashed_string_view type{};
+            dynamic_array<byte> data;
+            bool active{};
+            bool delivered{};
+        };
+
+        flat_hash_map<layout_id, vec2> m_scrollOffsets;
+        flat_hash_map<layout_id, bool> m_openPopups;
+        flat_hash_map<layout_id, bool> m_popupOpenedThisFrame;
+        flat_hash_map<layout_id, layout_id> m_submenuOwners;
+        flat_hash_map<layout_id, layout_id> m_prevSubmenuOwners;
+        dynamic_array<layout_id> m_popupStack;
+        flat_hash_map<layout_id, bool> m_openTrees;
+        flat_hash_map<layout_id, text_input_state> m_textInputs;
+        dynamic_array<table_state> m_tableStack;
+        drag_drop_state m_dragDrop{};
+        theme m_theme{};
+        clipboard_callbacks m_clipboard{};
+        cursor_shape m_requestedCursor{cursor_shape::arrow};
+        u32 m_disabledDepth{};
         f32 m_dtSeconds{};
+        f32 m_dpiScale{1.f};
         bool m_hasPreviousMousePosition{};
+        bool m_wantCaptureKeyboard{};
     };
 
     class [[nodiscard]] panel_scope
@@ -419,9 +868,96 @@ namespace oblo::ui
 
     panel_scope panel(context& ctx, layout_id id, const panel_style& style = {});
 
+    struct scroll_area_style
+    {
+        color backgroundColor{0.09f, 0.10f, 0.12f, 1.f};
+        color borderColor{0.18f, 0.20f, 0.25f, 1.f};
+        f32 borderWidth{1.f};
+        f32 cornerRadius{4.f};
+        padding padding{6.f, 16.f, 6.f, 6.f};
+        layout_direction direction{layout_direction::top_to_bottom};
+        f32 gap{4.f};
+        sizing width{percent_size(1.f)};
+        sizing height{fixed_size(200.f)};
+        f32 scrollSpeed{32.f};
+    };
+
+    panel_scope scroll_area(context& ctx, layout_id id, const scroll_area_style& style = {});
+
+    void open_popup(context& ctx, layout_id id);
+    void close_popup(context& ctx, layout_id id);
+    bool begin_popup(context& ctx, layout_id id, vec2 position = {}, bool modal = false);
+    bool begin_popup_anchored(context& ctx,
+        layout_id id,
+        layout_id anchorId,
+        alignment anchorPoint = alignment::bottom_left(),
+        alignment selfPoint = alignment::top_left(),
+        vec2 offset = {0.f, 2.f});
+    void end_popup(context& ctx);
+
+    bool begin_menu_bar(context& ctx, layout_id id);
+    void end_menu_bar(context& ctx);
+
+    enum class menu_placement : u8
+    {
+        below,
+        right,
+    };
+
+    bool begin_menu(
+        context& ctx, layout_id id, hashed_string_view label, menu_placement placement = menu_placement::below);
+    void end_menu(context& ctx);
+    bool menu_item(
+        context& ctx, layout_id id, hashed_string_view label, hashed_string_view shortcut = {}, bool checked = false);
+
+    struct tree_node_flags
+    {
+        bool leaf{};
+        bool selected{};
+        bool defaultOpen{};
+    };
+
+    bool tree_node(context& ctx, layout_id id, hashed_string_view label, const tree_node_flags& flags = {});
+    void tree_pop(context& ctx);
+    bool collapsing_header(context& ctx, layout_id id, hashed_string_view label, bool defaultOpen = false);
+    bool selectable(context& ctx, layout_id id, hashed_string_view label, bool selected = false);
+    void separator(context& ctx, f32 thickness = 1.f);
+    void draw_chevron(
+        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness = 1.5f, const rect* clip = nullptr);
+    void tooltip(context& ctx, layout_id targetId, hashed_string_view text);
+
+    bool drag_float(context& ctx,
+        layout_id id,
+        f32& value,
+        f32 speed = 0.1f,
+        f32 minVal = 0.f,
+        f32 maxVal = 0.f,
+        sizing width = fixed_size(72.f),
+        color accent = {});
+
+    bool drag_int(context& ctx,
+        layout_id id,
+        i64& value,
+        f32 speed = 1.f,
+        i64 minVal = 0,
+        i64 maxVal = 0,
+        sizing width = fixed_size(72.f));
+
+    bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
+
+    bool begin_table(context& ctx, layout_id id, u32 columnCount);
+    void table_setup_column(
+        context& ctx, u32 colIndex, hashed_string_view label, f32 widthWeight = 1.f, f32 fixedWidth = 0.f);
+    void table_headers_row(context& ctx);
+    void table_next_row(context& ctx);
+    void table_set_column_index(context& ctx, u32 colIndex);
+    void end_table(context& ctx);
+
     bool button(context& ctx, layout_id id, hashed_string_view text, const button_style& style = {});
 
     void label(context& ctx, layout_id id, hashed_string_view text, const label_style& style = {});
+
+    void rich_label(context& ctx, layout_id id, span<const text_span> spans, const label_style& style = {});
 
     bool checkbox(context& ctx, layout_id id, bool& checked, hashed_string_view text, const checkbox_style& style = {});
 
@@ -487,22 +1023,14 @@ namespace oblo::ui
         color placeholderColor{0.55f, 0.58f, 0.65f, 1.f};
         color selectionColor{0.24f, 0.48f, 0.80f, 0.45f};
         color caretColor{0.93f, 0.94f, 0.96f, 1.f};
-        f32 cornerRadius{4.f};
+        f32 cornerRadius{6.f};
         f32 borderWidth{1.f};
         padding padding{6.f, 6.f, 4.f, 4.f};
         sizing width{percent_size(1.f)};
         sizing height{fit_size()};
         font_id font{};
         u16 fontSize{0};
-        f32 zIndex{0.f};
-    };
-
-    struct text_input_state
-    {
-        u32 cursor{0};
-        f32 blinkTimer{0.f};
-        bool focused{false};
-        bool selectAll{false};
+        bool centerText{false};
     };
 
     bool text_input(context& ctx,
@@ -510,7 +1038,41 @@ namespace oblo::ui
         char* buffer,
         u32& length,
         u32 capacity,
-        text_input_state& state,
         hashed_string_view placeholder = {},
         const text_input_style& style = {});
+
+    bool filter_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        hashed_string_view placeholder = "Filter..."_hsv,
+        const text_input_style& style = {});
+
+    class list_clipper
+    {
+    public:
+        list_clipper(context& ctx, layout_id scrollId, u32 itemCount, f32 itemHeight, f32 gap = 0.f);
+        list_clipper(const list_clipper&) = delete;
+        list_clipper& operator=(const list_clipper&) = delete;
+        ~list_clipper();
+
+        u32 display_start() const noexcept
+        {
+            return m_displayStart;
+        }
+
+        u32 display_end() const noexcept
+        {
+            return m_displayEnd;
+        }
+
+    private:
+        context* m_ctx{};
+        u32 m_displayStart{0};
+        u32 m_displayEnd{0};
+        u32 m_itemCount{0};
+        f32 m_stride{0.f};
+        f32 m_gap{0.f};
+    };
 }

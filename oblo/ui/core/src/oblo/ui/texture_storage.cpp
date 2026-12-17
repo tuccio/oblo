@@ -15,6 +15,10 @@ namespace oblo::ui
             case texture_format::r8_unorm:
                 return round_up_multiple(width, packing);
 
+            case texture_format::rgba8_unorm:
+            case texture_format::rgba8_srgb:
+                return round_up_multiple(width * 4u, packing);
+
             default:
                 return 0;
             }

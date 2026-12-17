@@ -1,6 +1,12 @@
 #pragma once
 
+#include <oblo/core/handle.hpp>
 #include <oblo/math/vec2u.hpp>
+
+namespace oblo::ui
+{
+    struct texture;
+}
 
 namespace oblo::editor
 {
@@ -24,6 +30,7 @@ namespace oblo::editor
 
         editor_window_event get_last_window_event() const;
         bool is_draggable_space(const vec2u& position) const;
+        bool is_maximize_button(const vec2u& position) const;
 
         void set_is_maximized(bool isMaximized);
 
@@ -33,8 +40,9 @@ namespace oblo::editor
         editor_window_event m_lastEvent{};
         vec2u m_draggableAreaMin{};
         vec2u m_draggableAreaMax{};
-
-        u64 m_appIconId{};
+        vec2u m_maxButtonMin{};
+        vec2u m_maxButtonMax{};
+        h32<ui::texture> m_appIconTex{};
 
         bool m_isMaximized{};
     };

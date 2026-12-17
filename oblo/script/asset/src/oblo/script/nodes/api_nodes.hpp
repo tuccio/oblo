@@ -133,7 +133,7 @@ namespace oblo::api_nodes
             for (u32 i = 0; i < m_paramKinds.size32(); ++i)
             {
                 const cstring_view realName = m_paramNames[i];
-                const cstring_view idName = realName.empty() ? realName : builder.clear().format("#{}", i).view();
+                const cstring_view idName = realName.empty() ? builder.clear().format("#{}", i).view() : realName;
 
                 const h32 pin = g.add_in_pin({
                     .id = idGen.generate(idName.as<string_view>()),

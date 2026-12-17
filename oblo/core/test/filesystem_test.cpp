@@ -194,7 +194,7 @@ namespace oblo
         watch_directory_test<false>();
     }
 
-     TEST(directory_watcher, watch_directory_recursive)
+    TEST(directory_watcher, watch_directory_recursive)
     {
         watch_directory_test<true>();
     }

@@ -21,7 +21,6 @@ target_link_libraries(
     oblo::options
     oblo::project
     oblo::app
-    oblo::imgui_app
     oblo::scene
     oblo::scene::editor
     oblo::thread
@@ -32,7 +31,7 @@ target_link_libraries(
 oblo_add_data_folder(oblo::editor::data "${CMAKE_SOURCE_DIR}/data/editor")
 
 oblo_symlink_to_data_folder(oblo oblo::editor::data "$<TARGET_FILE_DIR:oblo>/data/oblo")
-oblo_symlink_to_data_folder(oblo oblo::imgui::data "$<TARGET_FILE_DIR:oblo>/imgui")
+oblo_symlink_to_data_folder(oblo oblo::ui::renderer::data "$<TARGET_FILE_DIR:oblo>/ui_layout")
 oblo_symlink_to_data_folder(oblo oblo::renderer::vulkan_shaders "$<TARGET_FILE_DIR:oblo>/vulkan")
 
 if(OBLO_WITH_DOTNET)

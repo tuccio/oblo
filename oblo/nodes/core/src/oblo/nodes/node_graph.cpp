@@ -719,7 +719,7 @@ namespace oblo
 
         const uuid executionTypeId = m_registry->find_primitive_type_id(node_primitive_kind::execution);
 
-        const auto is_execution_pin = [&executionTypeId](const pin_data& pin)
+        const auto isExecutionPin = [&executionTypeId](const pin_data& pin)
         { return !executionTypeId.is_nil() && pin.deducedType == executionTypeId; };
 
         // Events are the entry points of the graph, and they are identified by having an execution output pin but no
@@ -742,7 +742,7 @@ namespace oblo
 
                 for (const h32 inPin : node.inputPins)
                 {
-                    if (is_execution_pin(m_graph[inPin].data.as<pin_data>()))
+                    if (isExecutionPin(m_graph[inPin].data.as<pin_data>()))
                     {
                         hasInputExecution = true;
                         break;
@@ -751,7 +751,7 @@ namespace oblo
 
                 for (const h32 outPin : node.outputPins)
                 {
-                    if (is_execution_pin(m_graph[outPin].data.as<pin_data>()))
+                    if (isExecutionPin(m_graph[outPin].data.as<pin_data>()))
                     {
                         hasOutputExecution = true;
                         break;
@@ -904,7 +904,7 @@ namespace oblo
                     }
 
                     // Execution pins don't carry a value, so there is nothing to store
-                    if (is_execution_pin(pin))
+                    if (isExecutionPin(pin))
                     {
                         continue;
                     }
@@ -968,7 +968,7 @@ namespace oblo
                             const pin_data& sourcePin = m_graph[edge.vertex].data.as<pin_data>();
 
                             // Execution pins don't carry a value, so a missing expression is expected
-                            if (!astNode->expression && !is_execution_pin(sourcePin))
+                            if (!astNode->expression && !isExecutionPin(sourcePin))
                             {
                                 return "Failed to connect nodes"_err;
                             }

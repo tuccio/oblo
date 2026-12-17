@@ -10,6 +10,8 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/command_palette_window.hpp>
@@ -25,11 +27,6 @@
 #include <oblo/scene/resources/entity_hierarchy.hpp>
 #include <oblo/scene/serialization/entity_hierarchy_serialization_context.hpp>
 #include <oblo/scene/systems/usages.hpp>
-
-#include <IconsFontAwesome6.h>
-
-#include <imgui.h>
-#include <imgui_internal.h>
 
 namespace oblo::editor
 {
@@ -93,29 +90,6 @@ namespace oblo::editor
 
             return usages;
         }
-
-        bool toolbar_button(const char* label, bool isDisabled, u32 enabledColor, u32 disabledColor)
-        {
-            if (isDisabled)
-            {
-                ImGui::BeginDisabled();
-                ImGui::PushStyleColor(ImGuiCol_Text, disabledColor);
-            }
-            else
-            {
-                ImGui::PushStyleColor(ImGuiCol_Text, enabledColor);
-            }
-
-            const auto r = ImGui::Button(label);
-            ImGui::PopStyleColor();
-
-            if (isDisabled)
-            {
-                ImGui::EndDisabled();
-            }
-
-            return r;
-        }
     }
 
     scene_editing_window ::~scene_editing_window()
@@ -175,80 +149,134 @@ namespace oblo::editor
 
     bool scene_editing_window::update(const window_update_context& ctx)
     {
-        if (auto& io = ImGui::GetIO(); !io.WantTextInput && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
+        {
+            return true;
+        }
+
+        ui::context& uiCtx = shell->ui();
+        const ui::theme& t = uiCtx.get_theme();
+
+        const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
+        if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
         {
             ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
                 window_flags::unique_sibling,
                 {});
         }
 
-        const f32 height = ImGui::GetFrameHeight();
+        constexpr f32 height = 28.f;
+        const ui::layout_id saveId = uiCtx.make_id("tb_save");
+        const ui::layout_id playId = uiCtx.make_id("tb_play");
+        const ui::layout_id stopId = uiCtx.make_id("tb_stop");
 
-        // Add menu bar flag and disable everything else
-        constexpr ImGuiWindowFlags flags =
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+        const bool saveDisabled = m_assetId.is_nil();
+        const bool playDisabled = m_editorMode != editor_mode::editing;
+        const bool stopDisabled = m_editorMode == editor_mode::editing;
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-
-        constexpr u32 disabledButtonColor = 0xFF545454;
-
-        if (ImGui::BeginViewportSideBar("##scene_toolbar", nullptr, ImGuiDir_Up, height, flags))
         {
-            if (ImGui::BeginMenuBar())
+            auto bar = ui::container_builder{}
+                           .direction(ui::layout_direction::left_to_right)
+                           .width(ui::fixed_size(f32(shell->get_resolution().x)))
+                           .height(ui::fixed_size(height))
+                           .background_color(t.panelBg)
+                           .border_color(t.border)
+                           .border_width(1.f)
+                           .padding({8.f, 8.f, 0.f, 0.f})
+                           .gap(4.f)
+                           .align_y(ui::alignment_y::center)
+                           .floating({
+                               .anchorPoint = ui::alignment::top_left(),
+                               .selfPoint = ui::alignment::top_left(),
+                               .offset = {0.f, 28.f},
+                               .ignoreParentClip = true,
+                               .anchorToViewport = true,
+                           })
+                           .build(uiCtx.get_layout());
+
+            auto makeBtn = [&](ui::layout_id id, bool disabled)
             {
-                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5, 0));
-                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+                const bool hov = !disabled && uiCtx.is_hovered(id);
+                auto btn = ui::container_builder{}
+                               .id(id)
+                               .width(ui::fixed_size(26.f))
+                               .height(ui::fixed_size(22.f))
+                               .background_color(hov ? t.frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
+                               .corner_radius(3.f)
+                               .build(uiCtx.get_layout());
+            };
 
-                const auto defaultTextColor = ImColor{ImGui::GetStyleColorVec4(ImGuiCol_Text)};
+            makeBtn(saveId, saveDisabled);
 
-                if (toolbar_button(ICON_FA_FLOPPY_DISK, m_assetId.is_nil(), defaultTextColor, disabledButtonColor))
-                {
-                    auto* const assetRegistry = ctx.services.find<asset_registry>();
+            {
+                auto sep = ui::container_builder{}
+                               .width(ui::fixed_size(1.f))
+                               .height(ui::fixed_size(16.f))
+                               .background_color(t.border)
+                               .build(uiCtx.get_layout());
+            }
 
-                    if (!assetRegistry || !save_scene(*assetRegistry))
-                    {
-                        log::error("Failed to save asset {}", m_assetId);
-                    }
-                }
+            makeBtn(playId, playDisabled);
+            makeBtn(stopId, stopDisabled);
 
-                ImGui::SameLine();
+            const ui::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
+            ui::rect r{};
 
-                ImGui::Separator();
+            if (uiCtx.get_last_frame_rect(saveId, r))
+            {
+                const ui::color c = saveDisabled ? disabledCol : t.text;
+                const vec2 p{r.x + 7.f, r.y + 5.f};
+                const f32 s = 12.f;
+                uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f);
+                uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f);
+                uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f);
+                uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f);
+                uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f);
+                uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f);
+                uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f);
+                uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f);
+            }
 
-                ImGui::SameLine();
+            if (uiCtx.get_last_frame_rect(playId, r))
+            {
+                const ui::color c = playDisabled ? disabledCol : g_editorTheme.play;
+                uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f},
+                    {r.x + 19.f, r.y + r.height * 0.5f},
+                    {r.x + 9.f, r.y + r.height - 5.f},
+                    c);
+            }
 
-                if (toolbar_button(ICON_FA_PLAY,
-                        m_editorMode != editor_mode::editing,
-                        colors::green,
-                        disabledButtonColor))
-                {
-                    start_simulation();
-                }
-
-                ImGui::SameLine();
-
-                if (toolbar_button(ICON_FA_STOP,
-                        m_editorMode == editor_mode::editing,
-                        colors::red,
-                        disabledButtonColor))
-                {
-                    stop_simulation();
-                }
-
-                ImGui::SameLine();
-
-                ImGui::Separator();
-
-                ImGui::PopStyleColor();
-                ImGui::PopStyleVar();
-
-                ImGui::EndMenuBar();
+            if (uiCtx.get_last_frame_rect(stopId, r))
+            {
+                const ui::color c = stopDisabled ? disabledCol : g_editorTheme.stop;
+                ui::draw_command sq{};
+                sq.kind = ui::draw_command_kind::rect;
+                sq.fill = c;
+                sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
+                sq.rect.cornerRadius = vec4::splat(1.5f);
+                uiCtx.add_draw_command(sq);
             }
         }
 
-        ImGui::End();
+        if (!saveDisabled && uiCtx.was_clicked(saveId))
+        {
+            auto* const assetRegistry = ctx.services.find<asset_registry>();
+            if (!assetRegistry || !save_scene(*assetRegistry))
+            {
+                log::error("Failed to save asset {}", m_assetId);
+            }
+        }
 
-        ImGui::PopStyleVar();
+        if (!playDisabled && uiCtx.was_clicked(playId))
+        {
+            start_simulation();
+        }
+
+        if (!stopDisabled && uiCtx.was_clicked(stopId))
+        {
+            stop_simulation();
+        }
 
         return true;
     }

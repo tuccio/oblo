@@ -2232,10 +2232,8 @@ namespace oblo
         m_impl->gpu->cmd_push_constants(ctx.commandBuffer, ctx.internalPipeline->pipeline, stages, offset, data);
     }
 
-    void pass_manager::push_constants(const raytracing_pass_context& ctx,
-        flags<gpu::shader_stage> stages,
-        u32 offset,
-        span<const byte> data) const
+    void pass_manager::push_constants(
+        const raytracing_pass_context& ctx, flags<gpu::shader_stage> stages, u32 offset, span<const byte> data) const
     {
         m_impl->gpu->cmd_push_constants(ctx.commandBuffer, ctx.internalPipeline->pipeline, stages, offset, data);
     }
@@ -2247,10 +2245,7 @@ namespace oblo
             const hptr<gpu::bind_group> bindGroup =
                 m_impl->create_descriptor_set(bindGroupLayout, *ctx.internalPipeline, locateBinding);
 
-            m_impl->gpu->cmd_bind_groups(ctx.commandBuffer,
-                ctx.internalPipeline->pipeline,
-                0u,
-                span{&bindGroup, 1u});
+            m_impl->gpu->cmd_bind_groups(ctx.commandBuffer, ctx.internalPipeline->pipeline, 0u, span{&bindGroup, 1u});
         }
     }
 
@@ -2261,10 +2256,7 @@ namespace oblo
             const hptr<gpu::bind_group> bindGroup =
                 m_impl->create_descriptor_set(bindGroupLayout, *ctx.internalPipeline, locateBinding);
 
-            m_impl->gpu->cmd_bind_groups(ctx.commandBuffer,
-                ctx.internalPipeline->pipeline,
-                0u,
-                span{&bindGroup, 1u});
+            m_impl->gpu->cmd_bind_groups(ctx.commandBuffer, ctx.internalPipeline->pipeline, 0u, span{&bindGroup, 1u});
         }
     }
 
@@ -2275,10 +2267,7 @@ namespace oblo
             const hptr<gpu::bind_group> bindGroup =
                 m_impl->create_descriptor_set(bindGroupLayout, *ctx.internalPipeline, locateBinding);
 
-            m_impl->gpu->cmd_bind_groups(ctx.commandBuffer,
-                ctx.internalPipeline->pipeline,
-                0u,
-                span{&bindGroup, 1u});
+            m_impl->gpu->cmd_bind_groups(ctx.commandBuffer, ctx.internalPipeline->pipeline, 0u, span{&bindGroup, 1u});
         }
     }
 

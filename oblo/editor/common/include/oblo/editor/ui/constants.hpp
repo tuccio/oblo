@@ -1,11 +1,11 @@
 #pragma once
 
-#include <oblo/core/types.hpp>
+#include <oblo/ui/layout.hpp>
 
 namespace oblo::editor::colors
 {
-    constexpr u32 blue = 0xFF9E8A5A;
-    constexpr u32 green = 0xFF6DA06D;
-    constexpr u32 yellow = 0xFF7CC9E6;
-    constexpr u32 red = 0xFF5757B8;
+    constexpr ui::color blue{0.25f, 0.50f, 0.90f, 1.f};
+    constexpr ui::color green{0.25f, 0.78f, 0.35f, 1.f};
+    constexpr ui::color yellow{0.902f, 0.788f, 0.486f, 1.f};
+    constexpr ui::color red{0.722f, 0.341f, 0.341f, 1.f};
 }

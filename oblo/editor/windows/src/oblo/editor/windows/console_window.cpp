@@ -3,287 +3,57 @@
 #include <oblo/core/array_size.hpp>
 #include <oblo/core/flags.hpp>
 #include <oblo/core/string/string_builder.hpp>
+#include <oblo/core/unordered_set.hpp>
 #include <oblo/core/utility.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/ui/constants.hpp>
-#include <oblo/editor/ui/widgets.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
-
-#include <imgui.h>
-#include <imgui_internal.h>
-
-#include <IconsFontAwesome6.h>
-
-#include <algorithm>
 
 namespace oblo::editor
 {
     namespace
     {
+        constexpr f32 g_filterWidth = 240.f;
+        constexpr f32 g_badgeWidth = 52.f;
+        constexpr f32 g_dotSize = 6.f;
+
         constexpr u32 g_severityCount = 4;
 
-        constexpr cstring_view g_severityStrings[g_severityCount]{
-            "Debug",
-            "Info",
-            "Warn",
-            "Error",
+        constexpr string_view g_severityLabels[g_severityCount]{
+            "[DEBUG] ",
+            "[INFO]  ",
+            "[WARN]  ",
+            "[ERROR] ",
         };
 
-        static constexpr ImU32 g_severityColors[g_severityCount] = {
-            colors::blue,
-            colors::green,
-            colors::yellow,
-            colors::red,
+        constexpr hashed_string_view g_severityNames[g_severityCount]{
+            "Debug"_hsv,
+            "Info"_hsv,
+            "Warn"_hsv,
+            "Error"_hsv,
         };
 
-        void draw_severity_accent(log::severity severity)
-        {
-            ImGuiWindow* window = ImGui::GetCurrentWindow();
-
-            if (window->SkipItems)
-            {
-                return;
-            }
-
-            const ImVec2 min = ImGui::GetItemRectMin();
-            const ImVec2 max = ImGui::GetItemRectMax();
-
-            const auto color = g_severityColors[u32(severity)];
-
-            constexpr f32 thickness = 4.f;
-
-            auto table = ImGui::GetCurrentTable();
-            const auto& clipRect = ImGui::TableGetCellBgRect(table, 0);
-
-            const f32 x = clipRect.Min.x;
-
-            ImGuiContext& g = *GImGui;
-
-            window->DrawList->AddLine({x, min.y - g.Style.CellPadding.y},
-                {x, max.y + g.Style.CellPadding.y},
-                color,
-                thickness);
-        }
-
-        void draw_message(log::severity severity, cstring_view msg)
-        {
-            ImGui::PushTextWrapPos(0.f);
-            ImGui::TextUnformatted(msg.begin(), msg.end());
-            ImGui::PopTextWrapPos();
-
-            draw_severity_accent(severity);
-        }
+        constexpr ui::color g_severityColors[g_severityCount]{
+            colors::blue,   // Debug
+            colors::green,  // Info
+            colors::yellow, // Warn
+            colors::red,    // Error
+        };
     }
 
     class console_window::state
     {
     public:
-        void update(const deque<log_queue::message>& messages)
-        {
-            bool needsRebuild = false;
-
-            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyPressed(ImGuiKey_F) &&
-                ImGui::IsKeyDown(ImGuiMod_Ctrl))
-            {
-                ImGui::SetKeyboardFocusHere();
-            }
-
-            if (ImGui::InputTextWithHint("##search",
-                    "Filter ... " ICON_FA_MAGNIFYING_GLASS,
-                    m_impl.InputBuf,
-                    array_size(m_impl.InputBuf)))
-            {
-                m_impl.Build();
-                needsRebuild = true;
-            }
-
-            ImGui::SameLine();
-
-            if (ImGui::Button(ICON_FA_XMARK))
-            {
-                m_impl.Clear();
-                needsRebuild = true;
-            }
-
-            ImGui::SetItemTooltip("Clear filter");
-
-            ImGui::SameLine();
-
-            ImGui::Button(ICON_FA_FILTER);
-
-            ImGui::SetItemTooltip("Filter");
-
-            if (ImGui::BeginPopupContextItem(nullptr, ImGuiPopupFlags_MouseButtonLeft))
-            {
-                bool selectAll = m_disabledSeverities.is_empty();
-
-                if (ImGui::Checkbox("Select all", &selectAll))
-                {
-                    if (selectAll)
-                    {
-                        m_disabledSeverities = {};
-                    }
-                    else
-                    {
-                        m_disabledSeverities = {};
-                        m_disabledSeverities = ~m_disabledSeverities;
-                    }
-
-                    needsRebuild = true;
-                }
-
-                for (u32 i = 0; i < g_severityCount; ++i)
-                {
-                    const auto severity = log::severity(i);
-
-                    bool isEnabled = !m_disabledSeverities.contains(severity);
-                    if (ImGui::Checkbox(g_severityStrings[i].c_str(), &isEnabled))
-                    {
-                        m_disabledSeverities.assign(severity, !isEnabled);
-                        needsRebuild = true;
-                    }
-                }
-
-                ImGui::EndPopup();
-            }
-
-            incremental_parse(messages);
-
-            if (needsRebuild)
-            {
-                rebuild(messages);
-            }
-            else
-            {
-                incremental_filter(messages);
-            }
-        }
-
-        bool has_filter() const
-        {
-            return m_hasFilter;
-        }
-
-        usize get_filtered_count() const
-        {
-            return m_filteredIndices.size();
-        }
-
-        usize get_filtered_index(usize i) const
-        {
-            return m_filteredIndices[i];
-        }
-
-        struct clip_result
-        {
-            usize begin;
-            usize end;
-            int dy;
-        };
-
-        clip_result clip_items_by_y(int pixelMin, int pixelMax) const
-        {
-            const auto& linesPrefixSum = has_filter() ? m_filteredLinesPrefixSum : m_linesPrefixSum;
-
-            const auto l = std::lower_bound(linesPrefixSum.begin(), linesPrefixSum.end(), usize(pixelMin));
-            const auto u = std::upper_bound(linesPrefixSum.begin(), linesPrefixSum.end(), usize(pixelMax));
-
-            const auto first = l - linesPrefixSum.begin();
-            const auto last = u - linesPrefixSum.begin();
-
-            // linesPrefixSum[i] = minY of ith message
-            // linesPrefixSum[i+1] = maxY of ith message
-
-            // If maxY is the lower_bound, we need to render message i
-            const auto b = usize(first > 0 ? first - 1 : 0);
-
-            // We keep end at i+1, where i is the last message we want ot render
-            const auto e = min(usize(last), linesPrefixSum.size() - 1);
-
-            // We calculate the dy based on b.minY (the minY of the first message to render)
-            // We may need to partially clip the first message when scrolling, so we need to move the cursor up slightly
-            const int dy = pixelMin - int(linesPrefixSum[b]);
-
-            return {b, e, dy};
-        }
-
-        usize get_max_height() const
-        {
-            const auto& linesPrefixSum = has_filter() ? m_filteredLinesPrefixSum : m_linesPrefixSum;
-            return linesPrefixSum.back();
-        }
-
-    private:
-        void rebuild(const deque<log_queue::message>& messages)
-        {
-            m_lastFilteredMessage = 0;
-            m_filteredIndices.clear();
-            m_hasFilter = m_impl.IsActive() || !m_disabledSeverities.is_empty();
-            m_filteredLinesPrefixSum = {0u};
-            incremental_filter(messages);
-        }
-
-        void incremental_filter(const deque<log_queue::message>& messages)
-        {
-            if (!has_filter())
-            {
-                return;
-            }
-
-            const auto& g = *ImGui::GetCurrentContext();
-            usize accum = m_filteredLinesPrefixSum.back();
-
-            for (; m_lastFilteredMessage < messages.size(); ++m_lastFilteredMessage)
-            {
-                const auto& msg = messages[m_lastFilteredMessage];
-
-                if (!m_disabledSeverities.contains(msg.severity) &&
-                    m_impl.PassFilter(msg.content.begin(), msg.content.end()))
-                {
-                    m_filteredIndices.emplace_back(m_lastFilteredMessage);
-
-                    const ImVec2 textSize = ImGui::CalcTextSize(msg.content.begin(), msg.content.end());
-                    const auto lineHeight = 2 * g.Style.CellPadding.y + textSize.y;
-
-                    accum += usize(lineHeight);
-
-                    m_filteredLinesPrefixSum.push_back(accum);
-                }
-            }
-        }
-
-        void incremental_parse(const deque<log_queue::message>& messages)
-        {
-            const auto& g = *ImGui::GetCurrentContext();
-
-            usize accum = m_linesPrefixSum.back();
-            auto lastParsedMessage = m_linesPrefixSum.size() - 1;
-
-            for (; lastParsedMessage < messages.size(); ++lastParsedMessage)
-            {
-                const auto& msg = messages[lastParsedMessage];
-
-                const ImVec2 textSize = ImGui::CalcTextSize(msg.content.begin(), msg.content.end());
-                const auto lineHeight = 2 * g.Style.CellPadding.y + textSize.y;
-
-                accum += usize(lineHeight);
-
-                // m_linesPrefixSum[i] = minY of ith message
-                // m_linesPrefixSum[i+1] = maxY of ith message
-                m_linesPrefixSum.push_back(accum);
-            }
-        }
-
-    private:
-        ImGuiTextFilter m_impl{};
-        usize m_lastFilteredMessage{};
-        deque<usize> m_filteredIndices;
-        deque<usize> m_filteredLinesPrefixSum;
-        // Initializes the first element to 0 because we keep track of min width and height
-        deque<usize> m_linesPrefixSum{get_global_allocator(), 1};
-        flags<log::severity, g_severityCount> m_disabledSeverities{};
-        bool m_hasFilter{};
+        char filterBuf[256]{};
+        u32 filterLen{0};
+        flags<log::severity, g_severityCount> disabledSeverities{};
+        unordered_set<u32> selectedMessages{};
+        dynamic_array<u32> filteredIndices{};
+        bool copyRequested{};
+        usize lastSelectedIdx{usize(-1)};
     };
 
     console_window::console_window() = default;
@@ -295,122 +65,408 @@ namespace oblo::editor
         m_logQueue = ctx.services.find<const log_queue>();
         OBLO_ASSERT(m_logQueue);
 
-        m_state = std::make_unique<state>();
+        m_state = allocate_unique<state>();
     }
 
-    bool console_window::update(const window_update_context&)
+    bool console_window::update(const window_update_context& ctx)
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2());
-
         bool open{true};
 
-        if (ImGui::Begin("Console", &open, ImGuiWindowFlags_NoScrollbar))
+        auto* const shell = ctx.services.find<ui_shell>();
+        if (!shell)
         {
+            return open;
+        }
+
+        if (shell->begin_panel("console"_hsv, "Console", &open, ui::dock_zone::bottom))
+        {
+            ui::context& u = shell->ui();
             const auto& messages = m_logQueue->get_messages();
 
-            m_state->update(messages);
+            const ui::theme& th = u.get_theme();
 
-            ImGui::SameLine();
-
-            const bool autoScrollSetByUser = ui::toggle_button(ICON_FA_ARROWS_DOWN_TO_LINE, &m_autoScroll);
-            ImGui::SetItemTooltip("Toggle auto-scroll");
-
-            ImGui::SetItemTooltip("Copy selected message to clipboard");
-
-            if (ImGui::BeginTable("#logs",
-                    1,
-                    ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY))
+            u32 severityCounts[g_severityCount]{};
+            for (const auto& msg : messages)
             {
-                if (!autoScrollSetByUser && ImGui::GetScrollY() < ImGui::GetScrollMaxY())
-                {
-                    m_autoScroll = false;
-                }
+                ++severityCounts[min(u32(msg.severity), g_severityCount - 1u)];
+            }
 
-                ImGui::TableSetupColumn("Message", ImGuiTableColumnFlags_None);
-
-                string_builder buf;
-
-                const auto maxClipHeight = m_state->get_max_height();
-
-                ImGuiListClipper clipper;
-                clipper.Begin(int(maxClipHeight), 1.f);
-
-                if (m_autoScroll)
-                {
-                    clipper.IncludeItemByIndex(int(maxClipHeight));
-                }
-
-                while (clipper.Step())
-                {
-                    const auto [itemBegin, itemEnd, dy] =
-                        m_state->clip_items_by_y(clipper.DisplayStart, clipper.DisplayEnd);
-
-                    // Make sure we keep consistency of the alternating table row colors
-                    ImGui::GetCurrentTable()->RowBgColorCounter = int(itemBegin);
-
-                    for (usize itemIndex = itemBegin; itemIndex < itemEnd; ++itemIndex)
+            {
+                auto root = ui::panel(u,
+                    u.make_id("console_root"),
                     {
-                        usize messageIndex = itemIndex;
+                        .backgroundColor = th.panelBg,
+                        .cornerRadius = 0.f,
+                        .padding = {8.f, 8.f, 6.f, 6.f},
+                        .direction = ui::layout_direction::top_to_bottom,
+                        .gap = 6.f,
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
+                    });
 
-                        if (m_state->has_filter())
+                // Toolbar: filter input, Copy, severity toggle pills with counts, Auto-scroll pill
+                {
+                    const ui::layout_id barId = u.make_id("toolbar");
+                    auto bar = ui::panel(u,
+                        barId,
                         {
-                            messageIndex = m_state->get_filtered_index(itemIndex);
-                            OBLO_ASSERT(messageIndex < messages.size() && messageIndex >= 0);
-                        }
+                            .backgroundColor = th.panelBg,
+                            .cornerRadius = 0.f,
+                            .padding = {2.f, 2.f, 2.f, 6.f},
+                            .direction = ui::layout_direction::left_to_right,
+                            .gap = 6.f,
+                            .width = ui::percent_size(1.f),
+                            .height = ui::fit_size(),
+                            .alignment = ui::alignment::center_left(),
+                        });
 
-                        const auto& message = messages[usize(messageIndex)];
+                    ui::filter_input(u,
+                        u.make_id("filter"),
+                        m_state->filterBuf,
+                        m_state->filterLen,
+                        array_size32(m_state->filterBuf) - 1,
+                        "Filter logs..."_hsv,
+                        {.width = ui::fixed_size(g_filterWidth)});
 
-                        ImGui::TableNextRow();
-
-                        ImGui::TableSetColumnIndex(0);
-
-                        // NOTE: We only have 1 column, but this needs to be done for each column if we dd more
-                        if (itemIndex == itemBegin)
+                    string_builder pillText;
+                    {
+                        const ui::context::id_scope pillScope{u, "severity_pills"};
+                        for (u32 s = 0; s < g_severityCount; ++s)
                         {
-                            const f32 cursorY = ImGui::GetCursorPosY();
-                            ImGui::SetCursorPosY(cursorY - dy);
-                        }
+                            const auto sev = log::severity(s);
+                            const bool enabled = !m_state->disabledSeverities.contains(sev);
+                            const ui::layout_id pillId = u.make_id(s);
+                            const bool hov = u.is_hovered(pillId);
+                            const ui::color sevCol = g_severityColors[s];
 
-                        ImGui::PushID(int(itemIndex));
-                        draw_message(message.severity, message.content);
-                        ImGui::PopID();
+                            const ui::color bg = enabled
+                                ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : g_editorTheme.subtleTintAlpha}
+                                : (hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f});
 
-                        const auto selectableHeight = ImGui::GetItemRectSize().y;
-
-                        ImGui::SameLine();
-
-                        if (ImGui::Selectable(buf.clear().format("##item{}", messageIndex).c_str(),
-                                m_selected == messageIndex,
-                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick,
-                                {0, selectableHeight}))
-                        {
-                            m_selected = messageIndex;
-                        }
-
-                        if (ImGui::BeginPopupContextItem(buf.clear().format("##ctx{}", messageIndex).c_str()))
-                        {
-                            if (ImGui::MenuItem("Copy to clipboard"))
                             {
-                                ImGui::SetClipboardText(messages[messageIndex].content.c_str());
+                                auto pill = ui::container_builder{}
+                                                .id(pillId)
+                                                .direction(ui::layout_direction::left_to_right)
+                                                .width(ui::fit_size())
+                                                .height(ui::fit_size())
+                                                .background_color(bg)
+                                                .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f}
+                                                                      : th.border)
+                                                .border_width(1.f)
+                                                .corner_radius(6.f)
+                                                .padding({8.f, 8.f, 3.f, 3.f})
+                                                .gap(5.f)
+                                                .align_y(ui::alignment_y::center)
+                                                .build(u.get_layout());
+
+                                {
+                                    auto dot = ui::container_builder{}
+                                                   .width(ui::fixed_size(g_dotSize))
+                                                   .height(ui::fixed_size(g_dotSize))
+                                                   .background_color(enabled ? sevCol : th.textDisabled)
+                                                   .corner_radius(g_dotSize * 0.5f)
+                                                   .build(u.get_layout());
+                                }
+
+                                pillText.clear().format("{} {}",
+                                    g_severityNames[s].as<string_view>(),
+                                    severityCounts[s]);
+                                ui::label(u,
+                                    {},
+                                    hashed_string_view{pillText.view()},
+                                    {
+                                        .textColor = enabled ? th.text : th.textDisabled,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
                             }
 
-                            ImGui::EndPopup();
+                            if (u.was_clicked(pillId))
+                            {
+                                if (enabled)
+                                {
+                                    m_state->disabledSeverities.set(sev);
+                                }
+                                else
+                                {
+                                    m_state->disabledSeverities.unset(sev);
+                                }
+                            }
+                        }
+                    }
+
+                    {
+                        const ui::layout_id autoId = u.make_id("autoscroll");
+                        const bool hov = u.is_hovered(autoId);
+                        const ui::color bg = m_autoScroll
+                            ? ui::color{th.accent.r, th.accent.g, th.accent.b, hov ? 0.24f : 0.16f}
+                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
+                        {
+                            auto pill =
+                                ui::container_builder{}
+                                    .id(autoId)
+                                    .width(ui::fit_size())
+                                    .height(ui::fit_size())
+                                    .background_color(bg)
+                                    .border_color(m_autoScroll ? ui::color{th.accent.r, th.accent.g, th.accent.b, 0.4f}
+                                                               : th.border)
+                                    .border_width(1.f)
+                                    .corner_radius(6.f)
+                                    .padding({8.f, 8.f, 3.f, 3.f})
+                                    .build(u.get_layout());
+
+                            ui::label(u,
+                                {},
+                                "Auto-scroll"_hsv,
+                                {
+                                    .textColor = m_autoScroll ? th.text : th.textDisabled,
+                                    .padding = {0.f, 0.f, 0.f, 0.f},
+                                });
+                        }
+                        if (u.was_clicked(autoId))
+                        {
+                            m_autoScroll = !m_autoScroll;
+                        }
+                    }
+
+                    ui::rect barRect{};
+                    if (u.get_last_frame_rect(barId, barRect))
+                    {
+                        ui::draw_command hairline{};
+                        hairline.kind = ui::draw_command_kind::rect;
+                        hairline.fill = th.border;
+                        hairline.rect = {.bounds = {barRect.x, barRect.y + barRect.height - 1.f, barRect.width, 1.f}};
+                        u.add_draw_command(hairline);
+                    }
+                }
+
+                // Scrollable log list (tail up to 500 matching messages for snappy performance)
+                {
+                    const ui::layout_id scrollId = u.make_id("log_scroll");
+
+                    // Disable auto-scroll when the user scrolls up manually
+                    ui::rect scrollBounds{};
+                    if (m_autoScroll && u.get_last_frame_rect(scrollId, scrollBounds) &&
+                        scrollBounds.contains(u.mouse_position()) && u.mouse_wheel().y > 0.f)
+                    {
+                        m_autoScroll = false;
+                    }
+
+                    if (m_autoScroll && !messages.empty())
+                    {
+                        // scroll_area clamps the offset to the content size computed last frame.
+                        u.set_scroll_offset(scrollId, {0.f, 1e6f});
+                    }
+
+                    auto scroll = ui::scroll_area(u,
+                        scrollId,
+                        {.gap = 1.f, .width = ui::percent_size(1.f), .height = ui::fill_size()});
+
+                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
+                    m_state->filteredIndices.clear();
+                    for (usize i = 0; i < messages.size(); ++i)
+                    {
+                        const auto& msg = messages[i];
+                        if (m_state->disabledSeverities.contains(msg.severity))
+                        {
+                            continue;
+                        }
+
+                        if (!contains_icase(msg.content, filterView))
+                        {
+                            continue;
+                        }
+
+                        m_state->filteredIndices.push_back(u32(i));
+                    }
+
+                    constexpr f32 rowHeight = 22.f;
+                    constexpr f32 rowGap = 1.f;
+
+                    const ui::list_clipper clipper{u, scrollId, m_state->filteredIndices.size32(), rowHeight, rowGap};
+                    const ui::context::id_scope rowsScope{u, "log_rows"};
+
+                    for (u32 displayIdx = clipper.display_start(); displayIdx < clipper.display_end(); ++displayIdx)
+                    {
+                        const usize i = m_state->filteredIndices[displayIdx];
+                        const auto& msg = messages[i];
+                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+                        const auto rowId = u.make_id(u32(i));
+                        const bool selected = m_state->selectedMessages.contains(u32(i));
+                        const bool hoveredRow = u.is_hovered(rowId);
+
+                        ui::color rowBg{0.f, 0.f, 0.f, 0.f};
+
+                        if (selected)
+                        {
+                            rowBg = {th.accent.r, th.accent.g, th.accent.b, th.selectionAlpha};
+                        }
+                        else if (hoveredRow)
+                        {
+                            rowBg = th.hoverOverlay;
+                        }
+                        else if (displayIdx % 2 == 1)
+                        {
+                            rowBg = th.rowAltBg;
+                        }
+
+                        const ui::color sevCol = g_severityColors[sevIdx];
+
+                        {
+                            auto row = ui::container_builder{}
+                                           .id(rowId)
+                                           .direction(ui::layout_direction::left_to_right)
+                                           .width(ui::percent_size(1.f))
+                                           .height(ui::fixed_size(rowHeight))
+                                           .background_color(rowBg)
+                                           .corner_radius(4.f)
+                                           .padding({6.f, 6.f, 0.f, 0.f})
+                                           .gap(8.f)
+                                           .align_y(ui::alignment_y::center)
+                                           .clip_children(true)
+                                           .build(u.get_layout());
+
+                            {
+                                auto badge =
+                                    ui::container_builder{}
+                                        .width(ui::fixed_size(g_badgeWidth))
+                                        .height(ui::fit_size())
+                                        .background_color({sevCol.r, sevCol.g, sevCol.b, g_editorTheme.subtleTintAlpha})
+                                        .corner_radius(g_editorTheme.smallCornerRadius)
+                                        .padding({4.f, 4.f, 1.f, 1.f})
+                                        .align(ui::alignment::center())
+                                        .build(u.get_layout());
+
+                                ui::label(u,
+                                    {},
+                                    g_severityNames[sevIdx],
+                                    {
+                                        .textColor = sevCol,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
+                            }
+
+                            ui::label(u,
+                                {},
+                                hashed_string_view{msg.content},
+                                {
+                                    .textColor = th.text,
+                                    .padding = {0.f, 0.f, 0.f, 0.f},
+                                });
+                        }
+
+                        if (u.right_pressed_id() == rowId)
+                        {
+                            if (!m_state->selectedMessages.contains(u32(i)))
+                            {
+                                m_state->selectedMessages.clear();
+                                m_state->selectedMessages.insert(u32(i));
+                                m_state->lastSelectedIdx = i;
+                            }
+                            ui::open_popup(u, u.make_id("console_ctx"));
+                        }
+
+                        if (u.was_clicked(rowId))
+                        {
+                            const bool primaryMod = u.primary_mod_down();
+                            const bool shiftMod =
+                                u.key_down(keyboard_key::left_shift) || u.key_down(keyboard_key::right_shift);
+
+                            if (shiftMod && m_state->lastSelectedIdx != usize(-1))
+                            {
+                                const usize lo = min(m_state->lastSelectedIdx, i);
+                                const usize hi = max(m_state->lastSelectedIdx, i);
+                                if (!primaryMod)
+                                {
+                                    m_state->selectedMessages.clear();
+                                }
+                                for (usize k = lo; k <= hi; ++k)
+                                {
+                                    m_state->selectedMessages.insert(u32(k));
+                                }
+                            }
+                            else if (primaryMod)
+                            {
+                                if (m_state->selectedMessages.contains(u32(i)))
+                                {
+                                    m_state->selectedMessages.erase(u32(i));
+                                }
+                                else
+                                {
+                                    m_state->selectedMessages.insert(u32(i));
+                                }
+                                m_state->lastSelectedIdx = i;
+                            }
+                            else
+                            {
+                                m_state->selectedMessages.clear();
+                                m_state->selectedMessages.insert(u32(i));
+                                m_state->lastSelectedIdx = i;
+                            }
                         }
                     }
                 }
 
-                if (m_autoScroll)
+                if (m_state->copyRequested)
                 {
-                    ImGui::SetScrollHereY(1.f);
+                    m_state->copyRequested = false;
+
+                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
+                    const usize maxDisplay = 500;
+                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
+
+                    string_builder copy;
+
+                    for (usize i = startIdx; i < messages.size(); ++i)
+                    {
+                        const auto& msg = messages[i];
+
+                        if (!m_state->selectedMessages.empty() && !m_state->selectedMessages.contains(u32(i)))
+                        {
+                            continue;
+                        }
+
+                        if (m_state->selectedMessages.empty() &&
+                            (m_state->disabledSeverities.contains(msg.severity) ||
+                                !contains_icase(msg.content, filterView)))
+                        {
+                            continue;
+                        }
+
+                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+
+                        if (copy.size() > 0)
+                        {
+                            copy.append("\n");
+                        }
+
+                        copy.append(g_severityLabels[sevIdx]).append(msg.content);
+                    }
+
+                    if (copy.size() > 0)
+                    {
+                        u.set_clipboard_text(copy.view());
+                    }
                 }
 
-                ImGui::EndTable();
+                const ui::layout_id ctxMenuId = u.make_id("console_ctx");
+                if (ui::begin_popup(u, ctxMenuId, u.mouse_click_position(mouse_key::right)))
+                {
+                    if (ui::menu_item(u, u.make_id("ctx_copy"), "Copy"_hsv))
+                    {
+                        m_state->copyRequested = true;
+                        ui::close_popup(u, ctxMenuId);
+                    }
+                    ui::end_popup(u);
+                }
             }
+
+            shell->end_panel();
         }
 
-        ImGui::End();
-
-        ImGui::PopStyleVar(1);
+        if (!open)
+        {
+            shell->remove_panel("console"_hsv);
+        }
 
         return open;
     }

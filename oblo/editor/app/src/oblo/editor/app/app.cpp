@@ -1,6 +1,6 @@
 ﻿#include "app.hpp"
 
-#include <oblo/app/imgui_app.hpp>
+#include <oblo/app/graphics_app.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/asset/descriptors/asset_repository_descriptor.hpp>
 #include <oblo/asset/importers/importers_module.hpp>
@@ -21,7 +21,8 @@
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
-#include <oblo/editor/ui/style.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
+#include <oblo/editor/ui/ui_window_host.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/windows/asset_browser.hpp>
 #include <oblo/editor/windows/console_window.hpp>
@@ -31,6 +32,16 @@
 #include <oblo/log/log_module.hpp>
 #include <oblo/log/sinks/file_sink.hpp>
 #include <oblo/log/sinks/linux_debug_sink.hpp>
+#ifdef _WIN32
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#endif
+
 #include <oblo/log/sinks/win32_debug_sink.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_manager.hpp>
@@ -50,6 +61,7 @@
 #include <oblo/scene/scene_editor_module.hpp>
 #include <oblo/thread/job_manager.hpp>
 #include <oblo/trace/profile.hpp>
+#include <oblo/ui/renderer/ui_layout_graph.hpp>
 #include <oblo/vulkan/vulkan_engine_module.hpp>
 
 #include <module_loader_asset.gen.hpp>
@@ -321,7 +333,8 @@ namespace oblo::editor
 
         expected<> init(const run_config& cfg);
         expected<> startup();
-        void startup_ui();
+        void startup_ui(ui_shell& uiShell);
+        void shutdown_ui(ui_shell& uiShell, const char* layoutPath);
         void update_runtime();
         void update_registries();
         void update_ui();
@@ -385,34 +398,15 @@ namespace oblo::editor
 
     void app::run()
     {
-        imgui_app app;
+        graphics_app app;
 
-        string_builder imguiIni;
-        imguiIni.assign(m_impl->m_runConfig.appDir).append_path("ui");
-
-        if (!filesystem::create_directories(imguiIni.view()))
-        {
-            log::debug("Failed to create directories {}", imguiIni);
-        }
-
-        imguiIni.append_path("editor.imgui.ini");
-
-        if (!app.init(
-                {
-                    .title = "oblo",
-                    .style = window_style::app,
-                    .isHidden = true,
-                    .isMaximized = true,
-                    .isBorderless = true,
-                },
-                m_impl->m_runtimeRegistry.get_resource_registry(),
-                m_impl->m_vkEngine->get_frame_graph(),
-                {
-                    .configFile = imguiIni.c_str(),
-                    .useMultiViewport = true,
-                    .useDocking = true,
-                    .useKeyboardNavigation = true,
-                }))
+        if (!app.init({
+                .title = "oblo",
+                .style = window_style::app,
+                .isHidden = true,
+                .isMaximized = true,
+                .isBorderless = true,
+            }))
         {
             return;
         }
@@ -420,68 +414,353 @@ namespace oblo::editor
         // Before accessing any resource (run a first update to make sure they are available)
         m_impl->update_registries();
 
-        init_ui();
+        struct graphics_native_window final : ui_native_window
+        {
+            struct hit_tester
+            {
+                const graphics_window* window{};
+                f32 titleBarHeight{};
+                f32 rightButtonsWidth{};
 
-        m_impl->startup_ui();
+                hit_test_result operator()(const vec2u& p) const
+                {
+                    const vec2u size = window->get_size();
+                    const f32 scale = window->get_dpi_scale();
 
-        auto& globalRegistry = m_impl->m_windowManager.get_global_service_registry();
-        globalRegistry.add<ImGuiContext>().externally_owned(app.get_imgui_context());
+                    if (!window->is_maximized())
+                    {
+                        const u32 border = u32(6.f * scale);
+                        const bool left = p.x < border;
+                        const bool right = p.x + border >= size.x;
+                        const bool top = p.y < border;
+                        const bool bottom = p.y + border >= size.y;
+
+                        if (top && left)
+                        {
+                            return hit_test_result::resize_top_left;
+                        }
+                        if (top && right)
+                        {
+                            return hit_test_result::resize_top_right;
+                        }
+                        if (bottom && left)
+                        {
+                            return hit_test_result::resize_bottom_left;
+                        }
+                        if (bottom && right)
+                        {
+                            return hit_test_result::resize_bottom_right;
+                        }
+                        if (left)
+                        {
+                            return hit_test_result::resize_left;
+                        }
+                        if (right)
+                        {
+                            return hit_test_result::resize_right;
+                        }
+                        if (top)
+                        {
+                            return hit_test_result::resize_top;
+                        }
+                        if (bottom)
+                        {
+                            return hit_test_result::resize_bottom;
+                        }
+                    }
+
+                    const u32 titleBarH = u32(titleBarHeight * scale);
+                    const u32 buttonsW = u32(rightButtonsWidth * scale);
+                    if (p.y < titleBarH && p.x + buttonsW < size.x)
+                    {
+                        return hit_test_result::draggable;
+                    }
+
+                    return hit_test_result::normal;
+                }
+            };
+
+            explicit graphics_native_window(graphics_window* nonOwning) : m_window{nonOwning} {}
+            graphics_native_window() : m_window{&m_owned} {}
+
+            void destroy() override
+            {
+                if (m_window == &m_owned)
+                {
+                    m_owned.set_custom_hit_test({});
+                    m_owned.destroy();
+                }
+            }
+            bool is_open() const override
+            {
+                return m_window->is_open();
+            }
+            bool is_ready() const override
+            {
+                return m_window->is_ready();
+            }
+            bool is_minimized() const override
+            {
+                return m_window->is_minimized();
+            }
+            bool is_maximized() const override
+            {
+                return m_window->is_maximized();
+            }
+            bool is_moving() const override
+            {
+                return m_window->is_moving();
+            }
+            bool consume_finished_moving() override
+            {
+                return m_window->consume_finished_moving();
+            }
+            void minimize() override
+            {
+                m_window->minimize();
+            }
+            void maximize() override
+            {
+                m_window->maximize();
+            }
+            void restore() override
+            {
+                m_window->restore();
+            }
+            vec2u get_size() const override
+            {
+                return m_window->get_size();
+            }
+            f32 get_dpi_scale() const override
+            {
+                return m_window->get_dpi_scale();
+            }
+            vec2i client_to_screen(vec2i clientPos) const override
+            {
+                return m_window->client_to_screen(clientPos);
+            }
+            vec2i screen_to_client(vec2i screenPos) const override
+            {
+                return m_window->screen_to_client(screenPos);
+            }
+            void set_input_queue(input_queue* queue) override
+            {
+                m_window->set_input_queue(queue);
+            }
+            void set_output(h32<frame_graph_subgraph> sg, string_view output) override
+            {
+                m_window->set_output(sg, output);
+            }
+            void set_modal_loop_callback(function_ref<void()> fn) override
+            {
+                m_window->set_modal_loop_callback(fn);
+            }
+
+            hit_tester m_hitTester{};
+            graphics_window m_owned;
+            graphics_window* m_window{};
+        };
+
+        struct graphics_window_host final : ui_window_host
+        {
+            explicit graphics_window_host(graphics_window& mainWin) : m_main{&mainWin} {}
+
+            ui_native_window* get_main_window() override
+            {
+                return &m_main;
+            }
+
+            unique_ptr<ui_native_window> create_window(
+                cstring_view title, vec2i screenPos, vec2u size, f32 titleBarHeight, f32 rightButtonsWidth) override
+            {
+                auto win = allocate_unique<graphics_native_window>();
+                const graphics_window_initializer init{
+                    .title = title,
+                    .windowWidth = size.x,
+                    .windowHeight = size.y,
+                    .windowX = screenPos.x,
+                    .windowY = screenPos.y,
+                    .style = window_style::app,
+                    .hasPosition = true,
+                    .isHidden = false,
+                    .isMaximized = false,
+                    .isBorderless = true,
+                };
+
+                if (!win->m_owned.create(init) || !win->m_owned.initialize_graphics())
+                {
+                    win->m_owned.destroy();
+                    return nullptr;
+                }
+
+                win->m_hitTester = {&win->m_owned, titleBarHeight, rightButtonsWidth};
+                win->m_owned.set_custom_hit_test(win->m_hitTester);
+                return win;
+            }
+
+            vec2i get_cursor_screen_position() const override
+            {
+                return graphics_window::get_cursor_screen_position();
+            }
+
+            graphics_native_window m_main;
+        };
+
+        graphics_window_host windowHost{app.get_main_window()};
+
+        ui_shell uiShell;
+        auto& frameGraph = m_impl->m_vkEngine->get_frame_graph();
+        if (!uiShell.init(frameGraph, &windowHost))
+        {
+            return;
+        }
+
+#ifdef _WIN32
+        dynamic_array<char> clipboardScratch;
+        uiShell.set_clipboard_callbacks({
+            .get = [](void* user) -> string_view
+            {
+                auto& scratch = *static_cast<dynamic_array<char>*>(user);
+                scratch.clear();
+                if (!OpenClipboard(nullptr))
+                {
+                    return {};
+                }
+                HANDLE data = GetClipboardData(CF_UNICODETEXT);
+                if (data)
+                {
+                    if (const auto* wstr = static_cast<const wchar_t*>(GlobalLock(data)))
+                    {
+                        const int needed = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
+                        if (needed > 1)
+                        {
+                            scratch.resize(usize(needed - 1));
+                            WideCharToMultiByte(CP_UTF8, 0, wstr, -1, scratch.data(), needed - 1, nullptr, nullptr);
+                        }
+                        GlobalUnlock(data);
+                    }
+                }
+                CloseClipboard();
+                return {scratch.data(), scratch.size()};
+            },
+            .set =
+                [](void*, string_view text)
+            {
+                if (!OpenClipboard(nullptr))
+                {
+                    return;
+                }
+                EmptyClipboard();
+                const int wlen =
+                    text.empty() ? 1 : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
+                if (wlen > 0)
+                {
+                    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, usize(wlen) * sizeof(wchar_t)))
+                    {
+                        if (auto* dst = static_cast<wchar_t*>(GlobalLock(mem)))
+                        {
+                            if (!text.empty())
+                            {
+                                MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), dst, wlen - 1);
+                            }
+                            dst[wlen - 1] = L'\0';
+                            GlobalUnlock(mem);
+                            if (!SetClipboardData(CF_UNICODETEXT, mem))
+                            {
+                                GlobalFree(mem);
+                            }
+                        }
+                        else
+                        {
+                            GlobalFree(mem);
+                        }
+                    }
+                }
+                CloseClipboard();
+            },
+            .user = &clipboardScratch,
+        });
+#endif
+
+        string_builder layoutPath;
+        layoutPath.assign(m_impl->m_runConfig.appDir).append_path("ui");
+        (void) filesystem::create_directories(layoutPath.view());
+        layoutPath.append_path("editor.layout");
+        uiShell.load_layout_from_file(layoutPath.c_str());
+
+        app.set_output(uiShell.get_subgraph(), ui_layout_view::OutLayoutImage);
+
+        m_impl->startup_ui(uiShell);
 
         auto& mainWindow = app.get_main_window();
 
         setup_icon(m_impl->m_runtimeRegistry.get_resource_registry(), mainWindow);
 
-        // We pass this function by reference to main window, so it needs to live on the stack together with the
-        // imgui_app itself
+        // We pass this function by reference to main window, so it needs to live on the stack together with the app.
         auto hitTest = [this, &mainWindow](const vec2u& position)
         {
-            constexpr i32 borderSize = 2;
-
+            const f32 dpiScale = mainWindow.get_dpi_scale();
+            const u32 borderSize = u32(2.f * dpiScale);
             hit_test_result r = hit_test_result::normal;
+
+            const vec2u logicalPos{
+                u32(f32(position.x) / dpiScale),
+                u32(f32(position.y) / dpiScale),
+            };
+
+            if (m_impl->m_mainWindow->is_maximize_button(logicalPos))
+            {
+                return hit_test_result::maximize_button;
+            }
 
             const bool isMaximized = mainWindow.is_maximized();
             const auto [w, h] = mainWindow.get_size();
 
             if (!isMaximized)
             {
-                if (position.x <= borderSize && position.y <= borderSize)
+                const bool onLeft = position.x <= u32(borderSize);
+                const bool onRight = w > u32(borderSize) && position.x >= w - u32(borderSize);
+                const bool onTop = position.y <= u32(borderSize);
+                const bool onBottom = h > u32(borderSize) && position.y >= h - u32(borderSize);
+
+                if (onLeft && onTop)
                 {
                     r = hit_test_result::resize_top_left;
                 }
-                else if (position.x >= w - borderSize && position.y <= borderSize)
+                else if (onRight && onTop)
                 {
                     r = hit_test_result::resize_top_right;
                 }
-                else if (position.x <= borderSize && position.y >= h - borderSize)
+                else if (onLeft && onBottom)
                 {
                     r = hit_test_result::resize_bottom_left;
                 }
-                else if (position.x >= w - borderSize && position.y >= h - borderSize)
+                else if (onRight && onBottom)
                 {
                     r = hit_test_result::resize_bottom_right;
                 }
-                else if (position.y <= borderSize)
+                else if (onTop)
                 {
                     r = hit_test_result::resize_top;
                 }
-                else if (position.y >= h - borderSize)
+                else if (onBottom)
                 {
                     r = hit_test_result::resize_bottom;
                 }
-                else if (position.x <= borderSize)
+                else if (onLeft)
                 {
                     r = hit_test_result::resize_left;
                 }
-                else if (position.x >= w - borderSize)
+                else if (onRight)
                 {
                     r = hit_test_result::resize_right;
                 }
-                else if (m_impl->m_mainWindow->is_draggable_space(position))
+                else if (m_impl->m_mainWindow->is_draggable_space(logicalPos))
                 {
                     r = hit_test_result::draggable;
                 }
             }
-            else if (m_impl->m_mainWindow->is_draggable_space(position))
+            else if (m_impl->m_mainWindow->is_draggable_space(logicalPos))
             {
                 r = hit_test_result::draggable;
             }
@@ -494,10 +773,78 @@ namespace oblo::editor
 
         app.set_input_queue(&m_impl->m_inputQueue);
 
-        for (; OBLO_PROFILE_FRAME_BEGIN(); OBLO_PROFILE_FRAME_END())
+        time lastFrameTime = clock::now();
+
+        auto renderFrame = [&]()
         {
+            const time now = clock::now();
+            const time dt = now - lastFrameTime;
+            lastFrameTime = now;
+
             m_impl->m_mainWindow->set_is_maximized(mainWindow.is_maximized());
 
+            if (!app.acquire_images())
+            {
+                return;
+            }
+
+            const auto events = m_impl->m_inputQueue.get_events();
+            uiShell.begin_frame(frameGraph, events, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
+            m_impl->update_ui();
+            uiShell.end_frame(frameGraph);
+
+#ifdef _WIN32
+            {
+                static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
+                const ui::cursor_shape cursorShape = uiShell.requested_cursor();
+                if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
+                {
+                    LPCTSTR idc = IDC_ARROW;
+                    switch (cursorShape)
+                    {
+                    case ui::cursor_shape::arrow:
+                        idc = IDC_ARROW;
+                        break;
+                    case ui::cursor_shape::ibeam:
+                        idc = IDC_IBEAM;
+                        break;
+                    case ui::cursor_shape::hand:
+                        idc = IDC_HAND;
+                        break;
+                    case ui::cursor_shape::resize_ew:
+                        idc = IDC_SIZEWE;
+                        break;
+                    case ui::cursor_shape::resize_ns:
+                        idc = IDC_SIZENS;
+                        break;
+                    case ui::cursor_shape::resize_nesw:
+                        idc = IDC_SIZENESW;
+                        break;
+                    case ui::cursor_shape::resize_nwse:
+                        idc = IDC_SIZENWSE;
+                        break;
+                    case ui::cursor_shape::move:
+                        idc = IDC_SIZEALL;
+                        break;
+                    }
+                    SetCursor(LoadCursor(nullptr, idc));
+                    lastCursor = cursorShape;
+                }
+            }
+#endif
+
+            m_impl->update_registries();
+            m_impl->update_runtime();
+
+            app.present();
+
+            m_impl->m_inputQueue.clear();
+        };
+
+        uiShell.set_modal_loop_callback(renderFrame);
+
+        for (; OBLO_PROFILE_FRAME_BEGIN(); OBLO_PROFILE_FRAME_END())
+        {
             if constexpr (can_hotreload())
             {
                 m_impl->m_moduleManager.poll_hotreload();
@@ -508,21 +855,9 @@ namespace oblo::editor
                 break;
             }
 
-            if (!app.acquire_images())
-            {
-                continue;
-            }
+            renderFrame();
 
-            app.begin_ui();
-            m_impl->update_ui();
-            app.end_ui();
-
-            m_impl->update_registries();
-            m_impl->update_runtime();
-
-            app.present();
-
-            m_impl->m_inputQueue.clear();
+            bool shouldClose = false;
 
             switch (m_impl->m_mainWindow->get_last_window_event())
             {
@@ -540,11 +875,19 @@ namespace oblo::editor
                 break;
 
             case editor_window_event::close:
-                // We should check if we want to save the current scene first, maybe by triggering closure of every
-                // asset editor. Currenty we don't do that on ALT+F4 either though.
-                return;
+                shouldClose = true;
+                break;
+            }
+
+            if (shouldClose)
+            {
+                break;
             }
         }
+
+        mainWindow.set_custom_hit_test({});
+        uiShell.set_modal_loop_callback({});
+        m_impl->shutdown_ui(uiShell, layoutPath.c_str());
     }
 
     expected<> app::impl::init(const run_config& cfg)
@@ -659,7 +1002,15 @@ namespace oblo::editor
         return no_error;
     }
 
-    void app::impl::startup_ui()
+    void app::impl::shutdown_ui(ui_shell& uiShell, const char* layoutPath)
+    {
+        uiShell.set_modal_loop_callback({});
+        uiShell.save_layout_to_file(layoutPath);
+        m_windowManager.shutdown();
+        uiShell.shutdown(m_vkEngine->get_frame_graph());
+    }
+
+    void app::impl::startup_ui(ui_shell& uiShell)
     {
         auto* const options = m_moduleManager.find<oblo::options_module>();
         auto* const reflection = m_moduleManager.find<oblo::reflection::reflection_module>();
@@ -667,6 +1018,8 @@ namespace oblo::editor
         m_windowManager.init();
 
         auto& globalRegistry = m_windowManager.get_global_service_registry();
+
+        globalRegistry.add<ui_shell>().externally_owned(&uiShell);
 
         globalRegistry.add<gpu::gpu_instance>().externally_owned(&m_vkEngine->get_gpu_instance());
         globalRegistry.add<renderer>().externally_owned(&m_vkEngine->get_renderer());

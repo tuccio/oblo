@@ -190,10 +190,36 @@ namespace oblo::ui
         }
     };
 
+    enum class draw_layer : u8
+    {
+        inherit = 0,
+        base,
+        docked,
+        floating,
+        popup,
+        modal,
+        tooltip,
+        overlay,
+    };
+
+    struct z_order
+    {
+        draw_layer layer{draw_layer::base};
+        u16 group{0};
+        u16 local{0};
+
+        constexpr bool is_lifted() const noexcept
+        {
+            return layer > draw_layer::base || group > 0 || local > 0;
+        }
+
+        auto operator<=>(const z_order&) const = default;
+    };
+
     // Describes how a "floating" element is positioned. A floating element is laid out like a
     // normal child for sizing, but it does not occupy space in its parent's flow and is instead
     // placed at an absolute position derived from an anchor. It (and its whole subtree) is drawn
-    // and hit-tested on top of non-floating elements according to its zIndex.
+    // and hit-tested on top of non-floating elements according to its z_order.
     struct floating_config
     {
         // Element to anchor against. Empty means the floating element's own parent.
@@ -208,13 +234,20 @@ namespace oblo::ui
         // Extra pixel offset applied after anchoring.
         vec2 offset{};
 
-        // Higher values draw on top; floating elements are always drawn after non-floating ones.
-        f32 zIndex{0.f};
+        // Stacking layer for this floating element.
+        // draw_layer::inherit stays in the parent's layer/group and increments local order.
+        draw_layer layer{draw_layer::inherit};
+        u16 layerGroup{0};
+        u16 localOffset{0};
 
         // Clamp the floating element to stay within its anchor's bounds.
         bool clipToAnchor{false};
 
         bool ignoreParentClip{false};
+
+        // Anchor to the viewport {0, 0, layoutSize} instead of the immediate parent or anchorId,
+        // so offset is interpreted in screen/viewport coordinates regardless of container nesting.
+        bool anchorToViewport{false};
     };
 
     enum class sizing_kind : u8
@@ -222,6 +255,9 @@ namespace oblo::ui
         fit,
         fixed,
         percentage,
+        // Stretches to fill the parent's inner extent on that axis. While the parent is being
+        // measured (fit sizing), the element contributes its content size instead.
+        fill,
     };
 
     struct fit_sizing
@@ -266,6 +302,11 @@ namespace oblo::ui
         return {sizing_kind::percentage, {.percentage = {s}}};
     }
 
+    constexpr sizing fill_size() noexcept
+    {
+        return {sizing_kind::fill, {.fit = {}}};
+    }
+
     struct padding
     {
         f32 left;
@@ -296,6 +337,7 @@ namespace oblo::ui
         animation_config animation;
 
         floating_config floating{};
+        vec2 scrollOffset{};
         bool isFloating{};
         bool clipChildren{};
     };
@@ -312,6 +354,23 @@ namespace oblo::ui
         u16 fontSize;
     };
 
+    struct text_span
+    {
+        string_view text;
+        color color{1.f, 1.f, 1.f, 1.f};
+        font_id font{};
+    };
+
+    struct rich_text_descriptor
+    {
+        layout_id elementId{};
+
+        span<const text_span> spans{};
+
+        font_id defaultFont{};
+        u16 fontSize{14};
+    };
+
     constexpr u32 invalid_index = ~u32{};
 
     struct layout_element;
@@ -322,6 +381,7 @@ namespace oblo::ui
 
     expected<font_id> load_font_from_file(layout_state& state, cstring_view path);
     expected<font_id> load_font_from_memory(layout_state& state, span<const byte> data);
+    void add_fallback_font(layout_state& state, font_id primary, font_id fallback);
 
     void set_layout_size(layout_state& state, vec2 size);
 
@@ -336,6 +396,9 @@ namespace oblo::ui
     // Returns the previous-frame rect of the element with the given id, or nullptr.
     const rect* get_rect(const layout_state& state, layout_id id);
 
+    // Returns the previous-frame measured content size of the element with the given id, or false.
+    bool get_content_size(const layout_state& state, layout_id id, vec2& out);
+
     bool is_popup_open(const layout_state& state, layout_id id);
     void set_popup_open(layout_state& state, layout_id id, bool open);
 
@@ -343,9 +406,14 @@ namespace oblo::ui
     void end_container(layout_state& state);
 
     void add_text(layout_state& state, const text_descriptor& desc);
+    void add_rich_text(layout_state& state, const rich_text_descriptor& desc);
 
-    // Measures the width of a text string in pixels for the given font.
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);
+    f32 measure_text_width(layout_state& state, string_view text, font_id font, u16 fontSize);
+    z_order get_current_z_order(const layout_state& state);
+    layout_id get_current_container_id(const layout_state& state);
+    bool is_ancestor_or_self(const layout_state& state, layout_id ancestor, layout_id descendant);
+    bool get_current_clip_rect(const layout_state& state, rect& out);
 
     class container_scope
     {

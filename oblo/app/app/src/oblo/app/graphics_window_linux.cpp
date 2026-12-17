@@ -83,10 +83,23 @@ namespace oblo
     {
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
 
         if (m_impl)
         {
@@ -101,14 +114,32 @@ namespace oblo
 
     graphics_window& graphics_window::operator=(graphics_window&& other) noexcept
     {
+        if (this == &other)
+        {
+            return *this;
+        }
+
         destroy();
 
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
 
         if (m_impl)
         {
@@ -142,13 +173,10 @@ namespace oblo
             flags |= SDL_WINDOW_MAXIMIZED;
         }
 
-        SDL_Window* const sdlWindow = SDL_CreateWindow(
-            initializer.title.c_str(),
-            SDL_WINDOWPOS_CENTERED,
-            SDL_WINDOWPOS_CENTERED,
-            i32(w),
-            i32(h),
-            flags);
+        const int posX = initializer.hasPosition ? initializer.windowX : SDL_WINDOWPOS_CENTERED;
+        const int posY = initializer.hasPosition ? initializer.windowY : SDL_WINDOWPOS_CENTERED;
+
+        SDL_Window* const sdlWindow = SDL_CreateWindow(initializer.title.c_str(), posX, posY, i32(w), i32(h), flags);
 
         if (!sdlWindow)
         {
@@ -256,6 +284,78 @@ namespace oblo
         m_hitTest = f;
     }
 
+    void graphics_window::set_modal_loop_callback(const modal_loop_fn& f)
+    {
+        m_modalLoopCallback = f;
+    }
+
+    void graphics_window::invoke_modal_loop_callback()
+    {
+        if (m_modalLoopCallback && !m_inModalLoopCallback)
+        {
+            m_inModalLoopCallback = true;
+            m_modalLoopCallback();
+            m_inModalLoopCallback = false;
+        }
+    }
+
+    vec2i graphics_window::get_position() const
+    {
+        int x{};
+        int y{};
+        if (m_impl)
+        {
+            SDL_GetWindowPosition(static_cast<SDL_Window*>(m_impl), &x, &y);
+        }
+        return {x, y};
+    }
+
+    void graphics_window::set_position(vec2i pos)
+    {
+        if (m_impl)
+        {
+            SDL_SetWindowPosition(static_cast<SDL_Window*>(m_impl), pos.x, pos.y);
+        }
+    }
+
+    vec2i graphics_window::client_to_screen(vec2i clientPos) const
+    {
+        const vec2i pos = get_position();
+        return {pos.x + clientPos.x, pos.y + clientPos.y};
+    }
+
+    vec2i graphics_window::screen_to_client(vec2i screenPos) const
+    {
+        const vec2i pos = get_position();
+        return {screenPos.x - pos.x, screenPos.y - pos.y};
+    }
+
+    bool graphics_window::is_moving() const
+    {
+        return m_isMoving;
+    }
+
+    vec2i graphics_window::get_cursor_screen_position()
+    {
+        int x{};
+        int y{};
+        SDL_GetGlobalMouseState(&x, &y);
+        return {x, y};
+    }
+
+    bool graphics_window::is_left_mouse_down()
+    {
+        return (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+    }
+
+    void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
+    {
+        if (m_graphicsContext)
+        {
+            m_graphicsContext->set_output(sg, output);
+        }
+    }
+
     vec2u graphics_window::get_size() const
     {
         int w{};
@@ -264,6 +364,11 @@ namespace oblo
         SDL_GetWindowSize(static_cast<SDL_Window*>(m_impl), &w, &h);
 
         return {u32(w), u32(h)};
+    }
+
+    f32 graphics_window::get_dpi_scale() const
+    {
+        return 1.f;
     }
 
     native_window_handle graphics_window::get_native_handle() const
@@ -276,8 +381,7 @@ namespace oblo
         SDL_Window* const sdlWindow = static_cast<SDL_Window*>(m_impl);
 
         // Our pixel data is laid out as BGRA in memory, i.e. little-endian value b | (g << 8) | (r << 16) | (a << 24)
-        SDL_Surface* const surface = SDL_CreateRGBSurfaceFrom(
-            const_cast<byte*>(data.data()),
+        SDL_Surface* const surface = SDL_CreateRGBSurfaceFrom(const_cast<byte*>(data.data()),
             i32(w),
             i32(h),
             32,

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <oblo/core/debug.hpp>
 #include <oblo/core/forward.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/core/utility.hpp>
 
 #include <initializer_list>
 #include <iterator>
+#include <type_traits>
 
 namespace oblo
 {
@@ -170,13 +172,13 @@ namespace oblo
     template <typename T>
     constexpr reverse_iterator<T*> span<T>::rbegin() const noexcept
     {
-        return reverse_iterator<T*>{begin()};
+        return reverse_iterator<T*>{end()};
     }
 
     template <typename T>
     constexpr reverse_iterator<T*> span<T>::rend() const noexcept
     {
-        return reverse_iterator<T*>{end()};
+        return reverse_iterator<T*>{begin()};
     }
 
     template <typename T>
@@ -233,6 +235,7 @@ namespace oblo
     }
 
     template <typename T>
+        requires(!std::is_const_v<T>)
     constexpr span<byte> as_writable_bytes(span<T> s)
     {
         return {reinterpret_cast<byte*>(s.data()), s.size_bytes()};

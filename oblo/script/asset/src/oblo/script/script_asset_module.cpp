@@ -1030,11 +1030,12 @@ namespace oblo
         void register_primitive()
         {
             node_primitive_type desc = make_node_primitive_type<Kind>();
+            const string name = desc.name;
             const expected success = m_scriptRegistry.register_primitive_type(std::move(desc));
 
             if (!success)
             {
-                log::debug("Failed to register script primitive type: {} [{}]", desc.name, success.error().message);
+                log::debug("Failed to register script primitive type: {} [{}]", name, success.error().message);
             }
 
             OBLO_ASSERT(success);
@@ -1048,11 +1049,12 @@ namespace oblo
 
         void register_node(node_descriptor&& desc)
         {
+            const string name = desc.name;
             const expected success = m_scriptRegistry.register_node(std::move(desc));
 
             if (!success)
             {
-                log::debug("Failed to register script node: {} [{}]", desc.name, success.error().message);
+                log::debug("Failed to register script node: {} [{}]", name, success.error().message);
             }
 
             OBLO_ASSERT(success);

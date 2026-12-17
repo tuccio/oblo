@@ -164,8 +164,7 @@ namespace oblo
         child_value(parentIndex, key, w.get_kind(), w.get_bytes());
     }
 
-    void data_document::child_value(
-        u32 parentIndex, hashed_string_view key, property_kind kind, span<const byte> data)
+    void data_document::child_value(u32 parentIndex, hashed_string_view key, property_kind kind, span<const byte> data)
     {
         const u32 newChild = u32(m_nodes.size());
         auto& newValue = m_nodes.emplace_back();

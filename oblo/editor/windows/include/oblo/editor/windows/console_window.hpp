@@ -3,7 +3,7 @@
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/types.hpp>
 
-#include <memory>
+#include <oblo/core/unique_ptr.hpp>
 
 namespace oblo::editor
 {
@@ -26,9 +26,7 @@ namespace oblo::editor
 
     private:
         const log_queue* m_logQueue{};
-        usize m_selected{~usize{}};
         bool m_autoScroll{true};
-        std::unique_ptr<state> m_state;
-        string_builder m_messageBuffer;
+        unique_ptr<state> m_state;
     };
 }

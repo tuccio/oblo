@@ -139,6 +139,8 @@ namespace oblo
 
         dynamic_array<buffer_pool> m_bufferPools;
 
+        u64 m_bufferChunkSize{};
+
         h32<gpu::image_pool> m_currentFramePool{};
 
         u32 m_frame{};

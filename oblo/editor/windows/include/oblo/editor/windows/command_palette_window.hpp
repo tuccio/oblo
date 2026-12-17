@@ -1,6 +1,6 @@
 #pragma once
 
-#include <imgui.h>
+#include <oblo/ui/ui.hpp>
 
 namespace oblo::editor
 {
@@ -13,13 +13,17 @@ namespace oblo::editor
     class command_palette_window
     {
     public:
+        ~command_palette_window();
+
         void init(const window_update_context& ctx);
         bool update(const window_update_context& ctx);
 
     private:
         registered_commands* m_commands{};
-        ImGuiTextFilter m_filter{};
-
         editor_world* m_editorWorld{};
+        char m_filterBuf[256]{};
+        u32 m_filterLen{0};
+        u32 m_selectedIndex{0};
+        bool m_focusSearch{true};
     };
 }

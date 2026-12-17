@@ -8,6 +8,10 @@
 #include <oblo/core/algorithm/fill.hpp>
 #include <oblo/core/utility.hpp>
 
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+
 namespace oblo::ui
 {
     namespace
@@ -17,6 +21,35 @@ namespace oblo::ui
         font_state resolve_font(const context& ctx, font_id id, u16 size)
         {
             return id ? font_state{id, size} : ctx.get_current_font();
+        }
+
+        hashed_string_view truncate_to_width(
+            context& ctx, string_builder& out, string_view full, font_state font, f32 maxWidth)
+        {
+            if (measure_text_width(ctx.get_layout(), full, font.font, font.fontSize) <= maxWidth)
+            {
+                return hashed_string_view{full};
+            }
+
+            usize bestLen = 0;
+
+            for (usize len = 1; len < full.size(); ++len)
+            {
+                out.clear();
+                out.append(full.substr(0, len)).append("...");
+
+                if (measure_text_width(ctx.get_layout(), out.c_str(), font.font, font.fontSize) > maxWidth)
+                {
+                    break;
+                }
+
+                bestLen = len;
+            }
+
+            out.clear();
+            out.append(full.substr(0, bestLen)).append("...");
+
+            return out.as<hashed_string_view>();
         }
     }
 
@@ -71,13 +104,159 @@ namespace oblo::ui
         m_textureStorage.reset();
     }
 
-    void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize)
+    namespace
     {
+        void scale_draw_command(draw_command& cmd, f32 s)
+        {
+            switch (cmd.kind)
+            {
+            case draw_command_kind::rect:
+            case draw_command_kind::gradient_rect_h:
+            case draw_command_kind::gradient_rect_v:
+                cmd.rect.bounds.x *= s;
+                cmd.rect.bounds.y *= s;
+                cmd.rect.bounds.width *= s;
+                cmd.rect.bounds.height *= s;
+                cmd.rect.cornerRadius = cmd.rect.cornerRadius * s;
+                cmd.rect.borderWidth *= s;
+                break;
+
+            case draw_command_kind::textured_rect:
+                cmd.texturedRect.bounds.x *= s;
+                cmd.texturedRect.bounds.y *= s;
+                cmd.texturedRect.bounds.width *= s;
+                cmd.texturedRect.bounds.height *= s;
+                break;
+
+            case draw_command_kind::line:
+                cmd.line.p0 = cmd.line.p0 * s;
+                cmd.line.p1 = cmd.line.p1 * s;
+                cmd.line.thickness *= s;
+                break;
+
+            case draw_command_kind::cubic_bezier:
+                cmd.cubicBezier.p0 = cmd.cubicBezier.p0 * s;
+                cmd.cubicBezier.p1 = cmd.cubicBezier.p1 * s;
+                cmd.cubicBezier.p2 = cmd.cubicBezier.p2 * s;
+                cmd.cubicBezier.p3 = cmd.cubicBezier.p3 * s;
+                cmd.cubicBezier.thickness *= s;
+                break;
+
+            case draw_command_kind::triangle:
+                cmd.triangle.p0 = cmd.triangle.p0 * s;
+                cmd.triangle.p1 = cmd.triangle.p1 * s;
+                cmd.triangle.p2 = cmd.triangle.p2 * s;
+                break;
+
+            case draw_command_kind::clip:
+                cmd.clip.bounds.x *= s;
+                cmd.clip.bounds.y *= s;
+                cmd.clip.bounds.width *= s;
+                cmd.clip.bounds.height *= s;
+                break;
+            }
+        }
+
+        u32 get_seed_from_stack(span<const u32> idStack)
+        {
+            // We could consider inserting the root at the top instead, to simplify code
+            constexpr u32 emptySeed = 0u;
+            return idStack.empty() ? emptySeed : idStack.back();
+        }
+
+        u32 no_zero_hash(u32 h)
+        {
+            return h ? h : 1u;
+        }
+
+        u32 make_hash_from_stack(span<const u32> idStack, string_view str)
+        {
+            const u32 seed = get_seed_from_stack(idStack);
+            const u32 h = hash_xxh32(str.data(), str.size(), seed);
+            return no_zero_hash(h);
+        }
+
+        u32 make_hash_from_stack(span<const u32> idStack, u32 id)
+        {
+            const u32 seed = get_seed_from_stack(idStack);
+            const u32 h = hash_xxh32(&id, sizeof(id), seed);
+            return no_zero_hash(h);
+        }
+
+        u32 make_hash_from_stack(span<const u32> idStack, u64 id)
+        {
+            const u32 seed = get_seed_from_stack(idStack);
+            const u32 h = hash_xxh32(&id, sizeof(id), seed);
+            return no_zero_hash(h);
+        }
+    }
+
+    void context::push_id(string_view str)
+    {
+        const u32 id = make_hash_from_stack(m_idStack, str);
+        m_idStack.push_back(id);
+    }
+
+    void context::push_id(u32 v)
+    {
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        m_idStack.push_back(id);
+    }
+
+    void context::push_id(u64 v)
+    {
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        m_idStack.push_back(id);
+    }
+
+    void context::pop_id()
+    {
+        OBLO_ASSERT(!m_idStack.empty());
+        if (!m_idStack.empty())
+        {
+            m_idStack.pop_back();
+        }
+    }
+
+    layout_id context::make_id(string_view str) const
+    {
+        const u32 id = make_hash_from_stack(m_idStack, str);
+        return layout_id{id};
+    }
+
+    layout_id context::make_id(u32 v) const
+    {
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        return layout_id{id};
+    }
+
+    layout_id context::make_id(u64 v) const
+    {
+        const u32 id = make_hash_from_stack(m_idStack, v);
+        return layout_id{id};
+    }
+
+    void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
+    {
+        m_dpiScale = dpiScale > 0.25f ? dpiScale : 1.f;
+        m_idStack.clear();
+        m_textInputCodepoints.clear();
+        m_requestedCursor = cursor_shape::arrow;
+        m_wantCaptureKeyboard = false;
+        m_disabledDepth = 0;
+        m_tableStack.clear();
         fill(std::begin(m_itemClickedThisFrame), std::end(m_itemClickedThisFrame), {});
+        m_itemDoubleClickedThisFrame = {};
+        m_timeSinceLastClick += to_f32_seconds(dt);
 
         m_clickedThisFrame = {};
         m_releasedThisFrame = {};
         m_keysPressedThisFrame = {};
+
+        m_popupOpenedThisFrame.clear();
+        m_popupStack.clear();
+        std::swap(m_prevSubmenuOwners, m_submenuOwners);
+        m_submenuOwners.clear();
         m_mouseWheel = {};
         m_customDrawCommands.clear();
         m_dtSeconds = to_f32_seconds(dt);
@@ -89,12 +268,14 @@ namespace oblo::ui
 
         const vec2 startMousePos = m_mousePosition;
 
+        const f32 invDpi = 1.f / m_dpiScale;
+
         for (const auto& e : events)
         {
             switch (e.kind)
             {
             case input_event_kind::mouse_move:
-                m_mousePosition = {e.mouseMove.x, e.mouseMove.y};
+                m_mousePosition = {e.mouseMove.x * invDpi, e.mouseMove.y * invDpi};
                 if (!m_hasPreviousMousePosition)
                 {
                     m_previousMousePosition = m_mousePosition;
@@ -105,8 +286,8 @@ namespace oblo::ui
             case input_event_kind::mouse_press:
                 m_mouseDown.set(e.mousePress.key);
                 m_clickedThisFrame.set(e.mousePress.key);
-                m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x, e.mousePress.y};
-                m_mousePosition = {e.mousePress.x, e.mousePress.y};
+                m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
+                m_mousePosition = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
                 if (!m_hasPreviousMousePosition)
                 {
                     m_previousMousePosition = m_mousePosition;
@@ -117,13 +298,13 @@ namespace oblo::ui
             case input_event_kind::mouse_release:
                 m_mouseDown.unset(e.mouseRelease.key);
                 m_releasedThisFrame.set(e.mouseRelease.key);
-                m_mousePosition = {e.mouseRelease.x, e.mouseRelease.y};
+                m_mousePosition = {e.mouseRelease.x * invDpi, e.mouseRelease.y * invDpi};
                 break;
 
             case input_event_kind::mouse_wheel:
                 m_mouseWheel.x += e.mouseWheel.deltaX;
                 m_mouseWheel.y += e.mouseWheel.deltaY;
-                m_mousePosition = {e.mouseWheel.x, e.mouseWheel.y};
+                m_mousePosition = {e.mouseWheel.x * invDpi, e.mouseWheel.y * invDpi};
                 break;
 
             case input_event_kind::keyboard_press:
@@ -133,6 +314,13 @@ namespace oblo::ui
 
             case input_event_kind::keyboard_release:
                 m_keysDown.unset(e.keyboardRelease.key);
+                break;
+
+            case input_event_kind::text_input:
+                if (e.textInput.codepoint != 0)
+                {
+                    m_textInputCodepoints.push_back(e.textInput.codepoint);
+                }
                 break;
 
             default:
@@ -158,15 +346,55 @@ namespace oblo::ui
             ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::right))
             : layout_id{};
 
+        for (auto& id : m_releasedActiveId)
+        {
+            id = {};
+        }
+
         if (mouse_clicked_this_frame(mouse_key::left) && m_activeId == layout_id{} && m_pressedId != layout_id{})
         {
             m_activeId = m_pressedId;
         }
 
+        if (mouse_clicked_this_frame(mouse_key::right) && m_rightActiveId == layout_id{} &&
+            m_rightPressedId != layout_id{})
+        {
+            m_rightActiveId = m_rightPressedId;
+        }
+
         if (mouse_released_this_frame(mouse_key::left) && m_activeId != layout_id{})
         {
-            m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
+            m_releasedActiveId[u32(mouse_key::left)] = m_activeId;
+
+            if (m_hoveredId == m_activeId)
+            {
+                m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
+                if (m_activeId != layout_id{} && m_activeId == m_lastClickedId &&
+                    m_timeSinceLastClick <= m_theme.doubleClickSeconds)
+                {
+                    m_itemDoubleClickedThisFrame = m_activeId;
+                    m_lastClickedId = {};
+                }
+                else
+                {
+                    m_lastClickedId = m_activeId;
+                    m_timeSinceLastClick = 0.f;
+                }
+            }
+
             m_activeId = layout_id{};
+        }
+
+        if (mouse_released_this_frame(mouse_key::right) && m_rightActiveId != layout_id{})
+        {
+            m_releasedActiveId[u32(mouse_key::right)] = m_rightActiveId;
+
+            if (m_hoveredId == m_rightActiveId)
+            {
+                m_itemClickedThisFrame[u32(mouse_key::right)] = m_rightActiveId;
+            }
+
+            m_rightActiveId = layout_id{};
         }
     }
 
@@ -203,7 +431,7 @@ namespace oblo::ui
                 m_pendingDrawCommands.push_back({
                     .cmd = cmd,
                     .clipRect = e.clipRect,
-                    .zIndex = e.zIndex,
+                    .zOrder = e.zOrder,
                     .hasClipRect = e.hasClipRect,
                 });
             }
@@ -216,16 +444,49 @@ namespace oblo::ui
                     continue;
                 }
 
+                if (m_layout->fonts.fonts[e.data.text.font.value - 1].currentPixelSize != e.data.text.fontSize)
+                {
+                    FT_Set_Pixel_Sizes(face, 0, e.data.text.fontSize);
+                    m_layout->fonts.fonts[e.data.text.font.value - 1].currentPixelSize = e.data.text.fontSize;
+                }
+
                 const f32 ascent = f32(face->size->metrics.ascender >> 6);
+                const f32 descent = f32(face->size->metrics.descender >> 6);
+                f32 capHeight = ascent + descent * 0.5f;
+
+                if (const u32 capGlyph = FT_Get_Char_Index(face, 'H'); capGlyph != 0)
+                {
+                    if (const expected renderedCap =
+                            m_layout->fonts.get_rendered_glyph({e.data.text.font, e.data.text.fontSize, capGlyph},
+                                face);
+                        renderedCap && renderedCap->bearingY > 0)
+                    {
+                        capHeight = f32(renderedCap->bearingY);
+                    }
+                }
+
                 const rect textRect = e.get_current_rect();
+                const f32 baselineOffset = (textRect.height + capHeight) * 0.5f;
 
                 f32 penX = textRect.x;
                 const f32 penY = textRect.y;
 
-                for (const u32 glyph : e.data.text.glyphs)
+                for (const shaped_glyph& sg : e.data.text.glyphs)
                 {
+                    const FT_Face glyphFace = m_layout->fonts.find_font(sg.font);
+                    if (!glyphFace)
+                    {
+                        continue;
+                    }
+
+                    if (m_layout->fonts.fonts[sg.font.value - 1].currentPixelSize != e.data.text.fontSize)
+                    {
+                        FT_Set_Pixel_Sizes(glyphFace, 0, e.data.text.fontSize);
+                        m_layout->fonts.fonts[sg.font.value - 1].currentPixelSize = e.data.text.fontSize;
+                    }
+
                     const expected rendered =
-                        m_layout->fonts.get_rendered_glyph({e.data.text.font, e.data.text.fontSize, glyph}, face);
+                        m_layout->fonts.get_rendered_glyph({sg.font, e.data.text.fontSize, sg.glyphIndex}, glyphFace);
 
                     if (!rendered)
                     {
@@ -233,7 +494,7 @@ namespace oblo::ui
                     }
 
                     const f32 x = penX + rendered->bearingX;
-                    const f32 y = penY + (ascent - rendered->bearingY);
+                    const f32 y = penY + (baselineOffset - rendered->bearingY);
 
                     const vec2 uvMin{
                         rendered->posX / f32(rendered->atlasWidth),
@@ -247,7 +508,7 @@ namespace oblo::ui
 
                     draw_command cmd{};
                     cmd.kind = draw_command_kind::textured_rect;
-                    cmd.fill = e.data.text.color;
+                    cmd.fill = sg.color;
                     cmd.texturedRect = {
                         .bounds = rect{x, y, f32(rendered->width), f32(rendered->height)},
                         .uvRect = vec4{uvMin.x, uvMin.y, uvSize.x, uvSize.y},
@@ -257,7 +518,7 @@ namespace oblo::ui
                     m_pendingDrawCommands.push_back({
                         .cmd = cmd,
                         .clipRect = e.clipRect,
-                        .zIndex = e.zIndex,
+                        .zOrder = e.zOrder,
                         .hasClipRect = e.hasClipRect,
                     });
 
@@ -273,30 +534,26 @@ namespace oblo::ui
                 m_pendingDrawCommands.push_back(cmd);
             }
 
-            for (usize i = 1; i < m_pendingDrawCommands.size(); ++i)
+            for (u32 i = 0; i < m_pendingDrawCommands.size32(); ++i)
             {
-                const auto value = m_pendingDrawCommands[i];
-                usize j = i;
-
-                while (j > 0 && m_pendingDrawCommands[j - 1].zIndex > value.zIndex)
-                {
-                    m_pendingDrawCommands[j] = m_pendingDrawCommands[j - 1];
-                    --j;
-                }
-
-                m_pendingDrawCommands[j] = value;
+                m_pendingDrawCommands[i].order = i;
             }
+
+            std::sort(m_pendingDrawCommands.begin(),
+                m_pendingDrawCommands.end(),
+                [](const layered_draw_command& a, const layered_draw_command& b) noexcept
+                { return a.zOrder < b.zOrder || (a.zOrder == b.zOrder && a.order < b.order); });
         }
 
         bool activeClip = false;
         rect activeClipRect{};
 
-        const auto rects_equal = [](const rect& a, const rect& b) noexcept
+        const auto rectsEqual = [](const rect& a, const rect& b) noexcept
         { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; };
 
         for (const auto& entry : m_pendingDrawCommands)
         {
-            if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rects_equal(entry.clipRect, activeClipRect)))
+            if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rectsEqual(entry.clipRect, activeClipRect)))
             {
                 draw_command clipCmd{};
                 clipCmd.kind = draw_command_kind::clip;
@@ -311,6 +568,23 @@ namespace oblo::ui
             }
 
             m_drawCommands.push_back(entry.cmd);
+        }
+
+        if (m_dpiScale != 1.f)
+        {
+            for (draw_command& cmd : m_drawCommands)
+            {
+                scale_draw_command(cmd, m_dpiScale);
+            }
+        }
+
+        if (m_dragDrop.delivered || !m_mouseDown.contains(mouse_key::left))
+        {
+            m_dragDrop.active = false;
+            m_dragDrop.delivered = false;
+            m_dragDrop.sourceId = {};
+            m_dragDrop.type = {};
+            m_dragDrop.data.clear();
         }
 
         // Batch every glyph written this frame into one upload command per atlas.
@@ -332,6 +606,34 @@ namespace oblo::ui
         return m_itemClickedThisFrame[u32(mouse_key::left)] == id;
     }
 
+    bool context::was_double_clicked(layout_id id) const
+    {
+        return m_itemDoubleClickedThisFrame == id;
+    }
+
+    bool context::tooltip_ready(layout_id targetId, f32 delay)
+    {
+        if (!is_hovered(targetId))
+        {
+            if (m_tooltipCandidate == targetId)
+            {
+                m_tooltipCandidate = layout_id{};
+                m_tooltipHoverTime = 0.f;
+            }
+            return false;
+        }
+
+        if (m_tooltipCandidate != targetId)
+        {
+            m_tooltipCandidate = targetId;
+            m_tooltipHoverTime = 0.f;
+            return false;
+        }
+
+        m_tooltipHoverTime += m_dtSeconds;
+        return m_tooltipHoverTime >= delay;
+    }
+
     span<const texture_command> context::get_texture_commands() const
     {
         return m_textureStorage->commands;
@@ -340,6 +642,38 @@ namespace oblo::ui
     span<const texture> context::get_textures() const
     {
         return m_textureStorage->get_textures();
+    }
+
+    h32<texture> context::create_rgba_texture(u32 width, u32 height, span<const byte> rgbaPixels)
+    {
+        if (width == 0 || height == 0 || rgbaPixels.size() < usize(width) * usize(height) * 4u)
+        {
+            return {};
+        }
+
+        const h32<texture> id = m_textureStorage->create_texture(width, height, texture_format::rgba8_unorm);
+        texture* const tex = m_textureStorage->find_texture(id);
+        if (!tex)
+        {
+            return {};
+        }
+
+        const u32 srcPitch = width * 4u;
+        for (u32 y = 0; y < height; ++y)
+        {
+            std::memcpy(tex->data.data() + usize(y) * tex->rowPitch, rgbaPixels.data() + usize(y) * srcPitch, srcPitch);
+        }
+
+        m_textureStorage->commands.push_back({
+            .kind = texture_command_kind::create,
+            .create = {.id = id, .width = width, .height = height, .format = texture_format::rgba8_unorm},
+        });
+        m_textureStorage->commands.push_back({
+            .kind = texture_command_kind::update,
+            .update = {.id = id, .x = 0, .y = 0, .width = width, .height = height},
+        });
+
+        return id;
     }
 
     span<const draw_command> context::get_draw_commands() const
@@ -358,17 +692,142 @@ namespace oblo::ui
         return false;
     }
 
-    void context::add_draw_command(const draw_command& cmd, f32 zIndex, const rect* clip)
+    vec2 context::get_scroll_offset(layout_id id) const
     {
+        const auto it = m_scrollOffsets.find(id);
+        return it != m_scrollOffsets.end() ? it->second : vec2{};
+    }
+
+    bool context::is_tree_open(layout_id id) const
+    {
+        const auto it = m_openTrees.find(id);
+        return it != m_openTrees.end() && it->second;
+    }
+
+    bool context::is_tree_open_or_init(layout_id id, bool defaultOpen)
+    {
+        const auto [it, inserted] = m_openTrees.emplace(id, defaultOpen);
+        return it->second;
+    }
+
+    void context::set_tree_open(layout_id id, bool open)
+    {
+        m_openTrees[id] = open;
+    }
+
+    void context::set_scroll_offset(layout_id id, vec2 offset)
+    {
+        m_scrollOffsets[id] = offset;
+    }
+
+    bool context::begin_drag_drop_source(layout_id sourceId)
+    {
+        if (m_dragDrop.active && m_dragDrop.sourceId == sourceId)
+        {
+            return true;
+        }
+
+        if (m_activeId == sourceId && m_mouseDown.contains(mouse_key::left))
+        {
+            const vec2 delta = m_mousePosition - m_mouseClickPosition[u32(mouse_key::left)];
+            if (delta.x * delta.x + delta.y * delta.y >= 16.f)
+            {
+                m_dragDrop.active = true;
+                m_dragDrop.delivered = false;
+                m_dragDrop.sourceId = sourceId;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void context::set_drag_drop_payload(hashed_string_view type, span<const byte> data)
+    {
+        m_dragDrop.type = type;
+        m_dragDrop.data.assign(data.begin(), data.end());
+    }
+
+    bool context::begin_drag_drop_target(layout_id targetId)
+    {
+        if (!m_dragDrop.active)
+        {
+            return false;
+        }
+
+        rect targetRect{};
+        if (!get_last_frame_rect(targetId, targetRect) || !targetRect.contains(m_mousePosition))
+        {
+            return false;
+        }
+
+        draw_command highlight{};
+        highlight.kind = draw_command_kind::rect;
+        highlight.fill = {m_theme.accent.r, m_theme.accent.g, m_theme.accent.b, 0.12f};
+        highlight.rect = {
+            .bounds = targetRect,
+            .cornerRadius = vec4::splat(m_theme.cornerRadius),
+            .borderColor = m_theme.accent,
+            .borderWidth = 2.f,
+        };
+        add_layer_draw_command(highlight, draw_layer::overlay);
+        return true;
+    }
+
+    span<const byte> context::accept_drag_drop_payload(hashed_string_view type)
+    {
+        if (!m_dragDrop.active || m_dragDrop.type != type || !m_releasedThisFrame.contains(mouse_key::left))
+        {
+            return {};
+        }
+
+        m_dragDrop.delivered = true;
+        return m_dragDrop.data;
+    }
+
+    void context::add_draw_command(const draw_command& cmd, const rect* clip)
+    {
+        const z_order baseZ = m_layout ? get_current_z_order(*m_layout) : z_order{};
+        add_layer_draw_command(cmd, baseZ, clip);
+    }
+
+    void context::add_layer_draw_command(const draw_command& cmd, draw_layer layer, const rect* clip)
+    {
+        add_layer_draw_command(cmd, z_order{layer}, clip);
+    }
+
+    void context::add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip)
+    {
+        rect effectiveClip{};
+        const bool inheritClip = m_layout && order.layer <= get_current_z_order(*m_layout).layer;
+        bool hasClip = inheritClip && get_current_clip_rect(*m_layout, effectiveClip);
+
+        if (clip)
+        {
+            if (hasClip)
+            {
+                const f32 x0 = max(effectiveClip.x, clip->x);
+                const f32 y0 = max(effectiveClip.y, clip->y);
+                const f32 x1 = min(effectiveClip.x + effectiveClip.width, clip->x + clip->width);
+                const f32 y1 = min(effectiveClip.y + effectiveClip.height, clip->y + clip->height);
+                effectiveClip = {x0, y0, max(0.f, x1 - x0), max(0.f, y1 - y0)};
+            }
+            else
+            {
+                effectiveClip = *clip;
+                hasClip = true;
+            }
+        }
+
         m_customDrawCommands.push_back({
             .cmd = cmd,
-            .clipRect = clip ? *clip : rect{},
-            .zIndex = zIndex,
-            .hasClipRect = clip != nullptr,
+            .clipRect = effectiveClip,
+            .zOrder = order,
+            .hasClipRect = hasClip,
         });
     }
 
-    void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, f32 zIndex, const rect* clip)
+    void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, const rect* clip)
     {
         draw_command cmd{};
         cmd.kind = draw_command_kind::line;
@@ -379,11 +838,10 @@ namespace oblo::ui
             .thickness = thickness,
         };
 
-        add_draw_command(cmd, zIndex, clip);
+        add_draw_command(cmd, clip);
     }
 
-    void context::draw_cubic_bezier(
-        vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, f32 zIndex, const rect* clip)
+    void context::draw_cubic_bezier(vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, const rect* clip)
     {
         draw_command cmd{};
         cmd.kind = draw_command_kind::cubic_bezier;
@@ -396,7 +854,102 @@ namespace oblo::ui
             .thickness = thickness,
         };
 
-        add_draw_command(cmd, zIndex, clip);
+        add_draw_command(cmd, clip);
+    }
+
+    void context::draw_triangle(vec2 p0, vec2 p1, vec2 p2, color c, const rect* clip)
+    {
+        draw_command cmd{};
+        cmd.kind = draw_command_kind::triangle;
+        cmd.fill = c;
+        cmd.triangle = {
+            .p0 = p0,
+            .p1 = p1,
+            .p2 = p2,
+        };
+
+        add_draw_command(cmd, clip);
+    }
+
+    void context::draw_text(vec2 pos, string_view text, color c, font_id font, u16 fontSize, const rect* clip)
+    {
+        const font_state current = get_current_font();
+        const font_id resolvedFont = font ? font : current.font;
+        const u16 resolvedSize = fontSize ? fontSize : current.fontSize;
+        if (!resolvedFont || resolvedSize == 0 || text.empty())
+        {
+            return;
+        }
+
+        const FT_Face primaryFace = m_layout->fonts.find_font(resolvedFont);
+        if (!primaryFace)
+        {
+            return;
+        }
+
+        if (m_layout->fonts.fonts[resolvedFont.value - 1].currentPixelSize != resolvedSize)
+        {
+            FT_Set_Pixel_Sizes(primaryFace, 0, resolvedSize);
+            m_layout->fonts.fonts[resolvedFont.value - 1].currentPixelSize = resolvedSize;
+        }
+
+        const f32 ascent = f32(primaryFace->size->metrics.ascender >> 6);
+        f32 penX = pos.x;
+        const f32 penY = pos.y;
+
+        for (const char *it = text.data(), *end = text.data() + text.size(); it != end;)
+        {
+            // Minimal UTF-8 decode for draw_text
+            u32 cp = u8(*it++);
+            if ((cp & 0xE0u) == 0xC0u && it < end)
+            {
+                cp = ((cp & 0x1Fu) << 6) | (u8(*it++) & 0x3Fu);
+            }
+            else if ((cp & 0xF0u) == 0xE0u && it + 1 < end)
+            {
+                cp = ((cp & 0x0Fu) << 12) | ((u8(it[0]) & 0x3Fu) << 6) | (u8(it[1]) & 0x3Fu);
+                it += 2;
+            }
+            else if ((cp & 0xF8u) == 0xF0u && it + 2 < end)
+            {
+                cp = ((cp & 0x07u) << 18) | ((u8(it[0]) & 0x3Fu) << 12) | ((u8(it[1]) & 0x3Fu) << 6) |
+                    (u8(it[2]) & 0x3Fu);
+                it += 3;
+            }
+
+            const resolved_codepoint resolved = m_layout->fonts.resolve_codepoint(resolvedFont, cp);
+            if (resolved.glyphIndex == 0 || !resolved.face)
+            {
+                continue;
+            }
+
+            const expected rendered =
+                m_layout->fonts.get_rendered_glyph({resolved.font, resolvedSize, resolved.glyphIndex}, resolved.face);
+            if (!rendered)
+            {
+                continue;
+            }
+
+            const f32 x = penX + rendered->bearingX;
+            const f32 y = penY + (ascent - rendered->bearingY);
+
+            draw_command cmd{};
+            cmd.kind = draw_command_kind::textured_rect;
+            cmd.fill = c;
+            cmd.texturedRect = {
+                .bounds = {x, y, f32(rendered->width), f32(rendered->height)},
+                .uvRect =
+                    {
+                        rendered->posX / f32(rendered->atlasWidth),
+                        rendered->posY / f32(rendered->atlasHeight),
+                        rendered->width / f32(rendered->atlasWidth),
+                        rendered->height / f32(rendered->atlasHeight),
+                    },
+                .texture = rendered->atlas,
+            };
+            add_draw_command(cmd, clip);
+            penX += rendered->advanceX;
+        }
     }
 
     panel_scope::~panel_scope()
@@ -425,6 +978,1610 @@ namespace oblo::ui
         ui::begin_container(ctx.get_layout(), desc);
 
         return panel_scope{ctx};
+    }
+
+    panel_scope scroll_area(context& ctx, layout_id id, const scroll_area_style& style)
+    {
+        vec2 offset = ctx.get_scroll_offset(id);
+        rect bounds{};
+        vec2 contentSize{};
+        const bool hasBounds = ctx.get_last_frame_rect(id, bounds);
+        const bool hasContent = ui::get_content_size(ctx.get_layout(), id, contentSize);
+
+        const f32 innerH = max(bounds.height - style.padding.top - style.padding.bottom, 0.f);
+        const f32 maxScrollY = (hasBounds && hasContent) ? max(contentSize.y - innerH, 0.f) : 0.f;
+
+        const theme& t = ctx.get_theme();
+        const f32 sbW = t.scrollbarWidth;
+
+        const f32 trackY = bounds.y + 2.f;
+        const f32 trackH = max(bounds.height - 4.f, 0.f);
+
+        ctx.push_id(id.value);
+        const layout_id trackId = ctx.make_id("scrollbar_track");
+        ctx.pop_id();
+
+        const bool hasBar = hasBounds && maxScrollY > 0.f;
+
+        if (hasBounds && ctx.mouse_wheel().y != 0.f && ctx.is_hovered_or_descendant(id))
+        {
+            offset.y -= ctx.mouse_wheel().y * style.scrollSpeed;
+            ctx.consume_mouse_wheel();
+        }
+
+        if (hasBar && ctx.is_active(trackId))
+        {
+            const f32 visibleRatio = min(max(innerH / max(contentSize.y, 1.f), 0.1f), 1.f);
+            const f32 thumbH = max(trackH * visibleRatio, 16.f);
+
+            offset.y = (ctx.mouse_position().y - thumbH * 0.5f - trackY) / max(trackH - thumbH, 1.f) * maxScrollY;
+        }
+
+        offset.y = min(max(offset.y, 0.f), maxScrollY);
+        ctx.set_scroll_offset(id, offset);
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = style.direction,
+            .width = style.width,
+            .height = style.height,
+            .backgroundColor = style.backgroundColor,
+            .cornerRadius = vec4::splat(style.cornerRadius),
+            .borderColor = style.borderColor,
+            .borderWidth = style.borderWidth,
+            .childGap = style.gap,
+            .padding = style.padding,
+            .scrollOffset = offset,
+            .clipChildren = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+
+        if (hasBar)
+        {
+            const f32 visibleRatio = min(max(innerH / max(contentSize.y, 1.f), 0.1f), 1.f);
+            const f32 thumbH = max(trackH * visibleRatio, 16.f);
+            const f32 scrollRatio = offset.y / maxScrollY;
+            const f32 thumbY = trackY + scrollRatio * max(trackH - thumbH, 0.f);
+
+            const bool trackActive = ctx.is_active(trackId);
+            const bool trackHovered = ctx.is_hovered(trackId);
+
+            {
+                auto track = container_builder{}
+                                 .id(trackId)
+                                 .width(fixed_size(sbW))
+                                 .height(fixed_size(trackH))
+                                 .background_color(t.scrollbarTrack)
+                                 .corner_radius(sbW * 0.5f)
+                                 .floating(floating_config{
+                                     .anchorId = id,
+                                     .anchorPoint = alignment::top_right(),
+                                     .selfPoint = alignment::top_right(),
+                                     .offset = {-2.f, 2.f},
+                                 })
+                                 .build(ctx.get_layout());
+
+                auto thumb =
+                    container_builder{}
+                        .width(fixed_size(sbW))
+                        .height(fixed_size(thumbH))
+                        .background_color(trackActive || trackHovered ? t.scrollbarThumbHovered : t.scrollbarThumb)
+                        .corner_radius(sbW * 0.5f)
+                        .floating(floating_config{
+                            .anchorId = trackId,
+                            .anchorPoint = alignment::top_left(),
+                            .selfPoint = alignment::top_left(),
+                            .offset = {0.f, thumbY - trackY},
+                        })
+                        .build(ctx.get_layout());
+            }
+        }
+
+        return panel_scope{ctx};
+    }
+
+    void open_popup(context& ctx, layout_id id)
+    {
+        ctx.set_popup_open(id, true);
+        ctx.mark_popup_opened(id);
+    }
+
+    void close_popup(context& ctx, layout_id id)
+    {
+        ctx.set_popup_open(id, false);
+    }
+
+    bool begin_popup(context& ctx, layout_id id, vec2 position, bool modal)
+    {
+        if (!ctx.is_popup_open(id))
+        {
+            return false;
+        }
+
+        rect popupRect{};
+        const bool hasRect = ctx.get_last_frame_rect(id, popupRect);
+
+        if (ctx.key_pressed_this_frame(keyboard_key::escape))
+        {
+            ctx.set_popup_open(id, false);
+            return false;
+        }
+
+        if (!modal && hasRect && ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
+            if (!popupRect.contains(clickPos) && !ctx.is_inside_submenu(id, clickPos))
+            {
+                ctx.set_popup_open(id, false);
+                return false;
+            }
+        }
+
+        if (!modal && hasRect && !ctx.popup_opened_this_frame(id) && ctx.mouse_clicked_this_frame(mouse_key::right) &&
+            !popupRect.contains(ctx.mouse_click_position(mouse_key::right)) &&
+            !ctx.is_inside_submenu(id, ctx.mouse_click_position(mouse_key::right)))
+        {
+            ctx.set_popup_open(id, false);
+            return false;
+        }
+
+        const theme& t = ctx.get_theme();
+        const draw_layer layer = modal ? draw_layer::modal : draw_layer::popup;
+
+        if (modal)
+        {
+            draw_command dimCmd{};
+            dimCmd.kind = draw_command_kind::rect;
+            dimCmd.fill = {0.f, 0.f, 0.f, 0.5f};
+            dimCmd.rect = {.bounds = {0.f, 0.f, 10000.f, 10000.f}};
+            ctx.add_layer_draw_command(dimCmd, z_order{layer, 0, 0});
+        }
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::top_to_bottom,
+            .width = fit_size(140.f, 0.f),
+            .height = fit_size(),
+            .backgroundColor = t.popupBg,
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = t.border,
+            .borderWidth = t.borderWidth,
+            .childGap = 2.f,
+            .padding = {6.f, 6.f, 6.f, 6.f},
+            .floating =
+                {
+                    .anchorId = {},
+                    .anchorPoint = modal ? alignment::center() : alignment::top_left(),
+                    .selfPoint = modal ? alignment::center() : alignment::top_left(),
+                    .offset = position,
+                    .layer = layer,
+                    .localOffset = modal ? u16{1} : u16{0},
+                    .ignoreParentClip = true,
+                    .anchorToViewport = true,
+                },
+            .isFloating = true,
+        };
+
+        ctx.push_popup(id);
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    bool begin_popup_anchored(
+        context& ctx, layout_id id, layout_id anchorId, alignment anchorPoint, alignment selfPoint, vec2 offset)
+    {
+        if (!ctx.is_popup_open(id))
+        {
+            return false;
+        }
+
+        rect popupRect{};
+        const bool hasRect = ctx.get_last_frame_rect(id, popupRect);
+
+        if (ctx.key_pressed_this_frame(keyboard_key::escape))
+        {
+            ctx.set_popup_open(id, false);
+            return false;
+        }
+
+        if (hasRect && ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
+            if (!popupRect.contains(clickPos))
+            {
+                ctx.set_popup_open(id, false);
+                return false;
+            }
+        }
+
+        const theme& t = ctx.get_theme();
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::top_to_bottom,
+            .width = fit_size(180.f, 0.f),
+            .height = fit_size(),
+            .backgroundColor = t.popupBg,
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = t.border,
+            .borderWidth = t.borderWidth,
+            .childGap = 2.f,
+            .padding = {6.f, 6.f, 6.f, 6.f},
+            .floating =
+                {
+                    .anchorId = anchorId,
+                    .anchorPoint = anchorPoint,
+                    .selfPoint = selfPoint,
+                    .offset = offset,
+                    .layer = draw_layer::popup,
+                    .ignoreParentClip = true,
+                },
+            .isFloating = true,
+            .clipChildren = true,
+        };
+
+        ctx.push_popup(id);
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    void end_popup(context& ctx)
+    {
+        ctx.pop_popup();
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool begin_menu_bar(context& ctx, layout_id id)
+    {
+        const theme& t = ctx.get_theme();
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(26.f, 0.f),
+            .backgroundColor = t.panelBg,
+            .borderColor = t.border,
+            .borderWidth = 0.f,
+            .childGap = 4.f,
+            .padding = {8.f, 8.f, 3.f, 3.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    void end_menu_bar(context& ctx)
+    {
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool begin_menu(context& ctx, layout_id id, hashed_string_view labelText, menu_placement placement)
+    {
+        const theme& t = ctx.get_theme();
+
+        const layout_id popupId = [&]
+        {
+            ctx.push_id(id.value);
+            const layout_id popup = ctx.make_id("popup");
+            ctx.pop_id();
+            return popup;
+        }();
+
+        if (placement == menu_placement::right)
+        {
+            const bool hovered = ctx.is_hovered(id);
+
+            rect popupRect{};
+            const bool hasPopupRect = ctx.get_last_frame_rect(popupId, popupRect);
+            const bool popupHovered = hasPopupRect && popupRect.contains(ctx.mouse_position());
+            const bool open = hovered || popupHovered;
+
+            const container_descriptor desc{
+                .elementId = id,
+                .direction = layout_direction::left_to_right,
+                .width = fill_size(),
+                .height = fit_size(),
+                .backgroundColor = hovered || open ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
+                .cornerRadius = vec4::splat(3.f),
+                .childGap = 8.f,
+                .padding = {8.f, 8.f, 4.f, 4.f},
+                .alignment = alignment::center_left(),
+            };
+
+            ui::begin_container(ctx.get_layout(), desc);
+
+            const font_state currentFont = resolve_font(ctx, {}, 0);
+
+            const f32 checkSlot = f32(currentFont.fontSize);
+
+            {
+                auto slot = container_builder{}
+                                .width(fixed_size(checkSlot))
+                                .height(fixed_size(checkSlot))
+                                .build(ctx.get_layout());
+            }
+
+            add_text(ctx.get_layout(),
+                {
+                    .text = labelText,
+                    .color = t.text,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+
+            ui::end_container(ctx.get_layout());
+
+            {
+                rect r{};
+
+                if (ctx.get_last_frame_rect(id, r))
+                {
+                    const f32 s = checkSlot * 0.25f;
+                    const f32 x = r.max().x - 8.f - s;
+                    const f32 y = r.y + r.height * 0.5f;
+                    const f32 thickness = max(1.5f, checkSlot * 0.1f);
+
+                    ctx.draw_line({x, y - s}, {x + s, y}, t.text, thickness);
+                    ctx.draw_line({x + s, y}, {x, y + s}, t.text, thickness);
+                }
+            }
+
+            if (!open)
+            {
+                return false;
+            }
+
+            const container_descriptor popupDesc{
+                .elementId = popupId,
+                .direction = layout_direction::top_to_bottom,
+                .width = fit_size(140.f, 0.f),
+                .height = fit_size(),
+                .backgroundColor = t.popupBg,
+                .cornerRadius = vec4::splat(t.cornerRadius),
+                .borderColor = t.border,
+                .borderWidth = t.borderWidth,
+                .childGap = 2.f,
+                .padding = {6.f, 6.f, 6.f, 6.f},
+                .floating =
+                    {
+                        .anchorId = id,
+                        .anchorPoint = {alignment_x::right, alignment_y::top},
+                        .selfPoint = alignment::top_left(),
+                        .offset = {2.f, -2.f},
+                        .ignoreParentClip = true,
+                    },
+                .isFloating = true,
+            };
+
+            const layout_id ownerId = ctx.current_popup();
+
+            if (ownerId != layout_id{})
+            {
+                ctx.set_submenu_owner(popupId, ownerId);
+            }
+
+            ctx.push_popup(popupId);
+
+            ui::begin_container(ctx.get_layout(), popupDesc);
+            return true;
+        }
+
+        const bool open = ctx.is_popup_open(id);
+        const button_style btnStyle{
+            .idleColor = open ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
+            .hoverColor = t.frameBgHovered,
+            .activeColor = t.frameBgActive,
+            .textColor = t.text,
+            .cornerRadius = 3.f,
+            .padding = {8.f, 8.f, 3.f, 3.f},
+        };
+
+        if (button(ctx, id, labelText, btnStyle))
+        {
+            ctx.set_popup_open(id, !open);
+        }
+
+        if (!ctx.is_popup_open(id))
+        {
+            return false;
+        }
+
+        rect btnRect{};
+        vec2 popupPos{};
+        if (ctx.get_last_frame_rect(id, btnRect))
+        {
+            popupPos = {btnRect.x, btnRect.y + btnRect.height + 2.f};
+        }
+
+        if (ctx.key_pressed_this_frame(keyboard_key::escape))
+        {
+            ctx.set_popup_open(id, false);
+            return false;
+        }
+
+        rect popupRect{};
+        if (ctx.get_last_frame_rect(popupId, popupRect) && ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
+            if (!popupRect.contains(clickPos) && !btnRect.contains(clickPos) &&
+                !ctx.is_inside_submenu(popupId, clickPos))
+            {
+                ctx.set_popup_open(id, false);
+                return false;
+            }
+        }
+
+        const container_descriptor desc{
+            .elementId = popupId,
+            .direction = layout_direction::top_to_bottom,
+            .width = fit_size(160.f, 0.f),
+            .height = fit_size(),
+            .backgroundColor = t.popupBg,
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = t.border,
+            .borderWidth = t.borderWidth,
+            .childGap = 2.f,
+            .padding = {4.f, 4.f, 4.f, 4.f},
+            .floating =
+                {
+                    .anchorId = id,
+                    .anchorPoint = alignment::bottom_left(),
+                    .selfPoint = alignment::top_left(),
+                    .offset = {0.f, 2.f},
+                    .layer = draw_layer::popup,
+                    .ignoreParentClip = true,
+                },
+            .isFloating = true,
+        };
+
+        ctx.push_popup(popupId);
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    void end_menu(context& ctx)
+    {
+        ctx.pop_popup();
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool menu_item(context& ctx, layout_id id, hashed_string_view labelText, hashed_string_view shortcut, bool checked)
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = fill_size(),
+            .height = fit_size(),
+            .backgroundColor = hovered ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f},
+            .cornerRadius = vec4::splat(3.f),
+            .childGap = 8.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+
+        const f32 checkSlot = f32(currentFont.fontSize);
+
+        {
+            auto slot =
+                container_builder{}.width(fixed_size(checkSlot)).height(fixed_size(checkSlot)).build(ctx.get_layout());
+        }
+
+        if (checked)
+        {
+            rect itemRect{};
+
+            if (ctx.get_last_frame_rect(id, itemRect))
+            {
+                const f32 s = checkSlot;
+                const f32 x = itemRect.x + 8.f;
+                const f32 y = itemRect.y + (itemRect.height - s) * 0.5f;
+
+                const f32 thickness = max(1.5f, s * 0.11f);
+
+                ctx.draw_line({x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, t.accent, thickness);
+                ctx.draw_line({x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, t.accent, thickness);
+            }
+        }
+
+        add_text(ctx.get_layout(),
+            {
+                .text = labelText,
+                .color = t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+
+        if (!shortcut.empty())
+        {
+            add_text(ctx.get_layout(),
+                {
+                    .text = shortcut,
+                    .color = t.textDisabled,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+        }
+
+        ui::end_container(ctx.get_layout());
+        return ctx.was_clicked(id);
+    }
+
+    bool tree_node(context& ctx, layout_id id, hashed_string_view labelText, const tree_node_flags& flags)
+    {
+        const bool open = !flags.leaf && ctx.is_tree_open_or_init(id, flags.defaultOpen);
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        color bg{0.f, 0.f, 0.f, 0.f};
+        if (flags.selected)
+        {
+            bg = {t.accent.r, t.accent.g, t.accent.b, t.selectionAlpha};
+        }
+        else if (hovered)
+        {
+            bg = t.hoverOverlay;
+        }
+
+        const container_descriptor rowDesc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = bg,
+            .cornerRadius = vec4::splat(5.f),
+            .childGap = 6.f,
+            .padding = {6.f, 6.f, 3.f, 3.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), rowDesc);
+
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+
+        hashed_string_view shown = labelText;
+        string_builder truncated;
+
+        rect rowRect{};
+        const bool hasRowRect = id != layout_id{} && ctx.get_last_frame_rect(id, rowRect);
+
+        if (hasRowRect && rowRect.width > 32.f)
+        {
+            shown = truncate_to_width(ctx, truncated, labelText, currentFont, rowRect.width - 30.f);
+        }
+
+        {
+            auto iconSpacer =
+                container_builder{}.width(fixed_size(12.f)).height(fixed_size(12.f)).build(ctx.get_layout());
+        }
+
+        add_text(ctx.get_layout(),
+            {
+                .text = shown,
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+
+        ui::end_container(ctx.get_layout());
+
+        if (!flags.leaf)
+        {
+            if (hasRowRect)
+            {
+                const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
+            }
+        }
+
+        bool nowOpen = open;
+        if (!flags.leaf && !ctx.is_disabled() && ctx.was_clicked(id))
+        {
+            nowOpen = !open;
+            ctx.set_tree_open(id, nowOpen);
+        }
+
+        if (nowOpen)
+        {
+            const container_descriptor childIndent{
+                .direction = layout_direction::top_to_bottom,
+                .width = percent_size(1.f),
+                .height = fit_size(),
+                .childGap = 2.f,
+                .padding = {16.f, 0.f, 2.f, 2.f},
+            };
+            ui::begin_container(ctx.get_layout(), childIndent);
+        }
+
+        return nowOpen;
+    }
+
+    void tree_pop(context& ctx)
+    {
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool collapsing_header(context& ctx, layout_id id, hashed_string_view labelText, bool defaultOpen)
+    {
+        const bool open = ctx.is_tree_open_or_init(id, defaultOpen);
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = hovered ? t.hoverOverlay : t.subtleOverlay,
+            .cornerRadius = vec4::splat(5.f),
+            .childGap = 8.f,
+            .padding = {8.f, 8.f, 6.f, 6.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        {
+            auto iconSpacer =
+                container_builder{}.width(fixed_size(12.f)).height(fixed_size(12.f)).build(ctx.get_layout());
+        }
+        add_text(ctx.get_layout(),
+            {
+                .text = labelText,
+                .color = t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        {
+            rect hdrRect{};
+            if (ctx.get_last_frame_rect(id, hdrRect))
+            {
+                const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
+                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
+                draw_command hairline{};
+                hairline.kind = draw_command_kind::rect;
+                hairline.fill = t.border;
+                hairline.rect = {.bounds = {hdrRect.x, hdrRect.y + hdrRect.height - 1.f, hdrRect.width, 1.f}};
+                ctx.add_draw_command(hairline);
+            }
+        }
+
+        bool nowOpen = open;
+        if (!ctx.is_disabled() && ctx.was_clicked(id))
+        {
+            nowOpen = !open;
+            ctx.set_tree_open(id, nowOpen);
+        }
+
+        return nowOpen;
+    }
+
+    bool selectable(context& ctx, layout_id id, hashed_string_view labelText, bool selected)
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        color bg{0.f, 0.f, 0.f, 0.f};
+        if (selected)
+        {
+            bg = {t.accent.r, t.accent.g, t.accent.b, 0.30f};
+        }
+        else if (hovered)
+        {
+            bg = t.frameBgHovered;
+        }
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = bg,
+            .cornerRadius = vec4::splat(3.f),
+            .padding = {6.f, 6.f, 4.f, 4.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = labelText,
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        return !ctx.is_disabled() && ctx.was_clicked(id);
+    }
+
+    void separator(context& ctx, f32 thickness)
+    {
+        const theme& t = ctx.get_theme();
+        const container_descriptor desc{
+            .width = percent_size(1.f),
+            .height = fixed_size(thickness),
+            .backgroundColor = t.border,
+        };
+        ui::begin_container(ctx.get_layout(), desc);
+        ui::end_container(ctx.get_layout());
+    }
+
+    void draw_chevron(context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, const rect* clip)
+    {
+        if (down)
+        {
+            const vec2 p0{center.x - halfSize, center.y - halfSize * 0.45f};
+            const vec2 p1{center.x, center.y + halfSize * 0.55f};
+            const vec2 p2{center.x + halfSize, center.y - halfSize * 0.45f};
+            ctx.draw_line(p0, p1, c, thickness, clip);
+            ctx.draw_line(p1, p2, c, thickness, clip);
+        }
+        else
+        {
+            const vec2 p0{center.x - halfSize * 0.45f, center.y - halfSize};
+            const vec2 p1{center.x + halfSize * 0.55f, center.y};
+            const vec2 p2{center.x - halfSize * 0.45f, center.y + halfSize};
+            ctx.draw_line(p0, p1, c, thickness, clip);
+            ctx.draw_line(p1, p2, c, thickness, clip);
+        }
+    }
+
+    void tooltip(context& ctx, layout_id targetId, hashed_string_view text)
+    {
+        if (!ctx.is_hovered(targetId) || text.empty())
+        {
+            return;
+        }
+
+        // Require the pointer to rest on the element for a short while before showing the tooltip.
+        if (!ctx.tooltip_ready(targetId))
+        {
+            return;
+        }
+
+        const theme& t = ctx.get_theme();
+        rect targetRect{};
+        const vec2 offset = ctx.get_last_frame_rect(targetId, targetRect)
+            ? (ctx.mouse_position() - targetRect.position() + vec2{14.f, 18.f})
+            : vec2{0.f, 4.f};
+
+        const container_descriptor desc{
+            .direction = layout_direction::left_to_right,
+            .width = fit_size(),
+            .height = fit_size(),
+            .backgroundColor = t.popupBg,
+            .cornerRadius = vec4::splat(4.f),
+            .borderColor = t.border,
+            .borderWidth = 1.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .floating =
+                {
+                    .anchorId = targetId,
+                    .anchorPoint = alignment::top_left(),
+                    .selfPoint = alignment::top_left(),
+                    .offset = offset,
+                    .layer = draw_layer::tooltip,
+                    .ignoreParentClip = true,
+                },
+            .isFloating = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = text,
+                .color = t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+    }
+
+    bool drag_float(
+        context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
+    {
+        const theme& t = ctx.get_theme();
+        auto& edit = ctx.drag_edit();
+
+        if (!ctx.is_disabled() && edit.id != id && ctx.was_double_clicked(id))
+        {
+            auto [ptr, ec] = std::to_chars(edit.buffer,
+                edit.buffer + sizeof(edit.buffer) - 1,
+                double(value),
+                std::chars_format::general,
+                6);
+            if (ec == std::errc{})
+            {
+                edit.length = u32(ptr - edit.buffer);
+                *ptr = '\0';
+            }
+            else
+            {
+                edit.length = 0;
+                edit.buffer[0] = '\0';
+            }
+            edit.id = id;
+            ctx.focus_text_input(id, true);
+        }
+
+        if (edit.id == id)
+        {
+            const bool escaped = ctx.key_pressed_this_frame(keyboard_key::escape);
+            const bool entered = ctx.key_pressed_this_frame(keyboard_key::enter);
+
+            text_input(ctx,
+                id,
+                edit.buffer,
+                edit.length,
+                u32(sizeof(edit.buffer) - 1),
+                {},
+                {
+                    .backgroundColor = t.frameBgActive,
+                    .focusedBackgroundColor = t.frameBgActive,
+                    .textColor = t.text,
+                    .cornerRadius = t.cornerRadius,
+                    .padding = {6.f, 6.f, 4.f, 4.f},
+                    .width = width,
+                    .centerText = true,
+                });
+
+            if (escaped)
+            {
+                edit.id = {};
+                return false;
+            }
+
+            if (entered || !ctx.is_text_input_focused(id))
+            {
+                edit.buffer[edit.length] = '\0';
+                double parsed = 0.0;
+                auto [ptr, ec] = std::from_chars(edit.buffer, edit.buffer + edit.length, parsed);
+                edit.id = {};
+                if (ec == std::errc{} && ptr != edit.buffer)
+                {
+                    f32 newVal = f32(parsed);
+                    if (minVal < maxVal)
+                    {
+                        newVal = min(max(newVal, minVal), maxVal);
+                    }
+                    if (newVal != value)
+                    {
+                        value = newVal;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        const bool hovered = ctx.is_hovered(id);
+        const bool active = ctx.is_active(id);
+
+        if (hovered || active)
+        {
+            ctx.set_cursor(cursor_shape::resize_ew);
+        }
+
+        bool changed = false;
+        if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
+        {
+            const f32 dx = ctx.mouse_delta().x;
+            if (dx != 0.f)
+            {
+                value += dx * speed;
+                if (minVal < maxVal)
+                {
+                    value = min(max(value, minVal), maxVal);
+                }
+                changed = true;
+            }
+        }
+
+        char buf[32];
+
+        auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, double(value), std::chars_format::fixed, 2);
+
+        if (ec == std::errc{})
+        {
+            *ptr = '\0';
+        }
+        else
+        {
+            buf[0] = '\0';
+        }
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = width,
+            .height = fit_size(),
+            .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = active ? t.accent : t.border,
+            .borderWidth = 1.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .alignment = alignment::center(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = hashed_string_view{buf},
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        if (accent.a > 0.f)
+        {
+            rect r{};
+
+            if (ctx.get_last_frame_rect(id, r))
+            {
+                // Keep the accent below popups/menus (which use zIndex >= 100) so it does not
+                // render on top of context menus opened elsewhere.
+                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f);
+            }
+        }
+
+        return changed;
+    }
+
+    bool drag_int(context& ctx, layout_id id, i64& value, f32 speed, i64 minVal, i64 maxVal, sizing width)
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+        const bool active = ctx.is_active(id);
+
+        if (hovered || active)
+        {
+            ctx.set_cursor(cursor_shape::resize_ew);
+        }
+
+        bool changed = false;
+
+        if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
+        {
+            const f32 dx = ctx.mouse_delta().x;
+
+            if (dx != 0.f)
+            {
+                value += llround(double(dx) * double(speed));
+
+                if (minVal < maxVal)
+                {
+                    value = min(max(value, minVal), maxVal);
+                }
+
+                changed = true;
+            }
+        }
+
+        char buf[32];
+        *std::to_chars(buf, buf + sizeof(buf) - 1, static_cast<long long>(value)).ptr = '\0';
+
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = width,
+            .height = fit_size(),
+            .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
+            .cornerRadius = vec4::splat(t.cornerRadius),
+            .borderColor = active ? t.accent : t.border,
+            .borderWidth = 1.f,
+            .padding = {8.f, 8.f, 4.f, 4.f},
+            .alignment = alignment::center(),
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+        add_text(ctx.get_layout(),
+            {
+                .text = hashed_string_view{buf},
+                .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+        ui::end_container(ctx.get_layout());
+
+        return changed;
+    }
+
+    namespace
+    {
+        void rgb_to_hsv(f32 r, f32 g, f32 b, f32& outH, f32& outS, f32& outV)
+        {
+            const f32 cMax = max(r, max(g, b));
+            const f32 cMin = min(r, min(g, b));
+            const f32 delta = cMax - cMin;
+
+            outV = cMax;
+            outS = cMax > 1e-6f ? (delta / cMax) : 0.f;
+
+            if (delta <= 1e-6f)
+            {
+                outH = 0.f;
+            }
+            else if (cMax == r)
+            {
+                outH = std::fmod((g - b) / delta, 6.f);
+                if (outH < 0.f)
+                {
+                    outH += 6.f;
+                }
+                outH /= 6.f;
+            }
+            else if (cMax == g)
+            {
+                outH = ((b - r) / delta + 2.f) / 6.f;
+            }
+            else
+            {
+                outH = ((r - g) / delta + 4.f) / 6.f;
+            }
+        }
+
+        void hsv_to_rgb(f32 h, f32 s, f32 v, f32& outR, f32& outG, f32& outB)
+        {
+            h = h - std::floor(h);
+            const f32 h6 = h * 6.f;
+            const int sector = int(h6) % 6;
+            const f32 f = h6 - std::floor(h6);
+            const f32 p = v * (1.f - s);
+            const f32 q = v * (1.f - f * s);
+            const f32 t = v * (1.f - (1.f - f) * s);
+
+            switch (sector)
+            {
+            case 0:
+                outR = v;
+                outG = t;
+                outB = p;
+                break;
+            case 1:
+                outR = q;
+                outG = v;
+                outB = p;
+                break;
+            case 2:
+                outR = p;
+                outG = v;
+                outB = t;
+                break;
+            case 3:
+                outR = p;
+                outG = q;
+                outB = v;
+                break;
+            case 4:
+                outR = t;
+                outG = p;
+                outB = v;
+                break;
+            default:
+                outR = v;
+                outG = p;
+                outB = q;
+                break;
+            }
+        }
+
+        void format_hex_rgb(f32 r, f32 g, f32 b, char outBuf[8])
+        {
+            constexpr char hex[] = "0123456789ABCDEF";
+            const auto toByte = [](f32 c) -> u8 { return u8(min(max(c, 0.f), 1.f) * 255.f + 0.5f); };
+            const u8 rb = toByte(r);
+            const u8 gb = toByte(g);
+            const u8 bb = toByte(b);
+            outBuf[0] = '#';
+            outBuf[1] = hex[rb >> 4];
+            outBuf[2] = hex[rb & 0xFu];
+            outBuf[3] = hex[gb >> 4];
+            outBuf[4] = hex[gb & 0xFu];
+            outBuf[5] = hex[bb >> 4];
+            outBuf[6] = hex[bb & 0xFu];
+            outBuf[7] = '\0';
+        }
+    }
+
+    bool color_edit3(context& ctx, layout_id id, f32 rgb[3])
+    {
+        const theme& t = ctx.get_theme();
+        const bool hovered = ctx.is_hovered(id);
+
+        char hexBuf[8]{};
+        format_hex_rgb(rgb[0], rgb[1], rgb[2], hexBuf);
+
+        {
+            auto bar = container_builder{}
+                           .id(id)
+                           .direction(layout_direction::left_to_right)
+                           .width(percent_size(1.f))
+                           .height(fixed_size(22.f))
+                           .background_color(hovered ? t.frameBgHovered : t.frameBg)
+                           .corner_radius(t.cornerRadius)
+                           .border_color(hovered ? t.accent : t.border)
+                           .border_width(1.f)
+                           .padding({4.f, 6.f, 0.f, 0.f})
+                           .gap(8.f)
+                           .align_y(alignment_y::center)
+                           .build(ctx.get_layout());
+
+            const container_descriptor swatchDesc{
+                .width = fixed_size(32.f),
+                .height = fixed_size(14.f),
+                .backgroundColor = {rgb[0], rgb[1], rgb[2], 1.f},
+                .cornerRadius = vec4::splat(2.f),
+                .borderColor = {1.f, 1.f, 1.f, 0.20f},
+                .borderWidth = 1.f,
+            };
+            ui::begin_container(ctx.get_layout(), swatchDesc);
+            ui::end_container(ctx.get_layout());
+
+            label(ctx, {}, hashed_string_view{string_view{hexBuf, 7}});
+        }
+
+        const context::id_scope scope{ctx, id.value};
+        const layout_id popupId = ctx.make_id("popup");
+        const layout_id svId = ctx.make_id("sv");
+        const layout_id hueId = ctx.make_id("hue");
+        const layout_id rId = ctx.make_id("r");
+        const layout_id gId = ctx.make_id("g");
+        const layout_id bId = ctx.make_id("b");
+
+        if (!ctx.is_disabled() && ctx.was_clicked(id))
+        {
+            open_popup(ctx, popupId);
+        }
+
+        bool changed = false;
+        rect barRect{};
+        vec2 popupPos{};
+        if (ctx.get_last_frame_rect(id, barRect))
+        {
+            popupPos = {barRect.x, barRect.y + barRect.height + 4.f};
+        }
+
+        if (begin_popup(ctx, popupId, popupPos))
+        {
+            auto& lastPickerId = ctx.color_picker_id();
+            auto& savedHue = ctx.color_picker_hue();
+
+            f32 h = 0.f;
+            f32 s = 0.f;
+            f32 v = 0.f;
+            rgb_to_hsv(rgb[0], rgb[1], rgb[2], h, s, v);
+
+            if (lastPickerId == id && (s <= 1e-4f || v <= 1e-4f))
+            {
+                h = savedHue;
+            }
+            else
+            {
+                lastPickerId = id;
+                savedHue = h;
+            }
+
+            constexpr f32 svW = 200.f;
+            constexpr f32 svH = 160.f;
+            constexpr f32 hueW = 16.f;
+            constexpr f32 totalW = svW + 10.f + hueW;
+
+            {
+                auto popupBody = container_builder{}
+                                     .direction(layout_direction::top_to_bottom)
+                                     .width(fixed_size(totalW))
+                                     .height(fit_size())
+                                     .padding({4.f, 4.f, 4.f, 4.f})
+                                     .gap(8.f)
+                                     .build(ctx.get_layout());
+
+                // Top row: smooth GPU-rendered 2D SV picker + vertical Hue bar
+                {
+                    auto pickerRow = container_builder{}
+                                         .direction(layout_direction::left_to_right)
+                                         .width(percent_size(1.f))
+                                         .height(fixed_size(svH))
+                                         .gap(10.f)
+                                         .build(ctx.get_layout());
+
+                    // SV square
+                    {
+                        auto svBox = container_builder{}
+                                         .id(svId)
+                                         .width(fixed_size(svW))
+                                         .height(fixed_size(svH))
+                                         .build(ctx.get_layout());
+
+                        rect svRect{};
+                        if (ctx.get_last_frame_rect(svId, svRect))
+                        {
+                            if (!ctx.is_disabled() && ctx.is_active(svId) && ctx.mouse_down_this_frame(mouse_key::left))
+                            {
+                                const vec2 mp = ctx.mouse_position();
+                                s = min(max((mp.x - svRect.x) / max(svRect.width, 1.f), 0.f), 1.f);
+                                v = min(max(1.f - (mp.y - svRect.y) / max(svRect.height, 1.f), 0.f), 1.f);
+                                hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
+                                changed = true;
+                            }
+
+                            f32 hueR = 1.f;
+                            f32 hueG = 0.f;
+                            f32 hueB = 0.f;
+                            hsv_to_rgb(h, 1.f, 1.f, hueR, hueG, hueB);
+
+                            // Horizontal White -> Hue gradient, then vertical Transparent -> Black gradient
+                            draw_command svHoriz{};
+                            svHoriz.kind = draw_command_kind::gradient_rect_h;
+                            svHoriz.fill = {1.f, 1.f, 1.f, 1.f};
+                            svHoriz.rect = {
+                                .bounds = svRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = {hueR, hueG, hueB, 1.f},
+                                .borderWidth = 0.f,
+                            };
+                            ctx.add_draw_command(svHoriz, &svRect);
+
+                            draw_command svVert{};
+                            svVert.kind = draw_command_kind::gradient_rect_v;
+                            svVert.fill = {0.f, 0.f, 0.f, 0.f};
+                            svVert.rect = {
+                                .bounds = svRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = {0.f, 0.f, 0.f, 1.f},
+                                .borderWidth = 0.f,
+                            };
+                            ctx.add_draw_command(svVert, &svRect);
+
+                            draw_command svBorder{};
+                            svBorder.kind = draw_command_kind::rect;
+                            svBorder.fill = {0.f, 0.f, 0.f, 0.f};
+                            svBorder.rect = {
+                                .bounds = svRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = t.border,
+                                .borderWidth = 1.f,
+                            };
+                            ctx.add_draw_command(svBorder, &svRect);
+
+                            // Double-ring crosshair marker (dark outer + white inner for contrast on any color)
+                            const f32 cx = svRect.x + s * svRect.width;
+                            const f32 cy = svRect.y + (1.f - v) * svRect.height;
+
+                            draw_command outerRing{};
+                            outerRing.kind = draw_command_kind::rect;
+                            outerRing.fill = {0.f, 0.f, 0.f, 0.f};
+                            outerRing.rect = {
+                                .bounds = {cx - 6.f, cy - 6.f, 12.f, 12.f},
+                                .cornerRadius = vec4::splat(6.f),
+                                .borderColor = {0.f, 0.f, 0.f, 0.75f},
+                                .borderWidth = 1.5f,
+                            };
+                            ctx.add_draw_command(outerRing, &svRect);
+
+                            draw_command innerRing{};
+                            innerRing.kind = draw_command_kind::rect;
+                            innerRing.fill = {rgb[0], rgb[1], rgb[2], 1.f};
+                            innerRing.rect = {
+                                .bounds = {cx - 4.5f, cy - 4.5f, 9.f, 9.f},
+                                .cornerRadius = vec4::splat(4.5f),
+                                .borderColor = {1.f, 1.f, 1.f, 1.f},
+                                .borderWidth = 1.5f,
+                            };
+                            ctx.add_draw_command(innerRing, &svRect);
+                        }
+                    }
+
+                    // Vertical Hue bar
+                    {
+                        auto hueBox = container_builder{}
+                                          .id(hueId)
+                                          .width(fixed_size(hueW))
+                                          .height(fixed_size(svH))
+                                          .build(ctx.get_layout());
+
+                        rect hueRect{};
+                        if (ctx.get_last_frame_rect(hueId, hueRect))
+                        {
+                            if (!ctx.is_disabled() && ctx.is_active(hueId) &&
+                                ctx.mouse_down_this_frame(mouse_key::left))
+                            {
+                                const vec2 mp = ctx.mouse_position();
+                                h = min(max((mp.y - hueRect.y) / max(hueRect.height, 1.f), 0.f), 0.9999f);
+                                savedHue = h;
+                                hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
+                                changed = true;
+                            }
+
+                            constexpr color hueStops[7] = {
+                                {1.f, 0.f, 0.f, 1.f},
+                                {1.f, 1.f, 0.f, 1.f},
+                                {0.f, 1.f, 0.f, 1.f},
+                                {0.f, 1.f, 1.f, 1.f},
+                                {0.f, 0.f, 1.f, 1.f},
+                                {1.f, 0.f, 1.f, 1.f},
+                                {1.f, 0.f, 0.f, 1.f},
+                            };
+
+                            const f32 segH = hueRect.height / 6.f;
+                            for (u32 i = 0; i < 6; ++i)
+                            {
+                                const vec4 cr = (i == 0) ? vec4{4.f, 4.f, 0.f, 0.f}
+                                    : (i == 5)           ? vec4{0.f, 0.f, 4.f, 4.f}
+                                                         : vec4::splat(0.f);
+                                draw_command seg{};
+                                seg.kind = draw_command_kind::gradient_rect_v;
+                                seg.fill = hueStops[i];
+                                seg.rect = {
+                                    .bounds = {hueRect.x, hueRect.y + f32(i) * segH, hueRect.width, segH + 0.5f},
+                                    .cornerRadius = cr,
+                                    .borderColor = hueStops[i + 1],
+                                    .borderWidth = 0.f,
+                                };
+                                ctx.add_draw_command(seg, &hueRect);
+                            }
+
+                            draw_command hueBorder{};
+                            hueBorder.kind = draw_command_kind::rect;
+                            hueBorder.fill = {0.f, 0.f, 0.f, 0.f};
+                            hueBorder.rect = {
+                                .bounds = hueRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = t.border,
+                                .borderWidth = 1.f,
+                            };
+                            ctx.add_draw_command(hueBorder, &hueRect);
+
+                            const f32 hy = hueRect.y + h * hueRect.height;
+                            draw_command marker{};
+                            marker.kind = draw_command_kind::rect;
+                            marker.fill = {1.f, 1.f, 1.f, 1.f};
+                            marker.rect = {
+                                .bounds = {hueRect.x - 1.f, hy - 2.5f, hueRect.width + 2.f, 5.f},
+                                .cornerRadius = vec4::splat(2.5f),
+                                .borderColor = {0.f, 0.f, 0.f, 0.75f},
+                                .borderWidth = 1.f,
+                            };
+                            ctx.add_draw_command(marker);
+                        }
+                    }
+                }
+
+                // Bottom row: R / G / B drag_floats
+                {
+                    auto rgbRow = container_builder{}
+                                      .direction(layout_direction::left_to_right)
+                                      .width(percent_size(1.f))
+                                      .height(fit_size())
+                                      .gap(4.f)
+                                      .build(ctx.get_layout());
+
+                    changed |= drag_float(ctx,
+                        rId,
+                        rgb[0],
+                        0.005f,
+                        0.f,
+                        1.f,
+                        percent_size(0.333f),
+                        {0.85f, 0.25f, 0.25f, 1.f});
+                    changed |= drag_float(ctx,
+                        gId,
+                        rgb[1],
+                        0.005f,
+                        0.f,
+                        1.f,
+                        percent_size(0.333f),
+                        {0.25f, 0.78f, 0.35f, 1.f});
+                    changed |= drag_float(ctx,
+                        bId,
+                        rgb[2],
+                        0.005f,
+                        0.f,
+                        1.f,
+                        percent_size(0.334f),
+                        {0.25f, 0.50f, 0.90f, 1.f});
+                }
+            }
+
+            end_popup(ctx);
+        }
+
+        return changed;
+    }
+
+    bool begin_table(context& ctx, layout_id id, u32 columnCount)
+    {
+        if (columnCount == 0)
+        {
+            return false;
+        }
+
+        auto& ts = ctx.table_stack().emplace_back();
+        ts.id = id;
+        ts.columns.resize(columnCount);
+        ts.currentRow = 0;
+        ts.currentCol = -1;
+        ts.rowOpen = false;
+        ts.cellOpen = false;
+
+        const theme& t = ctx.get_theme();
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::top_to_bottom,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = t.panelBg,
+            .borderColor = t.border,
+            .borderWidth = 1.f,
+            .childGap = 0.f,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+        return true;
+    }
+
+    void table_setup_column(context& ctx, u32 colIndex, hashed_string_view labelText, f32 widthWeight, f32 fixedWidth)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (colIndex < ts.columns.size())
+        {
+            ts.columns[colIndex] = {labelText, widthWeight > 0.f ? widthWeight : 1.f, fixedWidth};
+        }
+    }
+
+    void table_headers_row(context& ctx)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        table_next_row(ctx);
+
+        const theme& t = ctx.get_theme();
+        const font_state currentFont = resolve_font(ctx, {}, 0);
+
+        for (u32 c = 0; c < ts.columns.size(); ++c)
+        {
+            table_set_column_index(ctx, c);
+            add_text(ctx.get_layout(),
+                {
+                    .text = ts.columns[c].label,
+                    .color = t.textDisabled,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+        }
+    }
+
+    void table_next_row(context& ctx)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (ts.cellOpen)
+        {
+            ui::end_container(ctx.get_layout());
+            ts.cellOpen = false;
+        }
+        if (ts.rowOpen)
+        {
+            ui::end_container(ctx.get_layout());
+            ts.rowOpen = false;
+        }
+
+        const theme& t = ctx.get_theme();
+        const bool alt = (ts.currentRow % 2u) == 1u;
+
+        const container_descriptor rowDesc{
+            .direction = layout_direction::left_to_right,
+            .width = percent_size(1.f),
+            .height = fit_size(),
+            .backgroundColor = alt ? t.rowAltBg : t.panelBg,
+            .padding = {4.f, 4.f, 3.f, 3.f},
+            .alignment = alignment::center_left(),
+        };
+
+        ui::begin_container(ctx.get_layout(), rowDesc);
+        ts.rowOpen = true;
+        ts.currentCol = -1;
+        ++ts.currentRow;
+    }
+
+    void table_set_column_index(context& ctx, u32 colIndex)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (colIndex >= ts.columns.size())
+        {
+            return;
+        }
+
+        if (ts.cellOpen)
+        {
+            ui::end_container(ctx.get_layout());
+            ts.cellOpen = false;
+        }
+
+        f32 totalWeight = 0.f;
+        for (const auto& col : ts.columns)
+        {
+            if (col.fixedWidth <= 0.f)
+            {
+                totalWeight += col.widthWeight;
+            }
+        }
+
+        const auto& col = ts.columns[colIndex];
+        const sizing colWidth = col.fixedWidth > 0.f
+            ? fixed_size(col.fixedWidth)
+            : percent_size(totalWeight > 0.f ? (col.widthWeight / totalWeight) : (1.f / f32(ts.columns.size())));
+
+        const container_descriptor cellDesc{
+            .direction = layout_direction::left_to_right,
+            .width = colWidth,
+            .height = fit_size(),
+            .padding = {6.f, 6.f, 2.f, 2.f},
+            .alignment = alignment::center_left(),
+            .clipChildren = true,
+        };
+
+        ui::begin_container(ctx.get_layout(), cellDesc);
+        ts.cellOpen = true;
+        ts.currentCol = i32(colIndex);
+    }
+
+    void end_table(context& ctx)
+    {
+        if (ctx.table_stack().empty())
+        {
+            return;
+        }
+
+        auto& ts = ctx.table_stack().back();
+        if (ts.cellOpen)
+        {
+            ui::end_container(ctx.get_layout());
+        }
+        if (ts.rowOpen)
+        {
+            ui::end_container(ctx.get_layout());
+        }
+
+        ui::end_container(ctx.get_layout());
+        ctx.table_stack().pop_back();
     }
 
     bool button(context& ctx, layout_id id, hashed_string_view label, const button_style& style)
@@ -468,6 +2625,7 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = style.width,
             .height = style.height,
+            .backgroundColor = style.backgroundColor,
             .padding = style.padding,
         };
 
@@ -475,11 +2633,94 @@ namespace oblo::ui
 
         const font_state currentFont = resolve_font(ctx, style.font, style.fontSize);
 
+        char stackTrunc[256];
+        string_builder heapTrunc;
+        hashed_string_view shown = text;
+
+        rect lastRect{};
+        if (style.ellipsis && id != layout_id{} && ctx.get_last_frame_rect(id, lastRect) && lastRect.width > 8.f)
+        {
+            const f32 maxW = lastRect.width - style.padding.left - style.padding.right;
+            const string_view full = text;
+
+            if (measure_text_width(ctx.get_layout(), full, currentFont.font, currentFont.fontSize) > maxW)
+            {
+                const f32 dotsW = measure_text_width(ctx.get_layout(), "...", currentFont.font, currentFont.fontSize);
+                const f32 budget = max(0.f, maxW - dotsW);
+
+                usize lo = 0;
+                usize hi = full.size();
+                while (lo < hi)
+                {
+                    usize mid = lo + (hi - lo + 1) / 2;
+                    while (mid > lo && (u8(full[mid]) & 0xC0u) == 0x80u)
+                    {
+                        --mid;
+                    }
+                    if (mid == lo)
+                    {
+                        break;
+                    }
+                    if (measure_text_width(ctx.get_layout(),
+                            full.substr(0, mid),
+                            currentFont.font,
+                            currentFont.fontSize) <= budget)
+                    {
+                        lo = mid;
+                    }
+                    else
+                    {
+                        hi = mid - 1;
+                    }
+                }
+
+                if (lo + 3 <= sizeof(stackTrunc))
+                {
+                    if (lo > 0)
+                    {
+                        std::memcpy(stackTrunc, full.data(), lo);
+                    }
+                    std::memcpy(stackTrunc + lo, "...", 3);
+                    shown = hashed_string_view{string_view{stackTrunc, lo + 3}};
+                }
+                else
+                {
+                    heapTrunc.append(full.substr(0, lo)).append("...");
+                    shown = heapTrunc.as<hashed_string_view>();
+                }
+            }
+        }
+
         add_text(ctx.get_layout(),
             {
-                .text = text,
+                .text = shown,
                 .color = style.textColor,
                 .font = currentFont.font,
+                .fontSize = currentFont.fontSize,
+            });
+
+        ui::end_container(ctx.get_layout());
+    }
+
+    void rich_label(context& ctx, layout_id id, span<const text_span> spans, const label_style& style)
+    {
+        const container_descriptor desc{
+            .elementId = id,
+            .direction = layout_direction::left_to_right,
+            .width = style.width,
+            .height = style.height,
+            .backgroundColor = style.backgroundColor,
+            .padding = style.padding,
+        };
+
+        ui::begin_container(ctx.get_layout(), desc);
+
+        const font_state currentFont = resolve_font(ctx, style.font, style.fontSize);
+
+        add_rich_text(ctx.get_layout(),
+            {
+                .spans = spans,
+                .defaultFont = currentFont.font,
                 .fontSize = currentFont.fontSize,
             });
 
@@ -489,6 +2730,8 @@ namespace oblo::ui
     bool checkbox(context& ctx, layout_id id, bool& checked, hashed_string_view text, const checkbox_style& style)
     {
         constexpr f32 gap = 8.f;
+
+        const theme& t = ctx.get_theme();
 
         const auto container = container_builder{}
                                    .id(id)
@@ -502,17 +2745,32 @@ namespace oblo::ui
             const auto box = container_builder{}
                                  .width(fixed_size(style.boxSize))
                                  .height(fixed_size(style.boxSize))
-                                 .background_color(style.boxColor)
+                                 .background_color(checked ? t.accent : style.boxColor)
+                                 .corner_radius(style.cornerRadius)
+                                 .border_color(checked ? t.accent : t.border)
+                                 .border_width(1.f)
                                  .align(alignment::center())
                                  .build(ctx.get_layout());
+        }
 
-            if (checked)
+        if (checked)
+        {
+            rect rowRect{};
+            if (ctx.get_last_frame_rect(id, rowRect))
             {
-                const auto check = container_builder{}
-                                       .width(percent_size(.55f))
-                                       .height(percent_size(.55f))
-                                       .background_color(style.checkColor)
-                                       .build(ctx.get_layout());
+                const f32 s = style.boxSize;
+                const f32 bx = rowRect.x;
+                const f32 by = rowRect.y + (rowRect.height - s) * 0.5f;
+
+                const color mark = style.checkColor;
+                const f32 thickness = max(1.5f, s * 0.11f);
+
+                const vec2 p0{bx + s * 0.22f, by + s * 0.52f};
+                const vec2 p1{bx + s * 0.42f, by + s * 0.72f};
+                const vec2 p2{bx + s * 0.78f, by + s * 0.28f};
+
+                ctx.draw_line(p0, p1, mark, thickness);
+                ctx.draw_line(p1, p2, mark, thickness);
             }
         }
 
@@ -614,6 +2872,10 @@ namespace oblo::ui
         const bool headerHovered = ctx.is_hovered(id);
         const color hdrBg = headerActive ? style.activeColor : (headerHovered ? style.hoverColor : style.idleColor);
 
+        // Reserve space for the chevron drawn on the right side of the header.
+        padding hdrPadding = style.padding;
+        hdrPadding.right += 16.f;
+
         const container_descriptor desc{
             .elementId = id,
             .direction = layout_direction::top_to_bottom,
@@ -622,7 +2884,7 @@ namespace oblo::ui
             .backgroundColor = hdrBg,
             .cornerRadius = vec4::splat(style.cornerRadius),
             .childGap = 0.f,
-            .padding = style.padding,
+            .padding = hdrPadding,
         };
 
         ui::begin_container(ctx.get_layout(), desc);
@@ -646,9 +2908,22 @@ namespace oblo::ui
 
         if (m_popupOpen)
         {
+            // Make the popup at least as wide as the combo box itself when the width is fit-sized.
+            sizing popupWidth = style.width;
+
+            if (style.width.kind == sizing_kind::fit)
+            {
+                rect hdrRect{};
+
+                if (ctx.get_last_frame_rect(id, hdrRect) && hdrRect.width > 0.f)
+                {
+                    popupWidth = fixed_size(hdrRect.width);
+                }
+            }
+
             const container_descriptor popupDesc{
                 .direction = layout_direction::top_to_bottom,
-                .width = style.width,
+                .width = popupWidth,
                 .height = fit_size(),
                 .backgroundColor = style.popupColor,
                 .cornerRadius = vec4::splat(style.cornerRadius),
@@ -660,7 +2935,7 @@ namespace oblo::ui
                         .anchorPoint = alignment::bottom_left(),
                         .selfPoint = alignment::top_left(),
                         .offset = {0.f, 4.f},
-                        .zIndex = 100.f,
+                        .layer = draw_layer::popup,
                         .ignoreParentClip = true,
                     },
                 .isFloating = true,
@@ -720,6 +2995,15 @@ namespace oblo::ui
         m_ctx->set_popup_open(m_id, m_open);
 
         end_container(m_ctx->get_layout());
+
+        // Chevron indicator on the right side of the header.
+        rect hdrRect{};
+        if (m_ctx->get_last_frame_rect(m_id, hdrRect) && hdrRect.width > 0.f)
+        {
+            const vec2 chevronCenter{hdrRect.max().x - m_style.padding.right - 4.f,
+                hdrRect.position().y + hdrRect.height * 0.5f};
+            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f);
+        }
     }
 
     bool slider(context& ctx, layout_id id, f32& value, const slider_style& style, f32 min, f32 max)
@@ -758,7 +3042,6 @@ namespace oblo::ui
                                          .anchorPoint = alignment::center_left(),
                                          .selfPoint = alignment::center_left(),
                                          .offset = {},
-                                         .zIndex = 1.f,
                                      })
                                      .build(ctx.get_layout());
         }
@@ -771,8 +3054,7 @@ namespace oblo::ui
                                                .anchorPoint = alignment::center_left(),
                                                .selfPoint = alignment::center_left(),
                                                .offset = {},
-                                               // Z needs to be on top of the track
-                                               .zIndex = 2.f,
+                                               .localOffset = 2,
                                            })
                                            .direction(layout_direction::left_to_right)
                                            .align_x(alignment_x::right)
@@ -816,10 +3098,10 @@ namespace oblo::ui
         char* buffer,
         u32& length,
         u32 capacity,
-        text_input_state& state,
         hashed_string_view placeholder,
         const text_input_style& style)
     {
+        auto& state = ctx.text_input_state_for(id);
         bool changed = false;
 
         if (state.cursor > length)
@@ -830,10 +3112,22 @@ namespace oblo::ui
         rect boxRect{};
         const bool hasBoxRect = ctx.get_last_frame_rect(id, boxRect);
 
-        if (ctx.mouse_clicked_this_frame(mouse_key::left))
+        const bool disabled = ctx.is_disabled();
+
+        if (disabled)
         {
-            const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
-            if (hasBoxRect && boxRect.contains(clickPos))
+            state.focused = false;
+            state.selectAll = false;
+        }
+
+        if (!disabled && ctx.is_hovered(id))
+        {
+            ctx.set_cursor(cursor_shape::ibeam);
+        }
+
+        if (!disabled && ctx.mouse_clicked_this_frame(mouse_key::left))
+        {
+            if (ctx.pressed_id() == id)
             {
                 state.focused = true;
                 state.selectAll = false;
@@ -849,23 +3143,78 @@ namespace oblo::ui
 
         if (state.focused)
         {
+            ctx.set_want_capture_keyboard(true);
             state.blinkTimer += ctx.dt_seconds();
             if (state.blinkTimer >= 1.06f)
             {
                 state.blinkTimer -= 1.06f;
             }
 
-#if defined(__APPLE__)
-            const bool primaryMod = ctx.key_down(keyboard_key::left_super) || ctx.key_down(keyboard_key::right_super);
-#else
-            const bool primaryMod = ctx.key_down(keyboard_key::left_ctrl) || ctx.key_down(keyboard_key::right_ctrl);
-#endif
+            const bool primaryMod = ctx.primary_mod_down();
             const bool shiftMod = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
+
+            auto makeSnapshot = [&]() -> text_input_state::snapshot
+            {
+                text_input_state::snapshot snap;
+                snap.text.resize_default(length);
+                if (length > 0)
+                {
+                    std::memcpy(snap.text.data(), buffer, length);
+                }
+                snap.cursor = state.cursor;
+                return snap;
+            };
+
+            auto pushUndo = [&]()
+            {
+                constexpr usize maxUndo = 64;
+                if (state.undoStack.size() >= maxUndo)
+                {
+                    state.undoStack.erase(state.undoStack.begin());
+                }
+                state.undoStack.push_back(makeSnapshot());
+                state.redoStack.clear();
+            };
+
+            auto applySnapshot = [&](const text_input_state::snapshot& snap)
+            {
+                const u32 copyLen = min(u32(snap.text.size()), capacity);
+                if (copyLen > 0)
+                {
+                    std::memcpy(buffer, snap.text.data(), copyLen);
+                }
+                length = copyLen;
+                state.cursor = min(snap.cursor, length);
+                state.selectAll = false;
+                state.blinkTimer = 0.f;
+                changed = true;
+            };
 
             if (ctx.key_pressed_this_frame(keyboard_key::escape))
             {
                 state.focused = false;
                 state.selectAll = false;
+            }
+            else if (primaryMod && !shiftMod && ctx.key_pressed_this_frame(keyboard_key::z))
+            {
+                if (!state.undoStack.empty())
+                {
+                    state.redoStack.push_back(makeSnapshot());
+                    const auto snap = std::move(state.undoStack.back());
+                    state.undoStack.pop_back();
+                    applySnapshot(snap);
+                }
+            }
+            else if ((primaryMod && ctx.key_pressed_this_frame(keyboard_key::y)) ||
+                (primaryMod && shiftMod && ctx.key_pressed_this_frame(keyboard_key::z)))
+            {
+                if (!state.redoStack.empty())
+                {
+                    state.undoStack.push_back(makeSnapshot());
+                    const auto snap = std::move(state.redoStack.back());
+                    state.redoStack.pop_back();
+                    applySnapshot(snap);
+                }
             }
             else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::a))
             {
@@ -873,12 +3222,98 @@ namespace oblo::ui
                 state.cursor = length;
                 state.blinkTimer = 0.f;
             }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::c))
+            {
+                if (length > 0u)
+                {
+                    ctx.set_clipboard_text({buffer, length});
+                }
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::x))
+            {
+                if (length > 0u)
+                {
+                    pushUndo();
+                    ctx.set_clipboard_text({buffer, length});
+                    length = 0u;
+                    state.cursor = 0u;
+                    state.selectAll = false;
+                    changed = true;
+                }
+            }
+            else if (primaryMod && ctx.key_pressed_this_frame(keyboard_key::v))
+            {
+                const string_view clip = ctx.get_clipboard_text();
+                if (!clip.empty())
+                {
+                    pushUndo();
+                    if (state.selectAll)
+                    {
+                        length = 0u;
+                        state.cursor = 0u;
+                        state.selectAll = false;
+                    }
+
+                    for (usize idx = 0; idx < clip.size();)
+                    {
+                        const u8 lead = static_cast<u8>(clip[idx]);
+                        if (lead == '\r' || lead == '\n')
+                        {
+                            break;
+                        }
+
+                        u32 cpLen = 1u;
+                        if ((lead & 0xE0u) == 0xC0u)
+                        {
+                            cpLen = 2u;
+                        }
+                        else if ((lead & 0xF0u) == 0xE0u)
+                        {
+                            cpLen = 3u;
+                        }
+                        else if ((lead & 0xF8u) == 0xF0u)
+                        {
+                            cpLen = 4u;
+                        }
+
+                        if (idx + cpLen > clip.size() || length + cpLen > capacity)
+                        {
+                            break;
+                        }
+
+                        for (u32 i = length; i > state.cursor; --i)
+                        {
+                            buffer[i + cpLen - 1u] = buffer[i - 1u];
+                        }
+                        for (u32 b = 0; b < cpLen; ++b)
+                        {
+                            buffer[state.cursor + b] = clip[idx + b];
+                        }
+                        length += cpLen;
+                        state.cursor += cpLen;
+                        idx += cpLen;
+                        changed = true;
+                    }
+                    state.blinkTimer = 0.f;
+                }
+            }
             else
             {
+                bool undoPushedThisFrame = false;
+                auto pushUndoOnce = [&]()
+                {
+                    if (!undoPushedThisFrame)
+                    {
+                        pushUndo();
+                        undoPushedThisFrame = true;
+                    }
+                };
+
                 auto deleteAll = [&]()
                 {
                     if (length > 0u)
                     {
+                        pushUndoOnce();
                         length = 0u;
                         state.cursor = 0u;
                         state.selectAll = false;
@@ -895,6 +3330,7 @@ namespace oblo::ui
 
                     if (length < capacity)
                     {
+                        pushUndoOnce();
                         for (u32 i = length; i > state.cursor; --i)
                         {
                             buffer[i] = buffer[i - 1u];
@@ -907,6 +3343,67 @@ namespace oblo::ui
                     }
                 };
 
+                auto utf8PrevBoundary = [&](u32 pos) -> u32
+                {
+                    if (pos == 0u)
+                    {
+                        return 0u;
+                    }
+                    --pos;
+                    while (pos > 0u && (u8(buffer[pos]) & 0xC0u) == 0x80u)
+                    {
+                        --pos;
+                    }
+                    return pos;
+                };
+
+                auto utf8NextBoundary = [&](u32 pos) -> u32
+                {
+                    if (pos >= length)
+                    {
+                        return length;
+                    }
+                    ++pos;
+                    while (pos < length && (u8(buffer[pos]) & 0xC0u) == 0x80u)
+                    {
+                        ++pos;
+                    }
+                    return pos;
+                };
+
+                auto isWordChar = [](char c) -> bool
+                {
+                    const u8 ch = u8(c);
+                    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+                        ch == '_' || ch >= 0x80u;
+                };
+
+                auto wordPrevBoundary = [&](u32 pos) -> u32
+                {
+                    while (pos > 0u && !isWordChar(buffer[pos - 1u]))
+                    {
+                        pos = utf8PrevBoundary(pos);
+                    }
+                    while (pos > 0u && isWordChar(buffer[pos - 1u]))
+                    {
+                        pos = utf8PrevBoundary(pos);
+                    }
+                    return pos;
+                };
+
+                auto wordNextBoundary = [&](u32 pos) -> u32
+                {
+                    while (pos < length && isWordChar(buffer[pos]))
+                    {
+                        pos = utf8NextBoundary(pos);
+                    }
+                    while (pos < length && !isWordChar(buffer[pos]))
+                    {
+                        pos = utf8NextBoundary(pos);
+                    }
+                    return pos;
+                };
+
                 if (ctx.key_pressed_this_frame(keyboard_key::left))
                 {
                     if (state.selectAll)
@@ -916,7 +3413,7 @@ namespace oblo::ui
                     }
                     else if (state.cursor > 0u)
                     {
-                        --state.cursor;
+                        state.cursor = primaryMod ? wordPrevBoundary(state.cursor) : utf8PrevBoundary(state.cursor);
                     }
                     state.blinkTimer = 0.f;
                 }
@@ -930,7 +3427,7 @@ namespace oblo::ui
                     }
                     else if (state.cursor < length)
                     {
-                        ++state.cursor;
+                        state.cursor = primaryMod ? wordNextBoundary(state.cursor) : utf8NextBoundary(state.cursor);
                     }
                     state.blinkTimer = 0.f;
                 }
@@ -957,12 +3454,15 @@ namespace oblo::ui
                     }
                     else if (state.cursor > 0u)
                     {
-                        for (u32 i = state.cursor - 1u; i + 1u < length; ++i)
+                        pushUndoOnce();
+                        const u32 prev = primaryMod ? wordPrevBoundary(state.cursor) : utf8PrevBoundary(state.cursor);
+                        const u32 count = state.cursor - prev;
+                        for (u32 i = prev; i + count < length; ++i)
                         {
-                            buffer[i] = buffer[i + 1u];
+                            buffer[i] = buffer[i + count];
                         }
-                        --length;
-                        --state.cursor;
+                        length -= count;
+                        state.cursor = prev;
                         changed = true;
                     }
                     state.blinkTimer = 0.f;
@@ -976,17 +3476,69 @@ namespace oblo::ui
                     }
                     else if (state.cursor < length)
                     {
-                        for (u32 i = state.cursor; i + 1u < length; ++i)
+                        pushUndoOnce();
+                        const u32 next = primaryMod ? wordNextBoundary(state.cursor) : utf8NextBoundary(state.cursor);
+                        const u32 count = next - state.cursor;
+                        for (u32 i = state.cursor; i + count < length; ++i)
                         {
-                            buffer[i] = buffer[i + 1u];
+                            buffer[i] = buffer[i + count];
                         }
-                        --length;
+                        length -= count;
                         changed = true;
                     }
                     state.blinkTimer = 0.f;
                 }
 
-                if (!primaryMod)
+                const span<const u32> codepoints = ctx.text_input_codepoints();
+                if (!codepoints.empty())
+                {
+                    for (const u32 cp : codepoints)
+                    {
+                        if (cp < 0x20u || cp == 0x7Fu)
+                        {
+                            continue;
+                        }
+
+                        char utf8[4];
+                        u32 n = 0;
+                        if (cp < 0x80u)
+                        {
+                            utf8[0] = char(cp);
+                            n = 1;
+                        }
+                        else if (cp < 0x800u)
+                        {
+                            utf8[0] = char(0xC0u | (cp >> 6));
+                            utf8[1] = char(0x80u | (cp & 0x3Fu));
+                            n = 2;
+                        }
+                        else if (cp < 0x10000u)
+                        {
+                            utf8[0] = char(0xE0u | (cp >> 12));
+                            utf8[1] = char(0x80u | ((cp >> 6) & 0x3Fu));
+                            utf8[2] = char(0x80u | (cp & 0x3Fu));
+                            n = 3;
+                        }
+                        else if (cp <= 0x10FFFFu)
+                        {
+                            utf8[0] = char(0xF0u | (cp >> 18));
+                            utf8[1] = char(0x80u | ((cp >> 12) & 0x3Fu));
+                            utf8[2] = char(0x80u | ((cp >> 6) & 0x3Fu));
+                            utf8[3] = char(0x80u | (cp & 0x3Fu));
+                            n = 4;
+                        }
+
+                        const u32 effectiveLength = state.selectAll ? 0u : length;
+                        if (n > 0 && effectiveLength + n <= capacity)
+                        {
+                            for (u32 b = 0; b < n; ++b)
+                            {
+                                insertChar(utf8[b]);
+                            }
+                        }
+                    }
+                }
+                else if (!primaryMod)
                 {
                     for (u8 k = static_cast<u8>(keyboard_key::a); k <= static_cast<u8>(keyboard_key::z); ++k)
                     {
@@ -1025,20 +3577,58 @@ namespace oblo::ui
 
         const font_state font = resolve_font(ctx, style.font, style.fontSize);
 
+        const f32 fullW = length > 0u
+            ? measure_text_width(ctx.get_layout(), string_view{buffer, length}, font.font, font.fontSize)
+            : 0.f;
+        const f32 cursorOffsetX = state.cursor > 0u
+            ? measure_text_width(ctx.get_layout(), string_view{buffer, state.cursor}, font.font, font.fontSize)
+            : 0.f;
+
+        if (hasBoxRect && boxRect.width > 0.f)
         {
-            const auto box = container_builder{}
-                                 .id(id)
-                                 .direction(layout_direction::left_to_right)
-                                 .width(style.width)
-                                 .height(style.height)
-                                 .padding(style.padding)
-                                 .align_y(alignment_y::center)
-                                 .background_color(state.focused ? style.focusedBackgroundColor : style.backgroundColor)
-                                 .corner_radius(style.cornerRadius)
-                                 .border_color(state.focused ? style.focusedBorderColor : style.borderColor)
-                                 .border_width(style.borderWidth)
-                                 .clip_children(true)
-                                 .build(ctx.get_layout());
+            const f32 innerW = max(boxRect.width - style.padding.left - style.padding.right, 1.f);
+            if (!state.focused || fullW <= innerW)
+            {
+                state.scrollX = 0.f;
+            }
+            else
+            {
+                if (cursorOffsetX - state.scrollX > innerW - 2.f)
+                {
+                    state.scrollX = cursorOffsetX - innerW + 2.f;
+                }
+                else if (cursorOffsetX - state.scrollX < 0.f)
+                {
+                    state.scrollX = cursorOffsetX;
+                }
+                state.scrollX = max(0.f, min(state.scrollX, max(0.f, fullW - innerW + 2.f)));
+            }
+        }
+        else
+        {
+            state.scrollX = 0.f;
+        }
+
+        {
+            // NOTE: keep the returned scope alive until the end of this block; the container
+            // (and thus the text added below) is only closed when it is destroyed.
+            const container_descriptor boxDesc{
+                .elementId = id,
+                .direction = layout_direction::left_to_right,
+                .width = style.width,
+                .height = style.height,
+                .backgroundColor = state.focused ? style.focusedBackgroundColor : style.backgroundColor,
+                .cornerRadius = vec4::splat(style.cornerRadius),
+                .borderColor = state.focused ? style.focusedBorderColor : style.borderColor,
+                .borderWidth = style.borderWidth,
+                .padding = style.padding,
+                .alignment =
+                    (style.centerText && state.scrollX == 0.f) ? alignment::center() : alignment::center_left(),
+                .scrollOffset = {state.scrollX, 0.f},
+                .clipChildren = true,
+            };
+
+            ui::begin_container(ctx.get_layout(), boxDesc);
 
             const bool isEmpty = (length == 0u);
             const hashed_string_view displayText =
@@ -1051,23 +3641,27 @@ namespace oblo::ui
                     .font = font.font,
                     .fontSize = font.fontSize,
                 });
+
+            ui::end_container(ctx.get_layout());
         }
 
         if (state.focused && hasBoxRect && boxRect.width > 0.f && boxRect.height > 0.f)
         {
-            const f32 textStartX = boxRect.x + style.padding.left;
+            f32 textStartX = boxRect.x + style.padding.left - state.scrollX;
+
+            if (style.centerText && state.scrollX == 0.f)
+            {
+                const string_view displaySV = length > 0u ? string_view{buffer, length} : placeholder;
+                const f32 textW = measure_text_width(ctx.get_layout(), displaySV, font.font, font.fontSize);
+                const f32 innerW = boxRect.width - style.padding.left - style.padding.right;
+                textStartX += max(0.f, (innerW - textW) * 0.5f);
+            }
+
             const f32 topY = boxRect.y + style.padding.top;
             const f32 botY = boxRect.y + boxRect.height - style.padding.bottom;
 
             if (state.selectAll && length > 0u)
             {
-                char tmp[128]{};
-                const u32 copyLen = length < 127u ? length : 127u;
-                for (u32 i = 0u; i < copyLen; ++i)
-                {
-                    tmp[i] = buffer[i];
-                }
-                const f32 fullW = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
                 const f32 maxW = boxRect.width - style.padding.left - style.padding.right;
                 const f32 selW = fullW < maxW ? fullW : maxW;
 
@@ -1077,28 +3671,121 @@ namespace oblo::ui
                     selCmd.kind = draw_command_kind::rect;
                     selCmd.fill = style.selectionColor;
                     selCmd.rect.bounds = rect{textStartX, topY, selW, botY - topY};
-                    ctx.add_draw_command(selCmd, style.zIndex + 0.5f, &boxRect);
+                    ctx.add_draw_command(selCmd, &boxRect);
                 }
             }
             else if (state.blinkTimer < 0.53f)
             {
-                f32 cursorOffsetX = 0.f;
-                if (state.cursor > 0u)
-                {
-                    char tmp[128]{};
-                    const u32 copyLen = state.cursor < 127u ? state.cursor : 127u;
-                    for (u32 i = 0u; i < copyLen; ++i)
-                    {
-                        tmp[i] = buffer[i];
-                    }
-                    cursorOffsetX = measure_text_width(ctx.get_layout(), tmp, font.font, font.fontSize);
-                }
-
                 const f32 caretX = textStartX + cursorOffsetX + 0.5f;
-                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, style.zIndex + 1.f, &boxRect);
+                ctx.draw_line({caretX, topY}, {caretX, botY}, style.caretColor, 1.5f, &boxRect);
             }
         }
 
         return changed;
+    }
+
+    bool filter_input(context& ctx,
+        layout_id id,
+        char* buffer,
+        u32& length,
+        u32 capacity,
+        hashed_string_view placeholder,
+        const text_input_style& style)
+    {
+        text_input_style s = style;
+        if (s.padding.right < 22.f)
+        {
+            s.padding.right = 22.f;
+        }
+
+        const bool wasFocused = ctx.is_text_input_focused(id);
+        bool changed = text_input(ctx, id, buffer, length, capacity, placeholder, s);
+
+        if (wasFocused && ctx.key_pressed_this_frame(keyboard_key::escape) && length > 0)
+        {
+            length = 0;
+            if (capacity > 0)
+            {
+                buffer[0] = '\0';
+            }
+            ctx.focus_text_input(id);
+            changed = true;
+        }
+
+        if (length > 0)
+        {
+            rect boxRect{};
+            if (ctx.get_last_frame_rect(id, boxRect))
+            {
+                const f32 btnSize = 15.f;
+                const rect clearRect{
+                    boxRect.x + boxRect.width - btnSize - 4.f,
+                    boxRect.y + (boxRect.height - btnSize) * 0.5f,
+                    btnSize,
+                    btnSize,
+                };
+                const bool hovered = ctx.is_hovered(id) && clearRect.contains(ctx.mouse_position());
+                const theme& t = ctx.get_theme();
+
+                if (hovered)
+                {
+                    draw_command bg{};
+                    bg.kind = draw_command_kind::rect;
+                    bg.fill = {1.f, 1.f, 1.f, 0.12f};
+                    bg.rect = {.bounds = clearRect, .cornerRadius = vec4::splat(3.f)};
+                    ctx.add_draw_command(bg, &boxRect);
+                }
+
+                const f32 cx = clearRect.x + clearRect.width * 0.5f;
+                const f32 cy = clearRect.y + clearRect.height * 0.5f;
+                constexpr f32 half = 3.5f;
+                const color xCol = hovered ? t.text : t.textDisabled;
+                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, &boxRect);
+                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, &boxRect);
+
+                if (hovered && ctx.mouse_clicked_this_frame(mouse_key::left))
+                {
+                    length = 0;
+                    if (capacity > 0)
+                    {
+                        buffer[0] = '\0';
+                    }
+                    ctx.focus_text_input(id);
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    list_clipper::list_clipper(context& ctx, layout_id scrollId, u32 itemCount, f32 itemHeight, f32 gap) :
+        m_ctx{&ctx}, m_itemCount{itemCount}, m_stride{max(itemHeight + gap, 1.f)}, m_gap{gap}
+    {
+        rect scrollRect{};
+        ctx.get_last_frame_rect(scrollId, scrollRect);
+        const vec2 scrollOffset = ctx.get_scroll_offset(scrollId);
+        const f32 viewH = scrollRect.height > 0.f ? scrollRect.height : 400.f;
+
+        m_displayStart = min(itemCount, u32(max(0.f, std::floor(scrollOffset.y / m_stride))));
+        const u32 visibleCount = u32(std::ceil(viewH / m_stride)) + 2u;
+        m_displayEnd = min(itemCount, m_displayStart + visibleCount);
+
+        if (m_displayStart > 0)
+        {
+            const f32 topH = max(0.f, f32(m_displayStart) * m_stride - m_gap);
+            auto topSpacer =
+                container_builder{}.width(percent_size(1.f)).height(fixed_size(topH)).build(ctx.get_layout());
+        }
+    }
+
+    list_clipper::~list_clipper()
+    {
+        if (m_ctx && m_displayEnd < m_itemCount)
+        {
+            const f32 bottomH = max(0.f, f32(m_itemCount - m_displayEnd) * m_stride - m_gap);
+            auto bottomSpacer =
+                container_builder{}.width(percent_size(1.f)).height(fixed_size(bottomH)).build(m_ctx->get_layout());
+        }
     }
 }

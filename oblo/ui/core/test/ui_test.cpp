@@ -1,3 +1,4 @@
+#include <oblo/ui/docking.hpp>
 #include <oblo/ui/ui.hpp>
 
 #include <oblo/ui/layout_impl.hpp>
@@ -46,6 +47,13 @@ namespace oblo::ui
             input_event e{};
             e.kind = input_event_kind::mouse_release;
             e.mouseRelease = {mouse_key::left, x, y};
+            return e;
+        }
+        input_event ev_rpress(f32 x, f32 y)
+        {
+            input_event e{};
+            e.kind = input_event_kind::mouse_press;
+            e.mousePress = {mouse_key::right, x, y};
             return e;
         }
     }
@@ -119,7 +127,7 @@ namespace oblo::ui
         ctx.begin_frame({frame3, 2}, time{}, layoutSize);
         {
             auto p = panel(ctx, {1});
-            EXPECT_TRUE(button(ctx, {2}, "OK"));
+            EXPECT_FALSE(button(ctx, {2}, "OK"));
         }
         ctx.end_frame();
     }
@@ -197,7 +205,7 @@ namespace oblo::ui
             auto popup = container_builder{}
                              .id({4})
                              .direction(layout_direction::top_to_bottom)
-                             .floating(floating_config{.zIndex = 100.f})
+                             .floating(floating_config{.layer = draw_layer::popup})
                              .build(ctx.get_layout());
 
             button(ctx, {5}, "Item0");
@@ -226,7 +234,7 @@ namespace oblo::ui
 
             if (id == layout_id{4} || id == layout_id{5} || id == layout_id{6})
             {
-                EXPECT_GT(els[i].zIndex, 0.f) << "element " << id.value << " zIndex";
+                EXPECT_TRUE(els[i].zOrder.is_lifted()) << "element " << id.value << " zOrder";
             }
         }
 
@@ -287,7 +295,7 @@ namespace oblo::ui
             else if (id == layout_id{103})
                 idxItem2 = i;
 
-            if (els[i].zIndex > 0.f)
+            if (els[i].zOrder.is_lifted())
             {
                 ++countFloating;
             }
@@ -385,8 +393,11 @@ namespace oblo::ui
 
         ctx.begin_frame({}, time{}, layoutSize);
         {
-            // A floating ancestor (e.g. a tool window) with a high zIndex.
-            auto outer = container_builder{}.id({1}).floating(floating_config{.zIndex = 150.f}).build(ctx.get_layout());
+            // A floating ancestor (e.g. a tool window).
+            auto outer = container_builder{}
+                             .id({1})
+                             .floating(floating_config{.layer = draw_layer::floating, .layerGroup = 1})
+                             .build(ctx.get_layout());
 
             // Non-floating descendant (the combo box) — must NOT end up above its own popup.
             auto inner = container_builder{}.id({2}).direction(layout_direction::top_to_bottom).build(ctx.get_layout());
@@ -395,7 +406,7 @@ namespace oblo::ui
             auto popup = container_builder{}
                              .id({4})
                              .direction(layout_direction::top_to_bottom)
-                             .floating(floating_config{.zIndex = 100.f})
+                             .floating(floating_config{.layer = draw_layer::popup})
                              .build(ctx.get_layout());
 
             button(ctx, {5}, "Item0");
@@ -441,5 +452,485 @@ namespace oblo::ui
         EXPECT_GT(idxItem1, idxInner);
         EXPECT_GT(idxItem0, idxPopup);
         EXPECT_GT(idxItem1, idxPopup);
+    }
+
+    TEST(ui_game, rich_label_emits_per_span_colors)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const color red{1.f, 0.f, 0.f, 1.f};
+        const color green{0.f, 1.f, 0.f, 1.f};
+
+        const text_span spans[] = {
+            {.text = "Hi", .color = red},
+            {.text = "Ok", .color = green},
+        };
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        {
+            auto p = panel(ctx, {1});
+            rich_label(ctx, {2}, spans);
+        }
+        ctx.end_frame();
+
+        u32 redGlyphs = 0;
+        u32 greenGlyphs = 0;
+        for (const draw_command& cmd : ctx.get_draw_commands())
+        {
+            if (cmd.kind == draw_command_kind::textured_rect)
+            {
+                if (cmd.fill.r > 0.5f && cmd.fill.g < 0.5f)
+                {
+                    ++redGlyphs;
+                }
+                else if (cmd.fill.g > 0.5f && cmd.fill.r < 0.5f)
+                {
+                    ++greenGlyphs;
+                }
+            }
+        }
+
+        EXPECT_EQ(redGlyphs, 2u);
+        EXPECT_EQ(greenGlyphs, 2u);
+    }
+
+    TEST(ui_game, measure_text_width_handles_utf8)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const font_id defaultFont{1};
+        const f32 asciiWidth = measure_text_width(ctx.get_layout(), "AB", defaultFont, 14);
+        EXPECT_GT(asciiWidth, 0.f);
+
+        // Multi-byte UTF-8 ("é" = 0xC3 0xA9): width should match a single glyph, not 2 raw bytes.
+        const f32 utf8Width = measure_text_width(ctx.get_layout(), "\xC3\xA9", defaultFont, 14);
+        EXPECT_GT(utf8Width, 0.f);
+        EXPECT_LT(utf8Width, asciiWidth);
+    }
+
+    TEST(ui_game, hierarchical_id_stack)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        const layout_id rootA = ctx.make_id("btn");
+        EXPECT_TRUE(bool(rootA));
+
+        ctx.push_id("panel_a");
+        const layout_id panelABtn = ctx.make_id("btn");
+        ctx.pop_id();
+
+        ctx.push_id("panel_b");
+        const layout_id panelBBtn = ctx.make_id("btn");
+        ctx.pop_id();
+
+        EXPECT_NE(rootA, panelABtn);
+        EXPECT_NE(rootA, panelBBtn);
+        EXPECT_NE(panelABtn, panelBBtn);
+        EXPECT_EQ(ctx.make_id("btn"), rootA);
+        ctx.end_frame();
+    }
+
+    TEST(ui_game, dpi_scale_scales_draw_commands)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        ctx.begin_frame({}, time{}, {800, 600}, 2.f);
+        {
+            auto p = panel(ctx, {1}, panel_style{.width = fixed_size(100.f), .height = fixed_size(50.f)});
+        }
+        ctx.end_frame();
+
+        bool foundRect = false;
+        for (const draw_command& cmd : ctx.get_draw_commands())
+        {
+            if (cmd.kind == draw_command_kind::rect)
+            {
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.width, 200.f);
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.height, 100.f);
+                foundRect = true;
+            }
+        }
+        EXPECT_TRUE(foundRect);
+    }
+
+    TEST(ui_game, scroll_area_scrolls_and_clamps)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id scrollId{50};
+        const layout_id firstChildId{51};
+
+        auto build = [&]()
+        {
+            auto s =
+                scroll_area(ctx, scrollId, scroll_area_style{.width = fixed_size(200.f), .height = fixed_size(60.f)});
+            for (u32 i = 0; i < 10; ++i)
+            {
+                button(ctx, layout_id{firstChildId.value + i}, "Row"_hsv, button_style{.height = fixed_size(24.f)});
+            }
+        };
+
+        // Frame 1: resolve initial geometry.
+        ctx.begin_frame({}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        const rect* const r0 = rect_of(ctx, firstChildId);
+        ASSERT_NE(r0, nullptr);
+        const f32 initialY = r0->y;
+
+        // Frame 2: wheel down over the scroll area.
+        input_event wheel{};
+        wheel.kind = input_event_kind::mouse_wheel;
+        wheel.mouseWheel = {.deltaX = 0.f, .deltaY = -2.f, .x = 20.f, .y = 20.f};
+
+        ctx.begin_frame({&wheel, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        EXPECT_GT(ctx.get_scroll_offset(scrollId).y, 0.f);
+        const rect* const r1 = rect_of(ctx, firstChildId);
+        ASSERT_NE(r1, nullptr);
+        EXPECT_LT(r1->y, initialY);
+    }
+
+    TEST(ui_game, popup_opens_and_closes_on_escape)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id popupId{77};
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        open_popup(ctx, popupId);
+        ASSERT_TRUE(begin_popup(ctx, popupId, {100.f, 100.f}));
+        label(ctx, {78}, "Hello popup"_hsv);
+        end_popup(ctx);
+        ctx.end_frame();
+
+        EXPECT_TRUE(ctx.is_popup_open(popupId));
+
+        input_event esc{};
+        esc.kind = input_event_kind::keyboard_press;
+        esc.keyboardPress = {.key = keyboard_key::escape};
+
+        ctx.begin_frame({&esc, 1}, time{}, {800, 600});
+        EXPECT_FALSE(begin_popup(ctx, popupId, {100.f, 100.f}));
+        ctx.end_frame();
+
+        EXPECT_FALSE(ctx.is_popup_open(popupId));
+    }
+
+    TEST(ui_game, drag_and_drop_delivers_payload)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id srcId{80};
+        const layout_id dstId{81};
+        u32 receivedValue = 0;
+
+        auto build = [&]()
+        {
+            auto p = panel(ctx, {79}, panel_style{.direction = layout_direction::left_to_right, .gap = 10.f});
+            button(ctx, srcId, "DragMe"_hsv, button_style{.width = fixed_size(100.f), .height = fixed_size(40.f)});
+            if (ctx.begin_drag_drop_source(srcId))
+            {
+                const u32 val = 42u;
+                ctx.set_drag_drop_payload("ASSET"_hsv, as_bytes(span{&val, 1}));
+            }
+
+            button(ctx, dstId, "DropHere"_hsv, button_style{.width = fixed_size(100.f), .height = fixed_size(40.f)});
+            if (ctx.begin_drag_drop_target(dstId))
+            {
+                const auto payload = ctx.accept_drag_drop_payload("ASSET"_hsv);
+                if (payload.size() == sizeof(u32))
+                {
+                    std::memcpy(&receivedValue, payload.data(), sizeof(u32));
+                }
+            }
+        };
+
+        // Frame 1: resolve rects.
+        ctx.begin_frame({}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        const rect* const srcRectPtr = rect_of(ctx, srcId);
+        const rect* const dstRectPtr = rect_of(ctx, dstId);
+        ASSERT_NE(srcRectPtr, nullptr);
+        ASSERT_NE(dstRectPtr, nullptr);
+        const rect srcRect = *srcRectPtr;
+        const rect dstRect = *dstRectPtr;
+
+        // Frame 2: press on source.
+        const input_event pressEv[] = {ev_press(srcRect.x + 10.f, srcRect.y + 10.f)};
+        ctx.begin_frame({pressEv, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        // Frame 3: drag over target (>4px).
+        const input_event moveEv[] = {ev_move(dstRect.x + 10.f, dstRect.y + 10.f)};
+        ctx.begin_frame({moveEv, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+        EXPECT_TRUE(ctx.is_dragging());
+
+        // Frame 4: release on target.
+        const input_event relEv[] = {ev_release(dstRect.x + 10.f, dstRect.y + 10.f)};
+        ctx.begin_frame({relEv, 1}, time{}, {800, 600});
+        build();
+        ctx.end_frame();
+
+        EXPECT_EQ(receivedValue, 42u);
+        EXPECT_FALSE(ctx.is_dragging());
+    }
+
+    TEST(ui_game, text_input_accepts_utf8_and_clipboard)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        static string_view fakeClipboard = "World";
+        ctx.set_clipboard_callbacks({
+            .get = [](void*) -> string_view { return fakeClipboard; },
+            .set = [](void*, string_view text) { fakeClipboard = text; },
+        });
+
+        char buf[64]{};
+        u32 len = 0;
+        ctx.focus_text_input({90});
+
+        input_event chars[2]{};
+        chars[0].kind = input_event_kind::text_input;
+        chars[0].textInput.codepoint = 'H';
+        chars[1].kind = input_event_kind::text_input;
+        chars[1].textInput.codepoint = 'i';
+
+        ctx.begin_frame({chars, 2}, time{}, {800, 600});
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1));
+        EXPECT_TRUE(ctx.want_capture_keyboard());
+        ctx.end_frame();
+
+        EXPECT_EQ(string_view(buf, len), "Hi");
+
+        // Ctrl+V paste "World"
+        input_event pasteEv[2]{};
+        pasteEv[0].kind = input_event_kind::keyboard_press;
+        pasteEv[0].keyboardPress.key = keyboard_key::left_ctrl;
+        pasteEv[1].kind = input_event_kind::keyboard_press;
+        pasteEv[1].keyboardPress.key = keyboard_key::v;
+
+        ctx.begin_frame({pasteEv, 2}, time{}, {800, 600});
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1));
+        ctx.end_frame();
+
+        EXPECT_EQ(string_view(buf, len), "HiWorld");
+    }
+
+    TEST(ui_game, tree_node_and_table_layout)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id treeId{100};
+        const layout_id tableId{101};
+
+        ctx.set_tree_open(treeId, true);
+
+        ctx.begin_frame({}, time{}, {800, 600});
+        {
+            auto p = panel(ctx, {99}, panel_style{.width = fixed_size(400.f)});
+            if (tree_node(ctx, treeId, "Root"_hsv))
+            {
+                tree_node(ctx, {102}, "Child"_hsv, {.leaf = true});
+                tree_pop(ctx);
+            }
+
+            if (begin_table(ctx, tableId, 2))
+            {
+                table_setup_column(ctx, 0, "Name"_hsv, 1.f);
+                table_setup_column(ctx, 1, "Value"_hsv, 1.f);
+                table_headers_row(ctx);
+
+                table_next_row(ctx);
+                table_set_column_index(ctx, 0);
+                label(ctx, {103}, "Speed"_hsv);
+                table_set_column_index(ctx, 1);
+                f32 val = 3.5f;
+                drag_float(ctx, {104}, val);
+
+                end_table(ctx);
+            }
+        }
+        ctx.end_frame();
+
+        const rect* const childRect = rect_of(ctx, {102});
+        const rect* const tableRect = rect_of(ctx, tableId);
+        ASSERT_NE(childRect, nullptr);
+        ASSERT_NE(tableRect, nullptr);
+        EXPECT_GT(tableRect->height, 0.f);
+        EXPECT_GT(childRect->x, 0.f);
+    }
+
+    TEST(ui_game, dock_space_split_move_and_prune)
+    {
+        dock_space dock;
+        const h32<dock_node> rootLeaf = dock.add_panel({200}, "Viewport"_hsv);
+        EXPECT_EQ(dock.count_live_leaves(), 1u);
+
+        const h32<dock_node> leftLeaf = dock.add_panel({201}, "Hierarchy"_hsv, rootLeaf, dock_zone::left);
+        EXPECT_EQ(dock.count_live_leaves(), 2u);
+        EXPECT_EQ(dock.find_panel_leaf({201}), leftLeaf);
+
+        // Add Inspector as a tab in the same leaf as Hierarchy.
+        const h32<dock_node> tabLeaf = dock.add_panel({202}, "Inspector"_hsv, leftLeaf, dock_zone::center);
+        EXPECT_EQ(tabLeaf, leftLeaf);
+        EXPECT_EQ(dock.count_live_leaves(), 2u);
+
+        // Move Inspector to the bottom of Viewport.
+        const h32<dock_node> vpLeaf = dock.find_panel_leaf({200});
+        EXPECT_TRUE(dock.move_panel({202}, vpLeaf, dock_zone::bottom));
+        EXPECT_EQ(dock.count_live_leaves(), 3u);
+
+        // Close Hierarchy -> its leaf becomes empty and is pruned.
+        EXPECT_TRUE(dock.close_panel({201}));
+        EXPECT_EQ(dock.count_live_leaves(), 2u);
+        EXPECT_EQ(dock.find_panel_leaf({201}), h32<dock_node>{});
+
+        // Render dock_space and verify visible panels.
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+        ctx.begin_frame({}, time{}, {1000, 600});
+        dock.begin_dock_space(ctx, {0.f, 0.f, 1000.f, 600.f});
+        EXPECT_EQ(dock.get_visible_panels().size(), 2u);
+        dock.end_dock_space(ctx);
+        ctx.end_frame();
+    }
+
+    TEST(ui_game, card_grid_right_click_hits_each_card)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const vec2 layoutSize{800, 600};
+
+        auto draw = [&](span<const input_event> events)
+        {
+            ctx.begin_frame(events, time{}, layoutSize);
+            {
+                auto p = panel(ctx, {1}, {.width = percent_size(1.f), .height = percent_size(1.f)});
+
+                auto scroll = scroll_area(ctx, {10}, {.height = percent_size(1.f)});
+
+                context::id_scope cardScope{ctx, "cards"};
+                for (u32 i = 1; i <= 5; ++i)
+                {
+                    auto card = container_builder{}
+                                    .id(ctx.make_id(i))
+                                    .width(fixed_size(116.f))
+                                    .height(fixed_size(92.f))
+                                    .background_color({0.2f, 0.2f, 0.2f, 1.f})
+                                    .build(ctx.get_layout());
+                }
+            }
+            ctx.end_frame();
+        };
+
+        draw({});
+
+        auto makeCardId = [&](u32 i)
+        {
+            const context::id_scope cardScope{ctx, "cards"};
+            return ctx.make_id(i);
+        };
+
+        for (u32 i = 1; i <= 5; ++i)
+        {
+            const layout_id cardId = makeCardId(i);
+            const rect* const card = rect_of(ctx, cardId);
+            ASSERT_NE(card, nullptr) << "card " << i;
+
+            const rect cardRect = *card;
+            const f32 cx = cardRect.x + cardRect.width * 0.5f;
+            const f32 cy = cardRect.y + cardRect.height * 0.5f;
+
+            const input_event events[] = {ev_move(cx, cy), ev_rpress(cx, cy)};
+            draw({events, 2});
+
+            EXPECT_EQ(ctx.right_pressed_id(), cardId) << "card " << i;
+        }
+    }
+
+    TEST(ui_game, floating_window_local_overlays_stay_below_higher_window)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        ctx.begin_frame({}, time{}, {800.f, 600.f});
+        {
+            {
+                auto win0 = container_builder{}
+                                .id({1})
+                                .width(fixed_size(200.f))
+                                .height(fixed_size(200.f))
+                                .floating(floating_config{.layer = draw_layer::floating, .layerGroup = 0})
+                                .build(ctx.get_layout());
+
+                auto localOverlay = container_builder{}
+                                        .id({2})
+                                        .width(fixed_size(10.f))
+                                        .height(fixed_size(100.f))
+                                        .floating(floating_config{})
+                                        .build(ctx.get_layout());
+
+                auto nestedOverlay = container_builder{}
+                                         .id({3})
+                                         .width(fixed_size(10.f))
+                                         .height(fixed_size(20.f))
+                                         .floating(floating_config{})
+                                         .build(ctx.get_layout());
+            }
+
+            {
+                auto win1 = container_builder{}
+                                .id({4})
+                                .width(fixed_size(200.f))
+                                .height(fixed_size(200.f))
+                                .floating(floating_config{.layer = draw_layer::floating, .layerGroup = 1})
+                                .build(ctx.get_layout());
+            }
+        }
+        ctx.end_frame();
+
+        const auto& els = ctx.get_layout().previousElements;
+        i32 idxWin0 = -1, idxLocal = -1, idxNested = -1, idxWin1 = -1;
+
+        for (i32 i = 0; i < i32(els.size()); ++i)
+        {
+            if (els[i].elementId == layout_id{1})
+                idxWin0 = i;
+            else if (els[i].elementId == layout_id{2})
+                idxLocal = i;
+            else if (els[i].elementId == layout_id{3})
+                idxNested = i;
+            else if (els[i].elementId == layout_id{4})
+                idxWin1 = i;
+        }
+
+        ASSERT_NE(idxWin0, -1);
+        ASSERT_NE(idxLocal, -1);
+        ASSERT_NE(idxNested, -1);
+        ASSERT_NE(idxWin1, -1);
+
+        EXPECT_LT(idxWin0, idxLocal);
+        EXPECT_LT(idxLocal, idxNested);
+        EXPECT_LT(idxNested, idxWin1);
     }
 }

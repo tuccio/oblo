@@ -9,6 +9,8 @@ namespace oblo::ui
     enum class texture_format
     {
         r8_unorm = 9,
+        rgba8_unorm = 37,
+        rgba8_srgb = 43,
     };
 
     struct texture

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/unique_ptr.hpp>
+#include <oblo/ui/ui.hpp>
 
 namespace oblo
 {
@@ -19,7 +20,7 @@ namespace oblo
 
         void init(node_graph& g);
 
-        void update();
+        void update(ui::context& ctx, ui::rect bounds);
 
     private:
         struct impl;

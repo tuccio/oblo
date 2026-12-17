@@ -89,9 +89,7 @@ namespace oblo::ecs
         std::byte* try_get(entity e, component_type component);
         const std::byte* try_get(entity e, component_type component) const;
 
-        void get(entity e,
-            const span<const component_type> components,
-            span<const std::byte*> outComponents) const;
+        void get(entity e, const span<const component_type> components, span<const std::byte*> outComponents) const;
 
         void get(entity e, const span<const component_type> components, span<std::byte*> outComponents);
 
@@ -174,8 +172,7 @@ namespace oblo::ecs
 
         void find_component_types(span<const type_id> typeIds, span<component_type> types);
 
-        void find_component_data(
-            entity e, const span<const type_id> typeIds, span<std::byte*> outComponents) const;
+        void find_component_data(entity e, const span<const type_id> typeIds, span<std::byte*> outComponents) const;
 
         void move_last_and_pop(const entity_data& entityData);
 

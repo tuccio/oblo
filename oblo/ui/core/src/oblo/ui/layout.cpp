@@ -34,6 +34,10 @@ namespace oblo::ui
                 const f32 maxSize = s.sizing.fit.max <= 0.f ? std::numeric_limits<f32>::max() : s.sizing.fit.max;
                 return min(maxSize, max(content, minSize));
             }
+            case sizing_kind::fill:
+                // While measuring a fit parent, parentSize is 0 and the element contributes its
+                // content size; once resolved it stretches to the parent's inner extent.
+                return parentSize > 0.f ? parentSize : content;
             default:
                 return 0.f;
             }
@@ -74,16 +78,16 @@ namespace oblo::ui
         {
             vec2 out = resolved;
 
-            if (el.animated)
+            if (el.hasAnimated)
             {
                 if (active.contains(animation_property::width))
                 {
-                    out.x = el.animated->boundingBox.width;
+                    out.x = el.animated.boundingBox.width;
                 }
 
                 if (active.contains(animation_property::height))
                 {
-                    out.y = el.animated->boundingBox.height;
+                    out.y = el.animated.boundingBox.height;
                 }
             }
 
@@ -92,7 +96,7 @@ namespace oblo::ui
 
         rect effective_rect_of(const layout_element& el, animation_properties active)
         {
-            if (!el.animated)
+            if (!el.hasAnimated)
             {
                 return el.effectiveRect;
             }
@@ -101,22 +105,22 @@ namespace oblo::ui
 
             if (active.contains(animation_property::x))
             {
-                r.x = el.animated->boundingBox.x;
+                r.x = el.animated.boundingBox.x;
             }
 
             if (active.contains(animation_property::y))
             {
-                r.y = el.animated->boundingBox.y;
+                r.y = el.animated.boundingBox.y;
             }
 
             if (active.contains(animation_property::width))
             {
-                r.width = el.animated->boundingBox.width;
+                r.width = el.animated.boundingBox.width;
             }
 
             if (active.contains(animation_property::height))
             {
-                r.height = el.animated->boundingBox.height;
+                r.height = el.animated.boundingBox.height;
             }
 
             return r;
@@ -166,18 +170,18 @@ namespace oblo::ui
                     f32 effW = resolve_axis_size(childEl.width, childEl.contentSize.x, 0.f);
                     f32 effH = resolve_axis_size(childEl.height, childEl.contentSize.y, 0.f);
 
-                    if (childEl.animated)
+                    if (childEl.hasAnimated)
                     {
                         const animation_properties active = state.animations.get_active_properties(childEl.elementId);
 
                         if (active.contains(animation_property::width))
                         {
-                            effW = childEl.animated->boundingBox.width;
+                            effW = childEl.animated.boundingBox.width;
                         }
 
                         if (active.contains(animation_property::height))
                         {
-                            effH = childEl.animated->boundingBox.height;
+                            effH = childEl.animated.boundingBox.height;
                         }
                     }
 
@@ -226,21 +230,32 @@ namespace oblo::ui
             }
         }
 
-        vec2 measure_text(font_cache& fonts, font_id font, FT_Face face, u16 fontSize, span<const u32> glyphs)
+        vec2 measure_text(font_cache& fonts, font_id primaryFont, u16 fontSize, span<const shaped_glyph> glyphs)
         {
-            OBLO_ASSERT(face && face == fonts.find_font(font));
-
-            if (!face)
+            const FT_Face primaryFace = fonts.find_font(primaryFont);
+            if (!primaryFace)
             {
                 return {};
             }
 
-            const f32 height = f32(face->size->metrics.height >> 6);
+            if (fonts.fonts[primaryFont.value - 1].currentPixelSize != fontSize)
+            {
+                FT_Set_Pixel_Sizes(primaryFace, 0, fontSize);
+                fonts.fonts[primaryFont.value - 1].currentPixelSize = fontSize;
+            }
+
+            const f32 height = f32(primaryFace->size->metrics.height >> 6);
             f32 width = 0.f;
 
-            for (const u32 glyphIndex : glyphs)
+            for (const shaped_glyph& sg : glyphs)
             {
-                const auto glyph = fonts.get_or_add_glyph({font, fontSize, glyphIndex}, face);
+                const FT_Face face = fonts.find_font(sg.font);
+                if (!face)
+                {
+                    continue;
+                }
+
+                const auto glyph = fonts.get_or_add_glyph({sg.font, fontSize, sg.glyphIndex}, face);
 
                 if (!glyph)
                 {
@@ -253,14 +268,15 @@ namespace oblo::ui
             return {width, height};
         }
 
-        span<const u32> text_to_glyphs(bump_allocator& allocator, FT_Face face, string_view text)
+        span<const shaped_glyph> text_to_glyphs(
+            bump_allocator& allocator, const font_cache& fonts, font_id primaryFont, color col, string_view text)
         {
-            if (text.empty() || !face)
+            if (text.empty() || !primaryFont)
             {
                 return {};
             }
 
-            const span glyphs = allocate_n_span<u32>(allocator, text.size());
+            const span glyphs = allocate_n_span<shaped_glyph>(allocator, text.size());
 
             usize actualCount = 0;
 
@@ -268,15 +284,53 @@ namespace oblo::ui
             {
                 const FT_ULong codepoint = utf8_next_codepoint(&it);
 
-                const FT_UInt glyphIndex = FT_Get_Char_Index(face, codepoint);
+                const resolved_codepoint resolved = fonts.resolve_codepoint(primaryFont, u32(codepoint));
 
-                if (glyphIndex == 0)
+                if (resolved.glyphIndex == 0)
                 {
                     continue;
                 }
 
-                glyphs[actualCount] = glyphIndex;
+                glyphs[actualCount] = {resolved.glyphIndex, resolved.font, col};
                 ++actualCount;
+            }
+
+            return glyphs.subspan(0, actualCount);
+        }
+
+        span<const shaped_glyph> spans_to_glyphs(
+            bump_allocator& allocator, const font_cache& fonts, font_id defaultFont, span<const text_span> spans)
+        {
+            usize totalBytes = 0;
+            for (const text_span& s : spans)
+            {
+                totalBytes += s.text.size();
+            }
+
+            if (totalBytes == 0 || !defaultFont)
+            {
+                return {};
+            }
+
+            const span glyphs = allocate_n_span<shaped_glyph>(allocator, totalBytes);
+            usize actualCount = 0;
+
+            for (const text_span& s : spans)
+            {
+                const font_id spanFont = s.font ? s.font : defaultFont;
+                for (const char *it = s.text.data(), *end = s.text.data() + s.text.size(); it != end;)
+                {
+                    const FT_ULong codepoint = utf8_next_codepoint(&it);
+                    const resolved_codepoint resolved = fonts.resolve_codepoint(spanFont, u32(codepoint));
+
+                    if (resolved.glyphIndex == 0)
+                    {
+                        continue;
+                    }
+
+                    glyphs[actualCount] = {resolved.glyphIndex, resolved.font, s.color};
+                    ++actualCount;
+                }
             }
 
             return glyphs.subspan(0, actualCount);
@@ -305,10 +359,19 @@ namespace oblo::ui
             auto& element = elements[index];
 
             // Percentage sizing is resolved against the parent's inner size (the parent's
-            // padding has already been removed).
+            // padding has already been removed). Along the main axis, fill sizing takes the
+            // remaining space after preceding siblings.
+            const f32 availW =
+                (parentDirection == layout_direction::left_to_right && element.width.kind == sizing_kind::fill)
+                ? max(parentInnerSize.x - mainCursor, 0.f)
+                : parentInnerSize.x;
+            const f32 availH =
+                (parentDirection == layout_direction::top_to_bottom && element.height.kind == sizing_kind::fill)
+                ? max(parentInnerSize.y - mainCursor, 0.f)
+                : parentInnerSize.y;
             const vec2 resolved{
-                resolve_axis_size(element.width, element.contentSize.x, parentInnerSize.x),
-                resolve_axis_size(element.height, element.contentSize.y, parentInnerSize.y),
+                resolve_axis_size(element.width, element.contentSize.x, availW),
+                resolve_axis_size(element.height, element.contentSize.y, availH),
             };
 
             vec2 flowPos = parentOrigin;
@@ -325,7 +388,7 @@ namespace oblo::ui
             vec2 size = resolved;
             vec2 pos = flowPos;
 
-            if (applyAnimated && element.animated)
+            if (applyAnimated && element.hasAnimated)
             {
                 const animation_properties active = state.animations.get_active_properties(element.elementId);
 
@@ -333,12 +396,12 @@ namespace oblo::ui
 
                 if (active.contains(animation_property::x))
                 {
-                    pos.x = element.animated->boundingBox.x;
+                    pos.x = element.animated.boundingBox.x;
                 }
 
                 if (active.contains(animation_property::y))
                 {
-                    pos.y = element.animated->boundingBox.y;
+                    pos.y = element.animated.boundingBox.y;
                 }
             }
 
@@ -377,12 +440,20 @@ namespace oblo::ui
                     ? elements[element.parentIndex].effectiveRect.position()
                     : vec2{};
 
-                element.animated = update_element(state,
-                    element.elementId,
-                    parentId,
-                    parentPos,
-                    target,
-                    element.data.container.animation);
+                if (const auto* const animatedValues = update_element(state,
+                        element.elementId,
+                        parentId,
+                        parentPos,
+                        target,
+                        element.data.container.animation))
+                {
+                    element.animated = *animatedValues;
+                    element.hasAnimated = true;
+                }
+                else
+                {
+                    element.hasAnimated = false;
+                }
             }
 
             if (element.kind == layout_element_kind::container && element.firstChild != invalid_index)
@@ -396,7 +467,8 @@ namespace oblo::ui
                     max(size.y - desc.padding.top - desc.padding.bottom, 0.f),
                 };
 
-                const vec2 childOrigin = element.effectiveRect.position() + vec2{desc.padding.left, desc.padding.top};
+                const vec2 childOrigin =
+                    element.effectiveRect.position() + vec2{desc.padding.left, desc.padding.top} - desc.scrollOffset;
 
                 const bool isHorizontal = desc.direction == layout_direction::left_to_right;
 
@@ -405,8 +477,8 @@ namespace oblo::ui
 
                 if (desc.clipChildren)
                 {
-                    combinedClip =
-                        element.hasClipRect ? intersect_rects(element.clipRect, element.effectiveRect) : element.effectiveRect;
+                    combinedClip = element.hasClipRect ? intersect_rects(element.clipRect, element.effectiveRect)
+                                                       : element.effectiveRect;
                     childClip = &combinedClip;
                 }
 
@@ -416,7 +488,7 @@ namespace oblo::ui
                 // In the animated pass the resolved size is overridden with the current
                 // interpolated size for actively animating axes, so siblings and
                 // alignment follow what is actually rendered.
-                auto resolve_child_size = [&](u32 child) -> vec2
+                auto resolveChildSize = [&](u32 child) -> vec2
                 {
                     OBLO_ASSERT(element.kind == layout_element_kind::container);
 
@@ -427,7 +499,7 @@ namespace oblo::ui
                         resolve_axis_size(cd.height, elements[child].contentSize.y, innerSize.y),
                     };
 
-                    if (applyAnimated && cd.animated)
+                    if (applyAnimated && cd.hasAnimated)
                     {
                         const animation_properties active = state.animations.get_active_properties(cd.elementId);
                         resolved = apply_size_override(cd, active, resolved);
@@ -451,7 +523,7 @@ namespace oblo::ui
                         continue;
                     }
 
-                    const vec2 childSize = resolve_child_size(child);
+                    const vec2 childSize = resolveChildSize(child);
                     contentMain += isHorizontal ? childSize.x : childSize.y;
                     ++childCount;
                 }
@@ -505,7 +577,7 @@ namespace oblo::ui
                         continue;
                     }
 
-                    const vec2 childSize = resolve_child_size(child);
+                    const vec2 childSize = resolveChildSize(child);
                     const f32 childMain = isHorizontal ? childSize.x : childSize.y;
                     const f32 childCross = isHorizontal ? childSize.y : childSize.x;
 
@@ -586,34 +658,43 @@ namespace oblo::ui
                         childDirection = floatingEl.data.container.direction;
                     }
 
-                    const layout_element* anchor = nullptr;
+                    rect anchorRect{};
 
-                    if (fc.anchorId != layout_id{})
+                    if (fc.anchorToViewport)
                     {
-                        anchor = find_element(state, fc.anchorId);
+                        anchorRect = {0.f, 0.f, state.layoutSize.x, state.layoutSize.y};
+                    }
+                    else
+                    {
+                        const layout_element* anchor = nullptr;
+
+                        if (fc.anchorId != layout_id{})
+                        {
+                            anchor = find_element(state, fc.anchorId);
+                        }
+
+                        if (!anchor)
+                        {
+                            anchor = &element;
+                        }
+
+                        const animation_properties active = state.animations.get_active_properties(anchor->elementId);
+                        anchorRect = applyAnimated ? effective_rect_of(*anchor, active) : anchor->effectiveRect;
                     }
 
-                    if (!anchor)
-                    {
-                        anchor = &element;
-                    }
-
-                    const auto attach_x = [](alignment_x ax, f32 size) OBLO_FORCEINLINE_LAMBDA
+                    const auto attachX = [](alignment_x ax, f32 size) OBLO_FORCEINLINE_LAMBDA
                     { return ax == alignment_x::center ? size * 0.5f : (ax == alignment_x::right ? size : 0.f); };
 
-                    const auto attach_y = [](alignment_y ay, f32 size) OBLO_FORCEINLINE_LAMBDA
+                    const auto attachY = [](alignment_y ay, f32 size) OBLO_FORCEINLINE_LAMBDA
                     { return ay == alignment_y::center ? size * 0.5f : (ay == alignment_y::bottom ? size : 0.f); };
 
-                    const animation_properties active = state.animations.get_active_properties(anchor->elementId);
-                    const rect anchorRect = applyAnimated ? effective_rect_of(*anchor, active) : anchor->effectiveRect;
+                    const f32 ax = anchorRect.x + attachX(fc.anchorPoint.x, anchorRect.width);
+                    const f32 ay = anchorRect.y + attachY(fc.anchorPoint.y, anchorRect.height);
 
-                    const f32 ax = anchorRect.x + attach_x(fc.anchorPoint.x, anchorRect.width);
-                    const f32 ay = anchorRect.y + attach_y(fc.anchorPoint.y, anchorRect.height);
+                    const vec2 selfSize = resolveChildSize(child);
 
-                    const vec2 selfSize = resolve_child_size(child);
-
-                    const f32 sx = attach_x(fc.selfPoint.x, selfSize.x);
-                    const f32 sy = attach_y(fc.selfPoint.y, selfSize.y);
+                    const f32 sx = attachX(fc.selfPoint.x, selfSize.x);
+                    const f32 sy = attachY(fc.selfPoint.y, selfSize.y);
 
                     const vec2 origin{ax - sx + fc.offset.x, ay - sy + fc.offset.y};
 
@@ -829,6 +910,7 @@ namespace oblo::ui
             .padding = desc.padding,
             .animation = desc.animation,
             .floating = desc.floating,
+            .scrollOffset = desc.scrollOffset,
             .alignment = desc.alignment,
             .direction = desc.direction,
             .isFloating = desc.isFloating,
@@ -845,18 +927,31 @@ namespace oblo::ui
         // from inheriting a zIndex larger than its own floating child and wrongly covering it.
         element.isFloating = desc.isFloating;
 
-        const f32 parentZ = parentIndex != invalid_index ? elements[parentIndex].zIndex : 0.f;
+        const z_order parentZ = parentIndex != invalid_index ? elements[parentIndex].zOrder : z_order{};
 
         if (desc.isFloating)
         {
-            // Floating elements always draw above the flow; guarantee a positive contribution even
-            // when the caller leaves zIndex at its default.
-            const f32 localZ = desc.floating.zIndex > 1.f ? desc.floating.zIndex : 1.f;
-            element.zIndex = parentZ + localZ;
+            if (desc.floating.layer == draw_layer::inherit)
+            {
+                const u16 step = desc.floating.localOffset > 0 ? desc.floating.localOffset : u16{1};
+                element.zOrder = {
+                    .layer = parentZ.layer,
+                    .group = parentZ.group,
+                    .local = u16(parentZ.local + step),
+                };
+            }
+            else
+            {
+                element.zOrder = {
+                    .layer = desc.floating.layer,
+                    .group = desc.floating.layerGroup,
+                    .local = desc.floating.localOffset,
+                };
+            }
         }
         else
         {
-            element.zIndex = parentZ;
+            element.zOrder = parentZ;
         }
 
         finalize_append_child(state, parentIndex, index);
@@ -934,6 +1029,98 @@ namespace oblo::ui
         element.effectiveRect.height = resolve_axis_size(element.height, element.contentSize.y, 0.f);
     }
 
+    z_order get_current_z_order(const layout_state& state)
+    {
+        return state.openContainerIdxStack.empty() ? z_order{}
+                                                   : state.elements[state.openContainerIdxStack.back()].zOrder;
+    }
+
+    layout_id get_current_container_id(const layout_state& state)
+    {
+        for (usize i = state.openContainerIdxStack.size(); i-- > 0;)
+        {
+            const layout_id id = state.elements[state.openContainerIdxStack[i]].elementId;
+            if (id != layout_id{})
+            {
+                return id;
+            }
+        }
+        return {};
+    }
+
+    bool is_ancestor_or_self(const layout_state& state, layout_id ancestor, layout_id descendant)
+    {
+        if (ancestor == layout_id{} || descendant == layout_id{})
+        {
+            return false;
+        }
+
+        layout_id cur = descendant;
+        u32 remaining = u32(state.previousElements.size());
+        while (cur != layout_id{} && remaining-- > 0)
+        {
+            if (cur == ancestor)
+            {
+                return true;
+            }
+            const auto it = state.previousElementIndex.find(cur);
+            if (it == state.previousElementIndex.end())
+            {
+                return false;
+            }
+            cur = state.previousElements[it->second].parentId;
+        }
+
+        return false;
+    }
+
+    bool get_current_clip_rect(const layout_state& state, rect& out)
+    {
+        bool hasClip = false;
+        rect clip{};
+
+        for (const u32 idx : state.openContainerIdxStack)
+        {
+            const auto& elem = state.elements[idx];
+            if (elem.kind != layout_element_kind::container)
+            {
+                continue;
+            }
+
+            const auto& desc = elem.data.container;
+            if (desc.isFloating && desc.floating.ignoreParentClip)
+            {
+                hasClip = false;
+            }
+
+            if (!desc.clipChildren)
+            {
+                continue;
+            }
+
+            if (!elem.elementId)
+            {
+                continue;
+            }
+
+            const auto it = state.previousElementIndex.find(elem.elementId);
+            if (it == state.previousElementIndex.end())
+            {
+                continue;
+            }
+
+            const rect elemRect = state.previousElements[it->second].effectiveRect;
+            clip = hasClip ? intersect_rects(clip, elemRect) : elemRect;
+            hasClip = true;
+        }
+
+        if (hasClip)
+        {
+            out = clip;
+        }
+        return hasClip;
+    }
+
     void add_text(layout_state& state, const text_descriptor& desc)
     {
         auto& elements = state.elements;
@@ -957,18 +1144,17 @@ namespace oblo::ui
         // accumulated zIndex (not just when the parent is floating).
         if (parentIndex != invalid_index)
         {
-            element.zIndex = elements[parentIndex].zIndex;
+            element.zOrder = elements[parentIndex].zOrder;
         }
 
         // Just fit for now, not sure if we need to set size externally
         element.width = fit_size();
         element.height = fit_size();
 
-        const FT_Face face = state.fonts.find_font(desc.font);
-
         // Not sure if we really need to store the text, we may just need the glyphs
         const hashed_string_view storedText = store_text(state.frameAllocator, desc.text);
-        const span<const u32> storedGlyphs = text_to_glyphs(state.frameAllocator, face, storedText);
+        const span<const shaped_glyph> storedGlyphs =
+            text_to_glyphs(state.frameAllocator, state.fonts, desc.font, desc.color, storedText);
 
         element.data.text = {
             .text = storedText,
@@ -978,12 +1164,59 @@ namespace oblo::ui
             .fontSize = desc.fontSize,
         };
 
-        const vec2 measured = measure_text(state.fonts, desc.font, face, desc.fontSize, storedGlyphs);
+        const vec2 measured = measure_text(state.fonts, desc.font, desc.fontSize, storedGlyphs);
 
         element.contentSize = measured;
         element.effectiveRect = {0.f, 0.f, measured.x, measured.y};
 
         finalize_append_child(state, parentIndex, index);
+    }
+
+    void add_rich_text(layout_state& state, const rich_text_descriptor& desc)
+    {
+        auto& elements = state.elements;
+
+        const u32 parentIndex =
+            state.openContainerIdxStack.empty() ? invalid_index : state.openContainerIdxStack.back();
+
+        const u32 index = elements.size32();
+
+        auto& element = elements.push_back_default();
+
+        element.kind = layout_element_kind::text;
+        element.elementId = desc.elementId;
+        element.parentIndex = parentIndex;
+
+        if (parentIndex != invalid_index)
+        {
+            element.zOrder = elements[parentIndex].zOrder;
+        }
+
+        element.width = fit_size();
+        element.height = fit_size();
+
+        const span<const shaped_glyph> storedGlyphs =
+            spans_to_glyphs(state.frameAllocator, state.fonts, desc.defaultFont, desc.spans);
+
+        element.data.text = {
+            .text = {},
+            .glyphs = storedGlyphs,
+            .color = {1.f, 1.f, 1.f, 1.f},
+            .font = desc.defaultFont,
+            .fontSize = desc.fontSize,
+        };
+
+        const vec2 measured = measure_text(state.fonts, desc.defaultFont, desc.fontSize, storedGlyphs);
+
+        element.contentSize = measured;
+        element.effectiveRect = {0.f, 0.f, measured.x, measured.y};
+
+        finalize_append_child(state, parentIndex, index);
+    }
+
+    void add_fallback_font(layout_state& state, font_id primary, font_id fallback)
+    {
+        state.fonts.add_fallback_font(primary, fallback);
     }
 
     void set_layout_size(layout_state& state, vec2 size)
@@ -1061,18 +1294,25 @@ namespace oblo::ui
 
             layout_element snapshot = e;
 
-            if (snapshot.animated)
+            if (snapshot.hasAnimated)
             {
-                snapshot.effectiveRect = snapshot.animated->boundingBox;
+                snapshot.effectiveRect = snapshot.animated.boundingBox;
 
                 if (snapshot.kind == layout_element_kind::container)
                 {
-                    snapshot.data.container.backgroundColor = snapshot.animated->backgroundColor;
-                    snapshot.data.container.cornerRadius = snapshot.animated->cornerRadius;
+                    snapshot.data.container.backgroundColor = snapshot.animated.backgroundColor;
+                    snapshot.data.container.cornerRadius = snapshot.animated.cornerRadius;
                 }
             }
 
-            snapshot.animated = nullptr;
+            snapshot.hasAnimated = false;
+
+            u32 parentIdx = e.parentIndex;
+            while (parentIdx != invalid_index && state.elements[parentIdx].elementId == layout_id{})
+            {
+                parentIdx = state.elements[parentIdx].parentIndex;
+            }
+            snapshot.parentId = parentIdx != invalid_index ? state.elements[parentIdx].elementId : layout_id{};
 
             state.previousElements.push_back(snapshot);
         }
@@ -1087,7 +1327,7 @@ namespace oblo::ui
 
             for (const auto& e : state.previousElements)
             {
-                if (e.zIndex <= 0.f)
+                if (!e.zOrder.is_lifted())
                 {
                     reordered.push_back(e);
                 }
@@ -1098,20 +1338,20 @@ namespace oblo::ui
 
             for (const auto& e : state.previousElements)
             {
-                if (e.zIndex > 0.f)
+                if (e.zOrder.is_lifted())
                 {
                     floating.push_back(e);
                 }
             }
 
-            // Stable insertion sort by zIndex.
+            // Stable insertion sort by zOrder.
             for (usize i = 1; i < floating.size(); ++i)
             {
                 layout_element value = floating[i];
 
                 usize j = i;
 
-                while (j > 0 && floating[j - 1].zIndex > value.zIndex)
+                while (j > 0 && floating[j - 1].zOrder > value.zOrder)
                 {
                     floating[j] = floating[j - 1];
                     --j;
@@ -1251,6 +1491,23 @@ namespace oblo::ui
         }
 
         return layout_id{};
+    }
+
+    bool get_content_size(const layout_state& state, layout_id id, vec2& out)
+    {
+        if (id == layout_id{})
+        {
+            return false;
+        }
+
+        const auto it = state.previousElementIndex.find(id);
+        if (it == state.previousElementIndex.end())
+        {
+            return false;
+        }
+
+        out = state.previousElements[it->second].contentSize;
+        return true;
     }
 
     const rect* get_rect(const layout_state& state, layout_id id)
@@ -1592,24 +1849,29 @@ namespace oblo::ui
 
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize)
     {
-        if (!text || !text[0] || !font || fontSize == 0)
+        return text ? measure_text_width(state, string_view{text}, font, fontSize) : 0.f;
+    }
+
+    f32 measure_text_width(layout_state& state, string_view sv, font_id font, u16 fontSize)
+    {
+        if (sv.empty() || !font || fontSize == 0)
         {
             return 0.f;
         }
-
-        const FT_Face face = state.fonts.find_font(font);
-        if (!face)
-        {
-            return 0.f;
-        }
-
-        FT_Set_Pixel_Sizes(face, 0, fontSize);
 
         f32 width = 0.f;
-        for (const char* p = text; *p; ++p)
+
+        for (const char *it = sv.data(), *end = sv.data() + sv.size(); it != end;)
         {
-            const u32 glyphIndex = FT_Get_Char_Index(face, static_cast<FT_ULong>(static_cast<u8>(*p)));
-            const auto glyph = state.fonts.get_or_add_glyph({font, fontSize, glyphIndex}, face);
+            const FT_ULong codepoint = utf8_next_codepoint(&it);
+            const resolved_codepoint resolved = state.fonts.resolve_codepoint(font, u32(codepoint));
+            if (resolved.glyphIndex == 0 || !resolved.face)
+            {
+                continue;
+            }
+
+            const auto glyph =
+                state.fonts.get_or_add_glyph({resolved.font, fontSize, resolved.glyphIndex}, resolved.face);
             if (glyph)
             {
                 width += glyph->advanceX;

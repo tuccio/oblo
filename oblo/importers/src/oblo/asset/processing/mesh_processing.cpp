@@ -173,8 +173,7 @@ namespace oblo::importers::mesh_processing
         // Shrink so we can use for each
         meshletVertices.resize(numTotalVertices);
 
-        for (const auto& vertexAttribute :
-            span{outAttributes}.subspan(0, outAttributes.size() - numIndicesBuffers))
+        for (const auto& vertexAttribute : span{outAttributes}.subspan(0, outAttributes.size() - numIndicesBuffers))
         {
             OBLO_ASSERT(is_vertex_attribute(vertexAttribute.kind));
 

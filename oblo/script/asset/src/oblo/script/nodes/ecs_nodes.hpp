@@ -205,7 +205,6 @@ namespace oblo::ecs_nodes
     protected:
         type_id m_componentType;
         string m_propertyPath;
-        h32<node_graph_in_pin> m_execution{};
         h32<node_graph_in_pin> m_input{};
     };
 

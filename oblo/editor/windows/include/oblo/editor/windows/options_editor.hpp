@@ -12,8 +12,10 @@ namespace oblo::editor
     class options_editor final
     {
     public:
+        ~options_editor();
+
         void init(const window_update_context& ctx);
-        bool update(const window_update_context&);
+        bool update(const window_update_context& ctx);
 
     private:
         options_manager* m_options{};

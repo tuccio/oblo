@@ -284,8 +284,7 @@ namespace oblo::importers
             };
         }
 
-        cstring_view make_or_get_joint_name(
-            string_builder& jointNameBuilder, span<tinygltf::Node> nodes, i32 nodeIndex)
+        cstring_view make_or_get_joint_name(string_builder& jointNameBuilder, span<tinygltf::Node> nodes, i32 nodeIndex)
         {
             const tinygltf::Node& node = nodes[nodeIndex];
 

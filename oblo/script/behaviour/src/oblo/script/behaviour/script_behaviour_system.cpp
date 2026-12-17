@@ -46,6 +46,9 @@ namespace oblo
             reflection::invoker_fn invoker{};
             u32 paramCount{};
         };
+        struct script_behaviour_failed_tag
+        {
+        };
     }
 
     class script_behaviour_system::script_api_impl
@@ -186,16 +189,16 @@ namespace oblo
 
                 if (hName == script_api::invoke_reflected_function_void)
                 {
-                    constexpr auto invoke_reflected_function_void =
+                    constexpr auto invokeReflectedFunctionVoid =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> void
                     { api->invoke_reflected_function(name, nullptr, count, args); };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_void);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionVoid);
                 }
 
                 if (hName == script_api::invoke_reflected_function_i32)
                 {
-                    constexpr auto invoke_reflected_function_i32 =
+                    constexpr auto invokeReflectedFunctionI32 =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> i32
                     {
                         i32 result{};
@@ -203,12 +206,12 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_i32);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionI32);
                 }
 
                 if (hName == script_api::invoke_reflected_function_f32)
                 {
-                    constexpr auto invoke_reflected_function_f32 =
+                    constexpr auto invokeReflectedFunctionF32 =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> f32
                     {
                         f32 result{};
@@ -216,12 +219,12 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_f32);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionF32);
                 }
 
                 if (hName == script_api::invoke_reflected_function_vec3)
                 {
-                    constexpr auto invoke_reflected_function_vec3 =
+                    constexpr auto invokeReflectedFunctionVec3 =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> vec3
                     {
                         vec3 result{};
@@ -229,12 +232,12 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_vec3);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionVec3);
                 }
 
                 if (hName == script_api::invoke_reflected_function_bool)
                 {
-                    constexpr auto invoke_reflected_function_bool =
+                    constexpr auto invokeReflectedFunctionBool =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> bool
                     {
                         bool result{};
@@ -242,7 +245,7 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_bool);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionBool);
                 }
 
                 return nullptr;
@@ -637,11 +640,14 @@ namespace oblo
             {
                 if (state.script.is_invalidated() || state.native.is_invalidated() || state.script.as_ref() != b.script)
                 {
-                    deferred.remove<script_behaviour_state_component, script_behaviour_update_tag>(e);
+                    deferred.remove<script_behaviour_state_component,
+                        script_behaviour_update_tag,
+                        script_behaviour_failed_tag>(e);
                     continue;
                 }
 
-                if (ctx.entities->has<script_behaviour_update_tag>(e))
+                if (ctx.entities->has<script_behaviour_update_tag>(e) ||
+                    ctx.entities->has<script_behaviour_failed_tag>(e))
                 {
                     continue;
                 }
@@ -668,6 +674,7 @@ namespace oblo
                     if (!state.native)
                     {
                         log::error("No compiled native code for script {}", state.script.get_id());
+                        deferred.add<script_behaviour_failed_tag>(e);
                     }
                 }
                 else if (state.native.is_currently_loading())
@@ -686,11 +693,13 @@ namespace oblo
                     else
                     {
                         log::error("Failed to initialize native module for script {}", state.script.get_id());
+                        deferred.add<script_behaviour_failed_tag>(e);
                     }
                 }
                 else
                 {
                     log::error("Failed to load native binary for script {}", state.script.get_id());
+                    deferred.add<script_behaviour_failed_tag>(e);
                 }
             }
         }

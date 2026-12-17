@@ -115,6 +115,7 @@ namespace oblo::ui
         animation_config animation;
 
         floating_config floating;
+        vec2 scrollOffset;
 
         alignment alignment;
         layout_direction direction;
@@ -122,10 +123,17 @@ namespace oblo::ui
         bool clipChildren;
     };
 
+    struct shaped_glyph
+    {
+        u32 glyphIndex;
+        font_id font;
+        color color;
+    };
+
     struct text_layout_data
     {
         hashed_string_view text;
-        span<const u32> glyphs;
+        span<const shaped_glyph> glyphs;
         color color;
         font_id font;
         u16 fontSize;
@@ -163,12 +171,16 @@ namespace oblo::ui
         // or no animation configured. For geometry axes the effectiveRect already
         // matches the interpolated box; this is still needed to feed the store
         // during layout and for the animated color properties.
-        const animated_values* animated{};
+        animated_values animated{};
+        bool hasAnimated{false};
 
         rect clipRect{};
 
         // Resolved draw order for floating elements; higher draws on top.
-        f32 zIndex{};
+        z_order zOrder{};
+
+        // Nearest ancestor with a non-empty elementId (populated in end_frame for previousElements).
+        layout_id parentId{};
 
         u32 parentIndex{invalid_index};
         u32 firstChild{invalid_index};
@@ -192,7 +204,7 @@ namespace oblo::ui
 
             if (kind == layout_element_kind::container)
             {
-                result = animated ? animated->backgroundColor : data.container.backgroundColor;
+                result = hasAnimated ? animated.backgroundColor : data.container.backgroundColor;
             }
 
             return result;
@@ -204,7 +216,7 @@ namespace oblo::ui
 
             if (kind == layout_element_kind::container)
             {
-                cornerRadius = animated ? animated->cornerRadius : data.container.cornerRadius;
+                cornerRadius = hasAnimated ? animated.cornerRadius : data.container.cornerRadius;
             }
 
             return cornerRadius;

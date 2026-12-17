@@ -37,8 +37,7 @@ namespace oblo::animation_data
             };
         }
 
-        inline span<byte> set_data_impl(
-            dynamic_array<byte>& dataArray, animation_data_ref& ref, span<const byte> data)
+        inline span<byte> set_data_impl(dynamic_array<byte>& dataArray, animation_data_ref& ref, span<const byte> data)
         {
             const usize begin = dataArray.size();
             dataArray.append(data.data(), data.data() + data.size());
@@ -131,8 +130,7 @@ namespace oblo::animation_data
         }
     }
 
-    inline void set_channel_keyframes(
-        animation& clip, animation_channel& channel, span<const animation_time_t> data)
+    inline void set_channel_keyframes(animation& clip, animation_channel& channel, span<const animation_time_t> data)
     {
         static_assert(alignof(animation_time_t) == 4);
         detail::set_data_impl(clip.aligned4, channel.keyframes, as_bytes(data));

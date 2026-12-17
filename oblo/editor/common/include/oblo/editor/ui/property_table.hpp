@@ -5,6 +5,11 @@
 
 namespace oblo
 {
+    namespace ui
+    {
+        class context;
+    }
+
     struct mat4;
     struct quaternion;
     struct vec2;
@@ -29,13 +34,16 @@ namespace oblo
     }
 }
 
-namespace oblo::editor::ui
+namespace oblo::editor
 {
     class artifact_picker;
 
     namespace property_table
     {
         using id_t = i32;
+
+        void set_ui_context(ui::context* ctx);
+        ui::context* get_ui_context();
 
         [[nodiscard]] bool begin();
         [[nodiscard]] bool begin(const vec2& size, f32 rowHeight);
@@ -75,6 +83,6 @@ namespace oblo::editor::ui
             const type_id& typeId,
             const reflection::reflection_registry& reflection);
 
-        bool add_input_text(id_t id, string_view name, char* buffer, usize size);
+        bool add_input_text(id_t id, string_view name, char* buffer, u32& length, u32 capacity);
     };
 }

@@ -4,6 +4,7 @@
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/ui/property_table.hpp>
+#include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/data_inspector.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/memory_usage_metrics.hpp>
@@ -12,9 +13,8 @@
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/properties/property_registry.hpp>
 #include <oblo/renderer/draw/resource_cache.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/renderer/renderer.hpp>
-
-#include <imgui.h>
 
 namespace oblo::editor
 {
@@ -45,6 +45,7 @@ namespace oblo::editor
         metrics_module* metricsModule{};
         const property_registry* propertyRegistry{};
         const resource_cache* resourceCache{};
+        ui_shell* shell{};
         metrics_state state = metrics_state::idle;
         dynamic_array<async_metrics> collectedMetrics;
         dynamic_array<async_metrics::entry> globalMetrics;
@@ -54,57 +55,85 @@ namespace oblo::editor
 
         void draw()
         {
-            constexpr const char* labelStart = "Record Metrics";
-            constexpr const char* labelCancel = "Cancel";
-
-            const ImVec2 labelSizes[] = {
-                ImGui::CalcTextSize(labelStart),
-                ImGui::CalcTextSize(labelCancel),
-            };
-
-            auto& style = ImGui::GetStyle();
-
-            ImVec2 buttonSize;
-            buttonSize.x = max(labelSizes[0].x, labelSizes[1].x) + style.FramePadding.x * 2;
-            buttonSize.y = max(labelSizes[0].y, labelSizes[1].y) + style.FramePadding.y * 2;
-
-            if (state == metrics_state::idle)
+            if (!shell)
             {
-                if (ImGui::Button(labelStart, buttonSize))
-                {
-                    request_metrics();
-                }
-            }
-            else
-            {
-                if (ImGui::Button(labelCancel, buttonSize))
-                {
-                    metricsModule->stop_collecting();
-                    state = metrics_state::idle;
-                }
+                return;
             }
 
-            ImGui::SameLine();
-            ImGui::Checkbox("Continuous recording", &keepRecording);
+            ui::context& ctx = shell->ui();
 
-            ImGui::Separator();
-
-            inspector.begin();
-            string_builder builder;
-
-            for (auto& metricEntry : displayedMetrics)
             {
-                builder = metricEntry.entry.type.name;
+                auto root = ui::panel(ctx,
+                    ctx.make_id("metrics_root"),
+                    {
+                        .backgroundColor = ctx.get_theme().panelBg,
+                        .cornerRadius = 0.f,
+                        .padding = {8.f, 8.f, 8.f, 8.f},
+                        .direction = ui::layout_direction::top_to_bottom,
+                        .gap = 8.f,
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
+                    });
 
-                if (ImGui::CollapsingHeader(builder.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
                 {
-                    ImGui::BeginDisabled();
-                    inspector.build_property_table(metricEntry.tree, metricEntry.entry.data.data());
-                    ImGui::EndDisabled();
-                }
-            }
+                    auto bar = ui::panel(ctx,
+                        ctx.make_id("toolbar"),
+                        {
+                            .backgroundColor = ctx.get_theme().panelBg,
+                            .padding = {6.f, 6.f, 4.f, 4.f},
+                            .direction = ui::layout_direction::left_to_right,
+                            .gap = 10.f,
+                            .width = ui::percent_size(1.f),
+                            .height = ui::fit_size(),
+                            .alignment = ui::alignment::center_left(),
+                        });
 
-            inspector.end();
+                    if (state == metrics_state::idle)
+                    {
+                        if (ui::button(ctx, ctx.make_id("rec"), "Record Metrics"_hsv))
+                        {
+                            request_metrics();
+                        }
+                    }
+                    else
+                    {
+                        if (ui::button(ctx, ctx.make_id("cancel"), "Cancel"_hsv))
+                        {
+                            metricsModule->stop_collecting();
+                            state = metrics_state::idle;
+                        }
+                    }
+
+                    ui::checkbox(ctx, ctx.make_id("cont"), keepRecording, "Continuous recording"_hsv);
+                }
+
+                auto scroll = ui::scroll_area(ctx,
+                    ctx.make_id("metrics_scroll"),
+                    {.width = ui::percent_size(1.f), .height = ui::fill_size()});
+
+                property_table::set_ui_context(&ctx);
+                inspector.begin();
+                string_builder builder;
+
+                u32 idx = 0;
+                for (auto& metricEntry : displayedMetrics)
+                {
+                    ctx.push_id(++idx);
+                    builder = metricEntry.entry.type.name;
+
+                    const ui::layout_id hdrId = ctx.make_id("hdr");
+                    if (ui::collapsing_header(ctx, hdrId, builder.as<hashed_string_view>(), true))
+                    {
+                        ctx.begin_disabled();
+                        inspector.build_property_table(metricEntry.tree, metricEntry.entry.data.data());
+                        ctx.end_disabled();
+                    }
+                    ctx.pop_id();
+                }
+
+                inspector.end();
+                property_table::set_ui_context(nullptr);
+            }
         }
 
         void update_state()
@@ -226,6 +255,8 @@ namespace oblo::editor
             m_impl->resourceCache = &r->get_resource_cache();
         }
 
+        m_impl->shell = ctx.services.find<ui_shell>();
+
         return true;
     }
 
@@ -233,13 +264,23 @@ namespace oblo::editor
     {
         bool isOpen = true;
 
-        if (ImGui::Begin("Metrics Monitor", &isOpen))
+        if (!m_impl->shell)
+        {
+            return isOpen;
+        }
+
+        if (m_impl->shell->begin_panel("metrics"_hsv, "Metrics Monitor", &isOpen, ui::dock_zone::none))
         {
             m_impl->update_state();
             m_impl->draw();
+            m_impl->shell->end_panel();
         }
 
-        ImGui::End();
+        if (!isOpen)
+        {
+            m_impl->shell->remove_panel("metrics"_hsv);
+        }
+
         return isOpen;
     }
 }

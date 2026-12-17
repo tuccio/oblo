@@ -54,6 +54,9 @@ namespace oblo
         space,
         left,
         right,
+        up,
+        down,
+        tab,
         home,
         end,
         num_0,
@@ -68,6 +71,7 @@ namespace oblo
         num_9,
         minus,
         period,
+        f2,
         enum_max
     };
 
@@ -79,6 +83,7 @@ namespace oblo
         mouse_wheel,
         keyboard_press,
         keyboard_release,
+        text_input,
     };
 
     struct mouse_move
@@ -119,6 +124,11 @@ namespace oblo
         keyboard_key key;
     };
 
+    struct text_input_event
+    {
+        u32 codepoint;
+    };
+
     struct input_event
     {
         input_event_kind kind;
@@ -131,6 +141,7 @@ namespace oblo
             mouse_wheel mouseWheel;
             keyboard_press keyboardPress;
             keybard_release keyboardRelease;
+            text_input_event textInput;
         };
     };
 }
