@@ -132,6 +132,7 @@ namespace oblo::ui
         color textDisabled{0.52f, 0.55f, 0.61f, 1.f};
         color windowBg{0.075f, 0.080f, 0.092f, 1.f};
         color panelBg{0.098f, 0.104f, 0.118f, 1.f};
+        color rowAltBg{0.086f, 0.091f, 0.104f, 1.f};
         color popupBg{0.110f, 0.116f, 0.132f, 1.f};
         color border{0.155f, 0.165f, 0.190f, 1.f};
         color accent{0.36f, 0.60f, 0.92f, 1.f};

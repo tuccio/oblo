@@ -306,7 +306,7 @@ namespace oblo::editor
                         }
                         else if (displayIdx % 2 == 1)
                         {
-                            rowBg = th.subtleOverlay;
+                            rowBg = th.rowAltBg;
                         }
 
                         const ui::color sevCol = g_severityColors[sevIdx];

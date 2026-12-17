@@ -2505,7 +2505,7 @@ namespace oblo::ui
             .direction = layout_direction::left_to_right,
             .width = percent_size(1.f),
             .height = fit_size(),
-            .backgroundColor = alt ? t.frameBg : t.panelBg,
+            .backgroundColor = alt ? t.rowAltBg : t.panelBg,
             .padding = {4.f, 4.f, 3.f, 3.f},
             .alignment = alignment::center_left(),
         };
