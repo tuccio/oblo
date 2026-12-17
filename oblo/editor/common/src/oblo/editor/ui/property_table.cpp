@@ -552,9 +552,10 @@ namespace oblo::editor
             currentIdx < names.size() ? hashed_string_view{string_view{names[currentIdx]}} : "?"_hsv;
         bool modified = false;
         ui::combo_box_builder combo{*g_uiCtx, g_uiCtx->make_id(u32(id)), header};
+        const ui::context::id_scope enumScope{*g_uiCtx, u32(id)};
         for (usize i = 0; i < names.size(); ++i)
         {
-            if (combo.add_item(g_uiCtx->make_id(u32(id) ^ u32(i + 1)), hashed_string_view{string_view{names[i]}}))
+            if (combo.add_item(g_uiCtx->make_id(u32(i)), hashed_string_view{string_view{names[i]}}))
             {
                 std::memcpy(v, values.data() + i * typeData.size, typeData.size);
                 modified = true;

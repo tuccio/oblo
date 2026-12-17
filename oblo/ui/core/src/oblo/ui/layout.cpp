@@ -1079,6 +1079,11 @@ namespace oblo::ui
             }
 
             const auto& desc = elem.data.container;
+            if (desc.isFloating && desc.floating.ignoreParentClip)
+            {
+                hasClip = false;
+            }
+
             if (!desc.clipChildren)
             {
                 continue;

@@ -91,12 +91,14 @@ namespace oblo::editor
                 m_renameNeedsFocus = true;
             };
 
-            if (u.key_pressed_this_frame(keyboard_key::f2) && !u.is_popup_open(ctxPopupId))
+            if (!u.want_capture_keyboard() && u.key_pressed_this_frame(keyboard_key::f2) &&
+                !u.is_popup_open(ctxPopupId))
             {
                 startRename();
             }
 
-            if (u.key_pressed_this_frame(keyboard_key::del) && !u.is_popup_open(ctxPopupId) && !isRenaming)
+            if (!u.want_capture_keyboard() && u.key_pressed_this_frame(keyboard_key::del) &&
+                !u.is_popup_open(ctxPopupId) && !isRenaming)
             {
                 for (const auto e : selection->get())
                 {

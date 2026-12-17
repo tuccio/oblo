@@ -663,7 +663,8 @@ namespace oblo::editor
             }
         }
 
-        if (!selectedEntryUuid.is_nil() && !renameCtx.is_renaming() && uiCtx.key_pressed_this_frame(keyboard_key::f2))
+        if (!selectedEntryUuid.is_nil() && !renameCtx.is_renaming() && !uiCtx.want_capture_keyboard() &&
+            uiCtx.key_pressed_this_frame(keyboard_key::f2))
         {
             auto& dir = get_or_build(currentAssetPath);
 
@@ -983,7 +984,8 @@ namespace oblo::editor
                             rowOpen = true;
                         }
 
-                        const ui::layout_id cardId = uiCtx.make_id(entryIdx + 1000u);
+                        const ui::context::id_scope cardScope{uiCtx, "card"};
+                        const ui::layout_id cardId = uiCtx.make_id(entryIdx);
 
                         if (pendingSelectionAssetId != uuid{} && entry.meta.assetId == pendingSelectionAssetId)
                         {

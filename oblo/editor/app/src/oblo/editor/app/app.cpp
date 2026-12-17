@@ -463,7 +463,7 @@ namespace oblo::editor
                         return hit_test_result::resize_bottom;
                     }
 
-                    const f32 scale = window->get_dpi_scale() > 0.25f ? window->get_dpi_scale() : 1.f;
+                    const f32 scale = window->get_dpi_scale();
                     const u32 titleBarH = u32(titleBarHeight * scale);
                     const u32 buttonsW = u32(rightButtonsWidth * scale);
                     if (p.y < titleBarH && p.x + buttonsW < size.x)

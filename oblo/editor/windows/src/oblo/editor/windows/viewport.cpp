@@ -262,10 +262,11 @@ namespace oblo::editor
                             ui::alignment::top_right(),
                             {0.f, 2.f}))
                     {
+                        const ui::context::id_scope modeScope{uiCtx, "viewport_mode"};
                         for (usize i = 0; i < m_viewportModes.size(); ++i)
                         {
                             if (ui::selectable(uiCtx,
-                                    uiCtx.make_id(u32(i) + 100u),
+                                    uiCtx.make_id(u32(i)),
                                     hashed_string_view{string_view{m_viewportModes[i]}},
                                     usize(v.mode) == i))
                             {

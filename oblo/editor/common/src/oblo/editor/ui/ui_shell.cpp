@@ -41,7 +41,7 @@ namespace oblo::editor
         {
             const vec2u sz = window.get_size();
             outResolution = {max(sz.x, 1u), max(sz.y, 1u)};
-            const f32 winScale = window.get_dpi_scale() > 0.25f ? window.get_dpi_scale() : 1.f;
+            const f32 winScale = window.get_dpi_scale();
             const f32 logicalW = f32(outResolution.x) / winScale;
             const f32 logicalH = f32(outResolution.y) / winScale;
 
@@ -461,8 +461,7 @@ namespace oblo::editor
         m_dtSeconds = to_f32_seconds(dt);
         m_dockAreaActive = false;
 
-        const f32 scale = dpiScale > 0.25f ? dpiScale : 1.f;
-        m_ui.begin_frame(events, dt, {f32(m_resolution.x) / scale, f32(m_resolution.y) / scale}, scale);
+        m_ui.begin_frame(events, dt, {f32(m_resolution.x) / dpiScale, f32(m_resolution.y) / dpiScale}, dpiScale);
 
         const ui::container_descriptor rootDesc{
             .elementId = m_ui.make_id("oblo_shell_root"),
@@ -583,8 +582,9 @@ namespace oblo::editor
             if (vis.panelId == id)
             {
                 m_currentPanelRect = vis.contentRect;
+                const ui::context::id_scope panelBodyScope{m_ui, "panel_body"};
                 const ui::container_descriptor desc{
-                    .elementId = ui::layout_id{id.value ^ 0x4B1D9F3Au},
+                    .elementId = m_ui.make_id(id.value),
                     .direction = ui::layout_direction::top_to_bottom,
                     .width = ui::fixed_size(max(vis.contentRect.width, 1.f)),
                     .height = ui::fixed_size(max(vis.contentRect.height, 1.f)),

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <oblo/core/types.hpp>
-#include <oblo/ui/ui.hpp>
+#include <oblo/ui/layout.hpp>
 
 namespace oblo::editor
 {

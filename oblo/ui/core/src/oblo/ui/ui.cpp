@@ -25,7 +25,7 @@ namespace oblo::ui
         hashed_string_view truncate_to_width(
             context& ctx, string_builder& out, string_view full, font_state font, f32 maxWidth)
         {
-            if (measure_text_width(ctx.get_layout(), full.data(), font.font, font.fontSize) <= maxWidth)
+            if (measure_text_width(ctx.get_layout(), full, font.font, font.fontSize) <= maxWidth)
             {
                 return hashed_string_view{full};
             }
@@ -365,7 +365,8 @@ namespace oblo::ui
             if (m_hoveredId == m_activeId)
             {
                 m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
-                if (m_activeId != layout_id{} && m_activeId == m_lastClickedId && m_timeSinceLastClick <= 0.35f)
+                if (m_activeId != layout_id{} && m_activeId == m_lastClickedId &&
+                    m_timeSinceLastClick <= m_theme.doubleClickSeconds)
                 {
                     m_itemDoubleClickedThisFrame = m_activeId;
                     m_lastClickedId = {};
@@ -608,8 +609,11 @@ namespace oblo::ui
     {
         if (!is_hovered(targetId))
         {
-            m_tooltipCandidate = layout_id{};
-            m_tooltipHoverTime = 0.f;
+            if (m_tooltipCandidate == targetId)
+            {
+                m_tooltipCandidate = layout_id{};
+                m_tooltipHoverTime = 0.f;
+            }
             return false;
         }
 
@@ -1107,7 +1111,7 @@ namespace oblo::ui
             }
         }
 
-        if (!modal && !ctx.popup_opened_this_frame(id) && ctx.mouse_clicked_this_frame(mouse_key::right) &&
+        if (!modal && hasRect && !ctx.popup_opened_this_frame(id) && ctx.mouse_clicked_this_frame(mouse_key::right) &&
             !popupRect.contains(ctx.mouse_click_position(mouse_key::right)) &&
             !ctx.is_inside_submenu(id, ctx.mouse_click_position(mouse_key::right)))
         {
@@ -1396,7 +1400,8 @@ namespace oblo::ui
         if (ctx.get_last_frame_rect(popupId, popupRect) && ctx.mouse_clicked_this_frame(mouse_key::left))
         {
             const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
-            if (!popupRect.contains(clickPos) && !btnRect.contains(clickPos))
+            if (!popupRect.contains(clickPos) && !btnRect.contains(clickPos) &&
+                !ctx.is_inside_submenu(popupId, clickPos))
             {
                 ctx.set_popup_open(id, false);
                 return false;
@@ -1884,11 +1889,15 @@ namespace oblo::ui
 
         char buf[32];
 
-        auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), double(value), std::chars_format::fixed, 2);
+        auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, double(value), std::chars_format::fixed, 2);
 
         if (ec == std::errc{})
         {
             *ptr = '\0';
+        }
+        else
+        {
+            buf[0] = '\0';
         }
 
         const container_descriptor desc{
@@ -2170,199 +2179,220 @@ namespace oblo::ui
             constexpr f32 hueW = 16.f;
             constexpr f32 totalW = svW + 10.f + hueW;
 
-            auto popupBody = container_builder{}
-                                 .direction(layout_direction::top_to_bottom)
-                                 .width(fixed_size(totalW))
-                                 .height(fit_size())
-                                 .padding({4.f, 4.f, 4.f, 4.f})
-                                 .gap(8.f)
-                                 .build(ctx.get_layout());
-
-            // Top row: smooth GPU-rendered 2D SV picker + vertical Hue bar
             {
-                auto pickerRow = container_builder{}
-                                     .direction(layout_direction::left_to_right)
-                                     .width(percent_size(1.f))
-                                     .height(fixed_size(svH))
-                                     .gap(10.f)
+                auto popupBody = container_builder{}
+                                     .direction(layout_direction::top_to_bottom)
+                                     .width(fixed_size(totalW))
+                                     .height(fit_size())
+                                     .padding({4.f, 4.f, 4.f, 4.f})
+                                     .gap(8.f)
                                      .build(ctx.get_layout());
 
-                // SV square
+                // Top row: smooth GPU-rendered 2D SV picker + vertical Hue bar
                 {
-                    auto svBox = container_builder{}
-                                     .id(svId)
-                                     .width(fixed_size(svW))
-                                     .height(fixed_size(svH))
-                                     .build(ctx.get_layout());
+                    auto pickerRow = container_builder{}
+                                         .direction(layout_direction::left_to_right)
+                                         .width(percent_size(1.f))
+                                         .height(fixed_size(svH))
+                                         .gap(10.f)
+                                         .build(ctx.get_layout());
 
-                    rect svRect{};
-                    if (ctx.get_last_frame_rect(svId, svRect))
+                    // SV square
                     {
-                        if (!ctx.is_disabled() && ctx.is_active(svId) && ctx.mouse_down_this_frame(mouse_key::left))
+                        auto svBox = container_builder{}
+                                         .id(svId)
+                                         .width(fixed_size(svW))
+                                         .height(fixed_size(svH))
+                                         .build(ctx.get_layout());
+
+                        rect svRect{};
+                        if (ctx.get_last_frame_rect(svId, svRect))
                         {
-                            const vec2 mp = ctx.mouse_position();
-                            s = min(max((mp.x - svRect.x) / max(svRect.width, 1.f), 0.f), 1.f);
-                            v = min(max(1.f - (mp.y - svRect.y) / max(svRect.height, 1.f), 0.f), 1.f);
-                            hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
-                            changed = true;
-                        }
+                            if (!ctx.is_disabled() && ctx.is_active(svId) && ctx.mouse_down_this_frame(mouse_key::left))
+                            {
+                                const vec2 mp = ctx.mouse_position();
+                                s = min(max((mp.x - svRect.x) / max(svRect.width, 1.f), 0.f), 1.f);
+                                v = min(max(1.f - (mp.y - svRect.y) / max(svRect.height, 1.f), 0.f), 1.f);
+                                hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
+                                changed = true;
+                            }
 
-                        f32 hueR = 1.f;
-                        f32 hueG = 0.f;
-                        f32 hueB = 0.f;
-                        hsv_to_rgb(h, 1.f, 1.f, hueR, hueG, hueB);
+                            f32 hueR = 1.f;
+                            f32 hueG = 0.f;
+                            f32 hueB = 0.f;
+                            hsv_to_rgb(h, 1.f, 1.f, hueR, hueG, hueB);
 
-                        // Horizontal White -> Hue gradient, then vertical Transparent -> Black gradient
-                        draw_command svHoriz{};
-                        svHoriz.kind = draw_command_kind::gradient_rect_h;
-                        svHoriz.fill = {1.f, 1.f, 1.f, 1.f};
-                        svHoriz.rect = {
-                            .bounds = svRect,
-                            .cornerRadius = vec4::splat(4.f),
-                            .borderColor = {hueR, hueG, hueB, 1.f},
-                            .borderWidth = 0.f,
-                        };
-                        ctx.add_draw_command(svHoriz, &svRect);
-
-                        draw_command svVert{};
-                        svVert.kind = draw_command_kind::gradient_rect_v;
-                        svVert.fill = {0.f, 0.f, 0.f, 0.f};
-                        svVert.rect = {
-                            .bounds = svRect,
-                            .cornerRadius = vec4::splat(4.f),
-                            .borderColor = {0.f, 0.f, 0.f, 1.f},
-                            .borderWidth = 0.f,
-                        };
-                        ctx.add_draw_command(svVert, &svRect);
-
-                        draw_command svBorder{};
-                        svBorder.kind = draw_command_kind::rect;
-                        svBorder.fill = {0.f, 0.f, 0.f, 0.f};
-                        svBorder.rect = {
-                            .bounds = svRect,
-                            .cornerRadius = vec4::splat(4.f),
-                            .borderColor = t.border,
-                            .borderWidth = 1.f,
-                        };
-                        ctx.add_draw_command(svBorder, &svRect);
-
-                        // Double-ring crosshair marker (dark outer + white inner for contrast on any color)
-                        const f32 cx = svRect.x + s * svRect.width;
-                        const f32 cy = svRect.y + (1.f - v) * svRect.height;
-
-                        draw_command outerRing{};
-                        outerRing.kind = draw_command_kind::rect;
-                        outerRing.fill = {0.f, 0.f, 0.f, 0.f};
-                        outerRing.rect = {
-                            .bounds = {cx - 6.f, cy - 6.f, 12.f, 12.f},
-                            .cornerRadius = vec4::splat(6.f),
-                            .borderColor = {0.f, 0.f, 0.f, 0.75f},
-                            .borderWidth = 1.5f,
-                        };
-                        ctx.add_draw_command(outerRing, &svRect);
-
-                        draw_command innerRing{};
-                        innerRing.kind = draw_command_kind::rect;
-                        innerRing.fill = {rgb[0], rgb[1], rgb[2], 1.f};
-                        innerRing.rect = {
-                            .bounds = {cx - 4.5f, cy - 4.5f, 9.f, 9.f},
-                            .cornerRadius = vec4::splat(4.5f),
-                            .borderColor = {1.f, 1.f, 1.f, 1.f},
-                            .borderWidth = 1.5f,
-                        };
-                        ctx.add_draw_command(innerRing, &svRect);
-                    }
-                }
-
-                // Vertical Hue bar
-                {
-                    auto hueBox = container_builder{}
-                                      .id(hueId)
-                                      .width(fixed_size(hueW))
-                                      .height(fixed_size(svH))
-                                      .build(ctx.get_layout());
-
-                    rect hueRect{};
-                    if (ctx.get_last_frame_rect(hueId, hueRect))
-                    {
-                        if (!ctx.is_disabled() && ctx.is_active(hueId) && ctx.mouse_down_this_frame(mouse_key::left))
-                        {
-                            const vec2 mp = ctx.mouse_position();
-                            h = min(max((mp.y - hueRect.y) / max(hueRect.height, 1.f), 0.f), 0.9999f);
-                            s_savedHue = h;
-                            hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
-                            changed = true;
-                        }
-
-                        constexpr color hueStops[7] = {
-                            {1.f, 0.f, 0.f, 1.f},
-                            {1.f, 1.f, 0.f, 1.f},
-                            {0.f, 1.f, 0.f, 1.f},
-                            {0.f, 1.f, 1.f, 1.f},
-                            {0.f, 0.f, 1.f, 1.f},
-                            {1.f, 0.f, 1.f, 1.f},
-                            {1.f, 0.f, 0.f, 1.f},
-                        };
-
-                        const f32 segH = hueRect.height / 6.f;
-                        for (u32 i = 0; i < 6; ++i)
-                        {
-                            const vec4 cr = (i == 0) ? vec4{4.f, 4.f, 0.f, 0.f}
-                                : (i == 5)           ? vec4{0.f, 0.f, 4.f, 4.f}
-                                                     : vec4::splat(0.f);
-                            draw_command seg{};
-                            seg.kind = draw_command_kind::gradient_rect_v;
-                            seg.fill = hueStops[i];
-                            seg.rect = {
-                                .bounds = {hueRect.x, hueRect.y + f32(i) * segH, hueRect.width, segH + 0.5f},
-                                .cornerRadius = cr,
-                                .borderColor = hueStops[i + 1],
+                            // Horizontal White -> Hue gradient, then vertical Transparent -> Black gradient
+                            draw_command svHoriz{};
+                            svHoriz.kind = draw_command_kind::gradient_rect_h;
+                            svHoriz.fill = {1.f, 1.f, 1.f, 1.f};
+                            svHoriz.rect = {
+                                .bounds = svRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = {hueR, hueG, hueB, 1.f},
                                 .borderWidth = 0.f,
                             };
-                            ctx.add_draw_command(seg, &hueRect);
+                            ctx.add_draw_command(svHoriz, &svRect);
+
+                            draw_command svVert{};
+                            svVert.kind = draw_command_kind::gradient_rect_v;
+                            svVert.fill = {0.f, 0.f, 0.f, 0.f};
+                            svVert.rect = {
+                                .bounds = svRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = {0.f, 0.f, 0.f, 1.f},
+                                .borderWidth = 0.f,
+                            };
+                            ctx.add_draw_command(svVert, &svRect);
+
+                            draw_command svBorder{};
+                            svBorder.kind = draw_command_kind::rect;
+                            svBorder.fill = {0.f, 0.f, 0.f, 0.f};
+                            svBorder.rect = {
+                                .bounds = svRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = t.border,
+                                .borderWidth = 1.f,
+                            };
+                            ctx.add_draw_command(svBorder, &svRect);
+
+                            // Double-ring crosshair marker (dark outer + white inner for contrast on any color)
+                            const f32 cx = svRect.x + s * svRect.width;
+                            const f32 cy = svRect.y + (1.f - v) * svRect.height;
+
+                            draw_command outerRing{};
+                            outerRing.kind = draw_command_kind::rect;
+                            outerRing.fill = {0.f, 0.f, 0.f, 0.f};
+                            outerRing.rect = {
+                                .bounds = {cx - 6.f, cy - 6.f, 12.f, 12.f},
+                                .cornerRadius = vec4::splat(6.f),
+                                .borderColor = {0.f, 0.f, 0.f, 0.75f},
+                                .borderWidth = 1.5f,
+                            };
+                            ctx.add_draw_command(outerRing, &svRect);
+
+                            draw_command innerRing{};
+                            innerRing.kind = draw_command_kind::rect;
+                            innerRing.fill = {rgb[0], rgb[1], rgb[2], 1.f};
+                            innerRing.rect = {
+                                .bounds = {cx - 4.5f, cy - 4.5f, 9.f, 9.f},
+                                .cornerRadius = vec4::splat(4.5f),
+                                .borderColor = {1.f, 1.f, 1.f, 1.f},
+                                .borderWidth = 1.5f,
+                            };
+                            ctx.add_draw_command(innerRing, &svRect);
                         }
+                    }
 
-                        draw_command hueBorder{};
-                        hueBorder.kind = draw_command_kind::rect;
-                        hueBorder.fill = {0.f, 0.f, 0.f, 0.f};
-                        hueBorder.rect = {
-                            .bounds = hueRect,
-                            .cornerRadius = vec4::splat(4.f),
-                            .borderColor = t.border,
-                            .borderWidth = 1.f,
-                        };
-                        ctx.add_draw_command(hueBorder, &hueRect);
+                    // Vertical Hue bar
+                    {
+                        auto hueBox = container_builder{}
+                                          .id(hueId)
+                                          .width(fixed_size(hueW))
+                                          .height(fixed_size(svH))
+                                          .build(ctx.get_layout());
 
-                        const f32 hy = hueRect.y + h * hueRect.height;
-                        draw_command marker{};
-                        marker.kind = draw_command_kind::rect;
-                        marker.fill = {1.f, 1.f, 1.f, 1.f};
-                        marker.rect = {
-                            .bounds = {hueRect.x - 1.f, hy - 2.5f, hueRect.width + 2.f, 5.f},
-                            .cornerRadius = vec4::splat(2.5f),
-                            .borderColor = {0.f, 0.f, 0.f, 0.75f},
-                            .borderWidth = 1.f,
-                        };
-                        ctx.add_draw_command(marker);
+                        rect hueRect{};
+                        if (ctx.get_last_frame_rect(hueId, hueRect))
+                        {
+                            if (!ctx.is_disabled() && ctx.is_active(hueId) &&
+                                ctx.mouse_down_this_frame(mouse_key::left))
+                            {
+                                const vec2 mp = ctx.mouse_position();
+                                h = min(max((mp.y - hueRect.y) / max(hueRect.height, 1.f), 0.f), 0.9999f);
+                                s_savedHue = h;
+                                hsv_to_rgb(h, s, v, rgb[0], rgb[1], rgb[2]);
+                                changed = true;
+                            }
+
+                            constexpr color hueStops[7] = {
+                                {1.f, 0.f, 0.f, 1.f},
+                                {1.f, 1.f, 0.f, 1.f},
+                                {0.f, 1.f, 0.f, 1.f},
+                                {0.f, 1.f, 1.f, 1.f},
+                                {0.f, 0.f, 1.f, 1.f},
+                                {1.f, 0.f, 1.f, 1.f},
+                                {1.f, 0.f, 0.f, 1.f},
+                            };
+
+                            const f32 segH = hueRect.height / 6.f;
+                            for (u32 i = 0; i < 6; ++i)
+                            {
+                                const vec4 cr = (i == 0) ? vec4{4.f, 4.f, 0.f, 0.f}
+                                    : (i == 5)           ? vec4{0.f, 0.f, 4.f, 4.f}
+                                                         : vec4::splat(0.f);
+                                draw_command seg{};
+                                seg.kind = draw_command_kind::gradient_rect_v;
+                                seg.fill = hueStops[i];
+                                seg.rect = {
+                                    .bounds = {hueRect.x, hueRect.y + f32(i) * segH, hueRect.width, segH + 0.5f},
+                                    .cornerRadius = cr,
+                                    .borderColor = hueStops[i + 1],
+                                    .borderWidth = 0.f,
+                                };
+                                ctx.add_draw_command(seg, &hueRect);
+                            }
+
+                            draw_command hueBorder{};
+                            hueBorder.kind = draw_command_kind::rect;
+                            hueBorder.fill = {0.f, 0.f, 0.f, 0.f};
+                            hueBorder.rect = {
+                                .bounds = hueRect,
+                                .cornerRadius = vec4::splat(4.f),
+                                .borderColor = t.border,
+                                .borderWidth = 1.f,
+                            };
+                            ctx.add_draw_command(hueBorder, &hueRect);
+
+                            const f32 hy = hueRect.y + h * hueRect.height;
+                            draw_command marker{};
+                            marker.kind = draw_command_kind::rect;
+                            marker.fill = {1.f, 1.f, 1.f, 1.f};
+                            marker.rect = {
+                                .bounds = {hueRect.x - 1.f, hy - 2.5f, hueRect.width + 2.f, 5.f},
+                                .cornerRadius = vec4::splat(2.5f),
+                                .borderColor = {0.f, 0.f, 0.f, 0.75f},
+                                .borderWidth = 1.f,
+                            };
+                            ctx.add_draw_command(marker);
+                        }
                     }
                 }
-            }
 
-            // Bottom row: R / G / B drag_floats
-            {
-                auto rgbRow = container_builder{}
-                                  .direction(layout_direction::left_to_right)
-                                  .width(percent_size(1.f))
-                                  .height(fit_size())
-                                  .gap(4.f)
-                                  .build(ctx.get_layout());
+                // Bottom row: R / G / B drag_floats
+                {
+                    auto rgbRow = container_builder{}
+                                      .direction(layout_direction::left_to_right)
+                                      .width(percent_size(1.f))
+                                      .height(fit_size())
+                                      .gap(4.f)
+                                      .build(ctx.get_layout());
 
-                changed |=
-                    drag_float(ctx, rId, rgb[0], 0.005f, 0.f, 1.f, percent_size(0.333f), {0.85f, 0.25f, 0.25f, 1.f});
-                changed |=
-                    drag_float(ctx, gId, rgb[1], 0.005f, 0.f, 1.f, percent_size(0.333f), {0.25f, 0.78f, 0.35f, 1.f});
-                changed |=
-                    drag_float(ctx, bId, rgb[2], 0.005f, 0.f, 1.f, percent_size(0.334f), {0.25f, 0.50f, 0.90f, 1.f});
+                    changed |= drag_float(ctx,
+                        rId,
+                        rgb[0],
+                        0.005f,
+                        0.f,
+                        1.f,
+                        percent_size(0.333f),
+                        {0.85f, 0.25f, 0.25f, 1.f});
+                    changed |= drag_float(ctx,
+                        gId,
+                        rgb[1],
+                        0.005f,
+                        0.f,
+                        1.f,
+                        percent_size(0.333f),
+                        {0.25f, 0.78f, 0.35f, 1.f});
+                    changed |= drag_float(ctx,
+                        bId,
+                        rgb[2],
+                        0.005f,
+                        0.f,
+                        1.f,
+                        percent_size(0.334f),
+                        {0.25f, 0.50f, 0.90f, 1.f});
+                }
             }
 
             end_popup(ctx);

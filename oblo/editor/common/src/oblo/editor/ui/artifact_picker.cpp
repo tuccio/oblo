@@ -170,44 +170,47 @@ namespace oblo::editor
             const string_view filterStr{m_filterBuf, m_uiFilterLen};
             auto matchesFilter = [&](string_view name) -> bool { return contains_icase(name, filterStr); };
 
-            auto scroll = ui::scroll_area(ctx,
-                ctx.make_id("picker_scroll"),
-                {.width = ui::fixed_size(240.f), .height = ui::fixed_size(200.f)});
-
-            if (matchesFilter("None") && ui::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
             {
-                m_currentRef = {};
-                selectionChanged = true;
-                ui::close_popup(ctx, popupId);
-            }
+                auto scroll = ui::scroll_area(ctx,
+                    ctx.make_id("picker_scroll"),
+                    {.width = ui::fixed_size(240.f), .height = ui::fixed_size(200.f)});
 
-            if (m_assetRegistry)
-            {
-                u32 idx = 0;
-                m_assetRegistry->iterate_artifacts_by_type(type,
-                    [&](const uuid&, const uuid& artifactId)
-                    {
-                        ++idx;
-                        builder.clear();
-                        make_artifact_name(builder, artifactId, meta, *m_assetRegistry);
+                if (matchesFilter("None") &&
+                    ui::selectable(ctx, ctx.make_id("none"), "None"_hsv, m_currentRef.is_nil()))
+                {
+                    m_currentRef = {};
+                    selectionChanged = true;
+                    ui::close_popup(ctx, popupId);
+                }
 
-                        if (!matchesFilter(builder.view()))
+                if (m_assetRegistry)
+                {
+                    u32 idx = 0;
+                    m_assetRegistry->iterate_artifacts_by_type(type,
+                        [&](const uuid&, const uuid& artifactId)
                         {
+                            ++idx;
+                            builder.clear();
+                            make_artifact_name(builder, artifactId, meta, *m_assetRegistry);
+
+                            if (!matchesFilter(builder.view()))
+                            {
+                                return true;
+                            }
+
+                            if (ui::selectable(ctx,
+                                    ctx.make_id(idx),
+                                    builder.as<hashed_string_view>(),
+                                    artifactId == m_currentRef))
+                            {
+                                m_currentRef = artifactId;
+                                selectionChanged = true;
+                                ui::close_popup(ctx, popupId);
+                            }
+
                             return true;
-                        }
-
-                        if (ui::selectable(ctx,
-                                ctx.make_id(idx),
-                                builder.as<hashed_string_view>(),
-                                artifactId == m_currentRef))
-                        {
-                            m_currentRef = artifactId;
-                            selectionChanged = true;
-                            ui::close_popup(ctx, popupId);
-                        }
-
-                        return true;
-                    });
+                        });
+                }
             }
 
             ui::end_popup(ctx);

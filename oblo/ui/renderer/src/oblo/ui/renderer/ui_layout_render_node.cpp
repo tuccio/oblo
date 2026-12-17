@@ -43,12 +43,6 @@ namespace oblo
     {
         const span<const ui::draw_command> drawCommands = ctx.access(inDrawCommands);
 
-        if (drawCommands.empty())
-        {
-            rasterizePassInstance = {};
-            return;
-        }
-
         auto* const atlasCache = ctx.access(inAtlasCache);
         OBLO_ASSERT(atlasCache);
 
@@ -318,8 +312,11 @@ namespace oblo
 
         instanceCount = instances.size32();
 
-        const auto staged = ctx.stage_upload(as_bytes(span<const ui_instance>{instances.data(), instances.size()}));
-        ctx.create(instanceBuffer, staged, buffer_usage::storage_read);
+        if (instanceCount > 0)
+        {
+            const auto staged = ctx.stage_upload(as_bytes(span<const ui_instance>{instances.data(), instances.size()}));
+            ctx.create(instanceBuffer, staged, buffer_usage::storage_read);
+        }
 
         ctx.create(outImage,
             texture_resource_initializer{
@@ -332,7 +329,7 @@ namespace oblo
 
     void ui_layout_render_node::execute(const frame_graph_execute_context& ctx)
     {
-        if (!rasterizePassInstance || instanceCount == 0)
+        if (!rasterizePassInstance)
         {
             return;
         }
@@ -345,14 +342,8 @@ namespace oblo
             atlasCache->execute(ctx);
         }
 
-        const auto resolution = ctx.access(inResolution);
-        const span<const ui::draw_command> drawCommands = ctx.access(inDrawCommands);
-
-        binding_table bindingTable;
-
-        bindingTable.bind_buffers({
-            {"b_ElementsData"_hsv, instanceBuffer},
-        });
+        const auto rawResolution = ctx.access(inResolution);
+        const vec2u resolution{max(rawResolution.x, 1u), max(rawResolution.y, 1u)};
 
         if (ctx.begin_pass(rasterizePassInstance,
                 {
@@ -364,30 +355,39 @@ namespace oblo
                     }}),
                 }))
         {
-            ctx.bind_descriptor_sets(bindingTable);
-
-            struct push_constants
+            if (instanceCount > 0)
             {
-                vec2u resolution;
-            };
+                binding_table bindingTable;
 
-            const push_constants pushConstants{
-                .resolution = resolution,
-            };
+                bindingTable.bind_buffers({
+                    {"b_ElementsData"_hsv, instanceBuffer},
+                });
 
-            ctx.push_constants(gpu::shader_stage::vertex, 0, as_bytes(span{&pushConstants, 1}));
+                ctx.bind_descriptor_sets(bindingTable);
 
-            ctx.set_viewport(resolution.x, resolution.y);
-
-            for (const auto& batch : batches)
-            {
-                if (batch.instanceCount == 0 || batch.scissorW == 0 || batch.scissorH == 0)
+                struct push_constants
                 {
-                    continue;
-                }
+                    vec2u resolution;
+                };
 
-                ctx.set_scissor(batch.scissorX, batch.scissorY, batch.scissorW, batch.scissorH);
-                ctx.draw(4u, batch.instanceCount, 0u, batch.firstInstance);
+                const push_constants pushConstants{
+                    .resolution = resolution,
+                };
+
+                ctx.push_constants(gpu::shader_stage::vertex, 0, as_bytes(span{&pushConstants, 1}));
+
+                ctx.set_viewport(resolution.x, resolution.y);
+
+                for (const auto& batch : batches)
+                {
+                    if (batch.instanceCount == 0 || batch.scissorW == 0 || batch.scissorH == 0)
+                    {
+                        continue;
+                    }
+
+                    ctx.set_scissor(batch.scissorX, batch.scissorY, batch.scissorW, batch.scissorH);
+                    ctx.draw(4u, batch.instanceCount, 0u, batch.firstInstance);
+                }
             }
 
             ctx.end_pass();

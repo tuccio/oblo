@@ -196,6 +196,19 @@ namespace oblo::ui
 
     bool dock_space::close_panel(layout_id panelId)
     {
+        if (m_draggingTab == panelId)
+        {
+            m_draggingTab = {};
+        }
+        if (m_draggingFloating == panelId)
+        {
+            m_draggingFloating = {};
+        }
+        if (m_resizingFloating == panelId)
+        {
+            m_resizingFloating = {};
+        }
+
         for (usize i = 0; i < m_floatingPanels.size(); ++i)
         {
             if (m_floatingPanels[i].panelId == panelId)
@@ -226,6 +239,7 @@ namespace oblo::ui
             }
         }
 
+        m_panels.erase(panelId);
         prune_empty_leaf(leafHandle);
         return true;
     }
@@ -437,6 +451,16 @@ namespace oblo::ui
         layout_id floatingToClose{};
         usize bringToFrontIdx = m_floatingPanels.size();
 
+        usize topFloatingAtMouse = m_floatingPanels.size();
+        for (usize i = m_floatingPanels.size(); i > 0; --i)
+        {
+            if (m_floatingPanels[i - 1].bounds.contains(mp))
+            {
+                topFloatingAtMouse = i - 1;
+                break;
+            }
+        }
+
         for (usize i = 0; i < m_floatingPanels.size(); ++i)
         {
             auto& fp = m_floatingPanels[i];
@@ -462,8 +486,9 @@ namespace oblo::ui
             const rect titleBar{r.x, r.y, r.width, tab_bar_height};
             const rect closeRect{r.x + r.width - 20.f, r.y + 4.f, 15.f, 15.f};
             const rect resizeGrip{r.x + r.width - 12.f, r.y + r.height - 12.f, 12.f, 12.f};
+            const bool isTopHovered = (topFloatingAtMouse == i);
 
-            if (mouseClicked && r.contains(mp))
+            if (mouseClicked && isTopHovered)
             {
                 bringToFrontIdx = i;
             }
@@ -504,7 +529,7 @@ namespace oblo::ui
                 begin_container(ctx.get_layout(), titleScope);
                 ctx.draw_text({titleBar.x + 8.f, titleBar.y + 5.f}, infoIt->second.title, t.text, {}, 0, &titleClip);
 
-                const bool hoveredClose = closable && closeRect.contains(mp);
+                const bool hoveredClose = isTopHovered && closable && closeRect.contains(mp);
                 if (closable)
                 {
                     if (hoveredClose)
@@ -529,30 +554,33 @@ namespace oblo::ui
                 end_container(ctx.get_layout());
             }
 
-            const bool hoveredClose = closable && closeRect.contains(mp);
+            const bool hoveredClose = isTopHovered && closable && closeRect.contains(mp);
 
-            if (resizeGrip.contains(mp) || m_resizingFloating == fp.panelId)
+            if ((isTopHovered && resizeGrip.contains(mp)) || m_resizingFloating == fp.panelId)
             {
                 ctx.set_cursor(cursor_shape::resize_nwse);
             }
 
-            if (mouseClicked && !hoveredClose && titleBar.contains(mp))
+            if (mouseClicked && isTopHovered && !hoveredClose && titleBar.contains(mp))
             {
                 m_draggingFloating = fp.panelId;
                 m_floatingDragOffset = {mp.x - r.x, mp.y - r.y};
             }
-            else if (mouseClicked && resizeGrip.contains(mp))
+            else if (mouseClicked && isTopHovered && resizeGrip.contains(mp))
             {
                 m_resizingFloating = fp.panelId;
             }
 
-            const rect contentRect{
-                r.x + 1.f,
-                r.y + tab_bar_height,
-                max(r.width - 2.f, 0.f),
-                max(r.height - tab_bar_height - 1.f, 0.f),
-            };
-            m_visiblePanels.push_back({{}, fp.panelId, contentRect, z_order{draw_layer::floating, u16(i), 1}});
+            if (floatingToClose != fp.panelId)
+            {
+                const rect contentRect{
+                    r.x + 1.f,
+                    r.y + tab_bar_height,
+                    max(r.width - 2.f, 0.f),
+                    max(r.height - tab_bar_height - 1.f, 0.f),
+                };
+                m_visiblePanels.push_back({{}, fp.panelId, contentRect, z_order{draw_layer::floating, u16(i), 1}});
+            }
         }
 
         if (bringToFrontIdx + 1 < m_floatingPanels.size())

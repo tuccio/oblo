@@ -879,7 +879,6 @@ namespace oblo::ui
     bool begin_menu(
         context& ctx, layout_id id, hashed_string_view label, menu_placement placement = menu_placement::below);
     void end_menu(context& ctx);
-    void end_menu(context& ctx);
     bool menu_item(
         context& ctx, layout_id id, hashed_string_view label, hashed_string_view shortcut = {}, bool checked = false);
 

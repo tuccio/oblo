@@ -528,6 +528,11 @@ namespace oblo
             }
 
             case WM_CHAR: {
+                if (!window)
+                {
+                    break;
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -543,6 +548,11 @@ namespace oblo
             }
 
             case WM_MOUSEWHEEL: {
+                if (!window)
+                {
+                    break;
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};

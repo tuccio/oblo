@@ -297,13 +297,14 @@ namespace oblo::editor
 
                                 ui::label(uiCtx, {}, "Columns:"_hsv, {.textColor = t.textDisabled});
 
+                                const ui::context::id_scope colScope{uiCtx, "mesh_columns"};
                                 for (const attribute_kind kind : enum_range<attribute_kind>{})
                                 {
                                     if (is_vertex_attribute(kind) && mesh.has_attribute(kind))
                                     {
                                         bool isEnabled = m_enabledAttributesMask.contains(kind);
                                         if (ui::checkbox(uiCtx,
-                                                uiCtx.make_id(u32(kind) + 100u),
+                                                uiCtx.make_id(u32(kind)),
                                                 isEnabled,
                                                 hashed_string_view{labels[u8(kind)]}))
                                         {

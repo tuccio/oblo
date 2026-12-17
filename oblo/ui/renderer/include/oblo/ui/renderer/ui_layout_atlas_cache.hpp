@@ -32,9 +32,6 @@ namespace oblo
         void clear();
 
     private:
-        h32<retained_texture> get_or_create_retained(
-            const frame_graph_build_context& ctx, h32<ui::texture> id, const ui::texture& data);
-
         struct pending_upload
         {
             pin::texture resource;

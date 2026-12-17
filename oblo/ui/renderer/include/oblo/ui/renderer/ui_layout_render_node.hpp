@@ -2,7 +2,6 @@
 
 #include <oblo/core/span.hpp>
 #include <oblo/gpu/forward.hpp>
-#include <oblo/gpu/staging_buffer.hpp>
 #include <oblo/math/vec2u.hpp>
 #include <oblo/math/vec4.hpp>
 #include <oblo/renderer/graph/forward.hpp>

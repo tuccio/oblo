@@ -316,7 +316,7 @@ namespace oblo
         }
 
         // Delete selected node(s)
-        if (ctx.key_pressed_this_frame(keyboard_key::del))
+        if (hoveredCanvas && !ctx.want_capture_keyboard() && ctx.key_pressed_this_frame(keyboard_key::del))
         {
             if (!m_multiSelected.empty())
             {
@@ -565,7 +565,7 @@ namespace oblo
         }
 
         // Right-click on an input pin disconnects its wire
-        if (hoveredInPin && ctx.mouse_clicked_this_frame(mouse_key::right))
+        if (hoveredCanvas && hoveredInPin && ctx.mouse_clicked_this_frame(mouse_key::right))
         {
             m_graph->clear_connected_output(hoveredInPin);
             modified = true;
@@ -751,158 +751,160 @@ namespace oblo
                 "Search nodes..."_hsv,
                 {.width = ui::fixed_size(palette_width)});
 
-            auto listScroll = ui::scroll_area(ctx,
-                ctx.make_id("add_list"),
-                {
-                    .padding = {4.f, 14.f, 4.f, 4.f},
-                    .gap = 1.f,
-                    .width = ui::fixed_size(palette_width),
-                    .height = ui::fixed_size(palette_height),
-                });
-
-            const string_view filter{m_addSearchBuf, m_addSearchLen};
-            const bool hasFilter = !filter.empty();
-
-            constexpr u32 max_cat_depth = 8;
-            string_view openPath[max_cat_depth]{};
-            bool openState[max_cat_depth]{};
-            u32 openDepth = 0;
-
-            const auto popCategoriesTo = [&](u32 targetDepth)
             {
-                while (openDepth > targetDepth)
-                {
-                    --openDepth;
-                    if (openState[openDepth])
+                auto listScroll = ui::scroll_area(ctx,
+                    ctx.make_id("add_list"),
                     {
-                        ui::tree_pop(ctx);
-                        ctx.pop_id();
-                    }
-                }
-            };
+                        .padding = {4.f, 14.f, 4.f, 4.f},
+                        .gap = 1.f,
+                        .width = ui::fixed_size(palette_width),
+                        .height = ui::fixed_size(palette_height),
+                    });
 
-            const ui::context::id_scope itemsScope{ctx, hasFilter ? "palette_filter" : "palette_browse"};
-            u32 idx = 0;
-            for (const node_descriptor* desc : m_addNodeDescs)
-            {
-                if (!desc)
-                {
-                    continue;
-                }
-                ++idx;
-                const string_view nameView = desc->name.as<string_view>();
-                const string_view catView = desc->category.as<string_view>();
-                if (hasFilter && !contains_icase(nameView, filter) && !contains_icase(catView, filter))
-                {
-                    continue;
-                }
+                const string_view filter{m_addSearchBuf, m_addSearchLen};
+                const bool hasFilter = !filter.empty();
 
-                string_view curPath[max_cat_depth]{};
-                u32 curDepth = 0;
-                const string_view effectiveCat = catView.empty() ? string_view{"General"} : catView;
+                constexpr u32 max_cat_depth = 8;
+                string_view openPath[max_cat_depth]{};
+                bool openState[max_cat_depth]{};
+                u32 openDepth = 0;
+
+                const auto popCategoriesTo = [&](u32 targetDepth)
                 {
-                    usize pos = 0;
-                    while (pos < effectiveCat.size() && curDepth < max_cat_depth)
+                    while (openDepth > targetDepth)
                     {
-                        const usize slash = effectiveCat.find('/', pos);
-                        const usize end = slash == string_view::npos ? effectiveCat.size() : slash;
-                        if (end > pos)
+                        --openDepth;
+                        if (openState[openDepth])
                         {
-                            curPath[curDepth++] = effectiveCat.substr(pos, end - pos);
+                            ui::tree_pop(ctx);
+                            ctx.pop_id();
                         }
-                        if (slash == string_view::npos)
-                        {
-                            break;
-                        }
-                        pos = slash + 1;
                     }
-                }
+                };
 
-                u32 commonDepth = 0;
-                while (
-                    commonDepth < openDepth && commonDepth < curDepth && openPath[commonDepth] == curPath[commonDepth])
+                const ui::context::id_scope itemsScope{ctx, hasFilter ? "palette_filter" : "palette_browse"};
+                u32 idx = 0;
+                for (const node_descriptor* desc : m_addNodeDescs)
                 {
-                    ++commonDepth;
-                }
-
-                popCategoriesTo(commonDepth);
-
-                for (u32 d = commonDepth; d < curDepth; ++d)
-                {
-                    const bool parentOpen = d == 0 || openState[d - 1];
-                    openPath[d] = curPath[d];
-
-                    if (!parentOpen)
+                    if (!desc)
                     {
-                        openState[d] = false;
-                        openDepth = d + 1;
+                        continue;
+                    }
+                    ++idx;
+                    const string_view nameView = desc->name.as<string_view>();
+                    const string_view catView = desc->category.as<string_view>();
+                    if (hasFilter && !contains_icase(nameView, filter) && !contains_icase(catView, filter))
+                    {
                         continue;
                     }
 
-                    const ui::layout_id catId = ctx.make_id(curPath[d]);
-                    const bool opened =
-                        ui::tree_node(ctx, catId, hashed_string_view{curPath[d]}, {.defaultOpen = hasFilter});
-                    openState[d] = opened;
-                    openDepth = d + 1;
-
-                    if (opened)
+                    string_view curPath[max_cat_depth]{};
+                    u32 curDepth = 0;
+                    const string_view effectiveCat = catView.empty() ? string_view{"General"} : catView;
                     {
-                        ctx.push_id(catId.value);
-                    }
-                }
-
-                if (curDepth > 0 && !openState[curDepth - 1])
-                {
-                    continue;
-                }
-
-                const ui::layout_id itemId = ctx.make_id(idx);
-                if (ui::selectable(ctx, itemId, hashed_string_view{desc->name.c_str()}))
-                {
-                    const auto newNode = m_graph->add_node(desc->id);
-                    if (newNode)
-                    {
-                        m_graph->set_ui_position(newNode, m_addPopupGraphPos);
-                        m_selectedNode = newNode;
-
-                        if (m_pendingWireOut)
+                        usize pos = 0;
+                        while (pos < effectiveCat.size() && curDepth < max_cat_depth)
                         {
-                            const uuid srcType = m_graph->get_deduced_type(m_pendingWireOut);
-                            inPins.clear();
-                            m_graph->fetch_in_pins(newNode, inPins);
-                            for (const auto p : inPins)
+                            const usize slash = effectiveCat.find('/', pos);
+                            const usize end = slash == string_view::npos ? effectiveCat.size() : slash;
+                            if (end > pos)
                             {
-                                if (are_pin_types_compatible(registry, srcType, m_graph->get_deduced_type(p)))
-                                {
-                                    m_graph->connect(m_pendingWireOut, p);
-                                    break;
-                                }
+                                curPath[curDepth++] = effectiveCat.substr(pos, end - pos);
                             }
+                            if (slash == string_view::npos)
+                            {
+                                break;
+                            }
+                            pos = slash + 1;
                         }
-                        else if (m_pendingWireIn)
+                    }
+
+                    u32 commonDepth = 0;
+                    while (commonDepth < openDepth && commonDepth < curDepth &&
+                        openPath[commonDepth] == curPath[commonDepth])
+                    {
+                        ++commonDepth;
+                    }
+
+                    popCategoriesTo(commonDepth);
+
+                    for (u32 d = commonDepth; d < curDepth; ++d)
+                    {
+                        const bool parentOpen = d == 0 || openState[d - 1];
+                        openPath[d] = curPath[d];
+
+                        if (!parentOpen)
                         {
-                            const uuid dstType = m_graph->get_deduced_type(m_pendingWireIn);
-                            outPins.clear();
-                            m_graph->fetch_out_pins(newNode, outPins);
-                            for (const auto p : outPins)
-                            {
-                                if (are_pin_types_compatible(registry, m_graph->get_deduced_type(p), dstType))
-                                {
-                                    m_graph->connect(p, m_pendingWireIn);
-                                    break;
-                                }
-                            }
+                            openState[d] = false;
+                            openDepth = d + 1;
+                            continue;
                         }
 
-                        modified = true;
+                        const ui::layout_id catId = ctx.make_id(curPath[d]);
+                        const bool opened =
+                            ui::tree_node(ctx, catId, hashed_string_view{curPath[d]}, {.defaultOpen = hasFilter});
+                        openState[d] = opened;
+                        openDepth = d + 1;
+
+                        if (opened)
+                        {
+                            ctx.push_id(catId.value);
+                        }
                     }
-                    m_pendingWireOut = {};
-                    m_pendingWireIn = {};
-                    ui::close_popup(ctx, addPopupId);
-                    break;
+
+                    if (curDepth > 0 && !openState[curDepth - 1])
+                    {
+                        continue;
+                    }
+
+                    const ui::layout_id itemId = ctx.make_id(idx);
+                    if (ui::selectable(ctx, itemId, hashed_string_view{desc->name.c_str()}))
+                    {
+                        const auto newNode = m_graph->add_node(desc->id);
+                        if (newNode)
+                        {
+                            m_graph->set_ui_position(newNode, m_addPopupGraphPos);
+                            m_selectedNode = newNode;
+
+                            if (m_pendingWireOut)
+                            {
+                                const uuid srcType = m_graph->get_deduced_type(m_pendingWireOut);
+                                inPins.clear();
+                                m_graph->fetch_in_pins(newNode, inPins);
+                                for (const auto p : inPins)
+                                {
+                                    if (are_pin_types_compatible(registry, srcType, m_graph->get_deduced_type(p)))
+                                    {
+                                        m_graph->connect(m_pendingWireOut, p);
+                                        break;
+                                    }
+                                }
+                            }
+                            else if (m_pendingWireIn)
+                            {
+                                const uuid dstType = m_graph->get_deduced_type(m_pendingWireIn);
+                                outPins.clear();
+                                m_graph->fetch_out_pins(newNode, outPins);
+                                for (const auto p : outPins)
+                                {
+                                    if (are_pin_types_compatible(registry, m_graph->get_deduced_type(p), dstType))
+                                    {
+                                        m_graph->connect(p, m_pendingWireIn);
+                                        break;
+                                    }
+                                }
+                            }
+
+                            modified = true;
+                        }
+                        m_pendingWireOut = {};
+                        m_pendingWireIn = {};
+                        ui::close_popup(ctx, addPopupId);
+                        break;
+                    }
                 }
+                popCategoriesTo(0);
             }
-            popCategoriesTo(0);
             ui::end_popup(ctx);
         }
 
