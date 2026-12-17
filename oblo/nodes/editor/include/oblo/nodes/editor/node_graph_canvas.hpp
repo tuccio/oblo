@@ -28,6 +28,7 @@ namespace oblo
         void clear_selection() noexcept
         {
             m_selectedNode = {};
+            m_multiSelected.clear();
         }
 
         vec2 pan() const noexcept
@@ -75,5 +76,10 @@ namespace oblo
         char m_addSearchBuf[128]{};
         u32 m_addSearchLen{0};
         dynamic_array<const node_descriptor*> m_addNodeDescs;
+        dynamic_array<h32<node_graph_node>> m_scratchNodes;
+        dynamic_array<h32<node_graph_in_pin>> m_scratchInPins;
+        dynamic_array<h32<node_graph_out_pin>> m_scratchOutPins;
+        unordered_map<h32<node_graph_in_pin>, vec2> m_scratchInPinPos;
+        unordered_map<h32<node_graph_out_pin>, vec2> m_scratchOutPinPos;
     };
 }

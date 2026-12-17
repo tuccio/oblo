@@ -171,7 +171,8 @@ namespace oblo::ui
         // or no animation configured. For geometry axes the effectiveRect already
         // matches the interpolated box; this is still needed to feed the store
         // during layout and for the animated color properties.
-        const animated_values* animated{};
+        animated_values animated{};
+        bool hasAnimated{false};
 
         rect clipRect{};
 
@@ -203,7 +204,7 @@ namespace oblo::ui
 
             if (kind == layout_element_kind::container)
             {
-                result = animated ? animated->backgroundColor : data.container.backgroundColor;
+                result = hasAnimated ? animated.backgroundColor : data.container.backgroundColor;
             }
 
             return result;
@@ -215,7 +216,7 @@ namespace oblo::ui
 
             if (kind == layout_element_kind::container)
             {
-                cornerRadius = animated ? animated->cornerRadius : data.container.cornerRadius;
+                cornerRadius = hasAnimated ? animated.cornerRadius : data.container.cornerRadius;
             }
 
             return cornerRadius;

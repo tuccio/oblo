@@ -124,14 +124,7 @@ namespace oblo::editor
 
                 const auto rootsRange = entityRegistry->range<>().exclude<parent_component>();
 
-                struct entity_stack_entry
-                {
-                    ecs::entity id;
-                    u32 ancestorsToPop;
-                    bool forceExpand;
-                };
-
-                deque<entity_stack_entry> stack;
+                auto& stack = m_entityStack;
 
                 for (const auto& chunk : rootsRange)
                 {
@@ -140,7 +133,8 @@ namespace oblo::editor
                         const bool isSelectedInTree = entityToSelect != ecs::entity{} &&
                             ecs_utility::find_root(*entityRegistry, entityToSelect) == root;
 
-                        stack.assign(1, {.id = root, .ancestorsToPop = 0, .forceExpand = isSelectedInTree});
+                        stack.clear();
+                        stack.push_back({.id = root, .ancestorsToPop = 0, .forceExpand = isSelectedInTree});
 
                         while (!stack.empty())
                         {

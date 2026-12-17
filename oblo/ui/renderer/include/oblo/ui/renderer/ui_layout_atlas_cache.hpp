@@ -46,6 +46,7 @@ namespace oblo
         unordered_map<h32<ui::texture>, h32<resident_texture>, hash<h32<ui::texture>>> m_resident;
 
         dynamic_array<pending_upload> m_uploads;
+        dynamic_array<u8> m_subRectScratch;
 
         h32<transfer_pass_instance> m_transferPass;
     };

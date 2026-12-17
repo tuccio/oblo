@@ -214,7 +214,8 @@ namespace oblo
             u32 id,
             span<job_queue* const> queues,
             const std::atomic<worker_state>* state,
-            semaphore& workReady)
+            semaphore& workReady,
+            std::atomic<u32>& sleepingWorkers)
         {
             // After a few attempts of polling to keep latency low, wait on a condition variable for jobs to avoid
             // getting the CPU to 100% all the time.
@@ -222,7 +223,7 @@ namespace oblo
 
             u32 noJobsCounter = 0;
 
-            while (state->load(std::memory_order_relaxed) != worker_state::stop_requested)
+            while (state->load(std::memory_order_acquire) != worker_state::stop_requested)
             {
                 job_impl* job{};
 
@@ -240,7 +241,14 @@ namespace oblo
 
                     if (++noJobsCounter > waitThreshold)
                     {
-                        workReady.wait();
+                        sleepingWorkers.fetch_add(1, std::memory_order_acq_rel);
+
+                        if (state->load(std::memory_order_acquire) != worker_state::stop_requested)
+                        {
+                            workReady.wait();
+                        }
+
+                        sleepingWorkers.fetch_sub(1, std::memory_order_release);
                     }
                 }
                 else
@@ -261,6 +269,7 @@ namespace oblo
         dynamic_array<worker_thread> threads;
         std::pmr::synchronized_pool_resource userdataPool;
         semaphore workReady;
+        std::atomic<u32> sleepingWorkers{0};
     };
 
     OBLO_THREAD_API job_manager* job_manager::get()
@@ -339,7 +348,11 @@ namespace oblo
     void job_manager::push_job_impl(job_handle h)
     {
         s_tlsWorkerCtx.queue->push(as_job_impl(h));
-        m_impl->workReady.signal();
+
+        if (m_impl->sleepingWorkers.load(std::memory_order_acquire) > 0)
+        {
+            m_impl->workReady.signal();
+        }
     }
 
     bool job_manager::init(const job_manager_config& cfg)
@@ -376,7 +389,7 @@ namespace oblo
                     }
 
                     worker_thread_init(this, i, &thisThread.queue, &thisThread.state);
-                    worker_thread_run(this, i, queues, &thisThread.state, m_impl->workReady);
+                    worker_thread_run(this, i, queues, &thisThread.state, m_impl->workReady, m_impl->sleepingWorkers);
                 }};
         }
 
@@ -402,7 +415,7 @@ namespace oblo
 
         for (auto& worker : workers)
         {
-            worker.state.store(worker_state::stop_requested, std::memory_order_relaxed);
+            worker.state.store(worker_state::stop_requested, std::memory_order_release);
         }
 
         m_impl->workReady.signal(u32(workers.size()));

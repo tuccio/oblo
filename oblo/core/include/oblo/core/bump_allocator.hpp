@@ -54,6 +54,7 @@ namespace oblo
                 }
             }
 
+            chunk* const tail = current;
             current = allocate_chunk(size, alignment);
 
             if (!current)
@@ -61,9 +62,9 @@ namespace oblo
                 return nullptr;
             }
 
-            if (m_current)
+            if (tail)
             {
-                m_current->next = current;
+                tail->next = current;
             }
             else
             {
@@ -109,7 +110,6 @@ namespace oblo
             chunk* next;
             byte* current;
             byte* end;
-            usize size;
         };
 
         static byte* chunk_begin(chunk* c) noexcept

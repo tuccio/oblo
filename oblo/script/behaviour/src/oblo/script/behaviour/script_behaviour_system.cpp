@@ -186,16 +186,16 @@ namespace oblo
 
                 if (hName == script_api::invoke_reflected_function_void)
                 {
-                    constexpr auto invoke_reflected_function_void =
+                    constexpr auto invokeReflectedFunctionVoid =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> void
                     { api->invoke_reflected_function(name, nullptr, count, args); };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_void);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionVoid);
                 }
 
                 if (hName == script_api::invoke_reflected_function_i32)
                 {
-                    constexpr auto invoke_reflected_function_i32 =
+                    constexpr auto invokeReflectedFunctionI32 =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> i32
                     {
                         i32 result{};
@@ -203,12 +203,12 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_i32);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionI32);
                 }
 
                 if (hName == script_api::invoke_reflected_function_f32)
                 {
-                    constexpr auto invoke_reflected_function_f32 =
+                    constexpr auto invokeReflectedFunctionF32 =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> f32
                     {
                         f32 result{};
@@ -216,12 +216,12 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_f32);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionF32);
                 }
 
                 if (hName == script_api::invoke_reflected_function_vec3)
                 {
-                    constexpr auto invoke_reflected_function_vec3 =
+                    constexpr auto invokeReflectedFunctionVec3 =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> vec3
                     {
                         vec3 result{};
@@ -229,12 +229,12 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_vec3);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionVec3);
                 }
 
                 if (hName == script_api::invoke_reflected_function_bool)
                 {
-                    constexpr auto invoke_reflected_function_bool =
+                    constexpr auto invokeReflectedFunctionBool =
                         [](script_api_impl* api, const char* name, u32 count, void* const* args) -> bool
                     {
                         bool result{};
@@ -242,7 +242,7 @@ namespace oblo
                         return result;
                     };
 
-                    return reinterpret_cast<void*>(+invoke_reflected_function_bool);
+                    return reinterpret_cast<void*>(+invokeReflectedFunctionBool);
                 }
 
                 return nullptr;

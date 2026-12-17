@@ -1004,7 +1004,7 @@ namespace oblo::ui
 
         const auto* const found = find_element(*state, {1});
         ASSERT_NE(found, nullptr);
-        EXPECT_EQ(found->animated, nullptr);
+        EXPECT_FALSE(found->hasAnimated);
         EXPECT_FLOAT_EQ(found->effectiveRect.width, 100.f);
 
         destroy_state(state);

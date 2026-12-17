@@ -1,10 +1,12 @@
 #pragma once
 
+#include <oblo/core/flags.hpp>
 #include <oblo/core/handle.hpp>
 #include <oblo/core/invoke/function_ref.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/cstring_view.hpp>
 #include <oblo/core/string/string_view.hpp>
+#include <oblo/input/input_event.hpp>
 #include <oblo/math/vec2i.hpp>
 #include <oblo/math/vec2u.hpp>
 
@@ -116,6 +118,25 @@ namespace oblo
             return res;
         }
 
+        void set_captured_button(mouse_key key, bool down) noexcept
+        {
+            if (down)
+            {
+                m_capturedButtons.set(key);
+            }
+            else
+            {
+                m_capturedButtons.unset(key);
+            }
+        }
+
+        flags<mouse_key> consume_captured_buttons() noexcept
+        {
+            const flags<mouse_key> res = m_capturedButtons;
+            m_capturedButtons = {};
+            return res;
+        }
+
         static vec2i get_cursor_screen_position();
         static bool is_left_mouse_down();
 
@@ -133,6 +154,9 @@ namespace oblo
     private:
         friend class graphics_app;
         friend class window_event_processor;
+#ifdef _WIN32
+        friend struct win32_window_access;
+#endif
 
     private:
         void* m_impl{};
@@ -143,5 +167,9 @@ namespace oblo
         bool m_isMoving{};
         bool m_justFinishedMoving{};
         bool m_inModalLoopCallback{};
+        flags<mouse_key> m_capturedButtons{};
+#ifdef _WIN32
+        u16 m_highSurrogate{};
+#endif
     };
 }

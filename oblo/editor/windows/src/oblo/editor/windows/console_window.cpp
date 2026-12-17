@@ -129,62 +129,67 @@ namespace oblo::editor
                         {.width = ui::fixed_size(g_filterWidth)});
 
                     string_builder pillText;
-                    for (u32 s = 0; s < g_severityCount; ++s)
                     {
-                        const auto sev = log::severity(s);
-                        const bool enabled = !m_state->disabledSeverities.contains(sev);
-                        const ui::layout_id pillId = u.make_id(100u + s);
-                        const bool hov = u.is_hovered(pillId);
-                        const ui::color sevCol = g_severityColors[s];
-
-                        const ui::color bg = enabled
-                            ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : g_editorTheme.subtleTintAlpha}
-                            : (hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f});
-
+                        const ui::context::id_scope pillScope{u, "severity_pills"};
+                        for (u32 s = 0; s < g_severityCount; ++s)
                         {
-                            auto pill =
-                                ui::container_builder{}
-                                    .id(pillId)
-                                    .direction(ui::layout_direction::left_to_right)
-                                    .width(ui::fit_size())
-                                    .height(ui::fit_size())
-                                    .background_color(bg)
-                                    .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f} : th.border)
-                                    .border_width(1.f)
-                                    .corner_radius(6.f)
-                                    .padding({8.f, 8.f, 3.f, 3.f})
-                                    .gap(5.f)
-                                    .align_y(ui::alignment_y::center)
-                                    .build(u.get_layout());
+                            const auto sev = log::severity(s);
+                            const bool enabled = !m_state->disabledSeverities.contains(sev);
+                            const ui::layout_id pillId = u.make_id(s);
+                            const bool hov = u.is_hovered(pillId);
+                            const ui::color sevCol = g_severityColors[s];
+
+                            const ui::color bg = enabled
+                                ? ui::color{sevCol.r, sevCol.g, sevCol.b, hov ? 0.22f : g_editorTheme.subtleTintAlpha}
+                                : (hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f});
 
                             {
-                                auto dot = ui::container_builder{}
-                                               .width(ui::fixed_size(g_dotSize))
-                                               .height(ui::fixed_size(g_dotSize))
-                                               .background_color(enabled ? sevCol : th.textDisabled)
-                                               .corner_radius(g_dotSize * 0.5f)
-                                               .build(u.get_layout());
-                            }
+                                auto pill = ui::container_builder{}
+                                                .id(pillId)
+                                                .direction(ui::layout_direction::left_to_right)
+                                                .width(ui::fit_size())
+                                                .height(ui::fit_size())
+                                                .background_color(bg)
+                                                .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f}
+                                                                      : th.border)
+                                                .border_width(1.f)
+                                                .corner_radius(6.f)
+                                                .padding({8.f, 8.f, 3.f, 3.f})
+                                                .gap(5.f)
+                                                .align_y(ui::alignment_y::center)
+                                                .build(u.get_layout());
 
-                            pillText.clear().format("{} {}", g_severityNames[s].as<string_view>(), severityCounts[s]);
-                            ui::label(u,
-                                {},
-                                hashed_string_view{pillText.view()},
                                 {
-                                    .textColor = enabled ? th.text : th.textDisabled,
-                                    .padding = {0.f, 0.f, 0.f, 0.f},
-                                });
-                        }
+                                    auto dot = ui::container_builder{}
+                                                   .width(ui::fixed_size(g_dotSize))
+                                                   .height(ui::fixed_size(g_dotSize))
+                                                   .background_color(enabled ? sevCol : th.textDisabled)
+                                                   .corner_radius(g_dotSize * 0.5f)
+                                                   .build(u.get_layout());
+                                }
 
-                        if (u.was_clicked(pillId))
-                        {
-                            if (enabled)
-                            {
-                                m_state->disabledSeverities.set(sev);
+                                pillText.clear().format("{} {}",
+                                    g_severityNames[s].as<string_view>(),
+                                    severityCounts[s]);
+                                ui::label(u,
+                                    {},
+                                    hashed_string_view{pillText.view()},
+                                    {
+                                        .textColor = enabled ? th.text : th.textDisabled,
+                                        .padding = {0.f, 0.f, 0.f, 0.f},
+                                    });
                             }
-                            else
+
+                            if (u.was_clicked(pillId))
                             {
-                                m_state->disabledSeverities.unset(sev);
+                                if (enabled)
+                                {
+                                    m_state->disabledSeverities.set(sev);
+                                }
+                                else
+                                {
+                                    m_state->disabledSeverities.unset(sev);
+                                }
                             }
                         }
                     }

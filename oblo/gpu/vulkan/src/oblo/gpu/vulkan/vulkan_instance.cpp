@@ -587,7 +587,7 @@ namespace oblo::gpu::vk
         buffered_array<const char*, totalExtensions> deviceExtensions;
         deviceExtensions.append(std::begin(requiredDeviceExtensions), std::end(requiredDeviceExtensions));
 
-        if (deviceDescriptor.requireHardwareRaytracing)
+        if (m_isRaytracingEnabled)
         {
             deviceExtensions.append(std::begin(required_ray_tracing_extensions),
                 std::end(required_ray_tracing_extensions));

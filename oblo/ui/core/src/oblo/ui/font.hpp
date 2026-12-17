@@ -273,6 +273,7 @@ namespace oblo::ui
         FT_Face face{};
         u32 currentPixelSize{0};
         dynamic_array<font_id> fallbackFonts;
+        dynamic_array<byte> ownedData;
     };
 
     struct resolved_codepoint

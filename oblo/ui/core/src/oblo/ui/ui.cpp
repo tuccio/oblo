@@ -255,6 +255,7 @@ namespace oblo::ui
 
         m_popupOpenedThisFrame.clear();
         m_popupStack.clear();
+        std::swap(m_prevSubmenuOwners, m_submenuOwners);
         m_submenuOwners.clear();
         m_mouseWheel = {};
         m_customDrawCommands.clear();
@@ -527,10 +528,15 @@ namespace oblo::ui
                 m_pendingDrawCommands.push_back(cmd);
             }
 
-            std::stable_sort(m_pendingDrawCommands.begin(),
+            for (u32 i = 0; i < m_pendingDrawCommands.size32(); ++i)
+            {
+                m_pendingDrawCommands[i].order = i;
+            }
+
+            std::sort(m_pendingDrawCommands.begin(),
                 m_pendingDrawCommands.end(),
                 [](const layered_draw_command& a, const layered_draw_command& b) noexcept
-                { return a.zOrder < b.zOrder; });
+                { return a.zOrder < b.zOrder || (a.zOrder == b.zOrder && a.order < b.order); });
         }
 
         bool activeClip = false;
@@ -787,7 +793,8 @@ namespace oblo::ui
     void context::add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip)
     {
         rect effectiveClip{};
-        bool hasClip = m_layout && get_current_clip_rect(*m_layout, effectiveClip);
+        const bool inheritClip = m_layout && order.layer <= get_current_z_order(*m_layout).layer;
+        bool hasClip = inheritClip && get_current_clip_rect(*m_layout, effectiveClip);
 
         if (clip)
         {
@@ -3241,19 +3248,44 @@ namespace oblo::ui
                         state.selectAll = false;
                     }
 
-                    for (const char ch : clip)
+                    for (usize idx = 0; idx < clip.size();)
                     {
-                        if (ch == '\r' || ch == '\n' || length >= capacity)
+                        const u8 lead = static_cast<u8>(clip[idx]);
+                        if (lead == '\r' || lead == '\n')
                         {
                             break;
                         }
+
+                        u32 cpLen = 1u;
+                        if ((lead & 0xE0u) == 0xC0u)
+                        {
+                            cpLen = 2u;
+                        }
+                        else if ((lead & 0xF0u) == 0xE0u)
+                        {
+                            cpLen = 3u;
+                        }
+                        else if ((lead & 0xF8u) == 0xF0u)
+                        {
+                            cpLen = 4u;
+                        }
+
+                        if (idx + cpLen > clip.size() || length + cpLen > capacity)
+                        {
+                            break;
+                        }
+
                         for (u32 i = length; i > state.cursor; --i)
                         {
-                            buffer[i] = buffer[i - 1u];
+                            buffer[i + cpLen - 1u] = buffer[i - 1u];
                         }
-                        buffer[state.cursor] = ch;
-                        ++length;
-                        ++state.cursor;
+                        for (u32 b = 0; b < cpLen; ++b)
+                        {
+                            buffer[state.cursor + b] = clip[idx + b];
+                        }
+                        length += cpLen;
+                        state.cursor += cpLen;
+                        idx += cpLen;
                         changed = true;
                     }
                     state.blinkTimer = 0.f;
@@ -3490,7 +3522,8 @@ namespace oblo::ui
                             n = 4;
                         }
 
-                        if (n > 0 && length + n <= capacity)
+                        const u32 effectiveLength = state.selectAll ? 0u : length;
+                        if (n > 0 && effectiveLength + n <= capacity)
                         {
                             for (u32 b = 0; b < n; ++b)
                             {
@@ -3685,7 +3718,7 @@ namespace oblo::ui
                     btnSize,
                     btnSize,
                 };
-                const bool hovered = clearRect.contains(ctx.mouse_position());
+                const bool hovered = ctx.is_hovered(id) && clearRect.contains(ctx.mouse_position());
                 const theme& t = ctx.get_theme();
 
                 if (hovered)

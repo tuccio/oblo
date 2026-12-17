@@ -60,7 +60,11 @@ namespace oblo::editor
 
                 ui::context& u = shell->ui();
                 const ui::layout_id modalId = u.make_id("save_and_close_modal");
-                ui::open_popup(u, modalId);
+                if (!opened)
+                {
+                    ui::open_popup(u, modalId);
+                    opened = true;
+                }
 
                 if (ui::begin_popup(u, modalId, {}, true))
                 {
@@ -101,6 +105,11 @@ namespace oblo::editor
 
                     ui::end_popup(u);
                 }
+                else
+                {
+                    cancel = true;
+                    isOpen = false;
+                }
 
                 if (!isOpen)
                 {
@@ -131,6 +140,7 @@ namespace oblo::editor
             asset_editor_manager* assetEditorManager{};
             asset_editor_descriptor descriptor{};
             uuid assetId{};
+            mutable bool opened{false};
         };
     }
 

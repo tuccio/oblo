@@ -1,7 +1,5 @@
 #include <oblo/nodes/editor/node_graph_canvas.hpp>
 
-#include <oblo/core/stack_allocator.hpp>
-
 #include <oblo/core/array_size.hpp>
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/string_builder.hpp>
@@ -328,18 +326,28 @@ namespace oblo
                 }
                 m_multiSelected.clear();
                 m_selectedNode = {};
+                m_draggingNode = {};
+                m_wiringFromOut = {};
+                m_wiringFromIn = {};
+                m_pendingWireOut = {};
+                m_pendingWireIn = {};
                 modified = true;
             }
             else if (m_selectedNode)
             {
                 m_graph->remove_node(m_selectedNode);
                 m_selectedNode = {};
+                m_draggingNode = {};
+                m_wiringFromOut = {};
+                m_wiringFromIn = {};
+                m_pendingWireOut = {};
+                m_pendingWireIn = {};
                 modified = true;
             }
         }
 
-        dynamic_array<h32<node_graph_node>> nodes;
-        nodes.reserve(256);
+        auto& nodes = m_scratchNodes;
+        nodes.clear();
         m_graph->fetch_nodes(nodes);
 
         // Press 'F' to frame all nodes
@@ -379,17 +387,19 @@ namespace oblo
 
         const node_graph_registry& registry = m_graph->get_registry();
 
-        unordered_map<h32<node_graph_in_pin>, vec2> inPinPos;
-        unordered_map<h32<node_graph_out_pin>, vec2> outPinPos;
+        auto& inPinPos = m_scratchInPinPos;
+        auto& outPinPos = m_scratchOutPinPos;
+        inPinPos.clear();
+        outPinPos.clear();
 
         h32<node_graph_in_pin> hoveredInPin{};
         h32<node_graph_out_pin> hoveredOutPin{};
         h32<node_graph_node> hoveredNode{};
 
-        dynamic_array<h32<node_graph_in_pin>> inPins;
-        dynamic_array<h32<node_graph_out_pin>> outPins;
-        inPins.reserve(32);
-        outPins.reserve(32);
+        auto& inPins = m_scratchInPins;
+        auto& outPins = m_scratchOutPins;
+        inPins.clear();
+        outPins.clear();
 
         const f32 pr = pin_radius * m_zoom;
         const f32 hitR2 = (pr + 4.f) * (pr + 4.f);
@@ -614,16 +624,20 @@ namespace oblo
                 const vec2 delta = curGraphPos - m_dragLastGraphPos;
                 m_dragLastGraphPos = curGraphPos;
 
-                if (!m_multiSelected.empty())
+                if (delta.x != 0.f || delta.y != 0.f)
                 {
-                    for (const auto n : m_multiSelected)
+                    if (!m_multiSelected.empty())
                     {
-                        m_graph->set_ui_position(n, m_graph->get_ui_position(n) + delta);
+                        for (const auto n : m_multiSelected)
+                        {
+                            m_graph->set_ui_position(n, m_graph->get_ui_position(n) + delta);
+                        }
                     }
-                }
-                else
-                {
-                    m_graph->set_ui_position(m_draggingNode, m_graph->get_ui_position(m_draggingNode) + delta);
+                    else
+                    {
+                        m_graph->set_ui_position(m_draggingNode, m_graph->get_ui_position(m_draggingNode) + delta);
+                    }
+                    modified = true;
                 }
             }
             else
@@ -652,8 +666,15 @@ namespace oblo
                 m_multiSelected.clear();
                 for (const auto n : nodes)
                 {
+                    inPins.clear();
+                    outPins.clear();
+                    m_graph->fetch_in_pins(n, inPins);
+                    m_graph->fetch_out_pins(n, outPins);
+                    const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
                     const vec2 sPos = graph_to_screen(bounds, m_graph->get_ui_position(n));
-                    const ui::rect nr{sPos.x, sPos.y, node_width * m_zoom, 60.f * m_zoom};
+                    const f32 w = compute_node_width(*m_graph, registry, n) * m_zoom;
+                    const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+                    const ui::rect nr{sPos.x, sPos.y, w, h};
                     const bool overlaps = nr.x < marqueeRect.x + marqueeRect.width && nr.x + nr.width > marqueeRect.x &&
                         nr.y < marqueeRect.y + marqueeRect.height && nr.y + nr.height > marqueeRect.y;
                     if (overlaps)

@@ -89,8 +89,10 @@ void main()
         r = in_Data.position.y < 0 ? cr.x : cr.w;
     }
 
+    r = min(r, min(in_Data.halfSize.x, in_Data.halfSize.y));
+
     const float d = rounded_box_signed_distance(in_Data.position, in_Data.halfSize, r);
-    const float aa = fwidth(d);
+    const float aa = max(fwidth(d), 0.5);
     const float alpha = 1.0 - smoothstep(-aa, aa, d);
 
     if (alpha <= 0.0)

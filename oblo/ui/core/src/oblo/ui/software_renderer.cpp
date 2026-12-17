@@ -170,6 +170,9 @@ namespace oblo::ui
                 const u8* const texRow = tex.data.data() + static_cast<usize>(ty) * tex.rowPitch;
                 u32* const dstRow = target.pixels + static_cast<usize>(y) * target.stridePixels;
 
+                const bool isRgba =
+                    tex.format == texture_format::rgba8_unorm || tex.format == texture_format::rgba8_srgb;
+
                 for (i32 x = x0; x < x1; ++x)
                 {
                     const f32 uNorm = (static_cast<f32>(x) + 0.5f - data.bounds.x) * invW;
@@ -181,15 +184,32 @@ namespace oblo::ui
 
                     const f32 u = data.uvRect.x + uNorm * data.uvRect.z;
                     const i32 tx = clamp_value(static_cast<i32>(u * texW), 0, static_cast<i32>(tex.width) - 1);
-                    const u8 cov = texRow[tx];
 
-                    if (cov == 0)
+                    if (isRgba)
                     {
-                        continue;
+                        const u8* const px = texRow + static_cast<usize>(tx) * 4u;
+                        const f32 alpha = fill.a * (static_cast<f32>(px[3]) / 255.f);
+                        if (alpha <= 0.f)
+                        {
+                            continue;
+                        }
+                        const f32 r = sr * (static_cast<f32>(px[0]) / 255.f);
+                        const f32 g = sg * (static_cast<f32>(px[1]) / 255.f);
+                        const f32 b = sb * (static_cast<f32>(px[2]) / 255.f);
+                        blend_pixel(dstRow[x], r, g, b, alpha, target.format);
                     }
+                    else
+                    {
+                        const u8 cov = texRow[tx];
 
-                    const f32 alpha = fill.a * (static_cast<f32>(cov) / 255.f);
-                    blend_pixel(dstRow[x], sr, sg, sb, alpha, target.format);
+                        if (cov == 0)
+                        {
+                            continue;
+                        }
+
+                        const f32 alpha = fill.a * (static_cast<f32>(cov) / 255.f);
+                        blend_pixel(dstRow[x], sr, sg, sb, alpha, target.format);
+                    }
                 }
             }
         }

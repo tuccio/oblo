@@ -45,7 +45,14 @@ namespace oblo::ui
             return result.error();
         }
 
-        return load_font_from_memory(*result);
+        const expected<font_id> id = load_font_from_memory(*result);
+
+        if (id)
+        {
+            fonts[id->value - 1].ownedData = std::move(data);
+        }
+
+        return id;
     }
 
     expected<font_id> font_cache::load_font_from_memory(span<const byte> data)
@@ -99,14 +106,19 @@ namespace oblo::ui
             return glyph.error();
         }
 
-        const auto& atlas = m_atlases[glyph->textureIndex];
-
         rendered_glyph result{};
         result.width = glyph->width;
         result.height = glyph->height;
         result.bearingX = i16(glyph->bearingX);
         result.bearingY = i16(glyph->bearingY);
         result.advanceX = glyph->advanceX;
+
+        if (glyph->width == 0 || glyph->height == 0)
+        {
+            return result;
+        }
+
+        const auto& atlas = m_atlases[glyph->textureIndex];
         result.atlas = atlas.id;
         result.atlasWidth = atlas.width;
         result.atlasHeight = atlas.height;
@@ -150,6 +162,7 @@ namespace oblo::ui
             if (!atlas.try_place(paddedWidth, paddedHeight, x, y))
             {
                 OBLO_ASSERT(false);
+                return;
             }
 
             glyph.textureIndex = narrow_cast<u16>(m_atlases.size() - 1);

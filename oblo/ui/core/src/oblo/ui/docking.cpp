@@ -82,6 +82,7 @@ namespace oblo::ui
         if (!leaf || !leaf->is_leaf())
         {
             targetLeaf = m_root;
+            leaf = nullptr;
             while (dock_node* cur = get_node_mut(targetLeaf))
             {
                 if (cur->is_leaf())
@@ -91,6 +92,13 @@ namespace oblo::ui
                 }
                 targetLeaf = cur->childA;
             }
+        }
+
+        if (!leaf)
+        {
+            m_root = allocate_node();
+            targetLeaf = m_root;
+            leaf = get_node_mut(m_root);
         }
 
         if (leaf->tabs.empty() || zone == dock_zone::center || zone == dock_zone::none)
@@ -864,7 +872,7 @@ namespace oblo::ui
                     15.f,
                     15.f,
                 };
-                const bool hoveredClose = closeRect.contains(ctx.mouse_position());
+                const bool hoveredClose = !coveredByFloating && closeRect.contains(ctx.mouse_position());
                 if (hoveredClose)
                 {
                     draw_command closeBg{};
@@ -1075,7 +1083,7 @@ namespace oblo::ui
             }
             double v = 0.0;
             auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), v);
-            if (ec != std::errc{} || ptr != tok.data() + tok.size())
+            if (ec != std::errc{} || ptr != tok.data() + tok.size() || !(v == v) || v > 1e30 || v < -1e30)
             {
                 return false;
             }
@@ -1144,6 +1152,54 @@ namespace oblo::ui
         if (rootVal > loaded.size())
         {
             return false;
+        }
+
+        const u32 loadedCount = loaded.size32();
+        for (const dock_node& n : loaded)
+        {
+            if (n.parent.value > loadedCount || n.childA.value > loadedCount || n.childB.value > loadedCount)
+            {
+                return false;
+            }
+        }
+
+        if (rootVal > 0)
+        {
+            dynamic_array<u8> visited;
+            visited.resize(loadedCount, 0u);
+            dynamic_array<u32> stack;
+            stack.push_back(rootVal);
+
+            while (!stack.empty())
+            {
+                const u32 idx = stack.back();
+                stack.pop_back();
+
+                if (idx == 0 || idx > loadedCount)
+                {
+                    return false;
+                }
+
+                if (visited[idx - 1])
+                {
+                    return false;
+                }
+                visited[idx - 1] = 1u;
+
+                const dock_node& n = loaded[idx - 1];
+                if (!n.alive)
+                {
+                    return false;
+                }
+                if (n.childA.value != 0)
+                {
+                    stack.push_back(n.childA.value);
+                }
+                if (n.childB.value != 0)
+                {
+                    stack.push_back(n.childB.value);
+                }
+            }
         }
 
         dynamic_array<floating_panel> loadedFloating;

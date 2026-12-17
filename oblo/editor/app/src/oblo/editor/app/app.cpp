@@ -425,46 +425,50 @@ namespace oblo::editor
                 hit_test_result operator()(const vec2u& p) const
                 {
                     const vec2u size = window->get_size();
-                    constexpr u32 border = 6;
-                    const bool left = p.x < border;
-                    const bool right = p.x + border >= size.x;
-                    const bool top = p.y < border;
-                    const bool bottom = p.y + border >= size.y;
-
-                    if (top && left)
-                    {
-                        return hit_test_result::resize_top_left;
-                    }
-                    if (top && right)
-                    {
-                        return hit_test_result::resize_top_right;
-                    }
-                    if (bottom && left)
-                    {
-                        return hit_test_result::resize_bottom_left;
-                    }
-                    if (bottom && right)
-                    {
-                        return hit_test_result::resize_bottom_right;
-                    }
-                    if (left)
-                    {
-                        return hit_test_result::resize_left;
-                    }
-                    if (right)
-                    {
-                        return hit_test_result::resize_right;
-                    }
-                    if (top)
-                    {
-                        return hit_test_result::resize_top;
-                    }
-                    if (bottom)
-                    {
-                        return hit_test_result::resize_bottom;
-                    }
-
                     const f32 scale = window->get_dpi_scale();
+
+                    if (!window->is_maximized())
+                    {
+                        const u32 border = u32(6.f * scale);
+                        const bool left = p.x < border;
+                        const bool right = p.x + border >= size.x;
+                        const bool top = p.y < border;
+                        const bool bottom = p.y + border >= size.y;
+
+                        if (top && left)
+                        {
+                            return hit_test_result::resize_top_left;
+                        }
+                        if (top && right)
+                        {
+                            return hit_test_result::resize_top_right;
+                        }
+                        if (bottom && left)
+                        {
+                            return hit_test_result::resize_bottom_left;
+                        }
+                        if (bottom && right)
+                        {
+                            return hit_test_result::resize_bottom_right;
+                        }
+                        if (left)
+                        {
+                            return hit_test_result::resize_left;
+                        }
+                        if (right)
+                        {
+                            return hit_test_result::resize_right;
+                        }
+                        if (top)
+                        {
+                            return hit_test_result::resize_top;
+                        }
+                        if (bottom)
+                        {
+                            return hit_test_result::resize_bottom;
+                        }
+                    }
+
                     const u32 titleBarH = u32(titleBarHeight * scale);
                     const u32 buttonsW = u32(rightButtonsWidth * scale);
                     if (p.y < titleBarH && p.x + buttonsW < size.x)
@@ -483,6 +487,7 @@ namespace oblo::editor
             {
                 if (m_window == &m_owned)
                 {
+                    m_owned.set_custom_hit_test({});
                     m_owned.destroy();
                 }
             }
@@ -551,9 +556,9 @@ namespace oblo::editor
                 m_window->set_modal_loop_callback(fn);
             }
 
+            hit_tester m_hitTester{};
             graphics_window m_owned;
             graphics_window* m_window{};
-            hit_tester m_hitTester{};
         };
 
         struct graphics_window_host final : ui_window_host
@@ -694,11 +699,10 @@ namespace oblo::editor
         // We pass this function by reference to main window, so it needs to live on the stack together with the app.
         auto hitTest = [this, &mainWindow](const vec2u& position)
         {
-            constexpr i32 borderSize = 2;
-
+            const f32 dpiScale = mainWindow.get_dpi_scale();
+            const u32 borderSize = u32(2.f * dpiScale);
             hit_test_result r = hit_test_result::normal;
 
-            const f32 dpiScale = mainWindow.get_dpi_scale();
             const vec2u logicalPos{
                 u32(f32(position.x) / dpiScale),
                 u32(f32(position.y) / dpiScale),
@@ -714,35 +718,40 @@ namespace oblo::editor
 
             if (!isMaximized)
             {
-                if (position.x <= borderSize && position.y <= borderSize)
+                const bool onLeft = position.x <= u32(borderSize);
+                const bool onRight = w > u32(borderSize) && position.x >= w - u32(borderSize);
+                const bool onTop = position.y <= u32(borderSize);
+                const bool onBottom = h > u32(borderSize) && position.y >= h - u32(borderSize);
+
+                if (onLeft && onTop)
                 {
                     r = hit_test_result::resize_top_left;
                 }
-                else if (position.x >= w - borderSize && position.y <= borderSize)
+                else if (onRight && onTop)
                 {
                     r = hit_test_result::resize_top_right;
                 }
-                else if (position.x <= borderSize && position.y >= h - borderSize)
+                else if (onLeft && onBottom)
                 {
                     r = hit_test_result::resize_bottom_left;
                 }
-                else if (position.x >= w - borderSize && position.y >= h - borderSize)
+                else if (onRight && onBottom)
                 {
                     r = hit_test_result::resize_bottom_right;
                 }
-                else if (position.y <= borderSize)
+                else if (onTop)
                 {
                     r = hit_test_result::resize_top;
                 }
-                else if (position.y >= h - borderSize)
+                else if (onBottom)
                 {
                     r = hit_test_result::resize_bottom;
                 }
-                else if (position.x <= borderSize)
+                else if (onLeft)
                 {
                     r = hit_test_result::resize_left;
                 }
-                else if (position.x >= w - borderSize)
+                else if (onRight)
                 {
                     r = hit_test_result::resize_right;
                 }
@@ -786,36 +795,41 @@ namespace oblo::editor
 
 #ifdef _WIN32
             {
+                static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
                 const ui::cursor_shape cursorShape = uiShell.requested_cursor();
-                LPCTSTR idc = IDC_ARROW;
-                switch (cursorShape)
+                if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
                 {
-                case ui::cursor_shape::arrow:
-                    idc = IDC_ARROW;
-                    break;
-                case ui::cursor_shape::ibeam:
-                    idc = IDC_IBEAM;
-                    break;
-                case ui::cursor_shape::hand:
-                    idc = IDC_HAND;
-                    break;
-                case ui::cursor_shape::resize_ew:
-                    idc = IDC_SIZEWE;
-                    break;
-                case ui::cursor_shape::resize_ns:
-                    idc = IDC_SIZENS;
-                    break;
-                case ui::cursor_shape::resize_nesw:
-                    idc = IDC_SIZENESW;
-                    break;
-                case ui::cursor_shape::resize_nwse:
-                    idc = IDC_SIZENWSE;
-                    break;
-                case ui::cursor_shape::move:
-                    idc = IDC_SIZEALL;
-                    break;
+                    LPCTSTR idc = IDC_ARROW;
+                    switch (cursorShape)
+                    {
+                    case ui::cursor_shape::arrow:
+                        idc = IDC_ARROW;
+                        break;
+                    case ui::cursor_shape::ibeam:
+                        idc = IDC_IBEAM;
+                        break;
+                    case ui::cursor_shape::hand:
+                        idc = IDC_HAND;
+                        break;
+                    case ui::cursor_shape::resize_ew:
+                        idc = IDC_SIZEWE;
+                        break;
+                    case ui::cursor_shape::resize_ns:
+                        idc = IDC_SIZENS;
+                        break;
+                    case ui::cursor_shape::resize_nesw:
+                        idc = IDC_SIZENESW;
+                        break;
+                    case ui::cursor_shape::resize_nwse:
+                        idc = IDC_SIZENWSE;
+                        break;
+                    case ui::cursor_shape::move:
+                        idc = IDC_SIZEALL;
+                        break;
+                    }
+                    SetCursor(LoadCursor(nullptr, idc));
+                    lastCursor = cursorShape;
                 }
-                SetCursor(LoadCursor(nullptr, idc));
             }
 #endif
 
@@ -843,6 +857,8 @@ namespace oblo::editor
 
             renderFrame();
 
+            bool shouldClose = false;
+
             switch (m_impl->m_mainWindow->get_last_window_event())
             {
             default:
@@ -859,11 +875,18 @@ namespace oblo::editor
                 break;
 
             case editor_window_event::close:
-                m_impl->shutdown_ui(uiShell, layoutPath.c_str());
-                return;
+                shouldClose = true;
+                break;
+            }
+
+            if (shouldClose)
+            {
+                break;
             }
         }
 
+        mainWindow.set_custom_hit_test({});
+        uiShell.set_modal_loop_callback({});
         m_impl->shutdown_ui(uiShell, layoutPath.c_str());
     }
 

@@ -829,10 +829,11 @@ namespace oblo::ui
 
                 auto scroll = scroll_area(ctx, {10}, {.height = percent_size(1.f)});
 
+                context::id_scope cardScope{ctx, "cards"};
                 for (u32 i = 1; i <= 5; ++i)
                 {
                     auto card = container_builder{}
-                                    .id(ctx.make_id(i + 1000u))
+                                    .id(ctx.make_id(i))
                                     .width(fixed_size(116.f))
                                     .height(fixed_size(92.f))
                                     .background_color({0.2f, 0.2f, 0.2f, 1.f})
@@ -844,9 +845,16 @@ namespace oblo::ui
 
         draw({});
 
+        auto makeCardId = [&](u32 i)
+        {
+            const context::id_scope cardScope{ctx, "cards"};
+            return ctx.make_id(i);
+        };
+
         for (u32 i = 1; i <= 5; ++i)
         {
-            const rect* const card = rect_of(ctx, ctx.make_id(i + 1000u));
+            const layout_id cardId = makeCardId(i);
+            const rect* const card = rect_of(ctx, cardId);
             ASSERT_NE(card, nullptr) << "card " << i;
 
             const rect cardRect = *card;
@@ -856,7 +864,7 @@ namespace oblo::ui
             const input_event events[] = {ev_move(cx, cy), ev_rpress(cx, cy)};
             draw({events, 2});
 
-            EXPECT_EQ(ctx.right_pressed_id(), ctx.make_id(i + 1000u)) << "card " << i;
+            EXPECT_EQ(ctx.right_pressed_id(), cardId) << "card " << i;
         }
     }
 

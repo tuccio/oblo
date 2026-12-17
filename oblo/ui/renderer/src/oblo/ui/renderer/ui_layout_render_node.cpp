@@ -242,6 +242,11 @@ namespace oblo
                     }
                 }
 
+                if (!textureId)
+                {
+                    break;
+                }
+
                 pushInstance({
                     .rect = vec4{cmd.texturedRect.bounds.x,
                         cmd.texturedRect.bounds.y,

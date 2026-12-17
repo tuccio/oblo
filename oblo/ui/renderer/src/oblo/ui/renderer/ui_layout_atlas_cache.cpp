@@ -100,6 +100,11 @@ namespace oblo
                 const u32 w = cmd.update.width;
                 const u32 h = cmd.update.height;
 
+                if (w == 0 || h == 0)
+                {
+                    break;
+                }
+
                 if (!m_transferPass)
                 {
                     m_transferPass = ctx.transfer_pass();
@@ -120,16 +125,15 @@ namespace oblo
                 }
                 else
                 {
-                    dynamic_array<u8> subRect;
-                    subRect.resize_default(w * h * bpp);
+                    m_subRectScratch.resize_default(w * h * bpp);
 
                     for (u32 row = 0; row < h; ++row)
                     {
                         const u8* const srcRow = &src[(y + row) * rowPitch + x * bpp];
-                        std::memcpy(&subRect[row * w * bpp], srcRow, w * bpp);
+                        std::memcpy(&m_subRectScratch[row * w * bpp], srcRow, w * bpp);
                     }
 
-                    staged = ctx.stage_upload_image(as_bytes(span{subRect}), bpp);
+                    staged = ctx.stage_upload_image(as_bytes(span{m_subRectScratch}), bpp);
                 }
 
                 m_uploads.push_back({resource, staged, x, y, w, h});
@@ -204,6 +208,7 @@ namespace oblo
         m_atlases.clear();
         m_resident.clear();
         m_uploads.clear();
+        m_subRectScratch.clear();
         m_transferPass = {};
     }
 }

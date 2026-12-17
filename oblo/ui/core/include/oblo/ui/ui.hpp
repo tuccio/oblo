@@ -464,7 +464,7 @@ namespace oblo::ui
 
         bool is_inside_submenu(layout_id ownerId, vec2 p) const
         {
-            for (const auto& [popupId, owner] : m_submenuOwners)
+            for (const auto& [popupId, owner] : m_prevSubmenuOwners)
             {
                 if (owner == ownerId)
                 {
@@ -776,6 +776,7 @@ namespace oblo::ui
             draw_command cmd;
             rect clipRect;
             z_order zOrder;
+            u32 order{};
             bool hasClipRect;
         };
 
@@ -826,6 +827,7 @@ namespace oblo::ui
         flat_hash_map<layout_id, bool> m_openPopups;
         flat_hash_map<layout_id, bool> m_popupOpenedThisFrame;
         flat_hash_map<layout_id, layout_id> m_submenuOwners;
+        flat_hash_map<layout_id, layout_id> m_prevSubmenuOwners;
         dynamic_array<layout_id> m_popupStack;
         flat_hash_map<layout_id, bool> m_openTrees;
         flat_hash_map<layout_id, text_input_state> m_textInputs;

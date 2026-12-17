@@ -158,7 +158,7 @@ namespace oblo::editor
 
             if (auto const viewportGraph = m_viewGraph)
             {
-                const bool hovered = panelRect.contains(uiCtx.mouse_position()) && !uiCtx.is_any_popup_open();
+                const bool hovered = uiCtx.is_current_container_hovered() && !uiCtx.is_any_popup_open();
                 const bool hasFocus = hovered && !uiCtx.want_capture_keyboard();
 
                 const string_view graphOutput = get_viewport_mode_graph_output(v.mode);
@@ -383,7 +383,7 @@ namespace oblo::editor
                     auto&& [p, r] = m_entities->get<position_component, rotation_component>(m_entity);
 
                     m_cameraController.set_screen_size(windowSize);
-                    m_cameraController.process(m_inputQueue->get_events(), dt);
+                    m_cameraController.process(shell->active_input_events(), dt);
 
                     p.value = m_cameraController.get_position();
                     r.value = m_cameraController.get_orientation();

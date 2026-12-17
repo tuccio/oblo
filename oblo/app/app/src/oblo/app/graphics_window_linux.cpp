@@ -83,10 +83,23 @@ namespace oblo
     {
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
 
         if (m_impl)
         {
@@ -101,14 +114,32 @@ namespace oblo
 
     graphics_window& graphics_window::operator=(graphics_window&& other) noexcept
     {
+        if (this == &other)
+        {
+            return *this;
+        }
+
         destroy();
 
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
 
         if (m_impl)
         {
@@ -260,9 +291,11 @@ namespace oblo
 
     void graphics_window::invoke_modal_loop_callback()
     {
-        if (m_modalLoopCallback)
+        if (m_modalLoopCallback && !m_inModalLoopCallback)
         {
+            m_inModalLoopCallback = true;
             m_modalLoopCallback();
+            m_inModalLoopCallback = false;
         }
     }
 

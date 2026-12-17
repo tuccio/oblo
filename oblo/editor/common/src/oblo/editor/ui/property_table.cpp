@@ -15,6 +15,7 @@
 #include <oblo/ui/ui.hpp>
 
 #include <cstring>
+#include <limits>
 
 namespace oblo::editor
 {

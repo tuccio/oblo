@@ -1,13 +1,13 @@
+#include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 
+#include <oblo/core/filesystem/file.hpp>
 #include <oblo/editor/ui/ui_window_host.hpp>
 #include <oblo/input/input_queue.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/renderer/graph/frame_graph_registry.hpp>
 #include <oblo/ui/renderer/ui_layout_graph.hpp>
 #include <oblo/ui/renderer/ui_layout_render_node.hpp>
-
-#include <cstdio>
 
 namespace oblo::editor
 {
@@ -350,7 +350,7 @@ namespace oblo::editor
             screenPos,
             {physW, physH},
             native_titlebar_height,
-            native_window_btn_width * 3.f);
+            native_window_btn_width * (closable ? 3.f : 2.f));
 
         if (!win->window)
         {
@@ -406,42 +406,21 @@ namespace oblo::editor
 
     bool ui_shell::load_layout_from_file(cstring_view path)
     {
-        FILE* f = std::fopen(path.c_str(), "rb");
-        if (!f)
-        {
-            return false;
-        }
-        std::fseek(f, 0, SEEK_END);
-        const long sz = std::ftell(f);
-        std::fseek(f, 0, SEEK_SET);
-        if (sz <= 0 || sz > 1024 * 1024)
-        {
-            std::fclose(f);
-            return false;
-        }
         dynamic_array<char> content;
-        content.resize(usize(sz));
-        const usize readBytes = std::fread(content.data(), 1, usize(sz), f);
-        std::fclose(f);
-        if (readBytes != usize(sz))
+        const auto loaded = filesystem::load_text_file_into_memory(content, path);
+        if (!loaded || loaded->empty() || loaded->size() > 1024 * 1024)
         {
             return false;
         }
-        return m_dockSpace.load_layout(string_view{content.data(), content.size()});
+        return m_dockSpace.load_layout(string_view{loaded->data(), loaded->size()});
     }
 
     bool ui_shell::save_layout_to_file(cstring_view path) const
     {
         string_builder out;
         m_dockSpace.save_layout(out);
-        FILE* f = std::fopen(path.c_str(), "wb");
-        if (!f)
-        {
-            return false;
-        }
-        const usize written = std::fwrite(out.data(), 1, out.size(), f);
-        std::fclose(f);
-        return written == out.size();
+        const auto bytes = as_bytes(span<const char>{out.data(), out.size()});
+        return bool(filesystem::write_file(path, bytes, filesystem::write_mode::binary));
     }
 
     void ui_shell::begin_frame(frame_graph& fg, span<const input_event> events, time dt, vec2u resolution, f32 dpiScale)
@@ -503,6 +482,8 @@ namespace oblo::editor
         m_resolution = {max(resolution.x, 1u), max(resolution.y, 1u)};
         m_dtSeconds = to_f32_seconds(dt);
         m_dockAreaActive = false;
+        m_mainInputEvents = events;
+        m_activeInputEvents = events;
 
         m_ui.begin_frame(events, dt, {f32(m_resolution.x) / dpiScale, f32(m_resolution.y) / dpiScale}, dpiScale);
 
@@ -544,7 +525,7 @@ namespace oblo::editor
                 return false;
             }
 
-            auto [it, _] = m_panelTitles.emplace(id, string{title});
+            auto [it, _] = m_panelTitles.emplace(id, allocate_unique<string>(title));
             if (defaultZone == ui::dock_zone::none)
             {
                 const f32 scale = m_ui.dpi_scale();
@@ -552,14 +533,14 @@ namespace oblo::editor
                 const f32 logicalH = f32(m_resolution.y) / scale;
                 const f32 w = min(defaultSize.x, max(320.f, logicalW - 64.f));
                 const f32 h = min(defaultSize.y, max(240.f, logicalH - 80.f));
-                m_dockSpace.set_panel_info(id, hashed_string_view{string_view{it->second}}, pOpen != nullptr);
+                m_dockSpace.set_panel_info(id, hashed_string_view{string_view{*it->second}}, pOpen != nullptr);
                 m_dockSpace.undock_panel(id, {(logicalW - w) * 0.5f, max(32.f, (logicalH - h) * 0.5f), w, h});
             }
             else
             {
                 const h32<ui::dock_node> rootLeaf = m_dockSpace.root();
                 m_dockSpace.add_panel(id,
-                    hashed_string_view{string_view{it->second}},
+                    hashed_string_view{string_view{*it->second}},
                     rootLeaf,
                     defaultZone,
                     pOpen != nullptr);
@@ -568,8 +549,8 @@ namespace oblo::editor
         else if (!m_panelTitles.contains(id))
         {
             // Panel was restored from a saved layout file; bind its title now.
-            auto [it, _] = m_panelTitles.emplace(id, string{title});
-            m_dockSpace.set_panel_info(id, hashed_string_view{string_view{it->second}}, pOpen != nullptr);
+            auto [it, _] = m_panelTitles.emplace(id, allocate_unique<string>(title));
+            m_dockSpace.set_panel_info(id, hashed_string_view{string_view{*it->second}}, pOpen != nullptr);
         }
 
         if (m_windowHost && m_dockSpace.is_floating(id))
@@ -613,6 +594,8 @@ namespace oblo::editor
                     max(f32(win->resolution.y) / winScale - native_titlebar_height, 1.f),
                 };
                 m_activeUi = &win->ui;
+                m_activeInputEvents = win->inputQueue.get_events();
+                property_table::set_ui_context(m_activeUi);
                 m_activeSubgraph = win->subgraph;
                 m_activePushSubgraphs = &win->pushSubgraphs;
                 m_activeUi->push_id(id.value);
@@ -663,6 +646,8 @@ namespace oblo::editor
         {
             m_activeUi->pop_id();
             m_activeUi = &m_ui;
+            m_activeInputEvents = m_mainInputEvents;
+            property_table::set_ui_context(m_activeUi);
             m_activeSubgraph = m_subgraph;
             m_activePushSubgraphs = &m_pushSubgraphs;
             return;
@@ -755,6 +740,16 @@ namespace oblo::editor
                     .assert_value();
                 fg.set_input(win.subgraph, ui_layout_view::InAtlasCache, &win.atlasCache).assert_value();
                 win.frameActive = false;
+            }
+            else
+            {
+                fg.set_input(win.subgraph, ui_layout_view::InResolution, win.resolution).assert_value();
+                fg.set_input(win.subgraph, ui_layout_view::InDrawCommands, span<const ui::draw_command>{})
+                    .assert_value();
+                fg.set_input(win.subgraph, ui_layout_view::InTextures, win.ui.get_textures()).assert_value();
+                fg.set_input(win.subgraph, ui_layout_view::InTextureCommands, span<const ui::texture_command>{})
+                    .assert_value();
+                fg.set_input(win.subgraph, ui_layout_view::InAtlasCache, &win.atlasCache).assert_value();
             }
             win.inputQueue.clear();
         }

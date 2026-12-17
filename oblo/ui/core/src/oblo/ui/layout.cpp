@@ -78,16 +78,16 @@ namespace oblo::ui
         {
             vec2 out = resolved;
 
-            if (el.animated)
+            if (el.hasAnimated)
             {
                 if (active.contains(animation_property::width))
                 {
-                    out.x = el.animated->boundingBox.width;
+                    out.x = el.animated.boundingBox.width;
                 }
 
                 if (active.contains(animation_property::height))
                 {
-                    out.y = el.animated->boundingBox.height;
+                    out.y = el.animated.boundingBox.height;
                 }
             }
 
@@ -96,7 +96,7 @@ namespace oblo::ui
 
         rect effective_rect_of(const layout_element& el, animation_properties active)
         {
-            if (!el.animated)
+            if (!el.hasAnimated)
             {
                 return el.effectiveRect;
             }
@@ -105,22 +105,22 @@ namespace oblo::ui
 
             if (active.contains(animation_property::x))
             {
-                r.x = el.animated->boundingBox.x;
+                r.x = el.animated.boundingBox.x;
             }
 
             if (active.contains(animation_property::y))
             {
-                r.y = el.animated->boundingBox.y;
+                r.y = el.animated.boundingBox.y;
             }
 
             if (active.contains(animation_property::width))
             {
-                r.width = el.animated->boundingBox.width;
+                r.width = el.animated.boundingBox.width;
             }
 
             if (active.contains(animation_property::height))
             {
-                r.height = el.animated->boundingBox.height;
+                r.height = el.animated.boundingBox.height;
             }
 
             return r;
@@ -170,18 +170,18 @@ namespace oblo::ui
                     f32 effW = resolve_axis_size(childEl.width, childEl.contentSize.x, 0.f);
                     f32 effH = resolve_axis_size(childEl.height, childEl.contentSize.y, 0.f);
 
-                    if (childEl.animated)
+                    if (childEl.hasAnimated)
                     {
                         const animation_properties active = state.animations.get_active_properties(childEl.elementId);
 
                         if (active.contains(animation_property::width))
                         {
-                            effW = childEl.animated->boundingBox.width;
+                            effW = childEl.animated.boundingBox.width;
                         }
 
                         if (active.contains(animation_property::height))
                         {
-                            effH = childEl.animated->boundingBox.height;
+                            effH = childEl.animated.boundingBox.height;
                         }
                     }
 
@@ -388,7 +388,7 @@ namespace oblo::ui
             vec2 size = resolved;
             vec2 pos = flowPos;
 
-            if (applyAnimated && element.animated)
+            if (applyAnimated && element.hasAnimated)
             {
                 const animation_properties active = state.animations.get_active_properties(element.elementId);
 
@@ -396,12 +396,12 @@ namespace oblo::ui
 
                 if (active.contains(animation_property::x))
                 {
-                    pos.x = element.animated->boundingBox.x;
+                    pos.x = element.animated.boundingBox.x;
                 }
 
                 if (active.contains(animation_property::y))
                 {
-                    pos.y = element.animated->boundingBox.y;
+                    pos.y = element.animated.boundingBox.y;
                 }
             }
 
@@ -440,12 +440,20 @@ namespace oblo::ui
                     ? elements[element.parentIndex].effectiveRect.position()
                     : vec2{};
 
-                element.animated = update_element(state,
-                    element.elementId,
-                    parentId,
-                    parentPos,
-                    target,
-                    element.data.container.animation);
+                if (const auto* const animatedValues = update_element(state,
+                        element.elementId,
+                        parentId,
+                        parentPos,
+                        target,
+                        element.data.container.animation))
+                {
+                    element.animated = *animatedValues;
+                    element.hasAnimated = true;
+                }
+                else
+                {
+                    element.hasAnimated = false;
+                }
             }
 
             if (element.kind == layout_element_kind::container && element.firstChild != invalid_index)
@@ -480,7 +488,7 @@ namespace oblo::ui
                 // In the animated pass the resolved size is overridden with the current
                 // interpolated size for actively animating axes, so siblings and
                 // alignment follow what is actually rendered.
-                auto resolve_child_size = [&](u32 child) -> vec2
+                auto resolveChildSize = [&](u32 child) -> vec2
                 {
                     OBLO_ASSERT(element.kind == layout_element_kind::container);
 
@@ -491,7 +499,7 @@ namespace oblo::ui
                         resolve_axis_size(cd.height, elements[child].contentSize.y, innerSize.y),
                     };
 
-                    if (applyAnimated && cd.animated)
+                    if (applyAnimated && cd.hasAnimated)
                     {
                         const animation_properties active = state.animations.get_active_properties(cd.elementId);
                         resolved = apply_size_override(cd, active, resolved);
@@ -515,7 +523,7 @@ namespace oblo::ui
                         continue;
                     }
 
-                    const vec2 childSize = resolve_child_size(child);
+                    const vec2 childSize = resolveChildSize(child);
                     contentMain += isHorizontal ? childSize.x : childSize.y;
                     ++childCount;
                 }
@@ -569,7 +577,7 @@ namespace oblo::ui
                         continue;
                     }
 
-                    const vec2 childSize = resolve_child_size(child);
+                    const vec2 childSize = resolveChildSize(child);
                     const f32 childMain = isHorizontal ? childSize.x : childSize.y;
                     const f32 childCross = isHorizontal ? childSize.y : childSize.x;
 
@@ -683,7 +691,7 @@ namespace oblo::ui
                     const f32 ax = anchorRect.x + attachX(fc.anchorPoint.x, anchorRect.width);
                     const f32 ay = anchorRect.y + attachY(fc.anchorPoint.y, anchorRect.height);
 
-                    const vec2 selfSize = resolve_child_size(child);
+                    const vec2 selfSize = resolveChildSize(child);
 
                     const f32 sx = attachX(fc.selfPoint.x, selfSize.x);
                     const f32 sy = attachY(fc.selfPoint.y, selfSize.y);
@@ -1048,7 +1056,8 @@ namespace oblo::ui
         }
 
         layout_id cur = descendant;
-        while (cur != layout_id{})
+        u32 remaining = u32(state.previousElements.size());
+        while (cur != layout_id{} && remaining-- > 0)
         {
             if (cur == ancestor)
             {
@@ -1285,18 +1294,18 @@ namespace oblo::ui
 
             layout_element snapshot = e;
 
-            if (snapshot.animated)
+            if (snapshot.hasAnimated)
             {
-                snapshot.effectiveRect = snapshot.animated->boundingBox;
+                snapshot.effectiveRect = snapshot.animated.boundingBox;
 
                 if (snapshot.kind == layout_element_kind::container)
                 {
-                    snapshot.data.container.backgroundColor = snapshot.animated->backgroundColor;
-                    snapshot.data.container.cornerRadius = snapshot.animated->cornerRadius;
+                    snapshot.data.container.backgroundColor = snapshot.animated.backgroundColor;
+                    snapshot.data.container.cornerRadius = snapshot.animated.cornerRadius;
                 }
             }
 
-            snapshot.animated = nullptr;
+            snapshot.hasAnimated = false;
 
             u32 parentIdx = e.parentIndex;
             while (parentIdx != invalid_index && state.elements[parentIdx].elementId == layout_id{})

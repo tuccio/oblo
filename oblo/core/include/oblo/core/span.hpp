@@ -170,13 +170,13 @@ namespace oblo
     template <typename T>
     constexpr reverse_iterator<T*> span<T>::rbegin() const noexcept
     {
-        return reverse_iterator<T*>{begin()};
+        return reverse_iterator<T*>{end()};
     }
 
     template <typename T>
     constexpr reverse_iterator<T*> span<T>::rend() const noexcept
     {
-        return reverse_iterator<T*>{end()};
+        return reverse_iterator<T*>{begin()};
     }
 
     template <typename T>

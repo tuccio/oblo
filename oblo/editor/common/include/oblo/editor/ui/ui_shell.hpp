@@ -2,6 +2,7 @@
 
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/handle.hpp>
+#include <oblo/core/invoke/function_ref.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string.hpp>
@@ -85,6 +86,11 @@ namespace oblo::editor
             return m_dtSeconds;
         }
 
+        span<const input_event> active_input_events() const
+        {
+            return m_activeInputEvents;
+        }
+
     private:
         struct native_panel_window;
 
@@ -108,8 +114,10 @@ namespace oblo::editor
         dynamic_array<h32<frame_graph_subgraph>> m_pushSubgraphs;
         dynamic_array<h32<frame_graph_subgraph>>* m_activePushSubgraphs{&m_pushSubgraphs};
         dynamic_array<unique_ptr<native_panel_window>> m_nativeWindows;
-        unordered_map<ui::layout_id, string> m_panelTitles;
+        unordered_map<ui::layout_id, unique_ptr<string>> m_panelTitles;
         frame_graph* m_currentFrameGraph{};
+        span<const input_event> m_mainInputEvents{};
+        span<const input_event> m_activeInputEvents{};
         time m_currentDt{};
         vec2u m_resolution{};
         f32 m_dtSeconds{0.016f};

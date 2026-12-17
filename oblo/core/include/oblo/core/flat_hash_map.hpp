@@ -263,6 +263,11 @@ namespace oblo
         // Ensures the map can hold at least the given number of elements without rehashing.
         void reserve(usize count)
         {
+            if (count == 0)
+            {
+                return;
+            }
+
             const usize required = count * 4 / 3 + 1;
 
             if (required > m_capacity)
@@ -427,7 +432,7 @@ namespace oblo
 
         bool needs_grow() const
         {
-            return m_size + 1 > (m_capacity * 3) / 4;
+            return m_size + m_tombstones + 1 > (m_capacity * 3) / 4;
         }
 
         void grow()
@@ -567,65 +572,7 @@ namespace oblo
 
         void compact()
         {
-            // In order to remove tombstones in-place, the 7-bit hash is dropped from ctrl temporarily
-            // We use ctrl to keep track of the state of each element we relocate
-            constexpr u8 c_live = 0x80;  // live element, not yet relocated
-            constexpr u8 c_final = 0x81; // live element, finalized at this slot
-            constexpr u8 c_free = 0x7F;  // slot vacated by a relocated element
-
-            const probe probe = probe::from_capacity(m_capacity);
-
-            for (usize i = 0; i < m_capacity; ++i)
-            {
-                if (is_occupied(i))
-                {
-                    m_ctrl[i] = c_live;
-                }
-            }
-
-            for (usize start = 0; start < m_capacity; ++start)
-            {
-                if (m_ctrl[start] != c_live)
-                {
-                    continue;
-                }
-
-                const hash_type h = Hash{}(m_keys[start]);
-                usize idx = probe.index_from_hash(h);
-
-                while (idx != start && (m_ctrl[idx] == c_live || m_ctrl[idx] == c_final))
-                {
-                    idx = probe.next_index(idx);
-                }
-
-                if (idx != start)
-                {
-                    new (&m_keys[idx]) Key{std::move(m_keys[start])};
-                    new (&m_values[idx]) Value{std::move(m_values[start])};
-
-                    m_keys[start].~Key();
-                    m_values[start].~Value();
-
-                    m_ctrl[start] = c_free;
-                }
-
-                m_ctrl[idx] = c_final;
-            }
-
-            // Rebuild the real control bytes (restore the 7-bit hash) and clear the rest.
-            for (usize i = 0; i < m_capacity; ++i)
-            {
-                if (m_ctrl[i] == c_final)
-                {
-                    m_ctrl[i] = ctrl_of(Hash{}(m_keys[i]));
-                }
-                else
-                {
-                    m_ctrl[i] = ctrl_empty;
-                }
-            }
-
-            m_tombstones = 0;
+            rehash(m_capacity);
         }
 
     private:
@@ -637,9 +584,6 @@ namespace oblo
         usize m_size{};
         usize m_tombstones{};
         usize m_capacity{};
-
-        inline static Key s_dummyKey{};
-        inline static Value s_dummyValue{};
     };
 
     template <typename Key, typename Value, typename Hash, typename KeyEqual>
@@ -658,10 +602,22 @@ namespace oblo
         using reference = deref_proxy&;
         using pointer = deref_proxy*;
 
-        iterator(flat_hash_map* map, usize index) :
-            m_map{map}, m_index{index}, m_deref{index < map->m_capacity ? map->m_keys[index] : s_dummyKey,
-                                            index < map->m_capacity ? map->m_values[index] : s_dummyValue}
+        iterator(flat_hash_map* map, usize index) : m_map{map}, m_index{index}
         {
+            refresh();
+        }
+
+        iterator(const iterator& other) : m_map{other.m_map}, m_index{other.m_index}
+        {
+            refresh();
+        }
+
+        iterator& operator=(const iterator& other)
+        {
+            m_map = other.m_map;
+            m_index = other.m_index;
+            refresh();
+            return *this;
         }
 
         iterator& operator++()
@@ -685,22 +641,22 @@ namespace oblo
 
         deref_proxy* operator->()
         {
-            return &m_deref;
+            return std::launder(reinterpret_cast<deref_proxy*>(m_derefStorage));
         }
 
         const deref_proxy* operator->() const
         {
-            return &m_deref;
+            return std::launder(reinterpret_cast<const deref_proxy*>(m_derefStorage));
         }
 
         deref_proxy& operator*()
         {
-            return m_deref;
+            return *std::launder(reinterpret_cast<deref_proxy*>(m_derefStorage));
         }
 
         const deref_proxy& operator*() const
         {
-            return m_deref;
+            return *std::launder(reinterpret_cast<const deref_proxy*>(m_derefStorage));
         }
 
         bool operator==(const iterator& other) const
@@ -716,19 +672,15 @@ namespace oblo
     private:
         void refresh()
         {
-            if (m_index < m_map->m_capacity)
+            if (m_map && m_index < m_map->m_capacity)
             {
-                new (&m_deref) deref_proxy{m_map->m_keys[m_index], m_map->m_values[m_index]};
-            }
-            else
-            {
-                new (&m_deref) deref_proxy{s_dummyKey, s_dummyValue};
+                new (m_derefStorage) deref_proxy{m_map->m_keys[m_index], m_map->m_values[m_index]};
             }
         }
 
         flat_hash_map* m_map;
         usize m_index;
-        deref_proxy m_deref;
+        alignas(deref_proxy) byte m_derefStorage[sizeof(deref_proxy)];
 
         friend class flat_hash_map;
     };
@@ -749,10 +701,22 @@ namespace oblo
         using reference = const deref_proxy&;
         using pointer = const deref_proxy*;
 
-        const_iterator(const flat_hash_map* map, usize index) :
-            m_map{map}, m_index{index}, m_deref{index < map->m_capacity ? map->m_keys[index] : s_dummyKey,
-                                            index < map->m_capacity ? map->m_values[index] : s_dummyValue}
+        const_iterator(const flat_hash_map* map, usize index) : m_map{map}, m_index{index}
         {
+            refresh();
+        }
+
+        const_iterator(const const_iterator& other) : m_map{other.m_map}, m_index{other.m_index}
+        {
+            refresh();
+        }
+
+        const_iterator& operator=(const const_iterator& other)
+        {
+            m_map = other.m_map;
+            m_index = other.m_index;
+            refresh();
+            return *this;
         }
 
         const_iterator& operator++()
@@ -776,12 +740,12 @@ namespace oblo
 
         const deref_proxy* operator->() const
         {
-            return &m_deref;
+            return std::launder(reinterpret_cast<const deref_proxy*>(m_derefStorage));
         }
 
         const deref_proxy& operator*() const
         {
-            return m_deref;
+            return *std::launder(reinterpret_cast<const deref_proxy*>(m_derefStorage));
         }
 
         bool operator==(const const_iterator& other) const
@@ -797,19 +761,15 @@ namespace oblo
     private:
         void refresh()
         {
-            if (m_index < m_map->m_capacity)
+            if (m_map && m_index < m_map->m_capacity)
             {
-                new (&m_deref) deref_proxy{m_map->m_keys[m_index], m_map->m_values[m_index]};
-            }
-            else
-            {
-                new (&m_deref) deref_proxy{s_dummyKey, s_dummyValue};
+                new (m_derefStorage) deref_proxy{m_map->m_keys[m_index], m_map->m_values[m_index]};
             }
         }
 
         const flat_hash_map* m_map;
         usize m_index;
-        deref_proxy m_deref;
+        alignas(deref_proxy) byte m_derefStorage[sizeof(deref_proxy)];
 
         friend class flat_hash_map;
     };

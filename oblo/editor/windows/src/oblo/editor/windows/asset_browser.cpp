@@ -704,7 +704,7 @@ namespace oblo::editor
                         .height = ui::percent_size(1.f),
                     });
 
-                auto draw_dir_node = [&](auto&& self, u32 repoIdx, u32 dirIdx) -> void
+                auto drawDirNode = [&](auto&& self, u32 repoIdx, u32 dirIdx) -> void
                 {
                     const auto& repo = assetRepositories[repoIdx];
                     const auto& dir = repo.directoryTree[dirIdx];
@@ -780,7 +780,7 @@ namespace oblo::editor
                 for (u32 r = 0; r < u32(assetRepositories.size()); ++r)
                 {
                     uiCtx.push_id(r);
-                    draw_dir_node(draw_dir_node, r, 0);
+                    drawDirNode(drawDirNode, r, 0);
                     uiCtx.pop_id();
                 }
             }

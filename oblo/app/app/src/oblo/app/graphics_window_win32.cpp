@@ -18,6 +18,14 @@
 
 namespace oblo
 {
+    struct win32_window_access
+    {
+        static u16& high_surrogate(graphics_window& w) noexcept
+        {
+            return w.m_highSurrogate;
+        }
+    };
+
     namespace
     {
         // This is used to handle WM_MOVE when moving maximized windows across different monitors
@@ -45,10 +53,10 @@ namespace oblo
         // DWMWA_USE_IMMERSIVE_DARK_MODE, available since Windows 10 20H1 (build 18985)
         constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
-        // Applies the immersive dark mode to the non-client area (title bar, caption buttons, menus) of the window,
-        // matching the system color setting. Without this a top-level window always gets a white title bar on
         constexpr UINT_PTR k_modal_loop_timer_id = 1u;
 
+        // Applies the immersive dark mode to the non-client area (title bar, caption buttons, menus) of the window,
+        // matching the system color setting. Without this a top-level window always gets a white title bar on
         // Windows 11.
         void apply_dark_title_bar(HWND hWnd)
         {
@@ -177,7 +185,7 @@ namespace oblo
             // Not sure yet if this can be obtained somehow from the Win32 API, maybe dwmapi has something
             static constexpr i32 invisibleBorderSize = 7;
 
-            graphics_window* const window = std::bit_cast<graphics_window*>(GetWindowLongPtrA(hWnd, GWLP_USERDATA));
+            graphics_window* const window = std::bit_cast<graphics_window*>(GetWindowLongPtrW(hWnd, GWLP_USERDATA));
 
             switch (uMsg)
             {
@@ -405,39 +413,47 @@ namespace oblo
                 }
                 }
 
-                if (auto& hitTest = get_graphics_window_hit_test(window))
+                if (window)
                 {
-                    POINT p = {
-                        .x = GET_X_LPARAM(lParam),
-                        .y = GET_Y_LPARAM(lParam),
-                    };
-
-                    ScreenToClient(hWnd, &p);
-
-                    switch (hitTest({u32(p.x), u32(p.y)}))
+                    if (auto& hitTest = get_graphics_window_hit_test(window))
                     {
-                    case hit_test_result::normal:
-                        return HTCLIENT;
-                    case hit_test_result::draggable:
-                        return HTCAPTION;
-                    case hit_test_result::resize_top_left:
-                        return HTTOPLEFT;
-                    case hit_test_result::resize_top:
-                        return HTTOP;
-                    case hit_test_result::resize_top_right:
-                        return HTTOPRIGHT;
-                    case hit_test_result::resize_right:
-                        return HTRIGHT;
-                    case hit_test_result::resize_bottom_right:
-                        return HTBOTTOMRIGHT;
-                    case hit_test_result::resize_bottom:
-                        return HTBOTTOM;
-                    case hit_test_result::resize_bottom_left:
-                        return HTBOTTOMLEFT;
-                    case hit_test_result::resize_left:
-                        return HTLEFT;
-                    case hit_test_result::maximize_button:
-                        return HTMAXBUTTON;
+                        POINT p = {
+                            .x = GET_X_LPARAM(lParam),
+                            .y = GET_Y_LPARAM(lParam),
+                        };
+
+                        ScreenToClient(hWnd, &p);
+
+                        if (p.x < 0 || p.y < 0)
+                        {
+                            return hit;
+                        }
+
+                        switch (hitTest({u32(p.x), u32(p.y)}))
+                        {
+                        case hit_test_result::normal:
+                            return HTCLIENT;
+                        case hit_test_result::draggable:
+                            return HTCAPTION;
+                        case hit_test_result::resize_top_left:
+                            return HTTOPLEFT;
+                        case hit_test_result::resize_top:
+                            return HTTOP;
+                        case hit_test_result::resize_top_right:
+                            return HTTOPRIGHT;
+                        case hit_test_result::resize_right:
+                            return HTRIGHT;
+                        case hit_test_result::resize_bottom_right:
+                            return HTBOTTOMRIGHT;
+                        case hit_test_result::resize_bottom:
+                            return HTBOTTOM;
+                        case hit_test_result::resize_bottom_left:
+                            return HTBOTTOMLEFT;
+                        case hit_test_result::resize_left:
+                            return HTLEFT;
+                        case hit_test_result::maximize_button:
+                            return HTMAXBUTTON;
+                        }
                     }
                 }
 
@@ -447,28 +463,30 @@ namespace oblo
             case WM_LBUTTONDOWN:
             case WM_RBUTTONDOWN:
             case WM_MBUTTONDOWN: {
-                if (GetCapture() != hWnd)
-                {
-                    SetCapture(hWnd);
-                }
-
                 if (!window)
                 {
                     break;
                 }
 
+                const WPARAM key = uMsg == WM_LBUTTONDOWN ? VK_LBUTTON
+                    : uMsg == WM_RBUTTONDOWN              ? VK_RBUTTON
+                                                          : VK_MBUTTON;
+                const mouse_key mouseKey = win32_map_mouse_key(key);
+                window->set_captured_button(mouseKey, true);
+
+                if (GetCapture() != hWnd)
+                {
+                    SetCapture(hWnd);
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
-                    const WPARAM key = uMsg == WM_LBUTTONDOWN ? VK_LBUTTON
-                        : uMsg == WM_RBUTTONDOWN              ? VK_RBUTTON
-                                                              : VK_MBUTTON;
-
                     inputQueue->push({
                         .kind = input_event_kind::mouse_press,
                         .timestamp = win32_convert_time(GetMessageTime()),
                         .mousePress =
                             {
-                                .key = win32_map_mouse_key(key),
+                                .key = mouseKey,
                                 .x = f32(GET_X_LPARAM(lParam)),
                                 .y = f32(GET_Y_LPARAM(lParam)),
                             },
@@ -480,6 +498,14 @@ namespace oblo
             case WM_LBUTTONUP:
             case WM_RBUTTONUP:
             case WM_MBUTTONUP: {
+                const WPARAM key = uMsg == WM_LBUTTONUP ? VK_LBUTTON : uMsg == WM_RBUTTONUP ? VK_RBUTTON : VK_MBUTTON;
+                const mouse_key mouseKey = win32_map_mouse_key(key);
+
+                if (window)
+                {
+                    window->set_captured_button(mouseKey, false);
+                }
+
                 if (GetCapture() == hWnd && (wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0)
                 {
                     ReleaseCapture();
@@ -492,16 +518,12 @@ namespace oblo
 
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
-                    const WPARAM key = uMsg == WM_LBUTTONUP ? VK_LBUTTON
-                        : uMsg == WM_RBUTTONUP              ? VK_RBUTTON
-                                                            : VK_MBUTTON;
-
                     inputQueue->push({
                         .kind = input_event_kind::mouse_release,
                         .timestamp = win32_convert_time(GetMessageTime()),
                         .mouseRelease =
                             {
-                                .key = win32_map_mouse_key(key),
+                                .key = mouseKey,
                                 .x = f32(GET_X_LPARAM(lParam)),
                                 .y = f32(GET_Y_LPARAM(lParam)),
                             },
@@ -510,7 +532,49 @@ namespace oblo
                 break;
             }
 
+            case WM_CAPTURECHANGED: {
+                if (!window || std::bit_cast<HWND>(lParam) == hWnd)
+                {
+                    break;
+                }
+
+                const flags<mouse_key> heldButtons = window->consume_captured_buttons();
+
+                if (heldButtons != flags<mouse_key>{})
+                {
+                    if (input_queue* const inputQueue = window->get_input_queue())
+                    {
+                        POINT pt{};
+                        GetCursorPos(&pt);
+                        ScreenToClient(hWnd, &pt);
+                        const time ts = win32_convert_time(GetMessageTime());
+
+                        for (const mouse_key key : {mouse_key::left, mouse_key::right, mouse_key::middle})
+                        {
+                            if (heldButtons.contains(key))
+                            {
+                                inputQueue->push({
+                                    .kind = input_event_kind::mouse_release,
+                                    .timestamp = ts,
+                                    .mouseRelease =
+                                        {
+                                            .key = key,
+                                            .x = f32(pt.x),
+                                            .y = f32(pt.y),
+                                        },
+                                });
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+
             case WM_MOUSEMOVE: {
+                if (!window)
+                {
+                    break;
+                }
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -527,6 +591,10 @@ namespace oblo
             }
 
             case WM_KEYDOWN: {
+                if (!window)
+                {
+                    break;
+                }
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -542,6 +610,10 @@ namespace oblo
             }
 
             case WM_KEYUP: {
+                if (!window)
+                {
+                    break;
+                }
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -562,6 +634,37 @@ namespace oblo
                     break;
                 }
 
+                u16& highSurrogate = win32_window_access::high_surrogate(*window);
+                const u32 unit = u32(wParam);
+                u32 codepoint = 0;
+
+                if (unit >= 0xD800u && unit <= 0xDBFFu)
+                {
+                    highSurrogate = u16(unit);
+                    break;
+                }
+                else if (unit >= 0xDC00u && unit <= 0xDFFFu)
+                {
+                    if (highSurrogate != 0)
+                    {
+                        codepoint = 0x10000u + (((u32(highSurrogate) - 0xD800u) << 10) | (unit - 0xDC00u));
+                        highSurrogate = 0;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    highSurrogate = 0;
+                    if (unit < 0x20u || unit == 0x7Fu)
+                    {
+                        break;
+                    }
+                    codepoint = unit;
+                }
+
                 if (input_queue* const inputQueue = window->get_input_queue())
                 {
                     inputQueue->push({
@@ -569,7 +672,7 @@ namespace oblo
                         .timestamp = win32_convert_time(GetMessageTime()),
                         .textInput =
                             {
-                                .codepoint = u32(wParam),
+                                .codepoint = codepoint,
                             },
                     });
                 }
@@ -643,14 +746,29 @@ namespace oblo
     {
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
+        m_highSurrogate = other.m_highSurrogate;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
+        other.m_highSurrogate = 0;
 
         if (m_impl)
         {
-            SetWindowLongPtrA(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
+            SetWindowLongPtrW(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
         }
     }
 
@@ -661,18 +779,38 @@ namespace oblo
 
     graphics_window& graphics_window::operator=(graphics_window&& other) noexcept
     {
+        if (this == &other)
+        {
+            return *this;
+        }
+
         destroy();
 
         m_impl = other.m_impl;
         m_graphicsContext = other.m_graphicsContext;
+        m_inputQueue = other.m_inputQueue;
         m_hitTest = other.m_hitTest;
+        m_modalLoopCallback = other.m_modalLoopCallback;
+        m_isMoving = other.m_isMoving;
+        m_justFinishedMoving = other.m_justFinishedMoving;
+        m_inModalLoopCallback = other.m_inModalLoopCallback;
+        m_capturedButtons = other.m_capturedButtons;
+        m_highSurrogate = other.m_highSurrogate;
 
         other.m_impl = nullptr;
-        m_hitTest = {};
+        other.m_graphicsContext = nullptr;
+        other.m_inputQueue = nullptr;
+        other.m_hitTest = {};
+        other.m_modalLoopCallback = {};
+        other.m_isMoving = false;
+        other.m_justFinishedMoving = false;
+        other.m_inModalLoopCallback = false;
+        other.m_capturedButtons = {};
+        other.m_highSurrogate = 0;
 
         if (m_impl)
         {
-            SetWindowLongPtrA(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
+            SetWindowLongPtrW(static_cast<HWND>(m_impl), GWLP_USERDATA, std::bit_cast<LONG_PTR>(this));
         }
 
         return *this;
@@ -771,7 +909,9 @@ namespace oblo
 
         if (m_impl)
         {
-            DestroyWindow(std::bit_cast<HWND>(m_impl));
+            const HWND hWnd = std::bit_cast<HWND>(m_impl);
+            SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
+            DestroyWindow(hWnd);
             m_impl = nullptr;
         }
     }
@@ -923,7 +1063,8 @@ namespace oblo
 
     bool graphics_window::is_left_mouse_down()
     {
-        return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const int vk = GetSystemMetrics(SM_SWAPBUTTON) != 0 ? VK_RBUTTON : VK_LBUTTON;
+        return (GetAsyncKeyState(vk) & 0x8000) != 0;
     }
 
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
@@ -1030,7 +1171,7 @@ namespace oblo
     {
         MSG msg;
 
-        while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE))
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
         {
             if (msg.message == WM_QUIT)
             {
@@ -1038,7 +1179,7 @@ namespace oblo
             }
 
             TranslateMessage(&msg);
-            DispatchMessageA(&msg);
+            DispatchMessageW(&msg);
 
             if (m_windowEventDispatcher.dispatch)
             {
