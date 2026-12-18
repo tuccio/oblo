@@ -1534,15 +1534,17 @@ namespace oblo::ui
             bg = t.hoverOverlay;
         }
 
+        const f32 indent = f32(flags.indentDepth) * 16.f;
+
         const container_descriptor rowDesc{
             .elementId = id,
             .direction = layout_direction::left_to_right,
             .width = percent_size(1.f),
-            .height = fit_size(),
+            .height = flags.fixedHeight > 0.f ? fixed_size(flags.fixedHeight) : fit_size(),
             .backgroundColor = bg,
             .cornerRadius = vec4::splat(5.f),
             .childGap = 6.f,
-            .padding = {6.f, 6.f, 3.f, 3.f},
+            .padding = {6.f + indent, 6.f, 3.f, 3.f},
             .alignment = alignment::center_left(),
         };
 
@@ -1556,9 +1558,10 @@ namespace oblo::ui
         rect rowRect{};
         const bool hasRowRect = id != layout_id{} && ctx.get_last_frame_rect(id, rowRect);
 
-        if (hasRowRect && rowRect.width > 32.f)
+        const f32 availableTextWidth = rowRect.width - 30.f - indent;
+        if (hasRowRect && availableTextWidth > 2.f)
         {
-            shown = truncate_to_width(ctx, truncated, labelText, currentFont, rowRect.width - 30.f);
+            shown = truncate_to_width(ctx, truncated, labelText, currentFont, availableTextWidth);
         }
 
         {
@@ -1580,7 +1583,7 @@ namespace oblo::ui
         {
             if (hasRowRect)
             {
-                const vec2 center{rowRect.x + 6.f + 6.f, rowRect.y + rowRect.height * 0.5f};
+                const vec2 center{rowRect.x + 6.f + indent + 6.f, rowRect.y + rowRect.height * 0.5f};
                 draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
             }
         }
@@ -1592,7 +1595,7 @@ namespace oblo::ui
             ctx.set_tree_open(id, nowOpen);
         }
 
-        if (nowOpen)
+        if (nowOpen && !flags.noTreePush)
         {
             const container_descriptor childIndent{
                 .direction = layout_direction::top_to_bottom,
@@ -3786,6 +3789,31 @@ namespace oblo::ui
             const f32 bottomH = max(0.f, f32(m_itemCount - m_displayEnd) * m_stride - m_gap);
             auto bottomSpacer =
                 container_builder{}.width(percent_size(1.f)).height(fixed_size(bottomH)).build(m_ctx->get_layout());
+        }
+    }
+
+    void scroll_to_item(context& ctx, layout_id scrollId, u32 itemIndex, f32 itemHeight, f32 gap)
+    {
+        rect scrollRect{};
+        if (!ctx.get_last_frame_rect(scrollId, scrollRect) || scrollRect.height <= 0.f)
+        {
+            return;
+        }
+
+        const f32 stride = max(itemHeight + gap, 1.f);
+        const f32 rowTop = f32(itemIndex) * stride;
+        const f32 rowBottom = rowTop + itemHeight;
+        vec2 offset = ctx.get_scroll_offset(scrollId);
+
+        if (rowTop < offset.y)
+        {
+            offset.y = rowTop;
+            ctx.set_scroll_offset(scrollId, offset);
+        }
+        else if (rowBottom > offset.y + scrollRect.height)
+        {
+            offset.y = max(0.f, rowBottom - scrollRect.height);
+            ctx.set_scroll_offset(scrollId, offset);
         }
     }
 }

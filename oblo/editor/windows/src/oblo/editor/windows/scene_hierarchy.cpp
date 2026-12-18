@@ -108,8 +108,13 @@ namespace oblo::editor
             }
 
             {
+                constexpr f32 rowHeight = 22.f;
+                constexpr f32 rowGap = 2.f;
+
                 const ui::layout_id scrollId = u.make_id("hierarchy_scroll");
-                auto scroll = ui::scroll_area(u, scrollId, {.width = ui::percent_size(1.f), .height = ui::fill_size()});
+                auto scroll = ui::scroll_area(u,
+                    scrollId,
+                    {.gap = rowGap, .width = ui::percent_size(1.f), .height = ui::fill_size()});
 
                 ecs::entity entityToSelect{};
                 if (const auto eventId = selection->get_last_refresh_event_id(); m_lastRefreshEvent != eventId)
@@ -122,19 +127,34 @@ namespace oblo::editor
                     m_lastRefreshEvent = eventId;
                 }
 
+                if (entityToSelect != ecs::entity{})
+                {
+                    ecs::entity ancestor = entityToSelect;
+                    while (const auto* pc = entityRegistry->try_get<parent_component>(ancestor))
+                    {
+                        ancestor = pc->parent;
+                        if (!ancestor)
+                        {
+                            break;
+                        }
+                        u.push_id(u32(ancestor.value));
+                        u.set_tree_open(u.make_id("entity"), true);
+                        u.pop_id();
+                    }
+                }
+
                 const auto rootsRange = entityRegistry->range<>().exclude<parent_component>();
 
                 auto& stack = m_entityStack;
+                m_visibleRows.clear();
+                u32 scrollToRowIndex = ~0u;
 
                 for (const auto& chunk : rootsRange)
                 {
                     for (ecs::entity root : chunk.get<ecs::entity>())
                     {
-                        const bool isSelectedInTree = entityToSelect != ecs::entity{} &&
-                            ecs_utility::find_root(*entityRegistry, entityToSelect) == root;
-
                         stack.clear();
-                        stack.push_back({.id = root, .ancestorsToPop = 0, .forceExpand = isSelectedInTree});
+                        stack.push_back({.id = root, .depth = 0});
 
                         while (!stack.empty())
                         {
@@ -144,150 +164,168 @@ namespace oblo::editor
                             const ecs::entity e = info.id;
                             const children_component* cc = entityRegistry->try_get<children_component>(e);
                             const bool hasChildren = cc && !cc->children.empty();
-                            const bool isSelected = selection->contains(e);
 
-                            u.push_id(u32(e.value));
-                            const ui::layout_id nodeId = u.make_id("entity");
-
-                            if (info.forceExpand && hasChildren)
+                            if (e == entityToSelect)
                             {
-                                u.set_tree_open(nodeId, true);
+                                scrollToRowIndex = m_visibleRows.size32();
                             }
 
-                            const char* const name = entity_utility::get_name_cstr(*entityRegistry, e);
+                            m_visibleRows.push_back({.id = e, .depth = info.depth, .hasChildren = hasChildren});
 
-                            const bool expanded = ui::tree_node(u,
-                                nodeId,
-                                hashed_string_view{name ? name : "Entity"},
-                                {.leaf = !hasChildren, .selected = isSelected});
-
-                            if (u.was_clicked(nodeId) && !isRenaming)
+                            if (hasChildren)
                             {
-                                const bool ctrl = u.primary_mod_down();
-                                if (!ctrl)
+                                u.push_id(u32(e.value));
+                                const bool isOpen = u.is_tree_open(u.make_id("entity"));
+                                u.pop_id();
+
+                                if (isOpen)
                                 {
-                                    selection->clear();
+                                    const auto& children = cc->children;
+                                    const u16 childDepth = u16(info.depth + 1u);
+                                    for (u32 ci = children.size32(); ci > 0; --ci)
+                                    {
+                                        stack.push_back({.id = children[ci - 1], .depth = childDepth});
+                                    }
                                 }
-                                selection->add(e);
                             }
+                        }
+                    }
+                }
 
-                            if (m_renameEntity == e)
+                if (scrollToRowIndex != ~0u)
+                {
+                    ui::scroll_to_item(u, scrollId, scrollToRowIndex, rowHeight, rowGap);
+                }
+
+                {
+                    const ui::list_clipper clipper{u, scrollId, m_visibleRows.size32(), rowHeight, rowGap};
+
+                    for (u32 rowIdx = clipper.display_start(); rowIdx < clipper.display_end(); ++rowIdx)
+                    {
+                        const auto& row = m_visibleRows[rowIdx];
+                        const ecs::entity e = row.id;
+                        const bool isSelected = selection->contains(e);
+
+                        u.push_id(u32(e.value));
+                        const ui::layout_id nodeId = u.make_id("entity");
+
+                        const char* const name = entity_utility::get_name_cstr(*entityRegistry, e);
+
+                        ui::tree_node(u,
+                            nodeId,
+                            hashed_string_view{name ? name : "Entity"},
                             {
-                                // Floating inline edit box on top of the row being renamed.
-                                ui::rect rowRect{};
+                                .leaf = !row.hasChildren,
+                                .selected = isSelected,
+                                .noTreePush = true,
+                                .indentDepth = row.depth,
+                                .fixedHeight = rowHeight,
+                            });
 
-                                if (u.get_last_frame_rect(nodeId, rowRect))
+                        if (u.was_clicked(nodeId) && !isRenaming)
+                        {
+                            const bool ctrl = u.primary_mod_down();
+                            if (!ctrl)
+                            {
+                                selection->clear();
+                            }
+                            selection->add(e);
+                        }
+
+                        if (m_renameEntity == e)
+                        {
+                            ui::rect rowRect{};
+
+                            if (u.get_last_frame_rect(nodeId, rowRect))
+                            {
+                                const f32 textOffsetX = 20.f + f32(row.depth) * 16.f;
+                                const ui::container_descriptor editDesc{
+                                    .elementId = u.make_id("rename_edit"),
+                                    .direction = ui::layout_direction::left_to_right,
+                                    .width = ui::fixed_size(max(rowRect.width - textOffsetX, 100.f)),
+                                    .height = ui::fit_size(),
+                                    .backgroundColor = u.get_theme().popupBg,
+                                    .cornerRadius = vec4::splat(3.f),
+                                    .floating =
+                                        ui::floating_config{
+                                            .anchorId = nodeId,
+                                            .anchorPoint = ui::alignment::center_left(),
+                                            .selfPoint = ui::alignment::center_left(),
+                                            .offset = {textOffsetX, 0.f},
+                                            .ignoreParentClip = true,
+                                        },
+                                    .isFloating = true,
+                                };
+
+                                ui::begin_container(u.get_layout(), editDesc);
+
+                                const ui::layout_id renameId = u.make_id("rename_input");
+                                if (m_renameNeedsFocus)
                                 {
-                                    constexpr f32 textOffsetX = 20.f;
-                                    const ui::container_descriptor editDesc{
-                                        .elementId = u.make_id("rename_edit"),
-                                        .direction = ui::layout_direction::left_to_right,
-                                        .width = ui::fixed_size(max(rowRect.width - textOffsetX, 100.f)),
-                                        .height = ui::fit_size(),
-                                        .backgroundColor = u.get_theme().popupBg,
-                                        .cornerRadius = vec4::splat(3.f),
-                                        .floating =
-                                            ui::floating_config{
-                                                .anchorId = nodeId,
-                                                .anchorPoint = ui::alignment::center_left(),
-                                                .selfPoint = ui::alignment::center_left(),
-                                                .offset = {textOffsetX, 0.f},
-                                                .ignoreParentClip = true,
-                                            },
-                                        .isFloating = true,
-                                    };
-
-                                    ui::begin_container(u.get_layout(), editDesc);
-
-                                    const ui::layout_id renameId = u.make_id("rename_input");
-                                    if (m_renameNeedsFocus)
-                                    {
-                                        u.focus_text_input(renameId, true);
-                                        m_renameNeedsFocus = false;
-                                    }
-
-                                    ui::text_input(u,
-                                        renameId,
-                                        m_renameBuffer,
-                                        m_renameLength,
-                                        u32(array_size(m_renameBuffer) - 1u),
-                                        {},
-                                        {.padding = {4.f, 4.f, 2.f, 2.f}, .width = ui::percent_size(1.f)});
-
-                                    ui::end_container(u.get_layout());
-
-                                    if (u.key_pressed_this_frame(keyboard_key::enter))
-                                    {
-                                        auto* nameComponent = entityRegistry->try_get<name_component>(e);
-
-                                        if (!nameComponent)
-                                        {
-                                            entityRegistry->add<name_component>(e);
-                                            nameComponent = entityRegistry->try_get<name_component>(e);
-                                        }
-
-                                        if (nameComponent)
-                                        {
-                                            nameComponent->value = string_view{m_renameBuffer, m_renameLength};
-                                        }
-
-                                        m_renameEntity = {};
-                                    }
-                                    else if (!u.is_text_input_focused(renameId))
-                                    {
-                                        // Escape or click-outside cancels the rename.
-                                        m_renameEntity = {};
-                                    }
+                                    u.focus_text_input(renameId, true);
+                                    m_renameNeedsFocus = false;
                                 }
-                                else
+
+                                ui::text_input(u,
+                                    renameId,
+                                    m_renameBuffer,
+                                    m_renameLength,
+                                    u32(array_size(m_renameBuffer) - 1u),
+                                    {},
+                                    {.padding = {4.f, 4.f, 2.f, 2.f}, .width = ui::percent_size(1.f)});
+
+                                ui::end_container(u.get_layout());
+
+                                if (u.key_pressed_this_frame(keyboard_key::enter))
+                                {
+                                    auto* nameComponent = entityRegistry->try_get<name_component>(e);
+
+                                    if (!nameComponent)
+                                    {
+                                        entityRegistry->add<name_component>(e);
+                                        nameComponent = entityRegistry->try_get<name_component>(e);
+                                    }
+
+                                    if (nameComponent)
+                                    {
+                                        nameComponent->value = string_view{m_renameBuffer, m_renameLength};
+                                    }
+
+                                    m_renameEntity = {};
+                                }
+                                else if (!u.is_text_input_focused(renameId))
                                 {
                                     m_renameEntity = {};
                                 }
                             }
-
-                            if (u.begin_drag_drop_source(nodeId))
-                            {
-                                u.set_drag_drop_payload("OBLO_ENTITY"_hsv, as_bytes(span{&e, 1}));
-                            }
-
-                            if (u.begin_drag_drop_target(nodeId))
-                            {
-                                const auto payload = u.accept_drag_drop_payload("OBLO_ENTITY"_hsv);
-                                if (payload.size() == sizeof(ecs::entity))
-                                {
-                                    ecs::entity dropped{};
-                                    std::memcpy(&dropped, payload.data(), sizeof(ecs::entity));
-                                    if (dropped != e)
-                                    {
-                                        reparentChild = dropped;
-                                        reparentNewParent = e;
-                                        doReparent = true;
-                                    }
-                                }
-                            }
-
-                            u.pop_id();
-
-                            if (expanded && hasChildren)
-                            {
-                                const auto& children = cc->children;
-                                for (u32 ci = children.size32(); ci > 0; --ci)
-                                {
-                                    stack.push_back({
-                                        .id = children[ci - 1],
-                                        .ancestorsToPop = (ci == children.size32()) ? (info.ancestorsToPop + 1u) : 0u,
-                                        .forceExpand = info.forceExpand,
-                                    });
-                                }
-                            }
                             else
                             {
-                                for (u32 pop = 0; pop < info.ancestorsToPop; ++pop)
+                                m_renameEntity = {};
+                            }
+                        }
+
+                        if (u.begin_drag_drop_source(nodeId))
+                        {
+                            u.set_drag_drop_payload("OBLO_ENTITY"_hsv, as_bytes(span{&e, 1}));
+                        }
+
+                        if (u.begin_drag_drop_target(nodeId))
+                        {
+                            const auto payload = u.accept_drag_drop_payload("OBLO_ENTITY"_hsv);
+                            if (payload.size() == sizeof(ecs::entity))
+                            {
+                                ecs::entity dropped{};
+                                std::memcpy(&dropped, payload.data(), sizeof(ecs::entity));
+                                if (dropped != e)
                                 {
-                                    ui::tree_pop(u);
+                                    reparentChild = dropped;
+                                    reparentNewParent = e;
+                                    doReparent = true;
                                 }
                             }
                         }
+
+                        u.pop_id();
                     }
                 }
 

@@ -915,6 +915,9 @@ namespace oblo::ui
         bool leaf{};
         bool selected{};
         bool defaultOpen{};
+        bool noTreePush{};
+        u16 indentDepth{};
+        f32 fixedHeight{};
     };
 
     bool tree_node(context& ctx, layout_id id, hashed_string_view label, const tree_node_flags& flags = {});
@@ -1075,4 +1078,6 @@ namespace oblo::ui
         f32 m_stride{0.f};
         f32 m_gap{0.f};
     };
+
+    void scroll_to_item(context& ctx, layout_id scrollId, u32 itemIndex, f32 itemHeight, f32 gap = 0.f);
 }
