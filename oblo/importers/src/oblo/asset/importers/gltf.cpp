@@ -3,6 +3,7 @@
 #include <oblo/asset/import/import_artifact.hpp>
 #include <oblo/asset/import/import_context.hpp>
 #include <oblo/asset/processing/mesh_processing.hpp>
+#include <oblo/asset/processing/texture_processing.hpp>
 #include <oblo/core/debug.hpp>
 #include <oblo/core/deque.hpp>
 #include <oblo/core/dynamic_array.hpp>
@@ -676,6 +677,20 @@ namespace oblo::importers
 
                 settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{2}));
                 settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{1}));
+            }
+
+            const auto normalTexture = gltfMaterial.normalTexture.index;
+
+            if (normalTexture >= 0 && usize(normalTexture) < m_impl->model.textures.size())
+            {
+                const auto imageIndex = m_impl->model.textures[normalTexture].source;
+
+                if (imageIndex >= 0 && usize(imageIndex) < m_impl->importImages.size())
+                {
+                    auto& importImage = m_impl->importImages[imageIndex];
+                    auto& subImport = preview.children[importImage.subImportIndex];
+                    set_texture_usage(subImport.settings, texture_usage::normal_map);
+                }
             }
         }
 

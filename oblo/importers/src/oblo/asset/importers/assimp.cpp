@@ -2,19 +2,29 @@
 
 #include <oblo/asset/import/import_artifact.hpp>
 #include <oblo/asset/import/import_context.hpp>
+#include <oblo/asset/importers/image_processing.hpp>
 #include <oblo/asset/processing/mesh_processing.hpp>
+#include <oblo/asset/processing/texture_processing.hpp>
 #include <oblo/core/buffered_array.hpp>
 #include <oblo/core/data_format.hpp>
 #include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/filesystem/file.hpp>
+#include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/graphics/components/mesh_component.hpp>
 #include <oblo/log/log.hpp>
+#include <oblo/math/color.hpp>
+#include <oblo/math/power_of_two.hpp>
 #include <oblo/math/quaternion.hpp>
+#include <oblo/math/vec2.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/properties/property_kind.hpp>
 #include <oblo/scene/resources/entity_hierarchy.hpp>
 #include <oblo/scene/resources/material.hpp>
 #include <oblo/scene/resources/mesh.hpp>
 #include <oblo/scene/resources/pbr_properties.hpp>
+#include <oblo/scene/resources/texture.hpp>
+#include <oblo/scene/resources/texture_format.hpp>
 #include <oblo/scene/serialization/entity_hierarchy_serialization_context.hpp>
 #include <oblo/scene/serialization/mesh_file.hpp>
 #include <oblo/scene/utility/ecs_utility.hpp>
@@ -23,11 +33,14 @@
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <stb_image.h>
 
 namespace oblo::importers
 {
     namespace
     {
+        constexpr u32 InvalidTextureIndex = ~u32{};
+
         struct assimp_import_hierarchy
         {
             u32 nodeIndex;
@@ -39,10 +52,229 @@ namespace oblo::importers
             u32 nodeIndex;
         };
 
+        struct assimp_import_sub_texture
+        {
+            string key;
+            usize subImportIndex;
+            uuid id;
+        };
+
+        struct assimp_import_merged_mr_texture
+        {
+            string metalnessSource;
+            string roughnessSource;
+            u32 nodeIndex;
+            uuid id;
+        };
+
         struct assimp_import_material
         {
             u32 nodeIndex;
+            u32 albedoSubTexture{InvalidTextureIndex};
+            u32 normalSubTexture{InvalidTextureIndex};
+            u32 emissiveSubTexture{InvalidTextureIndex};
+            u32 mrSubTexture{InvalidTextureIndex};
+            u32 mergedMrTexture{InvalidTextureIndex};
         };
+
+        using stbi_ptr = std::unique_ptr<u8[], decltype([](u8* ptr) { stbi_image_free(ptr); })>;
+
+        struct loaded_image_r8
+        {
+            stbi_ptr pixels;
+            u32 width{};
+            u32 height{};
+            u32 channels{};
+        };
+
+        string get_material_texture_path(
+            const aiMaterial* mat, aiTextureType primary, aiTextureType fallback = aiTextureType_NONE)
+        {
+            aiString path;
+
+            if (mat->GetTexture(primary, 0, &path) == AI_SUCCESS && path.length > 0)
+            {
+                return string{path.C_Str()};
+            }
+
+            if (fallback != aiTextureType_NONE && mat->GetTexture(fallback, 0, &path) == AI_SUCCESS && path.length > 0)
+            {
+                return string{path.C_Str()};
+            }
+
+            return {};
+        }
+
+        string resolve_external_texture_path(string_view sourceFileDir, string_view rawPath)
+        {
+            if (filesystem::exists(rawPath).value_or(false))
+            {
+                return string{rawPath};
+            }
+
+            string_builder sb;
+            sb.append(sourceFileDir).append_path(rawPath);
+            return sb.as<string>();
+        }
+
+        bool load_grayscale_source(
+            const aiScene* scene, string_view sourceFileDir, const string& rawPath, loaded_image_r8& out)
+        {
+            if (rawPath.empty())
+            {
+                return false;
+            }
+
+            int w{};
+            int h{};
+            int channels{};
+
+            if (const aiTexture* embedded = scene->GetEmbeddedTexture(rawPath.c_str()))
+            {
+                if (embedded->mHeight == 0)
+                {
+                    stbi_ptr data{stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(embedded->pcData),
+                        int(embedded->mWidth),
+                        &w,
+                        &h,
+                        &channels,
+                        STBI_default)};
+
+                    if (!data || w <= 0 || h <= 0 || channels <= 0)
+                    {
+                        return false;
+                    }
+
+                    out = {
+                        .pixels = std::move(data),
+                        .width = u32(w),
+                        .height = u32(h),
+                        .channels = u32(channels),
+                    };
+
+                    return true;
+                }
+
+                // Uncompressed embedded aiTexel (BGRA8888)
+                const u32 pixelCount = embedded->mWidth * embedded->mHeight;
+                stbi_ptr data{static_cast<u8*>(malloc(pixelCount))};
+
+                if (!data)
+                {
+                    return false;
+                }
+
+                for (u32 i = 0; i < pixelCount; ++i)
+                {
+                    data[i] = embedded->pcData[i].r;
+                }
+
+                out = {
+                    .pixels = std::move(data),
+                    .width = embedded->mWidth,
+                    .height = embedded->mHeight,
+                    .channels = 1,
+                };
+
+                return true;
+            }
+
+            const string resolved = resolve_external_texture_path(sourceFileDir, rawPath);
+            stbi_ptr data{stbi_load(resolved.c_str(), &w, &h, &channels, STBI_default)};
+
+            if (!data || w <= 0 || h <= 0 || channels <= 0)
+            {
+                log::error("Failed to load texture {}", resolved);
+                return false;
+            }
+
+            out = {
+                .pixels = std::move(data),
+                .width = u32(w),
+                .height = u32(h),
+                .channels = u32(channels),
+            };
+
+            return true;
+        }
+
+        bool build_merged_mr_texture(texture& out, const loaded_image_r8* metal, const loaded_image_r8* rough)
+        {
+            const u32 width = max(metal ? metal->width : 0u, rough ? rough->width : 0u);
+            const u32 height = max(metal ? metal->height : 0u, rough ? rough->height : 0u);
+
+            if (width == 0 || height == 0)
+            {
+                return false;
+            }
+
+            const u32 numLevels = max(1u, log2_round_down_power_of_two(min(width, height)));
+
+            if (!out.allocate({
+                    .vkFormat = texture_format::r8g8_unorm,
+                    .width = width,
+                    .height = height,
+                    .depth = 1,
+                    .dimensions = 2,
+                    .numLevels = numLevels,
+                    .numLayers = 1,
+                    .numFaces = 1,
+                    .isArray = false,
+                }))
+            {
+                return false;
+            }
+
+            using namespace image_processing;
+
+            const image_view_rg<u8> mip0{out.get_data(0, 0, 0), width, height};
+
+            parallel_for_each_pixel(mip0,
+                [metal, rough, width, height](u32 i, u32 j, image_view_rg<u8>::pixel_view pixel)
+                {
+                    if (metal)
+                    {
+                        const u32 mr = (i * metal->height) / height;
+                        const u32 mc = (j * metal->width) / width;
+                        pixel[0] = metal->pixels[(mr * metal->width + mc) * metal->channels];
+                    }
+                    else
+                    {
+                        pixel[0] = u8{0xffu};
+                    }
+
+                    if (rough)
+                    {
+                        const u32 rr = (i * rough->height) / height;
+                        const u32 rc = (j * rough->width) / width;
+                        pixel[1] = rough->pixels[(rr * rough->width + rc) * rough->channels];
+                    }
+                    else
+                    {
+                        pixel[1] = u8{0xffu};
+                    }
+                });
+
+            for (u32 mipLevel = 1; mipLevel < numLevels; ++mipLevel)
+            {
+                const span<const byte> previous = out.get_data(mipLevel - 1, 0, 0);
+                const span<byte> current = out.get_data(mipLevel, 0, 0);
+
+                const u32 prevMipWidth = width >> (mipLevel - 1);
+                const u32 prevMipHeight = height >> (mipLevel - 1);
+
+                const u32 mipWidth = width >> mipLevel;
+                const u32 mipHeight = height >> mipLevel;
+
+                parallel_for_each_pixel(image_view_rg<u8>{current, mipWidth, mipHeight},
+                    box_filter_2x2{
+                        linear_color_tag{},
+                        image_view_rg<const u8>{previous, prevMipWidth, prevMipHeight},
+                    });
+            }
+
+            return true;
+        }
     }
 
     struct assimp::impl
@@ -58,9 +290,13 @@ namespace oblo::importers
 
         dynamic_array<assimp_import_mesh> importMeshes;
         dynamic_array<assimp_import_material> importMaterials;
+        dynamic_array<assimp_import_sub_texture> importSubTextures;
+        dynamic_array<assimp_import_merged_mr_texture> importMergedMrTextures;
         assimp_import_hierarchy importHierarchy;
 
         dynamic_array<string> sourceFiles;
+        string_builder sourceFileDir;
+        u32 embeddedWriteCounter{};
     };
 
     assimp::assimp() = default;
@@ -71,7 +307,8 @@ namespace oblo::importers
     {
         m_impl = allocate_unique<impl>();
 
-        constexpr u32 postProcessFlags = aiProcess_CalcTangentSpace | aiProcess_GenNormals | aiProcess_Triangulate;
+        constexpr u32 postProcessFlags =
+            aiProcess_CalcTangentSpace | aiProcess_GenNormals | aiProcess_Triangulate | aiProcess_FlipUVs;
         const aiScene* const scene = m_impl->importer.ReadFile(config.sourceFile.c_str(), postProcessFlags);
 
         if (!scene || !scene->mRootNode)
@@ -80,6 +317,7 @@ namespace oblo::importers
         }
 
         m_impl->sourceFiles.push_back(config.sourceFile);
+        filesystem::parent_path(m_impl->sourceFiles[0], m_impl->sourceFileDir);
         m_impl->scene = scene;
 
         string_builder nameBuilder;
@@ -110,6 +348,148 @@ namespace oblo::importers
             }
         }
 
+        auto registerSubTexture = [this, scene, &config, &preview](const string& rawPath,
+                                      bool swizzleMr,
+                                      texture_usage usage = texture_usage::generic) -> u32
+        {
+            if (rawPath.empty())
+            {
+                return InvalidTextureIndex;
+            }
+
+            string_builder keyBuilder;
+            keyBuilder.append(rawPath);
+
+            if (swizzleMr)
+            {
+                keyBuilder.append("#mr");
+            }
+
+            if (usage == texture_usage::normal_map)
+            {
+                keyBuilder.append("#normal");
+            }
+
+            const string key = keyBuilder.as<string>();
+
+            for (u32 i = 0; i < m_impl->importSubTextures.size32(); ++i)
+            {
+                if (m_impl->importSubTextures[i].key == key)
+                {
+                    return i;
+                }
+            }
+
+            string sourceFile;
+            bool isEmbedded = false;
+
+            if (const aiTexture* embedded = scene->GetEmbeddedTexture(rawPath.c_str()))
+            {
+                if (embedded->mHeight != 0)
+                {
+                    log::warn("Uncompressed embedded texture {} is not supported for sub-import", rawPath);
+                    return InvalidTextureIndex;
+                }
+
+                string_builder pathBuilder;
+                pathBuilder.append(config.workDir)
+                    .append_path_separator()
+                    .format("EmbeddedTexture_{}", m_impl->embeddedWriteCounter++);
+
+                if (embedded->achFormatHint[0] != '\0')
+                {
+                    pathBuilder.append(".").append(embedded->achFormatHint);
+                }
+
+                if (!filesystem::write_file(pathBuilder,
+                        as_bytes(span{reinterpret_cast<const u8*>(embedded->pcData), usize(embedded->mWidth)}),
+                        filesystem::write_mode::binary))
+                {
+                    log::error("Failed to write embedded texture to {}", pathBuilder);
+                    return InvalidTextureIndex;
+                }
+
+                sourceFile = pathBuilder.as<string>();
+                isEmbedded = true;
+            }
+            else
+            {
+                sourceFile = resolve_external_texture_path(m_impl->sourceFileDir, rawPath);
+            }
+
+            const u32 subTexIndex = m_impl->importSubTextures.size32();
+            const usize subImportIndex = preview.children.size();
+
+            auto& subImport = preview.children.emplace_back();
+            subImport.sourceFile = sourceFile;
+            subImport.skipSourceFiles = isEmbedded;
+
+            if (swizzleMr)
+            {
+                auto& settings = subImport.settings;
+                settings.init();
+
+                const u32 swizzle = settings.child_array(settings.get_root(), "swizzle");
+                settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{2}));
+                settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{1}));
+            }
+
+            set_texture_usage(subImport.settings, usage);
+
+            m_impl->importSubTextures.push_back({
+                .key = key,
+                .subImportIndex = subImportIndex,
+            });
+
+            return subTexIndex;
+        };
+
+        auto registerMergedMrTexture =
+            [this, scene, &preview](const string& metalPath, const string& roughPath, string_view materialName) -> u32
+        {
+            for (u32 i = 0; i < m_impl->importMergedMrTextures.size32(); ++i)
+            {
+                const auto& existing = m_impl->importMergedMrTextures[i];
+
+                if (existing.metalnessSource == metalPath && existing.roughnessSource == roughPath)
+                {
+                    return i;
+                }
+            }
+
+            const u32 mergedIndex = m_impl->importMergedMrTextures.size32();
+            const u32 nodeIndex = preview.nodes.size32();
+
+            string_builder mrName;
+            mrName.format("{}_MetalnessRoughness", materialName);
+
+            preview.nodes.emplace_back(resource_type<texture>, mrName.as<string>());
+
+            m_impl->importMergedMrTextures.push_back({
+                .metalnessSource = metalPath,
+                .roughnessSource = roughPath,
+                .nodeIndex = nodeIndex,
+            });
+
+            auto trackExternalSource = [this, scene](const string& rawPath)
+            {
+                if (!rawPath.empty() && !scene->GetEmbeddedTexture(rawPath.c_str()))
+                {
+                    const string resolved = resolve_external_texture_path(m_impl->sourceFileDir, rawPath);
+
+                    if (filesystem::exists(resolved).value_or(false))
+                    {
+                        m_impl->sourceFiles.push_back(resolved);
+                    }
+                }
+            };
+
+            trackExternalSource(metalPath);
+            trackExternalSource(roughPath);
+
+            return mergedIndex;
+        };
+
         if (scene->HasMaterials())
         {
             m_impl->importMaterials.reserve(scene->mNumMaterials);
@@ -120,10 +500,6 @@ namespace oblo::importers
 
                 const u32 nodeIndex = preview.nodes.size32();
 
-                m_impl->importMaterials.push_back({
-                    .nodeIndex = nodeIndex,
-                });
-
                 nameBuilder.clear().append(aiMaterial->GetName().C_Str());
 
                 if (nameBuilder.empty())
@@ -131,7 +507,47 @@ namespace oblo::importers
                     nameBuilder.format("Material #{}", materialIndex);
                 }
 
-                preview.nodes.emplace_back(resource_type<mesh>, nameBuilder.as<string>());
+                const string materialName = nameBuilder.as<string>();
+                preview.nodes.emplace_back(resource_type<material>, materialName);
+
+                const string albedoPath =
+                    get_material_texture_path(aiMaterial, aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE);
+                const string normalPath =
+                    get_material_texture_path(aiMaterial, aiTextureType_NORMAL_CAMERA, aiTextureType_NORMALS);
+                const string emissivePath =
+                    get_material_texture_path(aiMaterial, aiTextureType_EMISSION_COLOR, aiTextureType_EMISSIVE);
+
+                string metalPath = get_material_texture_path(aiMaterial, aiTextureType_METALNESS);
+                string roughPath = get_material_texture_path(aiMaterial, aiTextureType_DIFFUSE_ROUGHNESS);
+
+                if (metalPath.empty() && roughPath.empty())
+                {
+                    const string combinedMrPath = get_material_texture_path(aiMaterial, aiTextureType_UNKNOWN);
+
+                    if (!combinedMrPath.empty())
+                    {
+                        metalPath = combinedMrPath;
+                        roughPath = combinedMrPath;
+                    }
+                }
+
+                assimp_import_material importMat{
+                    .nodeIndex = nodeIndex,
+                    .albedoSubTexture = registerSubTexture(albedoPath, false),
+                    .normalSubTexture = registerSubTexture(normalPath, false, texture_usage::normal_map),
+                    .emissiveSubTexture = registerSubTexture(emissivePath, false),
+                };
+
+                if (!metalPath.empty() && metalPath == roughPath)
+                {
+                    importMat.mrSubTexture = registerSubTexture(metalPath, true);
+                }
+                else if (!metalPath.empty() || !roughPath.empty())
+                {
+                    importMat.mergedMrTexture = registerMergedMrTexture(metalPath, roughPath, materialName);
+                }
+
+                m_impl->importMaterials.push_back(importMat);
             }
         }
 
@@ -143,7 +559,7 @@ namespace oblo::importers
                 .nodeIndex = nodeIndex,
             };
 
-            preview.nodes.emplace_back(resource_type<mesh>, "Hierarchy");
+            preview.nodes.emplace_back(resource_type<entity_hierarchy>, "Hierarchy");
         }
 
         return true;
@@ -235,6 +651,14 @@ namespace oblo::importers
                         });
                     }
 
+                    if (aiMesh->HasTextureCoords(0))
+                    {
+                        attributes.push_back({
+                            .kind = attribute_kind::uv0,
+                            .format = data_format::vec2,
+                        });
+                    }
+
                     srcMesh.allocate(primitive_kind::triangle,
                         aiMesh->mNumVertices,
                         aiMesh->mNumFaces * indicesPerFace,
@@ -262,6 +686,17 @@ namespace oblo::importers
                         std::memcpy(bitangents.data(), aiMesh->mBitangents, bitangents.size_bytes());
                     }
 
+                    if (aiMesh->HasTextureCoords(0))
+                    {
+                        const span uv0 = srcMesh.get_attribute<vec2>(attribute_kind::uv0);
+                        const aiVector3D* const srcUvs = aiMesh->mTextureCoords[0];
+
+                        for (u32 v = 0; v < aiMesh->mNumVertices; ++v)
+                        {
+                            uv0[v] = {srcUvs[v].x, srcUvs[v].y};
+                        }
+                    }
+
                     if (aiMesh->HasFaces())
                     {
                         auto fillIndices = [aiMesh]<typename T>(span<T> indices)
@@ -275,9 +710,9 @@ namespace oblo::importers
                                     continue;
                                 }
 
-                                *outIt++ = narrow_cast<u16>(face.mIndices[0]);
-                                *outIt++ = narrow_cast<u16>(face.mIndices[1]);
-                                *outIt++ = narrow_cast<u16>(face.mIndices[2]);
+                                *outIt++ = narrow_cast<T>(face.mIndices[0]);
+                                *outIt++ = narrow_cast<T>(face.mIndices[1]);
+                                *outIt++ = narrow_cast<T>(face.mIndices[2]);
                             }
                         };
 
@@ -336,6 +771,78 @@ namespace oblo::importers
             });
         }
 
+        for (auto& subTex : m_impl->importSubTextures)
+        {
+            const span childNodes = ctx.get_child_import_nodes(subTex.subImportIndex);
+            const span childNodeConfigs = ctx.get_child_import_node_configs(subTex.subImportIndex);
+
+            if (childNodes.size() == 1 && childNodeConfigs[0].enabled &&
+                childNodes[0].artifactType == resource_type<texture>)
+            {
+                subTex.id = childNodeConfigs[0].id;
+            }
+        }
+
+        for (auto& mergedMr : m_impl->importMergedMrTextures)
+        {
+            const auto& nodeConfig = importNodeConfigs[mergedMr.nodeIndex];
+
+            if (!nodeConfig.enabled)
+            {
+                continue;
+            }
+
+            loaded_image_r8 metalImg{};
+            loaded_image_r8 roughImg{};
+
+            const bool hasMetal =
+                load_grayscale_source(scene, m_impl->sourceFileDir, mergedMr.metalnessSource, metalImg);
+            const bool hasRough =
+                load_grayscale_source(scene, m_impl->sourceFileDir, mergedMr.roughnessSource, roughImg);
+
+            if (!hasMetal && !hasRough)
+            {
+                log::error("Failed to load metalness/roughness textures for {}", importNodes[mergedMr.nodeIndex].name);
+                continue;
+            }
+
+            texture outTex;
+
+            if (!build_merged_mr_texture(outTex, hasMetal ? &metalImg : nullptr, hasRough ? &roughImg : nullptr))
+            {
+                log::error("Failed to build merged metalness/roughness texture for {}",
+                    importNodes[mergedMr.nodeIndex].name);
+                continue;
+            }
+
+            string_builder outputPath;
+
+            if (!outTex.save(ctx.get_output_path(nodeConfig.id, outputPath, ".ktx")))
+            {
+                log::error("Failed to save merged metalness/roughness texture to {}", outputPath);
+                continue;
+            }
+
+            mergedMr.id = nodeConfig.id;
+
+            m_impl->artifacts.push_back({
+                .id = nodeConfig.id,
+                .type = resource_type<texture>,
+                .name = importNodes[mergedMr.nodeIndex].name,
+                .path = outputPath.as<string>(),
+            });
+        }
+
+        auto getSubTextureRef = [this](u32 subTexIndex) -> resource_ref<texture>
+        {
+            if (subTexIndex != InvalidTextureIndex && !m_impl->importSubTextures[subTexIndex].id.is_nil())
+            {
+                return resource_ref<texture>{m_impl->importSubTextures[subTexIndex].id};
+            }
+
+            return {};
+        };
+
         for (u32 materialIndex = 0; materialIndex < scene->mNumMaterials; ++materialIndex)
         {
             const auto& importMaterial = m_impl->importMaterials[materialIndex];
@@ -357,10 +864,20 @@ namespace oblo::importers
             f32 roughness = .5f;
             f32 ior = 1.5f;
 
-            resource_ref<texture> albedoTexture{};
-            resource_ref<texture> metalnessRoughnessTexture{};
-            resource_ref<texture> normalMapTexture{};
-            resource_ref<texture> emissiveTexture{};
+            resource_ref<texture> albedoTexture = getSubTextureRef(importMaterial.albedoSubTexture);
+            resource_ref<texture> metalnessRoughnessTexture = getSubTextureRef(importMaterial.mrSubTexture);
+            resource_ref<texture> normalMapTexture = getSubTextureRef(importMaterial.normalSubTexture);
+            resource_ref<texture> emissiveTexture = getSubTextureRef(importMaterial.emissiveSubTexture);
+
+            if (!metalnessRoughnessTexture && importMaterial.mergedMrTexture != InvalidTextureIndex)
+            {
+                const auto& mergedMr = m_impl->importMergedMrTextures[importMaterial.mergedMrTexture];
+
+                if (!mergedMr.id.is_nil())
+                {
+                    metalnessRoughnessTexture = resource_ref<texture>{mergedMr.id};
+                }
+            }
 
             if (aiColor4D color; aiGetMaterialColor(aiMaterial, AI_MATKEY_BASE_COLOR, &color) == AI_SUCCESS)
             {

@@ -57,5 +57,10 @@ namespace oblo::editor
         gizmo_handler m_gizmoHandler{};
         dynamic_array<cstring_view> m_viewportModes;
         frame_graph* m_frameGraph{};
+        f32 m_fpsAccumTime{};
+        u32 m_fpsAccumFrames{};
+        f32 m_smoothedFps{};
+        f32 m_smoothedFrameMs{};
+        bool m_showFps{true};
     };
 }

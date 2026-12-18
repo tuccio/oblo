@@ -3,6 +3,7 @@
 #include <oblo/asset/import/import_config.hpp>
 #include <oblo/asset/import/import_context.hpp>
 #include <oblo/asset/import/import_preview.hpp>
+#include <oblo/asset/processing/texture_processing.hpp>
 #include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/log/log.hpp>
@@ -211,13 +212,6 @@ namespace oblo::importers
             return false;
         }
 
-        if (ddsHeader.width % 4 != 0 || ddsHeader.height % 4 != 0)
-        {
-            log::debug("DDS requires width and height to be multiples of 4, but input image is {}x{}",
-                ddsHeader.width,
-                ddsHeader.height);
-        }
-
         texture_desc desc{
             .width = ddsHeader.width,
             .height = ddsHeader.height,
@@ -251,6 +245,7 @@ namespace oblo::importers
                 desc.vkFormat = texture_format::bc3_unorm_block;
                 break;
 
+            case make_fourcc("ATI1"):
             case make_fourcc("BC4U"):
                 desc.vkFormat = texture_format::bc4_unorm_block;
                 break;
@@ -259,6 +254,7 @@ namespace oblo::importers
                 desc.vkFormat = texture_format::bc4_snorm_block;
                 break;
 
+            case make_fourcc("ATI2"):
             case make_fourcc("BC5U"):
                 desc.vkFormat = texture_format::bc5_unorm_block;
                 break;
@@ -335,6 +331,15 @@ namespace oblo::importers
                     }
                 }
             }
+        }
+
+        if (!process_texture(out,
+                {
+                    .usage = parse_texture_usage(ctx.get_settings()),
+                    .target = ctx.get_target(),
+                }))
+        {
+            return false;
         }
 
         string_builder outPath;

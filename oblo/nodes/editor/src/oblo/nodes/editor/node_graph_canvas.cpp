@@ -791,7 +791,7 @@ namespace oblo
                 const bool hasFilter = !filter.empty();
 
                 constexpr u32 max_cat_depth = 8;
-                string_view openPath[max_cat_depth]{};
+                hashed_string_view openPath[max_cat_depth]{};
                 bool openState[max_cat_depth]{};
                 u32 openDepth = 0;
 
@@ -824,25 +824,26 @@ namespace oblo
                         continue;
                     }
 
-                    string_view curPath[max_cat_depth]{};
+                    hashed_string_view curPath[max_cat_depth]{};
                     u32 curDepth = 0;
                     const string_view effectiveCat = catView.empty() ? string_view{"General"} : catView;
+
+                    for (usize pos = 0; pos < effectiveCat.size() && curDepth < max_cat_depth;)
                     {
-                        usize pos = 0;
-                        while (pos < effectiveCat.size() && curDepth < max_cat_depth)
+                        const usize slash = effectiveCat.find('/', pos);
+                        const usize end = slash == string_view::npos ? effectiveCat.size() : slash;
+
+                        if (end > pos)
                         {
-                            const usize slash = effectiveCat.find('/', pos);
-                            const usize end = slash == string_view::npos ? effectiveCat.size() : slash;
-                            if (end > pos)
-                            {
-                                curPath[curDepth++] = effectiveCat.substr(pos, end - pos);
-                            }
-                            if (slash == string_view::npos)
-                            {
-                                break;
-                            }
-                            pos = slash + 1;
+                            curPath[curDepth++] = hashed_string_view{effectiveCat.substr(pos, end - pos)};
                         }
+
+                        if (slash == string_view::npos)
+                        {
+                            break;
+                        }
+
+                        pos = slash + 1;
                     }
 
                     u32 commonDepth = 0;
@@ -867,8 +868,7 @@ namespace oblo
                         }
 
                         const ui::layout_id catId = ctx.make_id(curPath[d]);
-                        const bool opened =
-                            ui::tree_node(ctx, catId, hashed_string_view{curPath[d]}, {.defaultOpen = hasFilter});
+                        const bool opened = ui::tree_node(ctx, catId, curPath[d], {.defaultOpen = hasFilter});
                         openState[d] = opened;
                         openDepth = d + 1;
 

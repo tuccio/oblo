@@ -173,8 +173,6 @@ namespace oblo::editor
                     const ui::rect panelRect = shell->current_panel_rect();
                     constexpr f32 barH = 32.f;
 
-                    const ui::context::id_scope editorScope{u, panelId.as<string_view>()};
-
                     {
                         auto bar = ui::container_builder{}
                                        .direction(ui::layout_direction::left_to_right)

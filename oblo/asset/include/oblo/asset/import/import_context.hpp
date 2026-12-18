@@ -1,5 +1,6 @@
 #pragma once
 
+#include <oblo/asset/import/artifact_target.hpp>
 #include <oblo/asset/import/import_preview.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/cstring_view.hpp>
@@ -25,6 +26,7 @@ namespace oblo
         span<const import_node_config> get_child_import_node_configs(usize index) const;
 
         const data_document& get_settings() const;
+        artifact_target get_target() const;
 
     private:
         friend class importer;

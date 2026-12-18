@@ -21,8 +21,10 @@
 #include <oblo/scene/editor/material_editor.hpp>
 #include <oblo/scene/editor/mesh_inspector.hpp>
 #include <oblo/scene/editor/scene_editor.hpp>
+#include <oblo/scene/editor/texture_viewer.hpp>
 #include <oblo/scene/resources/material.hpp>
 #include <oblo/scene/resources/pbr_properties.hpp>
+#include <oblo/scene/resources/texture.hpp>
 #include <oblo/scene/resources/traits.hpp>
 #include <oblo/scene/serialization/ecs_serializer.hpp>
 #include <oblo/scene/serialization/entity_hierarchy_serialization_context.hpp>
@@ -190,6 +192,12 @@ namespace oblo
                     .resourceType = resource_type<material>,
                     .createViewer = []() -> unique_ptr<editor::resource_viewer>
                     { return allocate_unique<editor::material_viewer>(); },
+                });
+
+                out.push_back(editor::resource_viewer_descriptor{
+                    .resourceType = resource_type<texture>,
+                    .createViewer = []() -> unique_ptr<editor::resource_viewer>
+                    { return allocate_unique<editor::texture_viewer>(); },
                 });
             }
         };

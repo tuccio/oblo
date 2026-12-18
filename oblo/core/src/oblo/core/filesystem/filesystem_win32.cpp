@@ -43,6 +43,13 @@ namespace oblo::filesystem
 
         do
         {
+            const wchar_t* const name = impl.ffd.cFileName;
+
+            if (name[0] == L'.' && (name[1] == L'\0' || (name[1] == L'.' && name[2] == L'\0')))
+            {
+                continue;
+            }
+
             const auto r = visit(entry);
 
             if (r == walk_result::stop)

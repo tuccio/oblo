@@ -1,5 +1,7 @@
 ﻿#include <oblo/scene/editor/scene_editing_window.hpp>
 
+#include <IconsFontAwesome6.h>
+
 #include <oblo/asset/any_asset.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/core/debug.hpp>
@@ -195,7 +197,9 @@ namespace oblo::editor
                            })
                            .build(uiCtx.get_layout());
 
-            auto makeBtn = [&](ui::layout_id id, bool disabled)
+            const ui::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
+
+            auto makeBtn = [&](ui::layout_id id, bool disabled, hashed_string_view icon, ui::color iconColor)
             {
                 const bool hov = !disabled && uiCtx.is_hovered(id);
                 auto btn = ui::container_builder{}
@@ -204,10 +208,19 @@ namespace oblo::editor
                                .height(ui::fixed_size(22.f))
                                .background_color(hov ? t.frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
                                .corner_radius(3.f)
+                               .align(ui::alignment::center())
                                .build(uiCtx.get_layout());
+
+                ui::label(uiCtx,
+                    {},
+                    icon,
+                    {
+                        .textColor = disabled ? disabledCol : iconColor,
+                        .padding = {},
+                    });
             };
 
-            makeBtn(saveId, saveDisabled);
+            makeBtn(saveId, saveDisabled, hashed_string_view{ICON_FA_FLOPPY_DISK}, t.text);
 
             {
                 auto sep = ui::container_builder{}
@@ -217,46 +230,8 @@ namespace oblo::editor
                                .build(uiCtx.get_layout());
             }
 
-            makeBtn(playId, playDisabled);
-            makeBtn(stopId, stopDisabled);
-
-            const ui::color disabledCol{0.38f, 0.38f, 0.42f, 1.f};
-            ui::rect r{};
-
-            if (uiCtx.get_last_frame_rect(saveId, r))
-            {
-                const ui::color c = saveDisabled ? disabledCol : t.text;
-                const vec2 p{r.x + 7.f, r.y + 5.f};
-                const f32 s = 12.f;
-                uiCtx.draw_line(p, {p.x + s - 3.f, p.y}, c, 1.3f);
-                uiCtx.draw_line({p.x + s - 3.f, p.y}, {p.x + s, p.y + 3.f}, c, 1.3f);
-                uiCtx.draw_line({p.x + s, p.y + 3.f}, {p.x + s, p.y + s}, c, 1.3f);
-                uiCtx.draw_line({p.x + s, p.y + s}, {p.x, p.y + s}, c, 1.3f);
-                uiCtx.draw_line({p.x, p.y + s}, p, c, 1.3f);
-                uiCtx.draw_line({p.x + 3.f, p.y + s}, {p.x + 3.f, p.y + 7.f}, c, 1.2f);
-                uiCtx.draw_line({p.x + 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + 7.f}, c, 1.2f);
-                uiCtx.draw_line({p.x + s - 3.f, p.y + 7.f}, {p.x + s - 3.f, p.y + s}, c, 1.2f);
-            }
-
-            if (uiCtx.get_last_frame_rect(playId, r))
-            {
-                const ui::color c = playDisabled ? disabledCol : g_editorTheme.play;
-                uiCtx.draw_triangle({r.x + 9.f, r.y + 5.f},
-                    {r.x + 19.f, r.y + r.height * 0.5f},
-                    {r.x + 9.f, r.y + r.height - 5.f},
-                    c);
-            }
-
-            if (uiCtx.get_last_frame_rect(stopId, r))
-            {
-                const ui::color c = stopDisabled ? disabledCol : g_editorTheme.stop;
-                ui::draw_command sq{};
-                sq.kind = ui::draw_command_kind::rect;
-                sq.fill = c;
-                sq.rect.bounds = {r.x + 8.f, r.y + 6.f, 10.f, 10.f};
-                sq.rect.cornerRadius = vec4::splat(1.5f);
-                uiCtx.add_draw_command(sq);
-            }
+            makeBtn(playId, playDisabled, hashed_string_view{ICON_FA_PLAY}, g_editorTheme.play);
+            makeBtn(stopId, stopDisabled, hashed_string_view{ICON_FA_STOP}, g_editorTheme.stop);
         }
 
         if (!saveDisabled && uiCtx.was_clicked(saveId))

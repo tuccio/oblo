@@ -245,10 +245,14 @@ namespace oblo::ui
         // Maps an element id to its index in previousElements for O(1) rect lookups.
         flat_hash_map<layout_id, u32> previousElementIndex;
 
-        font_cache fonts;
+        font_cache ownedFonts;
+        font_cache* fonts{};
+        bool ownsFonts{};
 
         vec2 layoutSize{};
     };
+
+    layout_state* create_state_with_shared_fonts(font_cache& sharedFonts);
 
     // Returns the first element declared this frame with the given id, or nullptr.
     // Exiting elements are not declared and are not returned here; use get_animated()

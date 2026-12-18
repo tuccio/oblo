@@ -110,6 +110,7 @@ void main()
 
     if (numRays == 0)
     {
+        g_OutSurfelsLighting[surfelId] = g_InSurfelsLighting[surfelId];
         return;
     }
 
@@ -141,9 +142,7 @@ void main()
         );
 
         const vec3 rayContribution = g_Constants.giMultiplier * r_HitColor;
-
-        const float sampleProbability = max(1e-2, dot(direction, N));
-        irradianceSum += rayContribution / sampleProbability;
+        irradianceSum += rayContribution;
     }
 
     // We interpolate the first N samples linearly
@@ -158,6 +157,11 @@ void main()
     if (lightData.numSamples < linearInterpolationThreshold)
     {
         result.irradiance = (lightData.irradiance * lightData.numSamples + irradianceSum) / newSamplesCount;
+
+        surfel_light_estimator_data estimator = surfel_light_estimator_data_new();
+        estimator.shortTermMean = result.irradiance;
+        estimator.varianceBasedBlendReduction = 1.f;
+        g_SurfelsLightEstimatorData[surfelId] = estimator;
     }
     else
     {

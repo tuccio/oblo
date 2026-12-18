@@ -2,6 +2,7 @@
 
 #include <oblo/asset/import/import_context.hpp>
 #include <oblo/asset/importers/image_processing.hpp>
+#include <oblo/asset/processing/texture_processing.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/core/finally.hpp>
 #include <oblo/core/string/string_builder.hpp>
@@ -364,6 +365,15 @@ namespace oblo::importers
         texture t;
 
         if (!load_to_texture(t, image.get(), w, h, textureFormat))
+        {
+            return false;
+        }
+
+        if (!process_texture(t,
+                {
+                    .usage = parse_texture_usage(settings),
+                    .target = ctx.get_target(),
+                }))
         {
             return false;
         }

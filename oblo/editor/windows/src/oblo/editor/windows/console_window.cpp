@@ -53,6 +53,9 @@ namespace oblo::editor
         unordered_set<u32> selectedMessages{};
         dynamic_array<u32> filteredIndices{};
         bool copyRequested{};
+        bool clearRequested{};
+        bool focused{};
+        usize clearOffset{0};
         usize lastSelectedIdx{usize(-1)};
     };
 
@@ -84,11 +87,27 @@ namespace oblo::editor
             const auto& messages = m_logQueue->get_messages();
 
             const ui::theme& th = u.get_theme();
+            const ui::rect panelRect = shell->current_panel_rect();
+
+            if (u.mouse_clicked_this_frame(mouse_key::left) || u.mouse_clicked_this_frame(mouse_key::right))
+            {
+                m_state->focused = panelRect.contains(u.mouse_position());
+            }
+
+            if (m_state->clearRequested)
+            {
+                m_state->clearRequested = false;
+                m_state->clearOffset = messages.size();
+                m_state->selectedMessages.clear();
+                m_state->lastSelectedIdx = usize(-1);
+            }
+
+            const usize baseOffset = min(m_state->clearOffset, messages.size());
 
             u32 severityCounts[g_severityCount]{};
-            for (const auto& msg : messages)
+            for (usize i = baseOffset; i < messages.size(); ++i)
             {
-                ++severityCounts[min(u32(msg.severity), g_severityCount - 1u)];
+                ++severityCounts[min(u32(messages[i].severity), g_severityCount - 1u)];
             }
 
             {
@@ -103,6 +122,8 @@ namespace oblo::editor
                         .width = ui::percent_size(1.f),
                         .height = ui::percent_size(1.f),
                     });
+
+                ui::layout_id filterId{};
 
                 // Toolbar: filter input, Copy, severity toggle pills with counts, Auto-scroll pill
                 {
@@ -120,8 +141,9 @@ namespace oblo::editor
                             .alignment = ui::alignment::center_left(),
                         });
 
+                    filterId = u.make_id("filter");
                     ui::filter_input(u,
-                        u.make_id("filter"),
+                        filterId,
                         m_state->filterBuf,
                         m_state->filterLen,
                         array_size32(m_state->filterBuf) - 1,
@@ -228,6 +250,36 @@ namespace oblo::editor
                         }
                     }
 
+                    {
+                        const ui::layout_id clearId = u.make_id("clear");
+                        const bool hov = u.is_hovered(clearId);
+                        const ui::color bg = hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f};
+                        {
+                            auto pill = ui::container_builder{}
+                                            .id(clearId)
+                                            .width(ui::fit_size())
+                                            .height(ui::fit_size())
+                                            .background_color(bg)
+                                            .border_color(th.border)
+                                            .border_width(1.f)
+                                            .corner_radius(6.f)
+                                            .padding({8.f, 8.f, 3.f, 3.f})
+                                            .build(u.get_layout());
+
+                            ui::label(u,
+                                {},
+                                "Clear"_hsv,
+                                {
+                                    .textColor = th.text,
+                                    .padding = {0.f, 0.f, 0.f, 0.f},
+                                });
+                        }
+                        if (u.was_clicked(clearId))
+                        {
+                            m_state->clearRequested = true;
+                        }
+                    }
+
                     ui::rect barRect{};
                     if (u.get_last_frame_rect(barId, barRect))
                     {
@@ -263,7 +315,7 @@ namespace oblo::editor
 
                     const string_view filterView{m_state->filterBuf, m_state->filterLen};
                     m_state->filteredIndices.clear();
-                    for (usize i = 0; i < messages.size(); ++i)
+                    for (usize i = baseOffset; i < messages.size(); ++i)
                     {
                         const auto& msg = messages[i];
                         if (m_state->disabledSeverities.contains(msg.severity))
@@ -277,6 +329,33 @@ namespace oblo::editor
                         }
 
                         m_state->filteredIndices.push_back(u32(i));
+                    }
+
+                    if ((m_state->focused || panelRect.contains(u.mouse_position())) && u.primary_mod_down())
+                    {
+                        if (u.key_pressed_this_frame(keyboard_key::f) &&
+                            (!u.want_capture_keyboard() || u.is_text_input_focused(filterId)))
+                        {
+                            u.focus_text_input(filterId, true);
+                        }
+                        else if (!u.want_capture_keyboard())
+                        {
+                            if (u.key_pressed_this_frame(keyboard_key::a))
+                            {
+                                m_state->selectedMessages.clear();
+                                for (const u32 idx : m_state->filteredIndices)
+                                {
+                                    m_state->selectedMessages.insert(idx);
+                                }
+                                m_state->lastSelectedIdx = m_state->filteredIndices.empty()
+                                    ? usize(-1)
+                                    : usize(m_state->filteredIndices.back());
+                            }
+                            else if (u.key_pressed_this_frame(keyboard_key::c))
+                            {
+                                m_state->copyRequested = true;
+                            }
+                        }
                     }
 
                     constexpr f32 rowHeight = 22.f;
@@ -410,36 +489,42 @@ namespace oblo::editor
                 {
                     m_state->copyRequested = false;
 
-                    const string_view filterView{m_state->filterBuf, m_state->filterLen};
-                    const usize maxDisplay = 500;
-                    const usize startIdx = messages.size() > maxDisplay ? (messages.size() - maxDisplay) : 0;
-
                     string_builder copy;
 
-                    for (usize i = startIdx; i < messages.size(); ++i)
+                    if (!m_state->selectedMessages.empty())
                     {
-                        const auto& msg = messages[i];
-
-                        if (!m_state->selectedMessages.empty() && !m_state->selectedMessages.contains(u32(i)))
+                        for (usize i = baseOffset; i < messages.size(); ++i)
                         {
-                            continue;
-                        }
+                            if (!m_state->selectedMessages.contains(u32(i)))
+                            {
+                                continue;
+                            }
 
-                        if (m_state->selectedMessages.empty() &&
-                            (m_state->disabledSeverities.contains(msg.severity) ||
-                                !contains_icase(msg.content, filterView)))
+                            const auto& msg = messages[i];
+                            const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+
+                            if (copy.size() > 0)
+                            {
+                                copy.append("\n");
+                            }
+
+                            copy.append(g_severityLabels[sevIdx]).append(msg.content);
+                        }
+                    }
+                    else
+                    {
+                        for (const u32 idx : m_state->filteredIndices)
                         {
-                            continue;
+                            const auto& msg = messages[idx];
+                            const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
+
+                            if (copy.size() > 0)
+                            {
+                                copy.append("\n");
+                            }
+
+                            copy.append(g_severityLabels[sevIdx]).append(msg.content);
                         }
-
-                        const u32 sevIdx = min(u32(msg.severity), g_severityCount - 1u);
-
-                        if (copy.size() > 0)
-                        {
-                            copy.append("\n");
-                        }
-
-                        copy.append(g_severityLabels[sevIdx]).append(msg.content);
                     }
 
                     if (copy.size() > 0)
@@ -454,6 +539,11 @@ namespace oblo::editor
                     if (ui::menu_item(u, u.make_id("ctx_copy"), "Copy"_hsv))
                     {
                         m_state->copyRequested = true;
+                        ui::close_popup(u, ctxMenuId);
+                    }
+                    if (ui::menu_item(u, u.make_id("ctx_clear"), "Clear"_hsv))
+                    {
+                        m_state->clearRequested = true;
                         ui::close_popup(u, ctxMenuId);
                     }
                     ui::end_popup(u);

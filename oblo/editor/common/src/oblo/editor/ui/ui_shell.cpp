@@ -1,3 +1,4 @@
+#include <oblo/editor/ui/embedded/fa-solid-900.ttf.h>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 
@@ -17,8 +18,7 @@ namespace oblo::editor
         string title;
         unique_ptr<ui_native_window> window;
         input_queue inputQueue;
-        ui::context ui;
-        ui_atlas_cache atlasCache;
+        ui::viewport_id viewport{};
         h32<frame_graph_subgraph> subgraph{};
         dynamic_array<h32<frame_graph_subgraph>> pushSubgraphs;
         vec2u resolution{1, 1};
@@ -29,10 +29,20 @@ namespace oblo::editor
 
     namespace
     {
+        void init_icon_font(ui::context& ui)
+        {
+            if (const expected<ui::font_id> iconFont =
+                    ui::load_font_from_memory(ui.get_layout(), as_bytes(span{fa_solid_900_ttf})))
+            {
+                ui.add_fallback_font(ui.get_current_font().font, *iconFont);
+            }
+        }
+
         constexpr f32 native_titlebar_height = 26.f;
         constexpr f32 native_window_btn_width = 36.f;
 
         void begin_native_window_frame(ui::context& ui,
+            ui::viewport_id viewport,
             ui_native_window& window,
             string_view title,
             span<const input_event> events,
@@ -47,7 +57,7 @@ namespace oblo::editor
             const f32 logicalW = f32(outResolution.x) / winScale;
             const f32 logicalH = f32(outResolution.y) / winScale;
 
-            ui.begin_frame(events, dt, {logicalW, logicalH}, winScale);
+            ui.begin_viewport_frame(viewport, events, dt, {logicalW, logicalH}, winScale);
 
             const ui::theme& t = ui.get_theme();
             const ui::container_descriptor winRoot{
@@ -212,6 +222,8 @@ namespace oblo::editor
             return false;
         }
 
+        init_icon_font(m_ui);
+
         frame_graph_registry registry;
         registry.register_node<ui_layout_render_node>();
         registry.register_node<ui_external_image_push_node>();
@@ -298,18 +310,11 @@ namespace oblo::editor
     {
         m_clipboardCallbacks = cb;
         m_ui.set_clipboard_callbacks(cb);
-        for (auto& winPtr : m_nativeWindows)
-        {
-            if (winPtr)
-            {
-                winPtr->ui.set_clipboard_callbacks(cb);
-            }
-        }
     }
 
     ui::cursor_shape ui_shell::requested_cursor() const
     {
-        if (const auto c = m_ui.requested_cursor(); c != ui::cursor_shape::arrow)
+        if (const auto c = m_ui.requested_cursor({}); c != ui::cursor_shape::arrow)
         {
             return c;
         }
@@ -317,7 +322,7 @@ namespace oblo::editor
         {
             if (winPtr)
             {
-                if (const auto c = winPtr->ui.requested_cursor(); c != ui::cursor_shape::arrow)
+                if (const auto c = m_ui.requested_cursor(winPtr->viewport); c != ui::cursor_shape::arrow)
                 {
                     return c;
                 }
@@ -359,12 +364,12 @@ namespace oblo::editor
 
         win->window->set_input_queue(&win->inputQueue);
 
-        if (!win->ui.init())
+        win->viewport = m_ui.create_viewport();
+        if (!win->viewport)
         {
             win->window->destroy();
             return nullptr;
         }
-        win->ui.set_clipboard_callbacks(m_clipboardCallbacks);
 
         win->subgraph = fg.instantiate(m_graphTemplate);
         win->window->set_output(win->subgraph, ui_layout_view::OutLayoutImage);
@@ -395,8 +400,8 @@ namespace oblo::editor
             win.subgraph = {};
         }
 
-        win.atlasCache.clear();
-        win.ui.shutdown();
+        m_ui.destroy_viewport(win.viewport);
+        win.viewport = {};
         if (win.window)
         {
             win.window->set_input_queue(nullptr);
@@ -437,6 +442,24 @@ namespace oblo::editor
         }
         m_pushSubgraphs.clear();
 
+        m_atlasCache.begin_frame();
+        m_resolution = {max(resolution.x, 1u), max(resolution.y, 1u)};
+        m_dtSeconds = to_f32_seconds(dt);
+        m_dockAreaActive = false;
+        m_mainInputEvents = events;
+        m_activeInputEvents = events;
+
+        m_ui.begin_frame(events, dt, {f32(m_resolution.x) / dpiScale, f32(m_resolution.y) / dpiScale}, dpiScale);
+
+        const ui::container_descriptor rootDesc{
+            .elementId = m_ui.make_id("oblo_shell_root"),
+            .direction = ui::layout_direction::top_to_bottom,
+            .width = ui::percent_size(1.f),
+            .height = ui::percent_size(1.f),
+            .backgroundColor = m_ui.get_theme().windowBg,
+        };
+        ui::begin_container(m_ui.get_layout(), rootDesc);
+
         for (auto it = m_nativeWindows.begin(); it != m_nativeWindows.end();)
         {
             auto& win = **it;
@@ -465,7 +488,8 @@ namespace oblo::editor
 
             if (win.window->is_ready() && !win.window->is_minimized())
             {
-                begin_native_window_frame(win.ui,
+                begin_native_window_frame(m_ui,
+                    win.viewport,
                     *win.window,
                     win.title,
                     win.inputQueue.get_events(),
@@ -479,22 +503,7 @@ namespace oblo::editor
             ++it;
         }
 
-        m_resolution = {max(resolution.x, 1u), max(resolution.y, 1u)};
-        m_dtSeconds = to_f32_seconds(dt);
-        m_dockAreaActive = false;
-        m_mainInputEvents = events;
-        m_activeInputEvents = events;
-
-        m_ui.begin_frame(events, dt, {f32(m_resolution.x) / dpiScale, f32(m_resolution.y) / dpiScale}, dpiScale);
-
-        const ui::container_descriptor rootDesc{
-            .elementId = m_ui.make_id("oblo_shell_root"),
-            .direction = ui::layout_direction::top_to_bottom,
-            .width = ui::percent_size(1.f),
-            .height = ui::percent_size(1.f),
-            .backgroundColor = m_ui.get_theme().windowBg,
-        };
-        ui::begin_container(m_ui.get_layout(), rootDesc);
+        m_ui.set_active_viewport({});
     }
 
     void ui_shell::begin_dock_area(f32 topOffset)
@@ -575,7 +584,8 @@ namespace oblo::editor
                 win->closable = (pOpen != nullptr);
                 if (!win->frameActive)
                 {
-                    begin_native_window_frame(win->ui,
+                    begin_native_window_frame(m_ui,
+                        win->viewport,
                         *win->window,
                         win->title,
                         {},
@@ -586,19 +596,18 @@ namespace oblo::editor
                     win->frameActive = true;
                 }
 
-                const f32 winScale = win->ui.dpi_scale();
+                m_ui.set_active_viewport(win->viewport);
+                const f32 winScale = m_ui.dpi_scale();
                 m_currentPanelRect = {
                     0.f,
                     native_titlebar_height,
                     f32(win->resolution.x) / winScale,
                     max(f32(win->resolution.y) / winScale - native_titlebar_height, 1.f),
                 };
-                m_activeUi = &win->ui;
                 m_activeInputEvents = win->inputQueue.get_events();
-                property_table::set_ui_context(m_activeUi);
                 m_activeSubgraph = win->subgraph;
                 m_activePushSubgraphs = &win->pushSubgraphs;
-                m_activeUi->push_id(id.value);
+                m_ui.push_id(id.value);
                 return true;
             }
 
@@ -642,12 +651,11 @@ namespace oblo::editor
 
     void ui_shell::end_panel()
     {
-        if (m_activeUi != &m_ui)
+        if (m_ui.active_viewport())
         {
-            m_activeUi->pop_id();
-            m_activeUi = &m_ui;
+            m_ui.pop_id();
+            m_ui.set_active_viewport({});
             m_activeInputEvents = m_mainInputEvents;
-            property_table::set_ui_context(m_activeUi);
             m_activeSubgraph = m_subgraph;
             m_activePushSubgraphs = &m_pushSubgraphs;
             return;
@@ -729,30 +737,14 @@ namespace oblo::editor
             auto& win = *winPtr;
             if (win.frameActive)
             {
-                ui::end_container(win.ui.get_layout());
-                ui::end_container(win.ui.get_layout());
-                win.ui.end_frame();
-
-                fg.set_input(win.subgraph, ui_layout_view::InResolution, win.resolution).assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InDrawCommands, win.ui.get_draw_commands()).assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InTextures, win.ui.get_textures()).assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InTextureCommands, win.ui.get_texture_commands())
-                    .assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InAtlasCache, &win.atlasCache).assert_value();
-                win.frameActive = false;
+                m_ui.set_active_viewport(win.viewport);
+                ui::end_container(m_ui.get_layout());
+                ui::end_container(m_ui.get_layout());
+                m_ui.end_viewport_frame(win.viewport);
             }
-            else
-            {
-                fg.set_input(win.subgraph, ui_layout_view::InResolution, win.resolution).assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InDrawCommands, span<const ui::draw_command>{})
-                    .assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InTextures, win.ui.get_textures()).assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InTextureCommands, span<const ui::texture_command>{})
-                    .assert_value();
-                fg.set_input(win.subgraph, ui_layout_view::InAtlasCache, &win.atlasCache).assert_value();
-            }
-            win.inputQueue.clear();
         }
+
+        m_ui.set_active_viewport({});
 
         if (m_dockAreaActive)
         {
@@ -763,10 +755,31 @@ namespace oblo::editor
         ui::end_container(m_ui.get_layout());
         m_ui.end_frame();
 
+        const span<const ui::texture> textures = m_ui.get_textures();
+        const span<const ui::texture_command> textureCommands = m_ui.get_texture_commands();
+
+        for (auto& winPtr : m_nativeWindows)
+        {
+            if (!winPtr)
+            {
+                continue;
+            }
+            auto& win = *winPtr;
+            const span<const ui::draw_command> cmds =
+                win.frameActive ? m_ui.get_draw_commands(win.viewport) : span<const ui::draw_command>{};
+            fg.set_input(win.subgraph, ui_layout_view::InResolution, win.resolution).assert_value();
+            fg.set_input(win.subgraph, ui_layout_view::InDrawCommands, cmds).assert_value();
+            fg.set_input(win.subgraph, ui_layout_view::InTextures, textures).assert_value();
+            fg.set_input(win.subgraph, ui_layout_view::InTextureCommands, textureCommands).assert_value();
+            fg.set_input(win.subgraph, ui_layout_view::InAtlasCache, &m_atlasCache).assert_value();
+            win.frameActive = false;
+            win.inputQueue.clear();
+        }
+
         fg.set_input(m_subgraph, ui_layout_view::InResolution, m_resolution).assert_value();
         fg.set_input(m_subgraph, ui_layout_view::InDrawCommands, m_ui.get_draw_commands()).assert_value();
-        fg.set_input(m_subgraph, ui_layout_view::InTextures, m_ui.get_textures()).assert_value();
-        fg.set_input(m_subgraph, ui_layout_view::InTextureCommands, m_ui.get_texture_commands()).assert_value();
+        fg.set_input(m_subgraph, ui_layout_view::InTextures, textures).assert_value();
+        fg.set_input(m_subgraph, ui_layout_view::InTextureCommands, textureCommands).assert_value();
         fg.set_input(m_subgraph, ui_layout_view::InAtlasCache, &m_atlasCache).assert_value();
     }
 }

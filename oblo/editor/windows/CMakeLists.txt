@@ -3,6 +3,8 @@ oblo_add_library(
     NAMESPACE oblo::editor
 )
 
+find_package(iconfontcppheaders REQUIRED)
+
 target_link_libraries(
     oblo_editor_windows
     PUBLIC
@@ -20,4 +22,5 @@ target_link_libraries(
     oblo::properties
     oblo::renderer
     oblo::scene
+    iconfontcppheaders::iconfontcppheaders
 )

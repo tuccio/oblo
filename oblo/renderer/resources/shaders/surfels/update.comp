@@ -28,9 +28,6 @@ layout(local_size_x = OBLO_SUBGROUP_SIZE, local_size_y = 1, local_size_z = 1) in
 #include <surfels/surfel_data>
 #include <visibility/visibility_buffer>
 
-// After a number of frames where the surfel is not used, we kill it
-const uint g_InactiveFramesKillThreshold = 200;
-
 layout(std430, binding = SURFEL_LIGHT_ESTIMATOR_DATA_BINDING) restrict buffer readonly b_SurfelsLightEstimator
 {
     surfel_light_estimator_data g_SurfelsLightEstimatorData[];
@@ -124,7 +121,11 @@ void main()
 
     const uint lastUsage = g_SurfelLastUsage[surfelId];
 
-    if (g_Constants.currentTimestamp - lastUsage > g_InactiveFramesKillThreshold)
+    const float availableRatio = clamp(float(max(g_SurfelStackHeader.available, 0)) / float(g_Constants.maxSurfels), 0.f, 1.f);
+    const uint inactiveKillThreshold =
+        uint(mix(float(SURFEL_INACTIVE_KILL_THRESHOLD_MIN), float(SURFEL_INACTIVE_KILL_THRESHOLD_MAX), availableRatio));
+
+    if (g_Constants.currentTimestamp - lastUsage > inactiveKillThreshold)
     {
         surfel_kill(surfelId);
         return;

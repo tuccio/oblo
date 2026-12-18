@@ -36,19 +36,19 @@ void main()
         gridHeader.maxSurfels,
         SURFEL_EXPECTED_MULTIPLICITY);
 
-#if OBLO_DEBUG_PRINTF && SURFEL_DEBUG_PRINTF
-    if (!(surfelsBegin + surfelsCount < SURFEL_EXPECTED_MULTIPLICITY * gridHeader.maxSurfels))
+    if (surfelsBegin + surfelsCount > SURFEL_EXPECTED_MULTIPLICITY * gridHeader.maxSurfels)
     {
+#if OBLO_DEBUG_PRINTF && SURFEL_DEBUG_PRINTF
         debugPrintfEXT("Failed to allocate at %u Count: [%u %u] [max: %u]\n",
             cellIndex,
             surfelsBegin,
             surfelsCount,
             SURFEL_EXPECTED_MULTIPLICITY * gridHeader.maxSurfels);
+#endif
 
         g_SurfelGridCells[cellIndex].surfelsCount = 0;
         return;
     }
-#endif
 
     g_SurfelGridCells[cellIndex].surfelsBegin = surfelsBegin;
 }

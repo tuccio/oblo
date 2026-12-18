@@ -269,7 +269,6 @@ namespace oblo
             case WM_ENTERSIZEMOVE:
                 if (window)
                 {
-                    window->set_moving(true);
                     SetTimer(hWnd, k_modal_loop_timer_id, 16, nullptr);
                 }
                 return 0;
@@ -285,6 +284,7 @@ namespace oblo
             case WM_MOVING:
                 if (window)
                 {
+                    window->set_moving(true);
                     window->invoke_modal_loop_callback();
                 }
                 break;

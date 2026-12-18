@@ -141,6 +141,7 @@ namespace oblo
                 {
                     auto& newChild = m_fileImports.emplace_back();
                     newChild.config = std::move(child);
+                    newChild.config.target = fi.config.target;
                     newChild.importer = registry.create_file_importer(newChild.config.sourceFile);
                 }
             }
@@ -402,16 +403,39 @@ namespace oblo
 
         bool allSucceeded = true;
 
+        string_builder rootDir;
+        filesystem::parent_path(get_config().sourceFile, rootDir);
+        const string_view rootDirView = rootDir.view();
+
         string_builder pathBuilder = importDir;
+        string_builder destParent;
 
         for (const auto& sourceFile : sourceFiles)
         {
-            if (sourceFile.starts_with(importDir.view()))
+            const string_view srcView = sourceFile;
+
+            if (srcView.starts_with(importDir.view()))
             {
                 continue;
             }
 
-            pathBuilder.clear().append(importDir).append_path(filesystem::filename(sourceFile));
+            string_view relativePath = filesystem::filename(sourceFile);
+
+            if (!rootDirView.empty() && srcView.size() > rootDirView.size() && srcView.starts_with(rootDirView) &&
+                (srcView[rootDirView.size()] == '/' || srcView[rootDirView.size()] == '\\'))
+            {
+                relativePath = srcView.substr(rootDirView.size() + 1);
+            }
+
+            pathBuilder.clear().append(importDir).append_path(relativePath);
+
+            destParent.clear();
+            filesystem::parent_path(pathBuilder, destParent);
+            if (!destParent.empty())
+            {
+                allSucceeded &= filesystem::create_directories(destParent).has_value();
+            }
+
             allSucceeded &= filesystem::copy_file(sourceFile, pathBuilder).value_or(false);
         }
 
@@ -461,5 +485,10 @@ namespace oblo
     const data_document& import_context::get_settings() const
     {
         return m_impl->settings;
+    }
+
+    artifact_target import_context::get_target() const
+    {
+        return m_impl->fileImportData->config.target;
     }
 }

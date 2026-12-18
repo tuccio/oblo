@@ -182,18 +182,25 @@ namespace oblo::editor
             return true;
         }
 
-        f32 compute_gizmo_scale(const mat4& viewProj, const vec3& pivot, f32 viewportHeight, f32 desiredPixels)
+        bool is_in_front_of_camera(const mat4& viewProj, const vec3& p)
+        {
+            const vec4 clip = viewProj * vec4{p.x, p.y, p.z, 1.f};
+            return clip.w > 1e-4f;
+        }
+
+        f32 compute_gizmo_scale(
+            const mat4& viewProj, f32 focalLength, const vec3& pivot, f32 viewportHeight, f32 desiredPixels)
         {
             const vec4 clip = viewProj * vec4{pivot.x, pivot.y, pivot.z, 1.f};
 
-            if (clip.w <= 0.f)
+            if (clip.w <= 0.f || focalLength <= 0.f)
             {
                 return 1.f;
             }
 
-            // clip.w is the view-space depth, and at(1, 1) is the vertical focal length. Together they give the world
+            // clip.w is the view-space depth, and focalLength is projection.at(1, 1). Together they give the world
             // size covered by a single pixel at the pivot's depth.
-            const f32 worldPerPixel = (2.f * clip.w / viewProj.at(1, 1)) / max(1.f, viewportHeight);
+            const f32 worldPerPixel = (2.f * clip.w / focalLength) / max(1.f, viewportHeight);
 
             return desiredPixels * worldPerPixel;
         }
@@ -1283,6 +1290,7 @@ namespace oblo::editor
 
         const mat4 viewProj = projection * view;
         const mat4 invViewProj = inverse(viewProj).assert_value_or(mat4::identity());
+        const f32 focalLength = std::abs(projection.at(1, 1));
 
         const auto& cameraWorld = reg.get<global_transform_component>(cameraEntity);
 
@@ -1349,6 +1357,13 @@ namespace oblo::editor
                 const trs local{localPose.translation, localPose.rotation, localPose.scale};
 
                 const vec3 pivot = worldPosition;
+                const bool pivotVisible = is_in_front_of_camera(viewProj, pivot);
+
+                if (!pivotVisible &&
+                    !(m_impl->drag.active && m_impl->drag.isJoint && m_impl->drag.jointIndex == jointIndex))
+                {
+                    continue;
+                }
 
                 const gizmo_frame frame{
                     .origin = origin,
@@ -1358,7 +1373,7 @@ namespace oblo::editor
                     .cameraPosition = cameraPosition,
                     .cameraForward = cameraForward,
                     .pivot = pivot,
-                    .pixelsToWorld = compute_gizmo_scale(viewProj, pivot, size.y, 1.f),
+                    .pixelsToWorld = compute_gizmo_scale(viewProj, focalLength, pivot, size.y, 1.f),
                     .mouse = mouse,
                     .drawList = drawList,
                 };
@@ -1397,7 +1412,10 @@ namespace oblo::editor
                     ? m_impl->drag.handle
                     : gizmo_handle_type::none;
 
-                draw_gizmo(m_impl->op, frame, active, m_impl->hovered);
+                if (pivotVisible)
+                {
+                    draw_gizmo(m_impl->op, frame, active, m_impl->hovered);
+                }
 
                 if (m_impl->drag.active && m_impl->drag.isJoint && m_impl->drag.jointIndex == jointIndex)
                 {
@@ -1449,124 +1467,132 @@ namespace oblo::editor
             const trs local{positionComp.value, rotationComp.value, scaleComp.value};
 
             const vec3 pivot = worldPosition;
+            const bool pivotVisible = is_in_front_of_camera(viewProj, pivot);
 
-            const gizmo_frame frame{
-                .origin = origin,
-                .size = size,
-                .viewProj = viewProj,
-                .invViewProj = invViewProj,
-                .cameraPosition = cameraPosition,
-                .cameraForward = cameraForward,
-                .pivot = pivot,
-                .pixelsToWorld = compute_gizmo_scale(viewProj, pivot, size.y, 1.f),
-                .mouse = mouse,
-                .drawList = drawList,
-            };
-
-            trs out = local;
-
-            switch (m_impl->op)
+            if (pivotVisible || (m_impl->drag.active && !m_impl->drag.isJoint))
             {
-            case operation::translation:
-                interacting |=
-                    manipulate_translation(m_impl->drag, m_impl->hovered, frame, false, 0, world, local, out);
-                break;
+                const gizmo_frame frame{
+                    .origin = origin,
+                    .size = size,
+                    .viewProj = viewProj,
+                    .invViewProj = invViewProj,
+                    .cameraPosition = cameraPosition,
+                    .cameraForward = cameraForward,
+                    .pivot = pivot,
+                    .pixelsToWorld = compute_gizmo_scale(viewProj, focalLength, pivot, size.y, 1.f),
+                    .mouse = mouse,
+                    .drawList = drawList,
+                };
 
-            case operation::rotation:
-                interacting |= manipulate_rotation(m_impl->drag, m_impl->hovered, frame, false, 0, world, local, out);
-                break;
+                trs out = local;
 
-            case operation::scale:
-                interacting |= manipulate_scale(m_impl->drag, m_impl->hovered, frame, false, 0, world, local, out);
-                break;
-
-            default:
-                unreachable();
-            }
-
-            const gizmo_handle_type active =
-                m_impl->drag.active && !m_impl->drag.isJoint ? m_impl->drag.handle : gizmo_handle_type::none;
-
-            draw_gizmo(m_impl->op, frame, active, m_impl->hovered);
-
-            if (m_impl->drag.active && !m_impl->drag.isJoint)
-            {
-                if (m_impl->op == operation::translation)
+                switch (m_impl->op)
                 {
-                    const bool collisionAware = drawList.shift_down();
+                case operation::translation:
+                    interacting |=
+                        manipulate_translation(m_impl->drag, m_impl->hovered, frame, false, 0, world, local, out);
+                    break;
 
-                    if (collisionAware && !m_impl->collisionReady)
+                case operation::rotation:
+                    interacting |=
+                        manipulate_rotation(m_impl->drag, m_impl->hovered, frame, false, 0, world, local, out);
+                    break;
+
+                case operation::scale:
+                    interacting |= manipulate_scale(m_impl->drag, m_impl->hovered, frame, false, 0, world, local, out);
+                    break;
+
+                default:
+                    unreachable();
+                }
+
+                const gizmo_handle_type active =
+                    m_impl->drag.active && !m_impl->drag.isJoint ? m_impl->drag.handle : gizmo_handle_type::none;
+
+                if (pivotVisible)
+                {
+                    draw_gizmo(m_impl->op, frame, active, m_impl->hovered);
+                }
+
+                if (m_impl->drag.active && !m_impl->drag.isJoint)
+                {
+                    if (m_impl->op == operation::translation)
                     {
-                        // Build a BVH once to speed up the collison
-                        m_impl->collisionReady = true;
+                        const bool collisionAware = drawList.shift_down();
 
-                        dynamic_array<ecs::entity> excluded;
-                        collect_entity_and_descendants(reg, e, excluded);
-
-                        m_impl->collision.build(resources, reg, excluded);
-                        m_impl->hasShape = false;
-
-                        aabb bounds = aabb::make_invalid();
-
-                        for (const ecs::entity descendant : excluded)
+                        if (collisionAware && !m_impl->collisionReady)
                         {
-                            if (const mesh_component* const meshComp = reg.try_get<mesh_component>(descendant))
+                            // Build a BVH once to speed up the collison
+                            m_impl->collisionReady = true;
+
+                            dynamic_array<ecs::entity> excluded;
+                            collect_entity_and_descendants(reg, e, excluded);
+
+                            m_impl->collision.build(resources, reg, excluded);
+                            m_impl->hasShape = false;
+
+                            aabb bounds = aabb::make_invalid();
+
+                            for (const ecs::entity descendant : excluded)
                             {
-                                auto meshRes = resources.get_resource(meshComp->mesh);
-
-                                if (meshRes)
+                                if (const mesh_component* const meshComp = reg.try_get<mesh_component>(descendant))
                                 {
-                                    // Sync loading definitely not ideal, rater we should build the bounds
-                                    // asynchronously
-                                    meshRes.load_sync();
+                                    auto meshRes = resources.get_resource(meshComp->mesh);
 
-                                    if (meshRes.is_successfully_loaded() && is_valid(meshRes->get_aabb()))
+                                    if (meshRes)
                                     {
-                                        // Get the global transform without the translation to transform the aabb
-                                        mat4 m = mat4::identity();
+                                        // Sync loading definitely not ideal, rater we should build the bounds
+                                        // asynchronously
+                                        meshRes.load_sync();
 
-                                        const global_transform_component* t =
-                                            reg.try_get<global_transform_component>(descendant);
-
-                                        if (t)
+                                        if (meshRes.is_successfully_loaded() && is_valid(meshRes->get_aabb()))
                                         {
-                                            m = t->localToWorld;
-                                            m.columns[3] = {0.f, 0.f, 0.f, 1.f};
+                                            // Get the global transform without the translation to transform the aabb
+                                            mat4 m = mat4::identity();
+
+                                            const global_transform_component* t =
+                                                reg.try_get<global_transform_component>(descendant);
+
+                                            if (t)
+                                            {
+                                                m = t->localToWorld;
+                                                m.columns[3] = {0.f, 0.f, 0.f, 1.f};
+                                            }
+
+                                            const aabb current = transform_affine(meshRes->get_aabb(), m);
+
+                                            bounds = extend(bounds, current);
+                                            m_impl->hasShape = true;
                                         }
-
-                                        const aabb current = transform_affine(meshRes->get_aabb(), m);
-
-                                        bounds = extend(bounds, current);
-                                        m_impl->hasShape = true;
                                     }
                                 }
                             }
+
+                            m_impl->shapeAabb = bounds;
                         }
 
-                        m_impl->shapeAabb = bounds;
+                        if (collisionAware && m_impl->hasShape && !m_impl->collision.empty())
+                        {
+                            const vec3 candidatePosition =
+                                m_impl->drag.startPosition + (out.position - m_impl->drag.startLocalPosition);
+
+                            const aabb query{
+                                .min = m_impl->shapeAabb.min + candidatePosition,
+                                .max = m_impl->shapeAabb.max + candidatePosition,
+                            };
+
+                            const aabb resolved = m_impl->collision.resolve(query);
+                            const vec3 correction = resolved.min - query.min;
+
+                            out.position = out.position + correction;
+                        }
                     }
 
-                    if (collisionAware && m_impl->hasShape && !m_impl->collision.empty())
-                    {
-                        const vec3 candidatePosition =
-                            m_impl->drag.startPosition + (out.position - m_impl->drag.startLocalPosition);
-
-                        const aabb query{
-                            .min = m_impl->shapeAabb.min + candidatePosition,
-                            .max = m_impl->shapeAabb.max + candidatePosition,
-                        };
-
-                        const aabb resolved = m_impl->collision.resolve(query);
-                        const vec3 correction = resolved.min - query.min;
-
-                        out.position = out.position + correction;
-                    }
+                    positionComp.value = out.position;
+                    rotationComp.value = out.rotation;
+                    scaleComp.value = out.scale;
+                    reg.notify(e);
                 }
-
-                positionComp.value = out.position;
-                rotationComp.value = out.rotation;
-                scaleComp.value = out.scale;
-                reg.notify(e);
             }
         }
 
