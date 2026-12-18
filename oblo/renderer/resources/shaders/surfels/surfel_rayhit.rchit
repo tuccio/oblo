@@ -21,6 +21,7 @@
 #include <renderer/shading/pbr_utility>
 #include <renderer/textures>
 #include <surfels/buffers/surfel_metrics_rw>
+#define SURFEL_CONTRIBUTION_SECONDARY_BOUNCE
 #include <surfels/contribution>
 
 

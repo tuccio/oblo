@@ -25,6 +25,15 @@ const float SURFEL_RADIUS_SCALE = 0.02;
 
 const uint SURFEL_HASH_MAX_PROBES = 4;
 
+// Lifetime thresholds (in frames) for evicting unused surfels depending on pool pressure
+const uint SURFEL_INACTIVE_KILL_THRESHOLD_MAX = 200u;
+const uint SURFEL_INACTIVE_KILL_THRESHOLD_MIN = 10u;
+
+// Secondary bounce hits refresh last-usage with a lower effective timestamp than primary hits,
+// so off-screen contributing surfels stay alive when the pool has room (< MAX) but are evicted
+// before on-screen surfels when pool pressure shrinks the kill threshold.
+const uint SURFEL_SECONDARY_USAGE_PRIORITY_PENALTY = 150u;
+
 struct surfel_spawn_data
 {
     ecs_entity entity;
