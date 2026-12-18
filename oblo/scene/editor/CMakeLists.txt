@@ -18,4 +18,5 @@ target_link_libraries(
     oblo::editor::windows
     oblo::graphics
     iconfontcppheaders::iconfontcppheaders
+    bcdec::bcdec
 )
