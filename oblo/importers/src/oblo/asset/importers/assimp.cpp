@@ -4,6 +4,7 @@
 #include <oblo/asset/import/import_context.hpp>
 #include <oblo/asset/importers/image_processing.hpp>
 #include <oblo/asset/processing/mesh_processing.hpp>
+#include <oblo/asset/processing/texture_processing.hpp>
 #include <oblo/core/buffered_array.hpp>
 #include <oblo/core/data_format.hpp>
 #include <oblo/core/dynamic_array.hpp>
@@ -347,7 +348,9 @@ namespace oblo::importers
             }
         }
 
-        auto registerSubTexture = [this, scene, &config, &preview](const string& rawPath, bool swizzleMr) -> u32
+        auto registerSubTexture = [this, scene, &config, &preview](const string& rawPath,
+                                      bool swizzleMr,
+                                      texture_usage usage = texture_usage::generic) -> u32
         {
             if (rawPath.empty())
             {
@@ -360,6 +363,11 @@ namespace oblo::importers
             if (swizzleMr)
             {
                 keyBuilder.append("#mr");
+            }
+
+            if (usage == texture_usage::normal_map)
+            {
+                keyBuilder.append("#normal");
             }
 
             const string key = keyBuilder.as<string>();
@@ -425,6 +433,8 @@ namespace oblo::importers
                 settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{2}));
                 settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{1}));
             }
+
+            set_texture_usage(subImport.settings, usage);
 
             m_impl->importSubTextures.push_back({
                 .key = key,
@@ -524,7 +534,7 @@ namespace oblo::importers
                 assimp_import_material importMat{
                     .nodeIndex = nodeIndex,
                     .albedoSubTexture = registerSubTexture(albedoPath, false),
-                    .normalSubTexture = registerSubTexture(normalPath, false),
+                    .normalSubTexture = registerSubTexture(normalPath, false, texture_usage::normal_map),
                     .emissiveSubTexture = registerSubTexture(emissivePath, false),
                 };
 

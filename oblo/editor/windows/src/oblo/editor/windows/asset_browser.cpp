@@ -958,6 +958,8 @@ namespace oblo::editor
                     string_builder navigateTarget;
                     uuid openAssetId{};
                     uuid openAssetType{};
+                    uuid openResourceId{};
+                    uuid openResourceType{};
 
                     u32 col = 0;
                     bool rowOpen = false;
@@ -1247,10 +1249,15 @@ namespace oblo::editor
                                 {
                                     navigateTarget = entry.assetPath;
                                 }
-                                else
+                                else if (!entry.meta.nativeAssetType.is_nil())
                                 {
                                     openAssetId = entry.meta.assetId;
                                     openAssetType = entry.meta.nativeAssetType;
+                                }
+                                else if (entry.artifacts.size() == 1)
+                                {
+                                    openResourceId = entry.artifacts[0].artifactId;
+                                    openResourceType = entry.artifacts[0].type;
                                 }
                             }
                             else
@@ -1374,8 +1381,8 @@ namespace oblo::editor
 
                                 if (uiCtx.was_double_clicked(artCardId))
                                 {
-                                    openAssetId = art.artifactId;
-                                    openAssetType = art.type;
+                                    openResourceId = art.artifactId;
+                                    openResourceType = art.type;
                                 }
 
                                 ++col;
@@ -1404,6 +1411,13 @@ namespace oblo::editor
                         if (!assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType))
                         {
                             log::error("Failed to open asset editor for asset {}", openAssetId);
+                        }
+                    }
+                    else if (!openResourceId.is_nil())
+                    {
+                        if (!assetEditors->open_resource(ctx.windowManager, openResourceId, openResourceType))
+                        {
+                            log::error("Failed to open resource viewer for resource {}", openResourceId);
                         }
                     }
 

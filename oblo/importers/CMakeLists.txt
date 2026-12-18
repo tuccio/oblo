@@ -20,6 +20,8 @@ target_link_libraries(
     TinyGLTF::Defines
     TinyGLTF::TinyGLTF
     stb::stb
+    bcdec::bcdec
+    bc7enc::bc7enc
 )
 
 target_link_libraries(
