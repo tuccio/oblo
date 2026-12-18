@@ -6,6 +6,9 @@
 #include <oblo/ui/texture_storage.hpp>
 
 #include <oblo/core/algorithm/fill.hpp>
+#include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/flat_hash_map.hpp>
+#include <oblo/core/handle_flat_pool_map.hpp>
 #include <oblo/core/utility.hpp>
 
 #include <algorithm>
@@ -53,11 +56,242 @@ namespace oblo::ui
         }
     }
 
-    struct context::texture_storage_impl : texture_storage
+    struct text_input_state
     {
+        struct snapshot
+        {
+            dynamic_array<char> text;
+            u32 cursor{0};
+        };
+
+        u32 cursor{0};
+        f32 blinkTimer{0.f};
+        f32 scrollX{0.f};
+        bool focused{false};
+        bool selectAll{false};
+        dynamic_array<snapshot> undoStack;
+        dynamic_array<snapshot> redoStack;
     };
 
-    context::context() = default;
+    struct drag_edit_state
+    {
+        layout_id id{};
+        char buffer[64]{};
+        u32 length{};
+    };
+
+    struct table_column
+    {
+        hashed_string_view label;
+        f32 widthWeight{1.f};
+        f32 fixedWidth{0.f};
+    };
+
+    struct table_state
+    {
+        layout_id id{};
+        dynamic_array<table_column> columns;
+        u32 currentRow{0};
+        i32 currentCol{-1};
+        bool rowOpen{false};
+        bool cellOpen{false};
+    };
+
+    struct layered_draw_command
+    {
+        draw_command cmd;
+        rect clipRect;
+        z_order zOrder;
+        u32 order{};
+        bool hasClipRect;
+    };
+
+    struct viewport_state
+    {
+        layout_state* layout{};
+        vec2 mousePosition{};
+        vec2 previousMousePosition{};
+        vec2 mouseDelta{};
+        vec2 mouseWheel{};
+        vec2 mouseClickPosition[u32(mouse_key::enum_max)]{};
+        flags<mouse_key> mouseDown{};
+        flags<mouse_key> clickedThisFrame{};
+        flags<mouse_key> releasedThisFrame{};
+        flags<keyboard_key> keysDown{};
+        flags<keyboard_key> keysPressedThisFrame{};
+        layout_id hoveredId{};
+        layout_id tooltipCandidate{};
+        f32 tooltipHoverTime{};
+        layout_id pressedId{};
+        layout_id rightPressedId{};
+        layout_id activeId{};
+        layout_id rightActiveId{};
+        layout_id releasedActiveId[u32(mouse_key::enum_max)]{};
+        layout_id itemClickedThisFrame[u32(mouse_key::enum_max)]{};
+        layout_id itemDoubleClickedThisFrame{};
+        layout_id lastClickedId{};
+        f32 timeSinceLastClick{10.f};
+        dynamic_array<u32> idStack;
+        dynamic_array<u32> textInputCodepoints;
+        dynamic_array<draw_command> drawCommands;
+        dynamic_array<layered_draw_command> customDrawCommands;
+        dynamic_array<layered_draw_command> pendingDrawCommands;
+        flat_hash_map<layout_id, bool> popupOpenedThisFrame;
+        flat_hash_map<layout_id, layout_id> submenuOwners;
+        flat_hash_map<layout_id, layout_id> prevSubmenuOwners;
+        dynamic_array<layout_id> popupStack;
+        dynamic_array<table_state> tableStack;
+        cursor_shape requestedCursor{cursor_shape::arrow};
+        u32 disabledDepth{};
+        f32 dtSeconds{};
+        f32 dpiScale{1.f};
+        bool hasPreviousMousePosition{};
+        bool wantCaptureKeyboard{};
+    };
+
+    struct drag_drop_state
+    {
+        layout_id sourceId{};
+        hashed_string_view type{};
+        dynamic_array<byte> data;
+        bool active{};
+        bool delivered{};
+    };
+
+    struct context::impl
+    {
+        viewport_state mainViewport{};
+        viewport_state* vp{&mainViewport};
+        viewport_id activeViewportId{};
+        h32_flat_pool_dense_map<viewport, unique_ptr<viewport_state>> viewports;
+        texture_storage textureStorage{};
+        layout_id colorPickerId{};
+        f32 colorPickerHue{};
+        drag_edit_state dragEdit{};
+        dynamic_array<font_state> fontStack;
+        flat_hash_map<layout_id, vec2> scrollOffsets;
+        flat_hash_map<layout_id, bool> openPopups;
+        flat_hash_map<layout_id, bool> openTrees;
+        flat_hash_map<layout_id, text_input_state> textInputs;
+        drag_drop_state dragDrop{};
+        clipboard_callbacks clipboard{};
+
+        viewport_state* find_viewport(viewport_id id)
+        {
+            if (!id)
+            {
+                return &mainViewport;
+            }
+            auto* const ptr = viewports.try_find(id);
+            return ptr ? ptr->get() : nullptr;
+        }
+
+        const viewport_state* find_viewport(viewport_id id) const
+        {
+            if (!id)
+            {
+                return &mainViewport;
+            }
+            const auto* const ptr = viewports.try_find(id);
+            return ptr ? ptr->get() : nullptr;
+        }
+
+        bool tooltip_ready(layout_id targetId, f32 delay = 0.4f)
+        {
+            if (vp->hoveredId != targetId)
+            {
+                if (vp->tooltipCandidate == targetId)
+                {
+                    vp->tooltipCandidate = layout_id{};
+                    vp->tooltipHoverTime = 0.f;
+                }
+                return false;
+            }
+
+            if (vp->tooltipCandidate != targetId)
+            {
+                vp->tooltipCandidate = targetId;
+                vp->tooltipHoverTime = 0.f;
+                return false;
+            }
+
+            vp->tooltipHoverTime += vp->dtSeconds;
+            return vp->tooltipHoverTime >= delay;
+        }
+
+        void mark_popup_opened(layout_id id)
+        {
+            vp->popupOpenedThisFrame[id] = true;
+        }
+
+        bool popup_opened_this_frame(layout_id id) const
+        {
+            return vp->popupOpenedThisFrame.contains(id);
+        }
+
+        void set_submenu_owner(layout_id popupId, layout_id ownerId)
+        {
+            vp->submenuOwners[popupId] = ownerId;
+        }
+
+        void push_popup(layout_id id)
+        {
+            vp->popupStack.push_back(id);
+        }
+
+        void pop_popup()
+        {
+            OBLO_ASSERT(!vp->popupStack.empty());
+            vp->popupStack.pop_back();
+        }
+
+        layout_id current_popup() const
+        {
+            return vp->popupStack.empty() ? layout_id{} : vp->popupStack.back();
+        }
+
+        bool is_inside_submenu(layout_id ownerId, vec2 p) const
+        {
+            for (const auto& [popupId, owner] : vp->prevSubmenuOwners)
+            {
+                if (owner == ownerId)
+                {
+                    if (const rect* const r = ui::get_rect(*vp->layout, popupId); r && r->contains(p))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    };
+
+    struct context_access
+    {
+        static context::impl& get(context& ctx)
+        {
+            return *ctx.m_impl;
+        }
+
+        static const context::impl& get(const context& ctx)
+        {
+            return *ctx.m_impl;
+        }
+
+        static void begin_viewport_frame_impl(context::impl& state,
+            viewport_state& vp,
+            const theme& currentTheme,
+            span<const input_event> events,
+            time dt,
+            vec2 layoutSize,
+            f32 dpiScale,
+            bool clearTextureCommands);
+
+        static void end_viewport_frame_impl(context::impl& state, viewport_state& vp, bool flushDragDrop);
+    };
+
+    context::context() : m_impl{allocate_unique<impl>()} {}
 
     context::~context()
     {
@@ -66,17 +300,22 @@ namespace oblo::ui
 
     bool context::init()
     {
-        m_mainViewport.layout = create_state();
+        if (!m_impl)
+        {
+            m_impl = allocate_unique<impl>();
+        }
 
-        if (m_mainViewport.layout)
+        m_impl->mainViewport.layout = create_state();
+
+        if (m_impl->mainViewport.layout)
         {
             const expected<font_id> defaultFont =
-                load_font_from_memory(*m_mainViewport.layout, as_bytes(span{Archivo_Regular_ttf}));
+                load_font_from_memory(*m_impl->mainViewport.layout, as_bytes(span{Archivo_Regular_ttf}));
 
             if (!defaultFont)
             {
-                destroy_state(m_mainViewport.layout);
-                m_mainViewport.layout = nullptr;
+                destroy_state(m_impl->mainViewport.layout);
+                m_impl->mainViewport.layout = nullptr;
                 return false;
             }
 
@@ -84,21 +323,26 @@ namespace oblo::ui
             push_font(*defaultFont, defaultFontSize);
         }
 
-        m_textureStorage = allocate_unique<texture_storage_impl>();
-
         // Link the font cache to our texture storage so glyphs get rasterized into atlas
         // textures, and pick a default atlas resolution.
-        m_mainViewport.layout->fonts->textures = m_textureStorage.get();
-        m_mainViewport.layout->fonts->textureAtlasResolution = glyph_atlas_resolution;
-        m_vp = &m_mainViewport;
-        m_activeViewportId = {};
+        m_impl->mainViewport.layout->fonts->textures = &m_impl->textureStorage;
+        m_impl->mainViewport.layout->fonts->textureAtlasResolution = glyph_atlas_resolution;
+        m_impl->vp = &m_impl->mainViewport;
+        m_impl->activeViewportId = {};
+        m_activeLayout = m_impl->mainViewport.layout;
+        m_idSeed = 0u;
 
-        return m_mainViewport.layout != nullptr;
+        return m_impl->mainViewport.layout != nullptr;
     }
 
     void context::shutdown()
     {
-        for (auto& vpPtr : m_viewports.values())
+        if (!m_impl)
+        {
+            return;
+        }
+
+        for (auto& vpPtr : m_impl->viewports.values())
         {
             if (vpPtr && vpPtr->layout)
             {
@@ -106,29 +350,30 @@ namespace oblo::ui
                 vpPtr->layout = nullptr;
             }
         }
-        m_viewports.clear();
+        m_impl->viewports.clear();
 
-        if (m_mainViewport.layout)
+        if (m_impl->mainViewport.layout)
         {
-            destroy_state(m_mainViewport.layout);
-            m_mainViewport.layout = nullptr;
+            destroy_state(m_impl->mainViewport.layout);
+            m_impl->mainViewport.layout = nullptr;
         }
 
-        m_vp = &m_mainViewport;
-        m_activeViewportId = {};
-        m_textureStorage.reset();
+        m_impl->vp = &m_impl->mainViewport;
+        m_impl->activeViewportId = {};
+        m_activeLayout = nullptr;
+        m_idSeed = 0u;
     }
 
     viewport_id context::create_viewport()
     {
-        OBLO_ASSERT(m_mainViewport.layout && m_mainViewport.layout->fonts);
+        OBLO_ASSERT(m_impl->mainViewport.layout && m_impl->mainViewport.layout->fonts);
         auto vp = allocate_unique<viewport_state>();
-        vp->layout = create_state_with_shared_fonts(*m_mainViewport.layout->fonts);
+        vp->layout = create_state_with_shared_fonts(*m_impl->mainViewport.layout->fonts);
         if (!vp->layout)
         {
             return {};
         }
-        auto [it, id] = m_viewports.emplace(std::move(vp));
+        auto [it, id] = m_impl->viewports.emplace(std::move(vp));
         return id;
     }
 
@@ -139,68 +384,317 @@ namespace oblo::ui
             return;
         }
 
-        if (auto* const ptr = m_viewports.try_find(vp))
+        if (auto* const ptr = m_impl->viewports.try_find(vp))
         {
-            if (m_vp == ptr->get())
+            if (m_impl->vp == ptr->get())
             {
-                m_vp = &m_mainViewport;
-                m_activeViewportId = {};
+                m_impl->vp = &m_impl->mainViewport;
+                m_impl->activeViewportId = {};
+                m_activeLayout = m_impl->mainViewport.layout;
+                m_idSeed = m_impl->mainViewport.idStack.empty() ? 0u : m_impl->mainViewport.idStack.back();
             }
             if (*ptr && (*ptr)->layout)
             {
                 destroy_state((*ptr)->layout);
                 (*ptr)->layout = nullptr;
             }
-            m_viewports.erase(vp);
+            m_impl->viewports.erase(vp);
         }
-    }
-
-    context::viewport_state* context::find_viewport(viewport_id vp)
-    {
-        if (!vp)
-        {
-            return &m_mainViewport;
-        }
-        auto* const ptr = m_viewports.try_find(vp);
-        return ptr ? ptr->get() : nullptr;
-    }
-
-    const context::viewport_state* context::find_viewport(viewport_id vp) const
-    {
-        if (!vp)
-        {
-            return &m_mainViewport;
-        }
-        const auto* const ptr = m_viewports.try_find(vp);
-        return ptr ? ptr->get() : nullptr;
     }
 
     void context::set_active_viewport(viewport_id vp)
     {
-        viewport_state* const target = find_viewport(vp);
+        viewport_state* const target = m_impl->find_viewport(vp);
         OBLO_ASSERT(target != nullptr);
         if (target)
         {
-            m_vp = target;
-            m_activeViewportId = vp;
+            m_impl->vp = target;
+            m_impl->activeViewportId = vp;
+            m_activeLayout = target->layout;
+            m_idSeed = target->idStack.empty() ? 0u : target->idStack.back();
         }
     }
 
     viewport_id context::active_viewport() const
     {
-        return m_activeViewportId;
+        return m_impl->activeViewportId;
+    }
+
+    f32 context::dpi_scale() const
+    {
+        return m_impl->vp->dpiScale;
     }
 
     f32 context::dpi_scale(viewport_id vp) const
     {
-        const viewport_state* const target = find_viewport(vp);
+        const viewport_state* const target = m_impl->find_viewport(vp);
         return target ? target->dpiScale : 1.f;
+    }
+
+    cursor_shape context::requested_cursor() const
+    {
+        return m_impl->vp->requestedCursor;
     }
 
     cursor_shape context::requested_cursor(viewport_id vp) const
     {
-        const viewport_state* const target = find_viewport(vp);
+        const viewport_state* const target = m_impl->find_viewport(vp);
         return target ? target->requestedCursor : cursor_shape::arrow;
+    }
+
+    void context::focus_text_input(layout_id id, bool selectAll)
+    {
+        for (auto& [otherId, st] : m_impl->textInputs)
+        {
+            if (otherId != id)
+            {
+                st.focused = false;
+                st.selectAll = false;
+            }
+        }
+        auto& st = m_impl->textInputs[id];
+        st.focused = true;
+        st.selectAll = selectAll;
+        st.cursor = ~u32{};
+        st.blinkTimer = 0.f;
+    }
+
+    bool context::is_text_input_focused(layout_id id) const
+    {
+        const auto it = m_impl->textInputs.find(id);
+        return it != m_impl->textInputs.end() && it->second.focused;
+    }
+
+    bool context::is_any_popup_open() const
+    {
+        return !m_impl->openPopups.empty();
+    }
+
+    bool context::is_popup_open(layout_id id) const
+    {
+        const auto it = m_impl->openPopups.find(id);
+        if (it != m_impl->openPopups.end() && it->second)
+        {
+            return true;
+        }
+        return ui::is_popup_open(*m_impl->vp->layout, id);
+    }
+
+    void context::set_popup_open(layout_id id, bool state)
+    {
+        if (state)
+        {
+            m_impl->openPopups[id] = true;
+        }
+        else
+        {
+            m_impl->openPopups.erase(id);
+        }
+        ui::set_popup_open(*m_impl->vp->layout, id, state);
+    }
+
+    void context::add_fallback_font(font_id primary, font_id fallback)
+    {
+        ui::add_fallback_font(*m_impl->mainViewport.layout, primary, fallback);
+    }
+
+    const vec2& context::mouse_position() const
+    {
+        return m_impl->vp->mousePosition;
+    }
+
+    const vec2& context::mouse_delta() const
+    {
+        return m_impl->vp->mouseDelta;
+    }
+
+    const vec2& context::mouse_wheel() const
+    {
+        return m_impl->vp->mouseWheel;
+    }
+
+    layout_id context::hovered_id() const
+    {
+        return m_impl->vp->hoveredId;
+    }
+
+    layout_id context::active_id() const
+    {
+        return m_impl->vp->activeId;
+    }
+
+    layout_id context::pressed_id() const
+    {
+        return m_impl->vp->pressedId;
+    }
+
+    layout_id context::right_pressed_id() const
+    {
+        return m_impl->vp->rightPressedId;
+    }
+
+    void context::consume_mouse_wheel()
+    {
+        m_impl->vp->mouseWheel = {};
+    }
+
+    bool context::is_hovered_or_descendant(layout_id id) const
+    {
+        return m_impl->vp->layout && ui::is_ancestor_or_self(*m_impl->vp->layout, id, m_impl->vp->hoveredId);
+    }
+
+    bool context::is_current_container_hovered() const
+    {
+        return m_impl->vp->layout && is_hovered_or_descendant(ui::get_current_container_id(*m_impl->vp->layout));
+    }
+
+    bool context::was_clicked_in(layout_id containerId, mouse_key key) const
+    {
+        if (!m_impl->vp->layout || !mouse_released_this_frame(key))
+        {
+            return false;
+        }
+        const layout_id pressId = m_impl->vp->releasedActiveId[u32(key)];
+        return ui::is_ancestor_or_self(*m_impl->vp->layout, containerId, pressId) &&
+            ui::is_ancestor_or_self(*m_impl->vp->layout, containerId, m_impl->vp->hoveredId);
+    }
+
+    bool context::was_clicked_in_current_container(mouse_key key) const
+    {
+        return m_impl->vp->layout && was_clicked_in(ui::get_current_container_id(*m_impl->vp->layout), key);
+    }
+
+    bool context::key_down(keyboard_key key) const
+    {
+        return m_impl->vp->keysDown.contains(key);
+    }
+
+    bool context::primary_mod_down() const
+    {
+#ifdef __APPLE__
+        return key_down(keyboard_key::left_super) || key_down(keyboard_key::right_super);
+#else
+        return key_down(keyboard_key::left_ctrl) || key_down(keyboard_key::right_ctrl);
+#endif
+    }
+
+    bool context::key_pressed_this_frame(keyboard_key key) const
+    {
+        return m_impl->vp->keysPressedThisFrame.contains(key);
+    }
+
+    bool context::mouse_clicked_this_frame(mouse_key key) const
+    {
+        return m_impl->vp->clickedThisFrame.contains(key);
+    }
+
+    const vec2& context::mouse_click_position(mouse_key key) const
+    {
+        return m_impl->vp->mouseClickPosition[u32(key)];
+    }
+
+    bool context::mouse_released_this_frame(mouse_key key) const
+    {
+        return m_impl->vp->releasedThisFrame.contains(key);
+    }
+
+    bool context::mouse_down_this_frame(mouse_key key) const
+    {
+        return m_impl->vp->mouseDown.contains(key);
+    }
+
+    void context::push_font(font_id font, u16 fontSize)
+    {
+        m_impl->fontStack.emplace_back(font, fontSize);
+    }
+
+    void context::pop_font()
+    {
+        m_impl->fontStack.pop_back();
+    }
+
+    font_state context::get_current_font() const
+    {
+        return m_impl->fontStack.empty() ? font_state{} : m_impl->fontStack.back();
+    }
+
+    f32 context::dt_seconds() const
+    {
+        return m_impl->vp->dtSeconds;
+    }
+
+    span<const u32> context::text_input_codepoints() const
+    {
+        return m_impl->vp->textInputCodepoints;
+    }
+
+    void context::set_cursor(cursor_shape cursor)
+    {
+        m_impl->vp->requestedCursor = cursor;
+    }
+
+    void context::set_clipboard_callbacks(const clipboard_callbacks& cb)
+    {
+        m_impl->clipboard = cb;
+    }
+
+    string_view context::get_clipboard_text() const
+    {
+        return m_impl->clipboard.get ? m_impl->clipboard.get(m_impl->clipboard.user) : string_view{};
+    }
+
+    void context::set_clipboard_text(string_view text) const
+    {
+        if (m_impl->clipboard.set)
+        {
+            m_impl->clipboard.set(m_impl->clipboard.user, text);
+        }
+    }
+
+    bool context::want_capture_mouse() const
+    {
+        return bool(m_impl->vp->hoveredId) || bool(m_impl->vp->activeId);
+    }
+
+    bool context::want_capture_keyboard() const
+    {
+        return m_impl->vp->wantCaptureKeyboard;
+    }
+
+    void context::set_want_capture_keyboard(bool capture)
+    {
+        m_impl->vp->wantCaptureKeyboard = capture;
+    }
+
+    bool context::is_dragging() const
+    {
+        return m_impl->dragDrop.active;
+    }
+
+    hashed_string_view context::drag_drop_type() const
+    {
+        return m_impl->dragDrop.active ? m_impl->dragDrop.type : hashed_string_view{};
+    }
+
+    bool context::is_disabled() const
+    {
+        return m_impl->vp->disabledDepth > 0;
+    }
+
+    void context::begin_disabled(bool disabled)
+    {
+        if (disabled)
+        {
+            ++m_impl->vp->disabledDepth;
+        }
+    }
+
+    void context::end_disabled(bool disabled)
+    {
+        if (disabled && m_impl->vp->disabledDepth > 0)
+        {
+            --m_impl->vp->disabledDepth;
+        }
     }
 
     namespace
@@ -255,108 +749,42 @@ namespace oblo::ui
                 break;
             }
         }
-
-        u32 get_seed_from_stack(span<const u32> idStack)
-        {
-            // We could consider inserting the root at the top instead, to simplify code
-            constexpr u32 emptySeed = 0u;
-            return idStack.empty() ? emptySeed : idStack.back();
-        }
-
-        u32 no_zero_hash(u32 h)
-        {
-            return h ? h : 1u;
-        }
-
-        u32 make_hash_from_stack(span<const u32> idStack, string_view str)
-        {
-            const u32 seed = get_seed_from_stack(idStack);
-            const u32 h = hash_xxh32(str.data(), str.size(), seed);
-            return no_zero_hash(h);
-        }
-
-        u32 make_hash_from_stack(span<const u32> idStack, u32 id)
-        {
-            const u32 seed = get_seed_from_stack(idStack);
-            const u32 h = hash_xxh32(&id, sizeof(id), seed);
-            return no_zero_hash(h);
-        }
-
-        u32 make_hash_from_stack(span<const u32> idStack, u64 id)
-        {
-            const u32 seed = get_seed_from_stack(idStack);
-            const u32 h = hash_xxh32(&id, sizeof(id), seed);
-            return no_zero_hash(h);
-        }
     }
 
-    void context::push_id(string_view str)
+    void context::push_id(hashed_string_view str)
     {
-        const u32 id = make_hash_from_stack(m_vp->idStack, str);
-        m_vp->idStack.push_back(id);
+        const u32 id = make_id(str).value;
+        m_impl->vp->idStack.push_back(id);
+        m_idSeed = id;
     }
 
     void context::push_id(u32 v)
     {
-        const u32 id = make_hash_from_stack(m_vp->idStack, v);
-        m_vp->idStack.push_back(id);
+        const u32 id = make_id(v).value;
+        m_impl->vp->idStack.push_back(id);
+        m_idSeed = id;
     }
 
     void context::push_id(u64 v)
     {
-        const u32 id = make_hash_from_stack(m_vp->idStack, v);
-        m_vp->idStack.push_back(id);
+        const u32 id = make_id(v).value;
+        m_impl->vp->idStack.push_back(id);
+        m_idSeed = id;
     }
 
     void context::pop_id()
     {
-        OBLO_ASSERT(!m_vp->idStack.empty());
-        if (!m_vp->idStack.empty())
+        OBLO_ASSERT(!m_impl->vp->idStack.empty());
+        if (!m_impl->vp->idStack.empty())
         {
-            m_vp->idStack.pop_back();
+            m_impl->vp->idStack.pop_back();
+            m_idSeed = m_impl->vp->idStack.empty() ? 0u : m_impl->vp->idStack.back();
         }
     }
 
-    layout_id context::make_id(string_view str) const
-    {
-        const u32 id = make_hash_from_stack(m_vp->idStack, str);
-        return layout_id{id};
-    }
-
-    layout_id context::make_id(u32 v) const
-    {
-        const u32 id = make_hash_from_stack(m_vp->idStack, v);
-        return layout_id{id};
-    }
-
-    layout_id context::make_id(u64 v) const
-    {
-        const u32 id = make_hash_from_stack(m_vp->idStack, v);
-        return layout_id{id};
-    }
-
-    void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
-    {
-        m_vp = &m_mainViewport;
-        m_activeViewportId = {};
-        begin_viewport_frame_impl(m_mainViewport, events, dt, layoutSize, dpiScale, true);
-    }
-
-    void context::begin_viewport_frame(
-        viewport_id vp, span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
-    {
-        viewport_state* const target = find_viewport(vp);
-        OBLO_ASSERT(target != nullptr);
-        if (!target)
-        {
-            return;
-        }
-        m_vp = target;
-        m_activeViewportId = vp;
-        begin_viewport_frame_impl(*target, events, dt, layoutSize, dpiScale, false);
-    }
-
-    void context::begin_viewport_frame_impl(viewport_state& vp,
+    void context_access::begin_viewport_frame_impl(context::impl& state,
+        viewport_state& vp,
+        const theme& currentTheme,
         span<const input_event> events,
         time dt,
         vec2 layoutSize,
@@ -458,7 +886,7 @@ namespace oblo::ui
 
         if (clearTextureCommands)
         {
-            m_textureStorage->begin_frame();
+            state.textureStorage.begin_frame();
         }
 
         ui::begin_frame(*vp.layout, dt);
@@ -498,7 +926,7 @@ namespace oblo::ui
             {
                 vp.itemClickedThisFrame[u32(mouse_key::left)] = vp.activeId;
                 if (vp.activeId != layout_id{} && vp.activeId == vp.lastClickedId &&
-                    vp.timeSinceLastClick <= m_theme.doubleClickSeconds)
+                    vp.timeSinceLastClick <= currentTheme.doubleClickSeconds)
                 {
                     vp.itemDoubleClickedThisFrame = vp.activeId;
                     vp.lastClickedId = {};
@@ -526,30 +954,7 @@ namespace oblo::ui
         }
     }
 
-    void context::end_frame()
-    {
-        m_vp = &m_mainViewport;
-        m_activeViewportId = {};
-        end_viewport_frame_impl(m_mainViewport, true);
-    }
-
-    void context::end_viewport_frame(viewport_id vp)
-    {
-        viewport_state* const target = find_viewport(vp);
-        OBLO_ASSERT(target != nullptr);
-        if (!target)
-        {
-            return;
-        }
-        end_viewport_frame_impl(*target, false);
-        if (m_vp == target)
-        {
-            m_vp = &m_mainViewport;
-            m_activeViewportId = {};
-        }
-    }
-
-    void context::end_viewport_frame_impl(viewport_state& vp, bool flushDragDrop)
+    void context_access::end_viewport_frame_impl(context::impl& state, viewport_state& vp, bool flushDragDrop)
     {
         ui::end_frame(*vp.layout);
 
@@ -731,8 +1136,8 @@ namespace oblo::ui
 
         if (flushDragDrop)
         {
-            bool anyLeftDown = m_mainViewport.mouseDown.contains(mouse_key::left);
-            for (const auto& vpPtr : m_viewports.values())
+            bool anyLeftDown = state.mainViewport.mouseDown.contains(mouse_key::left);
+            for (const auto& vpPtr : state.viewports.values())
             {
                 if (vpPtr && vpPtr->mouseDown.contains(mouse_key::left))
                 {
@@ -741,13 +1146,13 @@ namespace oblo::ui
                 }
             }
 
-            if (m_dragDrop.delivered || !anyLeftDown)
+            if (state.dragDrop.delivered || !anyLeftDown)
             {
-                m_dragDrop.active = false;
-                m_dragDrop.delivered = false;
-                m_dragDrop.sourceId = {};
-                m_dragDrop.type = {};
-                m_dragDrop.data.clear();
+                state.dragDrop.active = false;
+                state.dragDrop.delivered = false;
+                state.dragDrop.sourceId = {};
+                state.dragDrop.type = {};
+                state.dragDrop.data.clear();
             }
         }
 
@@ -755,57 +1160,93 @@ namespace oblo::ui
         vp.layout->fonts->flush_atlas_uploads();
     }
 
+    void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
+    {
+        m_impl->vp = &m_impl->mainViewport;
+        m_impl->activeViewportId = {};
+        m_activeLayout = m_impl->mainViewport.layout;
+        m_idSeed = 0u;
+        context_access::begin_viewport_frame_impl(*m_impl,
+            m_impl->mainViewport,
+            m_theme,
+            events,
+            dt,
+            layoutSize,
+            dpiScale,
+            true);
+    }
+
+    void context::begin_viewport_frame(
+        viewport_id vp, span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
+    {
+        viewport_state* const target = m_impl->find_viewport(vp);
+        OBLO_ASSERT(target != nullptr);
+        if (!target)
+        {
+            return;
+        }
+        m_impl->vp = target;
+        m_impl->activeViewportId = vp;
+        m_activeLayout = target->layout;
+        m_idSeed = 0u;
+        context_access::begin_viewport_frame_impl(*m_impl, *target, m_theme, events, dt, layoutSize, dpiScale, false);
+    }
+
+    void context::end_frame()
+    {
+        m_impl->vp = &m_impl->mainViewport;
+        m_impl->activeViewportId = {};
+        m_activeLayout = m_impl->mainViewport.layout;
+        m_idSeed = m_impl->mainViewport.idStack.empty() ? 0u : m_impl->mainViewport.idStack.back();
+        context_access::end_viewport_frame_impl(*m_impl, m_impl->mainViewport, true);
+    }
+
+    void context::end_viewport_frame(viewport_id vp)
+    {
+        viewport_state* const target = m_impl->find_viewport(vp);
+        OBLO_ASSERT(target != nullptr);
+        if (!target)
+        {
+            return;
+        }
+        context_access::end_viewport_frame_impl(*m_impl, *target, false);
+        if (m_impl->vp == target)
+        {
+            m_impl->vp = &m_impl->mainViewport;
+            m_impl->activeViewportId = {};
+            m_activeLayout = m_impl->mainViewport.layout;
+            m_idSeed = m_impl->mainViewport.idStack.empty() ? 0u : m_impl->mainViewport.idStack.back();
+        }
+    }
+
     bool context::is_active(layout_id id) const
     {
-        return m_vp->activeId == id;
+        return m_impl->vp->activeId == id;
     }
 
     bool context::is_hovered(layout_id id) const
     {
-        return m_vp->hoveredId == id;
+        return m_impl->vp->hoveredId == id;
     }
 
     bool context::was_clicked(layout_id id) const
     {
-        return m_vp->itemClickedThisFrame[u32(mouse_key::left)] == id;
+        return m_impl->vp->itemClickedThisFrame[u32(mouse_key::left)] == id;
     }
 
     bool context::was_double_clicked(layout_id id) const
     {
-        return m_vp->itemDoubleClickedThisFrame == id;
-    }
-
-    bool context::tooltip_ready(layout_id targetId, f32 delay)
-    {
-        if (!is_hovered(targetId))
-        {
-            if (m_vp->tooltipCandidate == targetId)
-            {
-                m_vp->tooltipCandidate = layout_id{};
-                m_vp->tooltipHoverTime = 0.f;
-            }
-            return false;
-        }
-
-        if (m_vp->tooltipCandidate != targetId)
-        {
-            m_vp->tooltipCandidate = targetId;
-            m_vp->tooltipHoverTime = 0.f;
-            return false;
-        }
-
-        m_vp->tooltipHoverTime += m_vp->dtSeconds;
-        return m_vp->tooltipHoverTime >= delay;
+        return m_impl->vp->itemDoubleClickedThisFrame == id;
     }
 
     span<const texture_command> context::get_texture_commands() const
     {
-        return m_textureStorage->commands;
+        return m_impl->textureStorage.commands;
     }
 
     span<const texture> context::get_textures() const
     {
-        return m_textureStorage->get_textures();
+        return m_impl->textureStorage.get_textures();
     }
 
     h32<texture> context::create_rgba_texture(u32 width, u32 height, span<const byte> rgbaPixels)
@@ -815,8 +1256,8 @@ namespace oblo::ui
             return {};
         }
 
-        const h32<texture> id = m_textureStorage->create_texture(width, height, texture_format::rgba8_unorm);
-        texture* const tex = m_textureStorage->find_texture(id);
+        const h32<texture> id = m_impl->textureStorage.create_texture(width, height, texture_format::rgba8_unorm);
+        texture* const tex = m_impl->textureStorage.find_texture(id);
         if (!tex)
         {
             return {};
@@ -828,11 +1269,11 @@ namespace oblo::ui
             std::memcpy(tex->data.data() + usize(y) * tex->rowPitch, rgbaPixels.data() + usize(y) * srcPitch, srcPitch);
         }
 
-        m_textureStorage->commands.push_back({
+        m_impl->textureStorage.commands.push_back({
             .kind = texture_command_kind::create,
             .create = {.id = id, .width = width, .height = height, .format = texture_format::rgba8_unorm},
         });
-        m_textureStorage->commands.push_back({
+        m_impl->textureStorage.commands.push_back({
             .kind = texture_command_kind::update,
             .update = {.id = id, .x = 0, .y = 0, .width = width, .height = height},
         });
@@ -842,18 +1283,18 @@ namespace oblo::ui
 
     span<const draw_command> context::get_draw_commands() const
     {
-        return m_vp->drawCommands;
+        return m_impl->vp->drawCommands;
     }
 
     span<const draw_command> context::get_draw_commands(viewport_id vp) const
     {
-        const viewport_state* const target = find_viewport(vp);
+        const viewport_state* const target = m_impl->find_viewport(vp);
         return target ? span<const draw_command>{target->drawCommands} : span<const draw_command>{};
     }
 
     bool context::get_last_frame_rect(layout_id id, rect& out) const
     {
-        if (const rect* const r = ui::get_rect(*m_vp->layout, id))
+        if (const rect* const r = ui::get_rect(*m_impl->vp->layout, id))
         {
             out = *r;
             return true;
@@ -864,47 +1305,47 @@ namespace oblo::ui
 
     vec2 context::get_scroll_offset(layout_id id) const
     {
-        const auto it = m_scrollOffsets.find(id);
-        return it != m_scrollOffsets.end() ? it->second : vec2{};
+        const auto it = m_impl->scrollOffsets.find(id);
+        return it != m_impl->scrollOffsets.end() ? it->second : vec2{};
     }
 
     bool context::is_tree_open(layout_id id) const
     {
-        const auto it = m_openTrees.find(id);
-        return it != m_openTrees.end() && it->second;
+        const auto it = m_impl->openTrees.find(id);
+        return it != m_impl->openTrees.end() && it->second;
     }
 
     bool context::is_tree_open_or_init(layout_id id, bool defaultOpen)
     {
-        const auto [it, inserted] = m_openTrees.emplace(id, defaultOpen);
+        const auto [it, inserted] = m_impl->openTrees.emplace(id, defaultOpen);
         return it->second;
     }
 
     void context::set_tree_open(layout_id id, bool open)
     {
-        m_openTrees[id] = open;
+        m_impl->openTrees[id] = open;
     }
 
     void context::set_scroll_offset(layout_id id, vec2 offset)
     {
-        m_scrollOffsets[id] = offset;
+        m_impl->scrollOffsets[id] = offset;
     }
 
     bool context::begin_drag_drop_source(layout_id sourceId)
     {
-        if (m_dragDrop.active && m_dragDrop.sourceId == sourceId)
+        if (m_impl->dragDrop.active && m_impl->dragDrop.sourceId == sourceId)
         {
             return true;
         }
 
-        if (m_vp->activeId == sourceId && m_vp->mouseDown.contains(mouse_key::left))
+        if (m_impl->vp->activeId == sourceId && m_impl->vp->mouseDown.contains(mouse_key::left))
         {
-            const vec2 delta = m_vp->mousePosition - m_vp->mouseClickPosition[u32(mouse_key::left)];
+            const vec2 delta = m_impl->vp->mousePosition - m_impl->vp->mouseClickPosition[u32(mouse_key::left)];
             if (delta.x * delta.x + delta.y * delta.y >= 16.f)
             {
-                m_dragDrop.active = true;
-                m_dragDrop.delivered = false;
-                m_dragDrop.sourceId = sourceId;
+                m_impl->dragDrop.active = true;
+                m_impl->dragDrop.delivered = false;
+                m_impl->dragDrop.sourceId = sourceId;
                 return true;
             }
         }
@@ -914,19 +1355,19 @@ namespace oblo::ui
 
     void context::set_drag_drop_payload(hashed_string_view type, span<const byte> data)
     {
-        m_dragDrop.type = type;
-        m_dragDrop.data.assign(data.begin(), data.end());
+        m_impl->dragDrop.type = type;
+        m_impl->dragDrop.data.assign(data.begin(), data.end());
     }
 
     bool context::begin_drag_drop_target(layout_id targetId)
     {
-        if (!m_dragDrop.active)
+        if (!m_impl->dragDrop.active)
         {
             return false;
         }
 
         rect targetRect{};
-        if (!get_last_frame_rect(targetId, targetRect) || !targetRect.contains(m_vp->mousePosition))
+        if (!get_last_frame_rect(targetId, targetRect) || !targetRect.contains(m_impl->vp->mousePosition))
         {
             return false;
         }
@@ -946,18 +1387,19 @@ namespace oblo::ui
 
     span<const byte> context::accept_drag_drop_payload(hashed_string_view type)
     {
-        if (!m_dragDrop.active || m_dragDrop.type != type || !m_vp->releasedThisFrame.contains(mouse_key::left))
+        if (!m_impl->dragDrop.active || m_impl->dragDrop.type != type ||
+            !m_impl->vp->releasedThisFrame.contains(mouse_key::left))
         {
             return {};
         }
 
-        m_dragDrop.delivered = true;
-        return m_dragDrop.data;
+        m_impl->dragDrop.delivered = true;
+        return m_impl->dragDrop.data;
     }
 
     void context::add_draw_command(const draw_command& cmd, const rect* clip)
     {
-        const z_order baseZ = m_vp->layout ? get_current_z_order(*m_vp->layout) : z_order{};
+        const z_order baseZ = m_impl->vp->layout ? get_current_z_order(*m_impl->vp->layout) : z_order{};
         add_layer_draw_command(cmd, baseZ, clip);
     }
 
@@ -969,8 +1411,8 @@ namespace oblo::ui
     void context::add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip)
     {
         rect effectiveClip{};
-        const bool inheritClip = m_vp->layout && order.layer <= get_current_z_order(*m_vp->layout).layer;
-        bool hasClip = inheritClip && get_current_clip_rect(*m_vp->layout, effectiveClip);
+        const bool inheritClip = m_impl->vp->layout && order.layer <= get_current_z_order(*m_impl->vp->layout).layer;
+        bool hasClip = inheritClip && get_current_clip_rect(*m_impl->vp->layout, effectiveClip);
 
         if (clip)
         {
@@ -989,7 +1431,7 @@ namespace oblo::ui
             }
         }
 
-        m_vp->customDrawCommands.push_back({
+        m_impl->vp->customDrawCommands.push_back({
             .cmd = cmd,
             .clipRect = effectiveClip,
             .zOrder = order,
@@ -1051,16 +1493,16 @@ namespace oblo::ui
             return;
         }
 
-        const FT_Face primaryFace = m_vp->layout->fonts->find_font(resolvedFont);
+        const FT_Face primaryFace = m_impl->vp->layout->fonts->find_font(resolvedFont);
         if (!primaryFace)
         {
             return;
         }
 
-        if (m_vp->layout->fonts->fonts[resolvedFont.value - 1].currentPixelSize != resolvedSize)
+        if (m_impl->vp->layout->fonts->fonts[resolvedFont.value - 1].currentPixelSize != resolvedSize)
         {
             FT_Set_Pixel_Sizes(primaryFace, 0, resolvedSize);
-            m_vp->layout->fonts->fonts[resolvedFont.value - 1].currentPixelSize = resolvedSize;
+            m_impl->vp->layout->fonts->fonts[resolvedFont.value - 1].currentPixelSize = resolvedSize;
         }
 
         const f32 ascent = f32(primaryFace->size->metrics.ascender >> 6);
@@ -1087,14 +1529,14 @@ namespace oblo::ui
                 it += 3;
             }
 
-            const resolved_codepoint resolved = m_vp->layout->fonts->resolve_codepoint(resolvedFont, cp);
+            const resolved_codepoint resolved = m_impl->vp->layout->fonts->resolve_codepoint(resolvedFont, cp);
             if (resolved.glyphIndex == 0 || !resolved.face)
             {
                 continue;
             }
 
             const expected rendered =
-                m_vp->layout->fonts->get_rendered_glyph({resolved.font, resolvedSize, resolved.glyphIndex},
+                m_impl->vp->layout->fonts->get_rendered_glyph({resolved.font, resolvedSize, resolved.glyphIndex},
                     resolved.face);
             if (!rendered)
             {
@@ -1255,7 +1697,7 @@ namespace oblo::ui
     void open_popup(context& ctx, layout_id id)
     {
         ctx.set_popup_open(id, true);
-        ctx.mark_popup_opened(id);
+        context_access::get(ctx).mark_popup_opened(id);
     }
 
     void close_popup(context& ctx, layout_id id)
@@ -1282,16 +1724,17 @@ namespace oblo::ui
         if (!modal && hasRect && ctx.mouse_clicked_this_frame(mouse_key::left))
         {
             const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
-            if (!popupRect.contains(clickPos) && !ctx.is_inside_submenu(id, clickPos))
+            if (!popupRect.contains(clickPos) && !context_access::get(ctx).is_inside_submenu(id, clickPos))
             {
                 ctx.set_popup_open(id, false);
                 return false;
             }
         }
 
-        if (!modal && hasRect && !ctx.popup_opened_this_frame(id) && ctx.mouse_clicked_this_frame(mouse_key::right) &&
+        if (!modal && hasRect && !context_access::get(ctx).popup_opened_this_frame(id) &&
+            ctx.mouse_clicked_this_frame(mouse_key::right) &&
             !popupRect.contains(ctx.mouse_click_position(mouse_key::right)) &&
-            !ctx.is_inside_submenu(id, ctx.mouse_click_position(mouse_key::right)))
+            !context_access::get(ctx).is_inside_submenu(id, ctx.mouse_click_position(mouse_key::right)))
         {
             ctx.set_popup_open(id, false);
             return false;
@@ -1334,7 +1777,7 @@ namespace oblo::ui
             .isFloating = true,
         };
 
-        ctx.push_popup(id);
+        context_access::get(ctx).push_popup(id);
 
         ui::begin_container(ctx.get_layout(), desc);
         return true;
@@ -1393,7 +1836,7 @@ namespace oblo::ui
             .clipChildren = true,
         };
 
-        ctx.push_popup(id);
+        context_access::get(ctx).push_popup(id);
 
         ui::begin_container(ctx.get_layout(), desc);
         return true;
@@ -1401,7 +1844,7 @@ namespace oblo::ui
 
     void end_popup(context& ctx)
     {
-        ctx.pop_popup();
+        context_access::get(ctx).pop_popup();
         ui::end_container(ctx.get_layout());
     }
 
@@ -1528,14 +1971,14 @@ namespace oblo::ui
                 .isFloating = true,
             };
 
-            const layout_id ownerId = ctx.current_popup();
+            const layout_id ownerId = context_access::get(ctx).current_popup();
 
             if (ownerId != layout_id{})
             {
-                ctx.set_submenu_owner(popupId, ownerId);
+                context_access::get(ctx).set_submenu_owner(popupId, ownerId);
             }
 
-            ctx.push_popup(popupId);
+            context_access::get(ctx).push_popup(popupId);
 
             ui::begin_container(ctx.get_layout(), popupDesc);
             return true;
@@ -1579,7 +2022,7 @@ namespace oblo::ui
         {
             const vec2 clickPos = ctx.mouse_click_position(mouse_key::left);
             if (!popupRect.contains(clickPos) && !btnRect.contains(clickPos) &&
-                !ctx.is_inside_submenu(popupId, clickPos))
+                !context_access::get(ctx).is_inside_submenu(popupId, clickPos))
             {
                 ctx.set_popup_open(id, false);
                 return false;
@@ -1609,7 +2052,7 @@ namespace oblo::ui
             .isFloating = true,
         };
 
-        ctx.push_popup(popupId);
+        context_access::get(ctx).push_popup(popupId);
 
         ui::begin_container(ctx.get_layout(), desc);
         return true;
@@ -1617,7 +2060,7 @@ namespace oblo::ui
 
     void end_menu(context& ctx)
     {
-        ctx.pop_popup();
+        context_access::get(ctx).pop_popup();
         ui::end_container(ctx.get_layout());
     }
 
@@ -1923,7 +2366,7 @@ namespace oblo::ui
         }
 
         // Require the pointer to rest on the element for a short while before showing the tooltip.
-        if (!ctx.tooltip_ready(targetId))
+        if (!context_access::get(ctx).tooltip_ready(targetId))
         {
             return;
         }
@@ -1971,7 +2414,7 @@ namespace oblo::ui
         context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
     {
         const theme& t = ctx.get_theme();
-        auto& edit = ctx.drag_edit();
+        auto& edit = context_access::get(ctx).dragEdit;
 
         if (!ctx.is_disabled() && edit.id != id && ctx.was_double_clicked(id))
         {
@@ -2337,8 +2780,8 @@ namespace oblo::ui
 
         if (begin_popup(ctx, popupId, popupPos))
         {
-            auto& lastPickerId = ctx.color_picker_id();
-            auto& savedHue = ctx.color_picker_hue();
+            auto& lastPickerId = context_access::get(ctx).colorPickerId;
+            auto& savedHue = context_access::get(ctx).colorPickerHue;
 
             f32 h = 0.f;
             f32 s = 0.f;
@@ -2589,7 +3032,7 @@ namespace oblo::ui
             return false;
         }
 
-        auto& ts = ctx.table_stack().emplace_back();
+        auto& ts = context_access::get(ctx).vp->tableStack.emplace_back();
         ts.id = id;
         ts.columns.resize(columnCount);
         ts.currentRow = 0;
@@ -2615,12 +3058,12 @@ namespace oblo::ui
 
     void table_setup_column(context& ctx, u32 colIndex, hashed_string_view labelText, f32 widthWeight, f32 fixedWidth)
     {
-        if (ctx.table_stack().empty())
+        if (context_access::get(ctx).vp->tableStack.empty())
         {
             return;
         }
 
-        auto& ts = ctx.table_stack().back();
+        auto& ts = context_access::get(ctx).vp->tableStack.back();
         if (colIndex < ts.columns.size())
         {
             ts.columns[colIndex] = {labelText, widthWeight > 0.f ? widthWeight : 1.f, fixedWidth};
@@ -2629,12 +3072,12 @@ namespace oblo::ui
 
     void table_headers_row(context& ctx)
     {
-        if (ctx.table_stack().empty())
+        if (context_access::get(ctx).vp->tableStack.empty())
         {
             return;
         }
 
-        auto& ts = ctx.table_stack().back();
+        auto& ts = context_access::get(ctx).vp->tableStack.back();
         table_next_row(ctx);
 
         const theme& t = ctx.get_theme();
@@ -2655,12 +3098,12 @@ namespace oblo::ui
 
     void table_next_row(context& ctx)
     {
-        if (ctx.table_stack().empty())
+        if (context_access::get(ctx).vp->tableStack.empty())
         {
             return;
         }
 
-        auto& ts = ctx.table_stack().back();
+        auto& ts = context_access::get(ctx).vp->tableStack.back();
         if (ts.cellOpen)
         {
             ui::end_container(ctx.get_layout());
@@ -2692,12 +3135,12 @@ namespace oblo::ui
 
     void table_set_column_index(context& ctx, u32 colIndex)
     {
-        if (ctx.table_stack().empty())
+        if (context_access::get(ctx).vp->tableStack.empty())
         {
             return;
         }
 
-        auto& ts = ctx.table_stack().back();
+        auto& ts = context_access::get(ctx).vp->tableStack.back();
         if (colIndex >= ts.columns.size())
         {
             return;
@@ -2739,12 +3182,12 @@ namespace oblo::ui
 
     void end_table(context& ctx)
     {
-        if (ctx.table_stack().empty())
+        if (context_access::get(ctx).vp->tableStack.empty())
         {
             return;
         }
 
-        auto& ts = ctx.table_stack().back();
+        auto& ts = context_access::get(ctx).vp->tableStack.back();
         if (ts.cellOpen)
         {
             ui::end_container(ctx.get_layout());
@@ -2755,7 +3198,7 @@ namespace oblo::ui
         }
 
         ui::end_container(ctx.get_layout());
-        ctx.table_stack().pop_back();
+        context_access::get(ctx).vp->tableStack.pop_back();
     }
 
     bool button(context& ctx, layout_id id, hashed_string_view label, const button_style& style)
@@ -3275,7 +3718,7 @@ namespace oblo::ui
         hashed_string_view placeholder,
         const text_input_style& style)
     {
-        auto& state = ctx.text_input_state_for(id);
+        auto& state = context_access::get(ctx).textInputs[id];
         bool changed = false;
 
         if (state.cursor > length)
