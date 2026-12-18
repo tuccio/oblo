@@ -4,6 +4,7 @@
 #include <oblo/math/vec2u.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/renderer/data/camera_buffer.hpp>
+#include <oblo/renderer/data/raytraced_shadow_config.hpp>
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
 #include <oblo/renderer/nrd/nrd_runner.hpp>
@@ -21,6 +22,7 @@ namespace oblo
     {
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
+        pin::data<raytraced_shadow_config> inShadowConfig;
         pin::data<nrd_sigma_shadow_config> inConfig;
 
         pin::texture inPenumbra;

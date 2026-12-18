@@ -268,6 +268,7 @@ namespace oblo
                     const raytraced_shadow_config cfg{
                         .lightIndex = u32(shadow.lightIndex),
                         .type = gpu_light_type(shadow.light->type),
+                        .lightDirection = -lightData[shadow.lightIndex].direction,
                         .shadowPunctualRadius = shadow.light->shadowPunctualRadius,
                         .temporalAccumulationFactor = shadow.light->shadowTemporalAccumulationFactor,
                         .depthSigma = shadow.light->shadowDepthSigma,

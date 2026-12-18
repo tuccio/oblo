@@ -731,6 +731,7 @@ namespace oblo::raytraced_shadow_view
         graph.connect(shadows, &raytraced_shadows::inCameraBuffer, gbufferPrep, &nrd_gbuffer_prep::inCameraBuffer);
 
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
+        graph.connect(shadows, &raytraced_shadows::inConfig, sigma, &nrd_sigma_shadow::inShadowConfig);
         graph.make_input(sigma, &nrd_sigma_shadow::inCamera, InCamera);
         graph.make_input(sigma, &nrd_sigma_shadow::inMotionVectors, InMotionVectors);
         graph.connect(shadows, &raytraced_shadows::outPenumbra, sigma, &nrd_sigma_shadow::inPenumbra);

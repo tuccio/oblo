@@ -55,6 +55,7 @@ namespace oblo
         {
             const vec2u resolution = ctx.access(inResolution);
             const camera_buffer& cam = ctx.access(inCamera);
+            const raytraced_shadow_config& shadowCfg = ctx.access(inShadowConfig);
             const nrd_sigma_shadow_config& cfg = ctx.access(inConfig);
 
             runner.resize(resolution);
@@ -81,6 +82,9 @@ namespace oblo
             common.rectSizePrev[1] = u16(resolution.y);
 
             common.denoisingRange = 10000.f;
+            common.motionVectorScale[0] = -0.5f;
+            common.motionVectorScale[1] = -0.5f;
+            common.motionVectorScale[2] = 0.0f;
             common.frameIndex = ctx.get_current_frames_count();
             common.accumulationMode =
                 hasPrevCamera ? nrd::AccumulationMode::CONTINUE : nrd::AccumulationMode::CLEAR_AND_RESTART;
@@ -89,9 +93,9 @@ namespace oblo
             runner.set_common_settings(common);
 
             nrd::SigmaSettings sigma{};
-            sigma.lightDirection[0] = cfg.lightDirection.x;
-            sigma.lightDirection[1] = cfg.lightDirection.y;
-            sigma.lightDirection[2] = cfg.lightDirection.z;
+            sigma.lightDirection[0] = shadowCfg.lightDirection.x;
+            sigma.lightDirection[1] = shadowCfg.lightDirection.y;
+            sigma.lightDirection[2] = shadowCfg.lightDirection.z;
             sigma.planeDistanceSensitivity = cfg.planeDistanceSensitivity;
             sigma.maxStabilizedFrameNum = cfg.maxStabilizedFrameNum;
 
