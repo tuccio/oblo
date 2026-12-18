@@ -1,5 +1,7 @@
 #include <oblo/editor/windows/viewport.hpp>
 
+#include <IconsFontAwesome6.h>
+
 #include <oblo/asset/asset_meta.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/core/algorithm/find.hpp>
@@ -206,41 +208,125 @@ namespace oblo::editor
 
                     m_gizmoHandler.set_ui_context(nullptr);
 
-                    // Top-right viewport mode selector
+                    // Top-left FPS counter
+                    if (m_showFps)
+                    {
+                        const f32 dtSec = to_f32_seconds(m_editorWorld->get_time_stats().dt);
+                        if (dtSec > 0.f)
+                        {
+                            m_fpsAccumTime += dtSec;
+                            ++m_fpsAccumFrames;
+
+                            constexpr f32 FpsUpdateInterval = 0.25f;
+                            if (m_fpsAccumTime >= FpsUpdateInterval || m_smoothedFps <= 0.f)
+                            {
+                                const f32 avgDt = m_fpsAccumTime / f32(m_fpsAccumFrames);
+                                m_smoothedFps = 1.f / avgDt;
+                                m_smoothedFrameMs = avgDt * 1000.f;
+
+                                if (m_fpsAccumTime >= FpsUpdateInterval)
+                                {
+                                    m_fpsAccumTime = 0.f;
+                                    m_fpsAccumFrames = 0;
+                                }
+                            }
+                        }
+
+                        buffer.clear().format("{:.0f} FPS ({:.1f} ms)", m_smoothedFps, m_smoothedFrameMs);
+
+                        auto fpsBox = ui::container_builder{}
+                                          .id(uiCtx.make_id("vp_fps"))
+                                          .direction(ui::layout_direction::left_to_right)
+                                          .width(ui::fit_size())
+                                          .height(ui::fixed_size(24.f))
+                                          .background_color(ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                          .border_color(t.border)
+                                          .border_width(1.f)
+                                          .corner_radius(t.cornerRadius)
+                                          .padding({8.f, 8.f, 0.f, 0.f})
+                                          .align_y(ui::alignment_y::center)
+                                          .floating({
+                                              .anchorPoint = ui::alignment::top_left(),
+                                              .selfPoint = ui::alignment::top_left(),
+                                              .offset = {6.f, 6.f},
+                                          })
+                                          .build(uiCtx.get_layout());
+
+                        ui::label(uiCtx, {}, hashed_string_view{buffer.view()});
+                    }
+
+                    // Top-right viewport mode selector and settings button
                     const ui::layout_id modeBtnId = uiCtx.make_id("vp_mode_btn");
                     const ui::layout_id modePopupId = uiCtx.make_id("vp_mode_popup");
+                    const ui::layout_id settingsBtnId = uiCtx.make_id("vp_settings_btn");
+                    const ui::layout_id settingsPopupId = uiCtx.make_id("vp_settings_popup");
                     const bool hovMode = uiCtx.is_hovered(modeBtnId);
                     const bool openMode = uiCtx.is_popup_open(modePopupId);
-                    uiOverlayHovered = hovMode || openMode;
+                    const bool hovSettings = uiCtx.is_hovered(settingsBtnId);
+                    const bool openSettings = uiCtx.is_popup_open(settingsPopupId);
+                    uiOverlayHovered = hovMode || openMode || hovSettings || openSettings;
 
                     {
-                        auto modeBox =
-                            ui::container_builder{}
-                                .id(modeBtnId)
-                                .direction(ui::layout_direction::left_to_right)
-                                .width(ui::fixed_size(128.f))
-                                .height(ui::fixed_size(24.f))
-                                .background_color(
-                                    (hovMode || openMode) ? t.frameBgHovered : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
-                                .border_color(openMode ? t.accent : t.border)
-                                .border_width(1.f)
-                                .corner_radius(t.cornerRadius)
-                                .padding({8.f, 22.f, 0.f, 0.f})
-                                .align_y(ui::alignment_y::center)
-                                .floating({
-                                    .anchorPoint = ui::alignment::top_right(),
-                                    .selfPoint = ui::alignment::top_right(),
-                                    .offset = {-6.f, 6.f},
-                                })
-                                .build(uiCtx.get_layout());
+                        auto topRightBar = ui::container_builder{}
+                                               .id(uiCtx.make_id("vp_top_right"))
+                                               .direction(ui::layout_direction::left_to_right)
+                                               .width(ui::fit_size())
+                                               .height(ui::fit_size())
+                                               .gap(4.f)
+                                               .floating({
+                                                   .anchorPoint = ui::alignment::top_right(),
+                                                   .selfPoint = ui::alignment::top_right(),
+                                                   .offset = {-6.f, 6.f},
+                                               })
+                                               .build(uiCtx.get_layout());
 
-                        ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
-
-                        ui::rect btnRect{};
-                        if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
                         {
-                            const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
-                            ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f);
+                            auto modeBox =
+                                ui::container_builder{}
+                                    .id(modeBtnId)
+                                    .direction(ui::layout_direction::left_to_right)
+                                    .width(ui::fixed_size(128.f))
+                                    .height(ui::fixed_size(24.f))
+                                    .background_color((hovMode || openMode) ? t.frameBgHovered
+                                                                            : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                    .border_color(openMode ? t.accent : t.border)
+                                    .border_width(1.f)
+                                    .corner_radius(t.cornerRadius)
+                                    .padding({8.f, 22.f, 0.f, 0.f})
+                                    .align_y(ui::alignment_y::center)
+                                    .build(uiCtx.get_layout());
+
+                            ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
+
+                            ui::rect btnRect{};
+                            if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
+                            {
+                                const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
+                                ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f);
+                            }
+                        }
+
+                        {
+                            auto settingsBox = ui::container_builder{}
+                                                   .id(settingsBtnId)
+                                                   .width(ui::fixed_size(24.f))
+                                                   .height(ui::fixed_size(24.f))
+                                                   .background_color((hovSettings || openSettings)
+                                                           ? t.frameBgHovered
+                                                           : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                                   .border_color(openSettings ? t.accent : t.border)
+                                                   .border_width(1.f)
+                                                   .corner_radius(t.cornerRadius)
+                                                   .align(ui::alignment::center())
+                                                   .build(uiCtx.get_layout());
+
+                            ui::label(uiCtx,
+                                {},
+                                hashed_string_view{ICON_FA_GEAR},
+                                {
+                                    .textColor = (hovSettings || openSettings) ? t.text : t.textDisabled,
+                                    .padding = {},
+                                });
                         }
                     }
 
@@ -253,6 +339,18 @@ namespace oblo::editor
                         else
                         {
                             ui::open_popup(uiCtx, modePopupId);
+                        }
+                    }
+
+                    if (uiCtx.was_clicked(settingsBtnId))
+                    {
+                        if (openSettings)
+                        {
+                            ui::close_popup(uiCtx, settingsPopupId);
+                        }
+                        else
+                        {
+                            ui::open_popup(uiCtx, settingsPopupId);
                         }
                     }
 
@@ -274,6 +372,22 @@ namespace oblo::editor
                                 v.mode = viewport_mode(i);
                                 ui::close_popup(uiCtx, modePopupId);
                             }
+                        }
+
+                        ui::end_popup(uiCtx);
+                    }
+
+                    if (ui::begin_popup_anchored(uiCtx,
+                            settingsPopupId,
+                            settingsBtnId,
+                            ui::alignment::bottom_right(),
+                            ui::alignment::top_right(),
+                            {0.f, 2.f}))
+                    {
+                        const ui::context::id_scope settingsScope{uiCtx, "viewport_settings"};
+                        if (ui::menu_item(uiCtx, uiCtx.make_id("show_fps"), "Show FPS", {}, m_showFps))
+                        {
+                            m_showFps = !m_showFps;
                         }
 
                         ui::end_popup(uiCtx);
