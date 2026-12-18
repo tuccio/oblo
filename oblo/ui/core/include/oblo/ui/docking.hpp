@@ -158,6 +158,11 @@ namespace oblo::ui
         vec2 m_floatingDragOffset{};
         h32<dock_node> m_hoveredDropLeaf{};
         dock_zone m_hoveredDropZone{dock_zone::none};
+        layout_id m_externalDockPanel{};
+        h32<dock_node> m_externalDockLeaf{};
+        dock_zone m_externalDockZone{dock_zone::none};
+        vec2 m_externalDockAnchorPos{};
+        f32 m_externalDockHoverTime{0.f};
         bool m_externalFloating{};
     };
 }

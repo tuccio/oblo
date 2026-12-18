@@ -11,6 +11,8 @@ namespace oblo::ui
     {
         constexpr f32 splitter_thickness = 3.f;
         constexpr f32 tab_bar_height = 28.f;
+        constexpr f32 external_dock_hover_delay = 0.45f;
+        constexpr f32 external_dock_dwell_radius = 12.f;
     }
 
     dock_space::dock_space()
@@ -237,6 +239,13 @@ namespace oblo::ui
         if (m_resizingFloating == panelId)
         {
             m_resizingFloating = {};
+        }
+        if (m_externalDockPanel == panelId)
+        {
+            m_externalDockPanel = {};
+            m_externalDockLeaf = {};
+            m_externalDockZone = dock_zone::none;
+            m_externalDockHoverTime = 0.f;
         }
 
         for (usize i = 0; i < m_floatingPanels.size(); ++i)
@@ -628,6 +637,14 @@ namespace oblo::ui
 
     bool dock_space::preview_and_dock_external(context& ctx, layout_id panelId, vec2 mainClientPos, bool commit)
     {
+        auto resetHover = [&]()
+        {
+            m_externalDockPanel = {};
+            m_externalDockLeaf = {};
+            m_externalDockZone = dock_zone::none;
+            m_externalDockHoverTime = 0.f;
+        };
+
         h32<dock_node> targetLeaf{};
         rect targetRect{};
 
@@ -644,18 +661,50 @@ namespace oblo::ui
 
         if (!targetLeaf)
         {
+            if (m_externalDockPanel == panelId)
+            {
+                resetHover();
+            }
             return false;
         }
 
         const dock_zone zone = compute_drop_zone(targetRect, mainClientPos);
         if (zone == dock_zone::none)
         {
+            if (m_externalDockPanel == panelId)
+            {
+                resetHover();
+            }
             return false;
         }
 
         if (commit)
         {
-            return move_panel(panelId, targetLeaf, zone);
+            const bool armed = m_externalDockPanel == panelId && m_externalDockLeaf == targetLeaf &&
+                m_externalDockZone == zone && m_externalDockHoverTime >= external_dock_hover_delay;
+            resetHover();
+            return armed ? move_panel(panelId, targetLeaf, zone) : false;
+        }
+
+        const f32 dx = mainClientPos.x - m_externalDockAnchorPos.x;
+        const f32 dy = mainClientPos.y - m_externalDockAnchorPos.y;
+        const bool movedTooFar = (dx * dx + dy * dy) > (external_dock_dwell_radius * external_dock_dwell_radius);
+
+        if (m_externalDockPanel != panelId || m_externalDockLeaf != targetLeaf || m_externalDockZone != zone ||
+            movedTooFar)
+        {
+            m_externalDockPanel = panelId;
+            m_externalDockLeaf = targetLeaf;
+            m_externalDockZone = zone;
+            m_externalDockAnchorPos = mainClientPos;
+            m_externalDockHoverTime = 0.f;
+            return false;
+        }
+
+        m_externalDockHoverTime += ctx.dt_seconds();
+        if (m_externalDockHoverTime < external_dock_hover_delay)
+        {
+            return false;
         }
 
         const theme& t = ctx.get_theme();
@@ -1253,6 +1302,10 @@ namespace oblo::ui
         m_draggingTabOriginLeaf = {};
         m_draggingFloating = {};
         m_resizingFloating = {};
+        m_externalDockPanel = {};
+        m_externalDockLeaf = {};
+        m_externalDockZone = dock_zone::none;
+        m_externalDockHoverTime = 0.f;
         return true;
     }
 }
