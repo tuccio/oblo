@@ -29,7 +29,10 @@
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/properties/serialization/data_document.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
+#include <oblo/resource/descriptors/resource_type_descriptor.hpp>
+#include <oblo/resource/providers/resource_types_provider.hpp>
 
+#include <IconsFontAwesome6.h>
 #include <filesystem>
 
 namespace oblo::editor
@@ -70,6 +73,53 @@ namespace oblo::editor
             cstring_view name;
             uuid assetTypeId{};
         };
+
+        struct type_filter_entry
+        {
+            uuid typeId{};
+            string displayName;
+            bool selected{false};
+        };
+
+        string format_type_display_name(string_view qualifiedName)
+        {
+            string_view name = qualifiedName;
+
+            if (const usize sep = name.find_last_of(':'); sep != string_view::npos)
+            {
+                name = name.substr(sep + 1);
+            }
+            else if (const usize space = name.find_last_of(' '); space != string_view::npos)
+            {
+                name = name.substr(space + 1);
+            }
+
+            string_builder out;
+            out.reserve(name.size());
+
+            bool capNext = true;
+
+            for (char c : name)
+            {
+                if (c == '_')
+                {
+                    out.append(' ');
+                    capNext = true;
+                }
+                else
+                {
+                    if (capNext && c >= 'a' && c <= 'z')
+                    {
+                        c = char(c - 'a' + 'A');
+                    }
+
+                    out.append(c);
+                    capNext = false;
+                }
+            }
+
+            return out.as<string>();
+        }
 
         struct rename_context
         {
@@ -135,6 +185,7 @@ namespace oblo::editor
         string_builder currentAssetPath;
         uuid expandedAsset{};
         deque<create_menu_item> createMenu;
+        dynamic_array<type_filter_entry> artifactTypeFilters;
         h32<asset_browser_entry> contextMenuEntry{};
         bool contextMenuGrid{};
         vec2 contextMenuPos{};
@@ -154,6 +205,7 @@ namespace oblo::editor
         rename_context renameCtx;
 
         void populate_asset_editors();
+        void populate_type_filters();
 
         void build_directory_tree(asset_source_entry& repo);
         asset_browser_directory& get_or_build(const string_builder& p);
@@ -215,6 +267,7 @@ namespace oblo::editor
         }
 
         m_impl->populate_asset_editors();
+        m_impl->populate_type_filters();
     }
 
     bool asset_browser::update(const window_update_context& ctx)
@@ -644,6 +697,53 @@ namespace oblo::editor
         }
     }
 
+    void asset_browser::impl::populate_type_filters()
+    {
+        auto& mm = module_manager::get();
+
+        deque<resource_type_descriptor> resourceTypes;
+
+        for (auto* const provider : mm.find_services<resource_types_provider>())
+        {
+            resourceTypes.clear();
+            provider->fetch_resource_types(resourceTypes);
+
+            for (const auto& desc : resourceTypes)
+            {
+                bool exists = false;
+
+                for (const auto& existing : artifactTypeFilters)
+                {
+                    if (existing.typeId == desc.typeUuid)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+
+                if (!exists)
+                {
+                    artifactTypeFilters.push_back({
+                        .typeId = desc.typeUuid,
+                        .displayName = format_type_display_name(string_view{desc.typeId.name}),
+                        .selected = false,
+                    });
+                }
+            }
+        }
+
+        for (usize i = 1; i < artifactTypeFilters.size(); ++i)
+        {
+            for (usize j = i; j > 0 &&
+                std::strcmp(artifactTypeFilters[j].displayName.c_str(),
+                    artifactTypeFilters[j - 1].displayName.c_str()) < 0;
+                --j)
+            {
+                std::swap(artifactTypeFilters[j], artifactTypeFilters[j - 1]);
+            }
+        }
+    }
+
     void asset_browser::impl::draw_oblo_ui(const window_update_context& ctx)
     {
         if (!shell)
@@ -680,7 +780,58 @@ namespace oblo::editor
             }
         }
 
-        auto matchesSearch = [&](string_view name) -> bool { return contains_icase(name, {searchBuf, searchLen}); };
+        const bool hasTextFilter = searchLen > 0;
+        u32 activeTypeFilterCount = 0;
+
+        for (const auto& f : artifactTypeFilters)
+        {
+            if (f.selected)
+            {
+                ++activeTypeFilterCount;
+            }
+        }
+
+        const bool hasTypeFilter = activeTypeFilterCount > 0;
+
+        auto matchesSearch = [&](string_view name) -> bool
+        { return !hasTextFilter || contains_icase(name, {searchBuf, searchLen}); };
+
+        auto matchesArtifactType = [&](const uuid& artType) -> bool
+        {
+            if (!hasTypeFilter)
+            {
+                return true;
+            }
+
+            for (const auto& f : artifactTypeFilters)
+            {
+                if (f.selected && f.typeId == artType)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        auto matchesArtifact = [&](const artifact_meta& art) -> bool
+        {
+            if (!matchesArtifactType(art.type))
+            {
+                return false;
+            }
+
+            if (hasTextFilter)
+            {
+                const string_view artName = art.name.empty() ? string_view{"Unnamed"} : string_view{art.name};
+                if (!matchesSearch(artName))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
 
         {
             auto root = ui::panel(uiCtx,
@@ -820,6 +971,67 @@ namespace oblo::editor
                         u32(array_size(searchBuf) - 1),
                         "Filter assets..."_hsv,
                         {.width = ui::fixed_size(200.f)});
+
+                    if (!artifactTypeFilters.empty())
+                    {
+                        const ui::layout_id typeFilterBtnId = uiCtx.make_id("ab_type_filter_btn");
+                        const ui::layout_id typeFilterPopupId = uiCtx.make_id("ab_type_filter_popup");
+
+                        ui::button_style btnStyle{};
+                        btnStyle.width = ui::fit_size();
+                        if (hasTypeFilter)
+                        {
+                            btnStyle.idleColor = {t.accent.r, t.accent.g, t.accent.b, 0.35f};
+                            btnStyle.hoverColor = {t.accent.r, t.accent.g, t.accent.b, 0.50f};
+                            btnStyle.activeColor = {t.accent.r, t.accent.g, t.accent.b, 0.65f};
+                        }
+
+                        if (ui::button(uiCtx, typeFilterBtnId, hashed_string_view{ICON_FA_FILTER}, btnStyle))
+                        {
+                            ui::open_popup(uiCtx, typeFilterPopupId);
+                        }
+
+                        ui::tooltip(uiCtx, typeFilterBtnId, "Filter by type"_hsv);
+
+                        if (ui::begin_popup_anchored(uiCtx, typeFilterPopupId, typeFilterBtnId))
+                        {
+                            {
+                                const ui::context::id_scope typeFilterScope{uiCtx, "type_filter"};
+
+                                for (u32 i = 0; i < u32(artifactTypeFilters.size()); ++i)
+                                {
+                                    auto& f = artifactTypeFilters[i];
+                                    ui::checkbox(uiCtx,
+                                        uiCtx.make_id(i),
+                                        f.selected,
+                                        hashed_string_view{string_view{f.displayName}});
+                                }
+                            }
+
+                            ui::separator(uiCtx);
+
+                            ui::button_style clearStyle{};
+                            clearStyle.width = ui::percent_size(1.f);
+                            if (!hasTypeFilter)
+                            {
+                                clearStyle.textColor = t.textDisabled;
+                            }
+
+                            if (ui::button(uiCtx,
+                                    uiCtx.make_id("clear_type_filters"),
+                                    "Clear Filters"_hsv,
+                                    clearStyle) &&
+                                hasTypeFilter)
+                            {
+                                for (auto& f : artifactTypeFilters)
+                                {
+                                    f.selected = false;
+                                }
+                            }
+
+                            ui::end_popup(uiCtx);
+                        }
+                    }
 
                     {
                         auto crumbs = ui::container_builder{}
@@ -968,9 +1180,51 @@ namespace oblo::editor
                     for (const auto& entry : dir.entries)
                     {
                         ++entryIdx;
-                        if (!matchesSearch(entry.name.view()))
+                        const bool isDir = entry.kind == asset_browser_entry_kind::directory;
+                        const bool isExpanded =
+                            !isDir && expandedAsset == entry.meta.assetId && entry.artifacts.size() > 1;
+
+                        if (isDir)
                         {
-                            continue;
+                            if (!matchesSearch(entry.name.view()))
+                            {
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            const bool assetNameMatches = matchesSearch(entry.name.view());
+                            bool assetTypeMatches = !hasTypeFilter;
+
+                            if (hasTypeFilter)
+                            {
+                                for (const auto& art : entry.artifacts)
+                                {
+                                    if (matchesArtifactType(art.type))
+                                    {
+                                        assetTypeMatches = true;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            const bool assetMatches = assetNameMatches && assetTypeMatches;
+
+                            bool hasMatchingArtifact = false;
+
+                            for (const auto& art : entry.artifacts)
+                            {
+                                if (matchesArtifact(art))
+                                {
+                                    hasMatchingArtifact = true;
+                                    break;
+                                }
+                            }
+
+                            if (!assetMatches && !hasMatchingArtifact)
+                            {
+                                continue;
+                            }
                         }
 
                         if (!rowOpen)
@@ -997,7 +1251,6 @@ namespace oblo::editor
 
                         const bool selected = is_selected(&entry);
                         const bool hovered = uiCtx.is_hovered(cardId);
-                        const bool isDir = entry.kind == asset_browser_entry_kind::directory;
                         const ui::color accentCol =
                             isDir ? g_DirectoryColor : g_Colors[entry.assetColorIdx % array_size(g_Colors)];
 
@@ -1284,10 +1537,15 @@ namespace oblo::editor
                             col = 0;
                         }
 
-                        if (!isDir && expandedAsset == entry.meta.assetId && entry.artifacts.size() > 1)
+                        if (isExpanded)
                         {
                             for (const auto& art : entry.artifacts)
                             {
+                                if (!matchesArtifact(art))
+                                {
+                                    continue;
+                                }
+
                                 if (!rowOpen)
                                 {
                                     ui::begin_container(uiCtx.get_layout(),
