@@ -40,4 +40,5 @@ void main()
 
     g_SurfelGridCells[cellIndex].surfelsCount = 0;
     g_SurfelGridCellNextSurfelIndex[cellIndex] = 0;
+    g_SurfelGridHashMap[cellIndex].id = HASH_MAP_EMPTY_ID;
 }

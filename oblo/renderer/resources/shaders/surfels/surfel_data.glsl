@@ -184,8 +184,9 @@ float surfel_clamp_radius(in surfel_grid_header gridHeader, in float radius)
 {
     const float gridCellSize = surfel_grid_cell_size(gridHeader);
     const float minRadius = .05f * gridCellSize;
+    const float maxRadius = .5f * gridCellSize / SURFEL_SHARING_SCALE;
 
-    return max(minRadius, radius);
+    return clamp(radius, minRadius, maxRadius);
 }
 
 float surfel_estimate_radius(in surfel_grid_header gridHeader, in vec3 cameraPosition, in vec3 surfelPosition)
