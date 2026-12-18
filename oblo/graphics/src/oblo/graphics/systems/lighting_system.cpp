@@ -223,9 +223,14 @@ namespace oblo
                             raytraced_shadow_view::InDepthBuffer);
 
                         frameGraph.connect(sceneView,
-                            main_view::OutVisibilityBuffer,
+                            main_view::OutNrdViewZ,
                             shadowMappingGraph,
-                            raytraced_shadow_view::InVisibilityBuffer);
+                            raytraced_shadow_view::InViewZ);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdNormalRoughness,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InNormalRoughness);
 
                         frameGraph.connect(sceneView,
                             main_view::OutMotionVectors,
@@ -240,22 +245,9 @@ namespace oblo
                         const auto sceneDataProvider = m_sceneRenderer->get_scene_data_provider();
 
                         frameGraph.connect(sceneDataProvider,
-                            scene_data::OutInstanceTables,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InInstanceTables);
-                        frameGraph.connect(sceneDataProvider,
-                            scene_data::OutInstanceBuffers,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InInstanceBuffers);
-                        frameGraph.connect(sceneDataProvider,
                             scene_data::OutSceneTlas,
                             shadowMappingGraph,
                             raytraced_shadow_view::InSceneTlas);
-
-                        frameGraph.connect(sceneDataProvider,
-                            scene_data::OutMeshDatabase,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InMeshDatabase);
 
                         const auto [it, ok] = shadow.shadowGraphs.emplace(sceneView, shadowMappingGraph);
 

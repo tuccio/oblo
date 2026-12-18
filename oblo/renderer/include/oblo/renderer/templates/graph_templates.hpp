@@ -60,6 +60,8 @@ namespace oblo::main_view
     constexpr string_view OutSurfelsTileCoverageSink{"SurfelsGITileOutput"};
     constexpr string_view OutDisocclusionMask{"DisocclusionMask"};
     constexpr string_view OutMotionVectors{"MotionVectors"};
+    constexpr string_view OutNrdViewZ{"NRDViewZ"};
+    constexpr string_view OutNrdNormalRoughness{"NRDNormalRoughness"};
     constexpr string_view OutRTAmbientOcclusion{"RT AmbientOcclusion"};
     constexpr string_view OutAmbientOcclusion{"AmbientOcclusion"};
     constexpr string_view OutPathTracingImage{"Path-Tracing Output"};
@@ -121,12 +123,10 @@ namespace oblo::raytraced_shadow_view
     constexpr string_view InResolution{"Resolution"};
     constexpr string_view InConfig{"Config"};
     constexpr string_view InDepthBuffer{"DepthBuffer"};
-    constexpr string_view InVisibilityBuffer{"VisibilityBuffer"};
-    constexpr string_view InMeshDatabase{"MeshDatabase"};
-    constexpr string_view InInstanceTables{"InstanceTables"};
-    constexpr string_view InInstanceBuffers{"InstanceBuffers"};
     constexpr string_view InSceneTlas{"SceneTlas"};
     constexpr string_view InMotionVectors{"MotionVectors"};
+    constexpr string_view InViewZ{"ViewZ"};
+    constexpr string_view InNormalRoughness{"NormalRoughness"};
 
     constexpr string_view OutShadow{"Shadow"};
     constexpr string_view OutShadowSink{"ShadowSink"};

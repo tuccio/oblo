@@ -4,6 +4,7 @@
 #include <oblo/core/iterator/enum_range.hpp>
 #include <oblo/renderer/data/blur_configs.hpp>
 #include <oblo/renderer/graph/frame_graph_registry.hpp>
+#include <oblo/renderer/nodes/ao/nrd_reblur_ao.hpp>
 #include <oblo/renderer/nodes/ao/rtao.hpp>
 #include <oblo/renderer/nodes/debug/raytracing_debug.hpp>
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
@@ -48,6 +49,7 @@ namespace oblo::main_view
         const auto extraBuffersNode = graph.add_node<visibility_extra_buffers>();
         const auto deferredLighting = graph.add_node<deferred_lighting>();
         const auto visibilityDebug = graph.add_node<visibility_debug>();
+        const auto nrdGBufferPrep = graph.add_node<nrd_gbuffer_prep>();
 
         // Hacky view buffers node
         graph.make_input(viewBuffers, &view_buffers_node::inResolution, InResolution);
@@ -79,6 +81,30 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outVisibilityBuffer, OutVisibilityBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
+
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inVisibilityBuffer);
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inCameraBuffer);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inMeshDatabase,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inMeshDatabase);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceTables,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inInstanceTables);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceBuffers,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inInstanceBuffers);
+
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
 
         // Visibility shading inputs
         graph.make_input(deferredLighting, &deferred_lighting::inShadowSink, InShadowSink);
@@ -475,23 +501,25 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
 
-            constexpr gaussian_blur_config aoFilterCfg{.kernelSize = 7, .sigma = 1.f};
-            const auto aoFilter = graph.add_node<gaussian_blur>();
+            const auto reblurAo = graph.add_node<nrd_reblur_ao>();
 
-            graph.make_output(aoFilter, &gaussian_blur::outBlurred, OutAmbientOcclusion);
+            graph.make_output(reblurAo, &nrd_reblur_ao::outAO, OutAmbientOcclusion);
 
-            graph.bind(aoFilter, &gaussian_blur::inConfig, aoFilterCfg);
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurAo, &nrd_reblur_ao::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurAo, &nrd_reblur_ao::inCamera);
+            graph.connect(rtaoNode, &rtao::inMaxDistance, reblurAo, &nrd_reblur_ao::inMaxDistance);
+            graph.connect(rtaoNode, &rtao::outRTAmbientOcclusion, reblurAo, &nrd_reblur_ao::inHitDist);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, reblurAo, &nrd_reblur_ao::inViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outNormalRoughness,
+                reblurAo,
+                &nrd_reblur_ao::inNormalRoughness);
+            graph.connect(extraBuffersNode,
+                &visibility_extra_buffers::outMotionVectors,
+                reblurAo,
+                &nrd_reblur_ao::inMotionVectors);
 
-            // We get the temporally filtered RTAO output as input, and output into the history, so next frame will use
-            // the blurred output as history
-            graph.connect(rtaoNode, &rtao::outRTAmbientOcclusion, aoFilter, &gaussian_blur::inSource);
-            graph.connect(rtaoNode, &rtao::inOutHistory, aoFilter, &gaussian_blur::outBlurred);
-
-            // We also use the blurred output as AO for this frame
-            graph.connect(aoFilter,
-                &gaussian_blur::outBlurred,
-                deferredLighting,
-                &deferred_lighting::inAmbientOcclusion);
+            graph.connect(reblurAo, &nrd_reblur_ao::outAO, deferredLighting, &deferred_lighting::inAmbientOcclusion);
         }
 
         // Surfels GI
@@ -711,7 +739,6 @@ namespace oblo::raytraced_shadow_view
         graph.init(registry);
 
         const auto shadows = graph.add_node<raytraced_shadows>();
-        const auto gbufferPrep = graph.add_node<nrd_gbuffer_prep>();
         const auto sigma = graph.add_node<nrd_sigma_shadow>();
         const auto output = graph.add_node<shadow_output>();
 
@@ -724,19 +751,13 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(shadows, &raytraced_shadows::inDepthBuffer, InDepthBuffer);
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
 
-        graph.make_input(gbufferPrep, &nrd_gbuffer_prep::inVisibilityBuffer, InVisibilityBuffer);
-        graph.make_input(gbufferPrep, &nrd_gbuffer_prep::inMeshDatabase, InMeshDatabase);
-        graph.make_input(gbufferPrep, &nrd_gbuffer_prep::inInstanceBuffers, InInstanceBuffers);
-        graph.make_input(gbufferPrep, &nrd_gbuffer_prep::inInstanceTables, InInstanceTables);
-        graph.connect(shadows, &raytraced_shadows::inCameraBuffer, gbufferPrep, &nrd_gbuffer_prep::inCameraBuffer);
-
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
         graph.connect(shadows, &raytraced_shadows::inConfig, sigma, &nrd_sigma_shadow::inShadowConfig);
         graph.make_input(sigma, &nrd_sigma_shadow::inCamera, InCamera);
         graph.make_input(sigma, &nrd_sigma_shadow::inMotionVectors, InMotionVectors);
+        graph.make_input(sigma, &nrd_sigma_shadow::inViewZ, InViewZ);
+        graph.make_input(sigma, &nrd_sigma_shadow::inNormalRoughness, InNormalRoughness);
         graph.connect(shadows, &raytraced_shadows::outPenumbra, sigma, &nrd_sigma_shadow::inPenumbra);
-        graph.connect(gbufferPrep, &nrd_gbuffer_prep::outViewZ, sigma, &nrd_sigma_shadow::inViewZ);
-        graph.connect(gbufferPrep, &nrd_gbuffer_prep::outNormalRoughness, sigma, &nrd_sigma_shadow::inNormalRoughness);
 
         graph.connect(shadows, &raytraced_shadows::inConfig, output, &shadow_output::inConfig);
         graph.connect(sigma, &nrd_sigma_shadow::outShadow, output, &shadow_output::outShadow);
@@ -744,8 +765,6 @@ namespace oblo::raytraced_shadow_view
 #ifdef OBLO_DEBUG // These are here just to be inspected
         graph.make_output(shadows, &raytraced_shadows::outShadow, "Raytraced");
         graph.make_output(shadows, &raytraced_shadows::outPenumbra, "Raytraced Penumbra");
-        graph.make_output(gbufferPrep, &nrd_gbuffer_prep::outViewZ, "NRD ViewZ");
-        graph.make_output(gbufferPrep, &nrd_gbuffer_prep::outNormalRoughness, "NRD NormalRoughness");
         graph.make_output(sigma, &nrd_sigma_shadow::outShadow, "NRD Sigma Shadow");
 #endif
 
@@ -1030,6 +1049,7 @@ namespace oblo
         registry.register_node<raytracing_debug>();
         registry.register_node<tone_mapping_node>();
         registry.register_node<visibility_extra_buffers>();
+        registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
 
         // Scene data
