@@ -189,6 +189,48 @@ namespace oblo
         }
     }
 
+    TEST(filesystem, walk)
+    {
+        EXPECT_TRUE(make_clear_directory("./walk_test/sub"));
+        EXPECT_TRUE(write_text_file("./walk_test/a.txt", "A"));
+
+        bool foundFile{};
+        bool foundSub{};
+        u32 entryCount{};
+
+        const auto walkResult = filesystem::walk("./walk_test",
+            [&](const filesystem::walk_entry& entry)
+            {
+                ++entryCount;
+                string_builder name;
+                entry.append_filename(name);
+
+                EXPECT_NE(name.view(), ".");
+                EXPECT_NE(name.view(), "..");
+
+                if (name.view() == "a.txt")
+                {
+                    foundFile = entry.is_regular_file();
+                }
+                else if (name.view() == "sub")
+                {
+                    foundSub = entry.is_directory();
+                }
+
+                return filesystem::walk_result::walk;
+            });
+
+        EXPECT_TRUE(walkResult);
+        EXPECT_EQ(entryCount, 2u);
+        EXPECT_TRUE(foundFile);
+        EXPECT_TRUE(foundSub);
+
+        EXPECT_FALSE(filesystem::walk("./walk_test_does_not_exist",
+            [](const filesystem::walk_entry&) { return filesystem::walk_result::walk; }));
+
+        EXPECT_TRUE(filesystem::remove_all("./walk_test").has_value());
+    }
+
     TEST(directory_watcher, watch_directory_non_recursive)
     {
         watch_directory_test<false>();

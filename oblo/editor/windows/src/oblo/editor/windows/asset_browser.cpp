@@ -33,7 +33,6 @@
 #include <oblo/resource/providers/resource_types_provider.hpp>
 
 #include <IconsFontAwesome6.h>
-#include <filesystem>
 
 namespace oblo::editor
 {
@@ -357,16 +356,22 @@ namespace oblo::editor
 
             if (isAssetDir)
             {
-                for (auto&& fsEntry :
-                    std::filesystem::directory_iterator{std::filesystem::path{fileSystemPath.c_str()}, ec})
-                {
-                    const auto& p = fsEntry.path();
-
-                    if (std::filesystem::is_directory(p))
+                const expected e = filesystem::walk(fileSystemPath,
+                    [&currentPath, &dir, &queue, entryIdx](const filesystem::walk_entry& we)
                     {
-                        currentPath.clear().append(dir.assetPath).append("/").append(p.filename().u8string().c_str());
-                        queue.emplace_back(currentPath.as<string>(), entryIdx);
-                    }
+                        if (we.is_directory())
+                        {
+                            currentPath.clear().append(dir.assetPath).append("/");
+                            we.append_filename(currentPath);
+                            queue.emplace_back(currentPath.as<string>(), entryIdx);
+                        }
+
+                        return filesystem::walk_result::walk;
+                    });
+
+                if (!e)
+                {
+                    log::error("Failed to access filesystem path: {}", fileSystemPath);
                 }
             }
 
@@ -402,59 +407,67 @@ namespace oblo::editor
         registry->resolve_asset_path(resolvedDirectory, assetDir.view());
 
         string_builder assetSourcePath;
+        string_builder fileNameBuf;
 
-        for (auto&& fsEntry : std::filesystem::directory_iterator{resolvedDirectory.as<std::string>(), ec})
-        {
-            const auto& p = fsEntry.path();
-
-            if (std::filesystem::is_directory(p))
+        const expected e = filesystem::walk(resolvedDirectory,
+            [this, &abDir, &assetDir, &artifacts, &assetSourcePath, fileNameBuf](
+                const filesystem::walk_entry& we) mutable
             {
-                auto name = p.filename().stem();
+                we.append_filename(fileNameBuf.clear());
+                const string_view name = fileNameBuf.view();
 
-                auto& e = abDir.entries.emplace_back();
-                e.kind = asset_browser_entry_kind::directory;
-                e.assetPath.append(assetDir).append("/").append(name.c_str());
-                e.name.append(name.native().c_str());
-            }
-            else if (p.extension() == AssetMetaExtension.c_str())
-            {
-                auto name = p.filename().stem();
-
-                auto& e = abDir.entries.emplace_back();
-                e.kind = asset_browser_entry_kind::asset;
-                e.assetPath.append(assetDir).append("/").append(name.c_str());
-                e.name.append(name.native().c_str());
-
-                uuid assetId;
-
-                if (!registry->find_asset_by_path(e.assetPath, assetId, e.meta))
+                if (we.is_directory())
                 {
-                    OBLO_ASSERT(false);
-                    abDir.entries.pop_back();
-                    continue;
+                    auto& e = abDir.entries.emplace_back();
+                    e.kind = asset_browser_entry_kind::directory;
+                    e.assetPath.append(assetDir).append("/").append(name);
+                    e.name.append(name);
                 }
-
-                if (registry->find_asset_artifacts(e.meta.assetId, artifacts))
+                else if (filesystem::extension(name) == AssetMetaExtension.c_str())
                 {
-                    for (const auto& artifactId : artifacts)
-                    {
-                        auto& artifactEntry = e.artifacts.emplace_back();
+                    const string_view stem = filesystem::stem(name);
+                    auto& e = abDir.entries.emplace_back();
+                    e.kind = asset_browser_entry_kind::asset;
+                    e.assetPath.append(assetDir).append("/").append(stem);
+                    e.name.append(stem);
 
-                        if (!registry->find_artifact_by_id(artifactId, artifactEntry))
+                    uuid assetId;
+
+                    if (!registry->find_asset_by_path(e.assetPath, assetId, e.meta))
+                    {
+                        OBLO_ASSERT(false);
+                        abDir.entries.pop_back();
+                        return filesystem::walk_result::walk;
+                    }
+
+                    if (registry->find_asset_artifacts(e.meta.assetId, artifacts))
+                    {
+                        for (const auto& artifactId : artifacts)
                         {
-                            e.artifacts.pop_back();
+                            auto& artifactEntry = e.artifacts.emplace_back();
+
+                            if (!registry->find_artifact_by_id(artifactId, artifactEntry))
+                            {
+                                e.artifacts.pop_back();
+                            }
                         }
+                    }
+
+                    registry->get_source_path(e.meta.assetId, assetSourcePath.clear());
+
+                    if (!assetSourcePath.empty())
+                    {
+                        const string_view ext = filesystem::extension(assetSourcePath.view());
+                        e.assetColorIdx = hash<string_view>{}(ext) % array_size(g_Colors);
                     }
                 }
 
-                registry->get_source_path(e.meta.assetId, assetSourcePath.clear());
+                return filesystem::walk_result::walk;
+            });
 
-                if (!assetSourcePath.empty())
-                {
-                    const string_view ext = filesystem::extension(assetSourcePath.view());
-                    e.assetColorIdx = hash<string_view>{}(ext) % array_size(g_Colors);
-                }
-            }
+        if (!e)
+        {
+            log::error("Failed to access filesystem path: {}", resolvedDirectory);
         }
 
         return abDir;
