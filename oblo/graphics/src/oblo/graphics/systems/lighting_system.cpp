@@ -262,8 +262,6 @@ namespace oblo
                         .type = gpu_light_type(shadow.light->type),
                         .lightDirection = -lightData[shadow.lightIndex].direction,
                         .shadowPunctualRadius = shadow.light->shadowPunctualRadius,
-                        .temporalAccumulationFactor = shadow.light->shadowTemporalAccumulationFactor,
-                        .depthSigma = shadow.light->shadowDepthSigma,
                         .hardShadows = shadow.light->hardShadows,
                     };
 

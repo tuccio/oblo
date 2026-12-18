@@ -13,8 +13,6 @@ namespace oblo
         gpu_light_type type;
         vec3 lightDirection;
         f32 shadowPunctualRadius;
-        f32 temporalAccumulationFactor;
-        f32 depthSigma;
         bool hardShadows;
     };
 }

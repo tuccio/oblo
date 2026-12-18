@@ -23,9 +23,7 @@
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
-#include <oblo/renderer/nodes/shadows/shadow_filter.hpp>
 #include <oblo/renderer/nodes/shadows/shadow_output.hpp>
-#include <oblo/renderer/nodes/shadows/shadow_temporal.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_debug.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_management.hpp>
 #include <oblo/renderer/nodes/utility/entity_picking.hpp>
@@ -1064,8 +1062,6 @@ namespace oblo
         registry.register_node<nrd_sigma_shadow>();
         registry.register_node<raytraced_shadows>();
         registry.register_node<shadow_output>();
-        registry.register_node<shadow_filter>();
-        registry.register_node<shadow_temporal>();
 
         // Blurs
         registry.register_node<gaussian_blur>();
