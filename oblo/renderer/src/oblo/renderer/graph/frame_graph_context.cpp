@@ -126,7 +126,7 @@ namespace oblo
             switch (passKind)
             {
             case pass_kind::none:
-                pipelineStage = {};
+                pipelineStage = gpu::pipeline_sync_stage::compute;
                 break;
 
             case pass_kind::graphics:
@@ -1328,6 +1328,21 @@ namespace oblo
     const gpu_info& frame_graph_init_context::get_gpu_info() const
     {
         return m_frameGraph.gpuInfo;
+    }
+
+    gpu::gpu_instance& frame_graph_init_context::get_gpu() const
+    {
+        return m_args.gpu;
+    }
+
+    gpu::gpu_instance& frame_graph_build_context::get_gpu() const
+    {
+        return m_args.gpu;
+    }
+
+    gpu::gpu_instance& frame_graph_execute_context::get_gpu() const
+    {
+        return m_args.gpu;
     }
 
     bool frame_graph_init_context::is_raytracing_enabled() const

@@ -44,6 +44,7 @@ namespace oblo
         h32<raytracing_pass> register_raytracing_pass(const raytracing_pass_initializer& initializer) const;
 
         const gpu_info& get_gpu_info() const;
+        gpu::gpu_instance& get_gpu() const;
 
         bool is_raytracing_enabled() const;
 
@@ -165,6 +166,7 @@ namespace oblo
         }
 
         const gpu_info& get_gpu_info() const;
+        gpu::gpu_instance& get_gpu() const;
 
         bool is_raytracing_enabled() const;
 
@@ -274,6 +276,7 @@ namespace oblo
         }
 
         const gpu_info& get_gpu_info() const;
+        gpu::gpu_instance& get_gpu() const;
 
         bool is_raytracing_enabled() const;
 

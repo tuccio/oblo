@@ -990,6 +990,7 @@ namespace oblo
             stages = gpu::pipeline_sync_stage::graphics;
             break;
         case pass_kind::none:
+            stages = gpu::pipeline_sync_stage::compute;
             break;
 
         default:

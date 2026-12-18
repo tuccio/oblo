@@ -74,6 +74,7 @@ namespace oblo::gpu::vk
             .drawIndirectCount = true,
             .storageBuffer8BitAccess = true,
             .shaderInt8 = true,
+            .shaderSampledImageArrayNonUniformIndexing = true,
             .descriptorBindingSampledImageUpdateAfterBind = true,
             .descriptorBindingPartiallyBound = true,
             .descriptorBindingVariableDescriptorCount = true,
@@ -1995,7 +1996,7 @@ namespace oblo::gpu::vk
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = VK_SHADER_STAGE_COMPUTE_BIT,
             .module = unwrap_shader_module(descriptor.computeShader),
-            .pName = "main",
+            .pName = descriptor.entryFunction ? descriptor.entryFunction : "main",
         };
 
         const VkComputePipelineCreateInfo pipelineInfo{

@@ -203,6 +203,11 @@ namespace oblo
                             raytraced_shadow_view::InLightBuffer);
 
                         frameGraph.connect(sceneView,
+                            main_view::OutCamera,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InCamera);
+
+                        frameGraph.connect(sceneView,
                             main_view::OutCameraBuffer,
                             shadowMappingGraph,
                             raytraced_shadow_view::InCameraBuffer);
@@ -221,11 +226,6 @@ namespace oblo
                             main_view::OutVisibilityBuffer,
                             shadowMappingGraph,
                             raytraced_shadow_view::InVisibilityBuffer);
-
-                        frameGraph.connect(sceneView,
-                            main_view::OutDisocclusionMask,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InDisocclusionMask);
 
                         frameGraph.connect(sceneView,
                             main_view::OutMotionVectors,
@@ -275,18 +275,6 @@ namespace oblo
                     };
 
                     frameGraph.set_input(*v, raytraced_shadow_view::InConfig, cfg).assert_value();
-
-                    if (shadow.light->shadowMeanFilterSize > 0)
-                    {
-                        frameGraph
-                            .set_input(*v,
-                                raytraced_shadow_view::InMeanFilterConfig,
-                                gaussian_blur_config{
-                                    .kernelSize = shadow.light->shadowMeanFilterSize,
-                                    .sigma = shadow.light->shadowMeanFilterSigma,
-                                })
-                            .assert_value();
-                    }
                 }
             }
         }

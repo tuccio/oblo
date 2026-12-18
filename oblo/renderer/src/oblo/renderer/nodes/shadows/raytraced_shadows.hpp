@@ -19,6 +19,7 @@ namespace oblo
 
         pin::texture inDepthBuffer;
         pin::texture outShadow;
+        pin::texture outPenumbra;
 
         h32<raytracing_pass> shadowPass;
         h32<raytracing_pass_instance> shadowPassInstance;

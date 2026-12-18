@@ -42,6 +42,7 @@ namespace oblo::main_view
     constexpr string_view InDebugMode{"Debug Mode"};
 
     constexpr string_view OutResolution{"Resolution"};
+    constexpr string_view OutCamera{"Camera"};
     constexpr string_view OutCameraDataSink{"CameraDataSink"};
     constexpr string_view OutCameraBuffer{"CameraBuffer"};
     constexpr string_view OutDepthBuffer{"DepthBuffer"};
@@ -114,9 +115,9 @@ namespace oblo::scene_data
 
 namespace oblo::raytraced_shadow_view
 {
+    constexpr string_view InCamera{"Camera"};
     constexpr string_view InCameraBuffer{"CameraBuffer"};
     constexpr string_view InLightBuffer{"LightBuffer"};
-    constexpr string_view InMeanFilterConfig{"MeanFilterConfig"};
     constexpr string_view InResolution{"Resolution"};
     constexpr string_view InConfig{"Config"};
     constexpr string_view InDepthBuffer{"DepthBuffer"};
@@ -125,7 +126,6 @@ namespace oblo::raytraced_shadow_view
     constexpr string_view InInstanceTables{"InstanceTables"};
     constexpr string_view InInstanceBuffers{"InstanceBuffers"};
     constexpr string_view InSceneTlas{"SceneTlas"};
-    constexpr string_view InDisocclusionMask{"DisocclusionMask"};
     constexpr string_view InMotionVectors{"MotionVectors"};
 
     constexpr string_view OutShadow{"Shadow"};

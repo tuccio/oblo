@@ -51,6 +51,9 @@ namespace oblo::gpu::vk
     {
         switch (type)
         {
+        case image_type::plain_1d:
+            return VK_IMAGE_TYPE_1D;
+
         case image_type::plain_2d:
             return VK_IMAGE_TYPE_2D;
 
@@ -69,6 +72,9 @@ namespace oblo::gpu::vk
     {
         switch (type)
         {
+        case image_type::plain_1d:
+            return VK_IMAGE_VIEW_TYPE_1D;
+
         case image_type::plain_2d:
             return VK_IMAGE_VIEW_TYPE_2D;
 

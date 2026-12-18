@@ -1,6 +1,7 @@
 oblo_add_library(renderer)
 
 find_package(spirv-cross REQUIRED)
+find_package(nrd REQUIRED)
 
 target_link_libraries(
     oblo_renderer
@@ -17,6 +18,7 @@ target_link_libraries(
     oblo::resource
     oblo::scene
     spirv-cross::spirv-cross
+    nrd::nrd
 )
 
 oblo_add_data_folder(oblo::renderer::vulkan_shaders "${CMAKE_CURRENT_SOURCE_DIR}/resources")

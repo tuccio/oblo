@@ -251,6 +251,7 @@ namespace oblo::gpu
         h32<shader_module> computeShader;
         span<const push_constant_range> pushConstants;
         span<const h32<bind_group_layout>> bindGroupLayouts;
+        const char* entryFunction = "main";
         debug_label debugLabel = std::source_location::current();
     };
 
