@@ -5,7 +5,9 @@
 
 vec3 normal_map_apply(in vec4 sampledNormal, in vec3 T, in vec3 B, in vec3 N, in mat3 normalMatrix)
 {
-    const vec3 normalTS = 2.f * sampledNormal.xyz - 1.f;
+    const vec2 normalXY = 2.f * sampledNormal.xy - 1.f;
+    const float normalZ = sqrt(max(0.f, 1.f - dot(normalXY, normalXY)));
+    const vec3 normalTS = vec3(normalXY, normalZ);
 
     const mat3 TBN = mat3(T, B, N);
 
