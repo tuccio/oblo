@@ -251,6 +251,7 @@ namespace oblo::importers
                 desc.vkFormat = texture_format::bc3_unorm_block;
                 break;
 
+            case make_fourcc("ATI1"):
             case make_fourcc("BC4U"):
                 desc.vkFormat = texture_format::bc4_unorm_block;
                 break;
@@ -259,6 +260,7 @@ namespace oblo::importers
                 desc.vkFormat = texture_format::bc4_snorm_block;
                 break;
 
+            case make_fourcc("ATI2"):
             case make_fourcc("BC5U"):
                 desc.vkFormat = texture_format::bc5_unorm_block;
                 break;
