@@ -1,3 +1,4 @@
+#include <oblo/editor/ui/embedded/fa-solid-900.ttf.h>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 
@@ -29,6 +30,15 @@ namespace oblo::editor
 
     namespace
     {
+        void init_icon_font(ui::context& ui)
+        {
+            if (const expected<ui::font_id> iconFont =
+                    ui::load_font_from_memory(ui.get_layout(), as_bytes(span{fa_solid_900_ttf})))
+            {
+                ui.add_fallback_font(ui.get_current_font().font, *iconFont);
+            }
+        }
+
         constexpr f32 native_titlebar_height = 26.f;
         constexpr f32 native_window_btn_width = 36.f;
 
@@ -212,6 +222,8 @@ namespace oblo::editor
             return false;
         }
 
+        init_icon_font(m_ui);
+
         frame_graph_registry registry;
         registry.register_node<ui_layout_render_node>();
         registry.register_node<ui_external_image_push_node>();
@@ -364,6 +376,7 @@ namespace oblo::editor
             win->window->destroy();
             return nullptr;
         }
+        init_icon_font(win->ui);
         win->ui.set_clipboard_callbacks(m_clipboardCallbacks);
 
         win->subgraph = fg.instantiate(m_graphTemplate);
