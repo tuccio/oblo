@@ -2,8 +2,6 @@
 
 #include <oblo/renderer/graph/node_common.hpp>
 
-#include <cstring>
-
 namespace oblo
 {
     namespace
@@ -64,36 +62,24 @@ namespace oblo
                 prevProjection = cam.projection;
             }
 
-            nrd::CommonSettings common{};
-            std::memcpy(common.viewToClipMatrix, &cam.projection, sizeof(mat4));
-            std::memcpy(common.viewToClipMatrixPrev, &prevProjection, sizeof(mat4));
-            std::memcpy(common.worldToViewMatrix, &cam.view, sizeof(mat4));
-            std::memcpy(common.worldToViewMatrixPrev, &prevView, sizeof(mat4));
-
-            common.resourceSize[0] = u16(resolution.x);
-            common.resourceSize[1] = u16(resolution.y);
-            common.resourceSizePrev[0] = u16(resolution.x);
-            common.resourceSizePrev[1] = u16(resolution.y);
-            common.rectSize[0] = u16(resolution.x);
-            common.rectSize[1] = u16(resolution.y);
-            common.rectSizePrev[0] = u16(resolution.x);
-            common.rectSizePrev[1] = u16(resolution.y);
-
-            common.denoisingRange = 10000.f;
-            common.motionVectorScale[0] = -0.5f;
-            common.motionVectorScale[1] = -0.5f;
-            common.motionVectorScale[2] = 0.0f;
-            common.frameIndex = ctx.get_current_frames_count();
-            common.accumulationMode =
-                hasPrevCamera ? nrd::AccumulationMode::CONTINUE : nrd::AccumulationMode::CLEAR_AND_RESTART;
-            common.isMotionVectorInWorldSpace = false;
+            const nrd::CommonSettings common = make_nrd_common_settings(resolution,
+                cam.view,
+                cam.projection,
+                prevView,
+                prevProjection,
+                ctx.get_current_frames_count(),
+                !hasPrevCamera);
 
             runner.set_common_settings(common);
 
-            nrd::ReblurSettings reblur{};
-            reblur.hitDistanceParameters.A = maxDistance > 0.f ? maxDistance : 1.f;
-            reblur.hitDistanceParameters.B = 0.f;
-            reblur.hitDistanceParameters.C = 1.f;
+            const nrd::ReblurSettings reblur{
+                .hitDistanceParameters =
+                    {
+                        .A = maxDistance > 0.f ? maxDistance : 1.f,
+                        .B = 0.f,
+                        .C = 1.f,
+                    },
+            };
 
             runner.set_denoiser_settings(kReblurAoId, &reblur);
 

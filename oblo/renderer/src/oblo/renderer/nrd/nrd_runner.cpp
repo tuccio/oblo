@@ -5,6 +5,8 @@
 #include <oblo/gpu/gpu_instance.hpp>
 #include <oblo/gpu/structs.hpp>
 #include <oblo/log/log.hpp>
+#include <oblo/math/mat4.hpp>
+#include <oblo/math/vec2u.hpp>
 
 #include <cstring>
 
@@ -125,6 +127,35 @@ namespace oblo
                 .maxLod = gpu::sampler_descriptor::lod_clamp_none,
             };
         }
+    }
+
+    nrd::CommonSettings make_nrd_common_settings(vec2u resolution,
+        const mat4& view,
+        const mat4& projection,
+        const mat4& prevView,
+        const mat4& prevProjection,
+        u32 frameIndex,
+        bool resetHistory)
+    {
+        nrd::CommonSettings common{
+            .motionVectorScale = {-0.5f, -0.5f, 0.0f},
+            .resourceSize = {u16(resolution.x), u16(resolution.y)},
+            .resourceSizePrev = {u16(resolution.x), u16(resolution.y)},
+            .rectSize = {u16(resolution.x), u16(resolution.y)},
+            .rectSizePrev = {u16(resolution.x), u16(resolution.y)},
+            .denoisingRange = 10000.f,
+            .frameIndex = frameIndex,
+            .accumulationMode =
+                resetHistory ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE,
+            .isMotionVectorInWorldSpace = false,
+        };
+
+        std::memcpy(common.viewToClipMatrix, &projection, sizeof(mat4));
+        std::memcpy(common.viewToClipMatrixPrev, &prevProjection, sizeof(mat4));
+        std::memcpy(common.worldToViewMatrix, &view, sizeof(mat4));
+        std::memcpy(common.worldToViewMatrixPrev, &prevView, sizeof(mat4));
+
+        return common;
     }
 
     nrd_runner::~nrd_runner()

@@ -6,6 +6,7 @@
 #include <oblo/core/types.hpp>
 #include <oblo/gpu/enums.hpp>
 #include <oblo/gpu/forward.hpp>
+#include <oblo/math/forward.hpp>
 #include <oblo/math/vec2u.hpp>
 
 #include <NRD.h>
@@ -18,6 +19,14 @@ namespace oblo
         h32<gpu::image> image;
         gpu::image_resource_state state;
     };
+
+    nrd::CommonSettings make_nrd_common_settings(vec2u resolution,
+        const mat4& view,
+        const mat4& projection,
+        const mat4& prevView,
+        const mat4& prevProjection,
+        u32 frameIndex,
+        bool resetHistory);
 
     class nrd_runner
     {
