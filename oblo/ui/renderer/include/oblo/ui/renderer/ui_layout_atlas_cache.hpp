@@ -18,6 +18,8 @@ namespace oblo
     struct ui_atlas_cache
     {
     public:
+        void begin_frame();
+
         void sync(const frame_graph_build_context& ctx,
             span<const ui::texture> textures,
             span<const ui::texture_command> commands);
@@ -57,5 +59,7 @@ namespace oblo
         dynamic_array<u8> m_subRectScratch;
 
         h32<transfer_pass_instance> m_transferPass;
+        bool m_frameScoped{};
+        bool m_syncedThisFrame{};
     };
 }

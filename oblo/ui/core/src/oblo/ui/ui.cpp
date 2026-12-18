@@ -66,16 +66,17 @@ namespace oblo::ui
 
     bool context::init()
     {
-        m_layout = create_state();
+        m_mainViewport.layout = create_state();
 
-        if (m_layout)
+        if (m_mainViewport.layout)
         {
-            const expected<font_id> defaultFont = load_font_from_memory(*m_layout, as_bytes(span{Archivo_Regular_ttf}));
+            const expected<font_id> defaultFont =
+                load_font_from_memory(*m_mainViewport.layout, as_bytes(span{Archivo_Regular_ttf}));
 
             if (!defaultFont)
             {
-                destroy_state(m_layout);
-                m_layout = nullptr;
+                destroy_state(m_mainViewport.layout);
+                m_mainViewport.layout = nullptr;
                 return false;
             }
 
@@ -87,21 +88,119 @@ namespace oblo::ui
 
         // Link the font cache to our texture storage so glyphs get rasterized into atlas
         // textures, and pick a default atlas resolution.
-        m_layout->fonts.textures = m_textureStorage.get();
-        m_layout->fonts.textureAtlasResolution = glyph_atlas_resolution;
+        m_mainViewport.layout->fonts->textures = m_textureStorage.get();
+        m_mainViewport.layout->fonts->textureAtlasResolution = glyph_atlas_resolution;
+        m_vp = &m_mainViewport;
+        m_activeViewportId = {};
 
-        return m_layout != nullptr;
+        return m_mainViewport.layout != nullptr;
     }
 
     void context::shutdown()
     {
-        if (m_layout)
+        for (auto& vpPtr : m_viewports.values())
         {
-            destroy_state(m_layout);
-            m_layout = nullptr;
+            if (vpPtr && vpPtr->layout)
+            {
+                destroy_state(vpPtr->layout);
+                vpPtr->layout = nullptr;
+            }
+        }
+        m_viewports.clear();
+
+        if (m_mainViewport.layout)
+        {
+            destroy_state(m_mainViewport.layout);
+            m_mainViewport.layout = nullptr;
         }
 
+        m_vp = &m_mainViewport;
+        m_activeViewportId = {};
         m_textureStorage.reset();
+    }
+
+    viewport_id context::create_viewport()
+    {
+        OBLO_ASSERT(m_mainViewport.layout && m_mainViewport.layout->fonts);
+        auto vp = allocate_unique<viewport_state>();
+        vp->layout = create_state_with_shared_fonts(*m_mainViewport.layout->fonts);
+        if (!vp->layout)
+        {
+            return {};
+        }
+        auto [it, id] = m_viewports.emplace(std::move(vp));
+        return id;
+    }
+
+    void context::destroy_viewport(viewport_id vp)
+    {
+        if (!vp)
+        {
+            return;
+        }
+
+        if (auto* const ptr = m_viewports.try_find(vp))
+        {
+            if (m_vp == ptr->get())
+            {
+                m_vp = &m_mainViewport;
+                m_activeViewportId = {};
+            }
+            if (*ptr && (*ptr)->layout)
+            {
+                destroy_state((*ptr)->layout);
+                (*ptr)->layout = nullptr;
+            }
+            m_viewports.erase(vp);
+        }
+    }
+
+    context::viewport_state* context::find_viewport(viewport_id vp)
+    {
+        if (!vp)
+        {
+            return &m_mainViewport;
+        }
+        auto* const ptr = m_viewports.try_find(vp);
+        return ptr ? ptr->get() : nullptr;
+    }
+
+    const context::viewport_state* context::find_viewport(viewport_id vp) const
+    {
+        if (!vp)
+        {
+            return &m_mainViewport;
+        }
+        const auto* const ptr = m_viewports.try_find(vp);
+        return ptr ? ptr->get() : nullptr;
+    }
+
+    void context::set_active_viewport(viewport_id vp)
+    {
+        viewport_state* const target = find_viewport(vp);
+        OBLO_ASSERT(target != nullptr);
+        if (target)
+        {
+            m_vp = target;
+            m_activeViewportId = vp;
+        }
+    }
+
+    viewport_id context::active_viewport() const
+    {
+        return m_activeViewportId;
+    }
+
+    f32 context::dpi_scale(viewport_id vp) const
+    {
+        const viewport_state* const target = find_viewport(vp);
+        return target ? target->dpiScale : 1.f;
+    }
+
+    cursor_shape context::requested_cursor(viewport_id vp) const
+    {
+        const viewport_state* const target = find_viewport(vp);
+        return target ? target->requestedCursor : cursor_shape::arrow;
     }
 
     namespace
@@ -193,133 +292,159 @@ namespace oblo::ui
 
     void context::push_id(string_view str)
     {
-        const u32 id = make_hash_from_stack(m_idStack, str);
-        m_idStack.push_back(id);
+        const u32 id = make_hash_from_stack(m_vp->idStack, str);
+        m_vp->idStack.push_back(id);
     }
 
     void context::push_id(u32 v)
     {
-        const u32 id = make_hash_from_stack(m_idStack, v);
-        m_idStack.push_back(id);
+        const u32 id = make_hash_from_stack(m_vp->idStack, v);
+        m_vp->idStack.push_back(id);
     }
 
     void context::push_id(u64 v)
     {
-        const u32 id = make_hash_from_stack(m_idStack, v);
-        m_idStack.push_back(id);
+        const u32 id = make_hash_from_stack(m_vp->idStack, v);
+        m_vp->idStack.push_back(id);
     }
 
     void context::pop_id()
     {
-        OBLO_ASSERT(!m_idStack.empty());
-        if (!m_idStack.empty())
+        OBLO_ASSERT(!m_vp->idStack.empty());
+        if (!m_vp->idStack.empty())
         {
-            m_idStack.pop_back();
+            m_vp->idStack.pop_back();
         }
     }
 
     layout_id context::make_id(string_view str) const
     {
-        const u32 id = make_hash_from_stack(m_idStack, str);
+        const u32 id = make_hash_from_stack(m_vp->idStack, str);
         return layout_id{id};
     }
 
     layout_id context::make_id(u32 v) const
     {
-        const u32 id = make_hash_from_stack(m_idStack, v);
+        const u32 id = make_hash_from_stack(m_vp->idStack, v);
         return layout_id{id};
     }
 
     layout_id context::make_id(u64 v) const
     {
-        const u32 id = make_hash_from_stack(m_idStack, v);
+        const u32 id = make_hash_from_stack(m_vp->idStack, v);
         return layout_id{id};
     }
 
     void context::begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
     {
-        m_dpiScale = dpiScale > 0.25f ? dpiScale : 1.f;
-        m_idStack.clear();
-        m_textInputCodepoints.clear();
-        m_requestedCursor = cursor_shape::arrow;
-        m_wantCaptureKeyboard = false;
-        m_disabledDepth = 0;
-        m_tableStack.clear();
-        fill(std::begin(m_itemClickedThisFrame), std::end(m_itemClickedThisFrame), {});
-        m_itemDoubleClickedThisFrame = {};
-        m_timeSinceLastClick += to_f32_seconds(dt);
+        m_vp = &m_mainViewport;
+        m_activeViewportId = {};
+        begin_viewport_frame_impl(m_mainViewport, events, dt, layoutSize, dpiScale, true);
+    }
 
-        m_clickedThisFrame = {};
-        m_releasedThisFrame = {};
-        m_keysPressedThisFrame = {};
-
-        m_popupOpenedThisFrame.clear();
-        m_popupStack.clear();
-        std::swap(m_prevSubmenuOwners, m_submenuOwners);
-        m_submenuOwners.clear();
-        m_mouseWheel = {};
-        m_customDrawCommands.clear();
-        m_dtSeconds = to_f32_seconds(dt);
-
-        if (!m_hasPreviousMousePosition)
+    void context::begin_viewport_frame(
+        viewport_id vp, span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale)
+    {
+        viewport_state* const target = find_viewport(vp);
+        OBLO_ASSERT(target != nullptr);
+        if (!target)
         {
-            m_previousMousePosition = m_mousePosition;
+            return;
+        }
+        m_vp = target;
+        m_activeViewportId = vp;
+        begin_viewport_frame_impl(*target, events, dt, layoutSize, dpiScale, false);
+    }
+
+    void context::begin_viewport_frame_impl(viewport_state& vp,
+        span<const input_event> events,
+        time dt,
+        vec2 layoutSize,
+        f32 dpiScale,
+        bool clearTextureCommands)
+    {
+        vp.dpiScale = dpiScale > 0.25f ? dpiScale : 1.f;
+        vp.idStack.clear();
+        vp.textInputCodepoints.clear();
+        vp.requestedCursor = cursor_shape::arrow;
+        vp.wantCaptureKeyboard = false;
+        vp.disabledDepth = 0;
+        vp.tableStack.clear();
+        fill(std::begin(vp.itemClickedThisFrame), std::end(vp.itemClickedThisFrame), {});
+        vp.itemDoubleClickedThisFrame = {};
+        vp.timeSinceLastClick += to_f32_seconds(dt);
+
+        vp.clickedThisFrame = {};
+        vp.releasedThisFrame = {};
+        vp.keysPressedThisFrame = {};
+
+        vp.popupOpenedThisFrame.clear();
+        vp.popupStack.clear();
+        std::swap(vp.prevSubmenuOwners, vp.submenuOwners);
+        vp.submenuOwners.clear();
+        vp.mouseWheel = {};
+        vp.customDrawCommands.clear();
+        vp.dtSeconds = to_f32_seconds(dt);
+
+        if (!vp.hasPreviousMousePosition)
+        {
+            vp.previousMousePosition = vp.mousePosition;
         }
 
-        const vec2 startMousePos = m_mousePosition;
+        const vec2 startMousePos = vp.mousePosition;
 
-        const f32 invDpi = 1.f / m_dpiScale;
+        const f32 invDpi = 1.f / vp.dpiScale;
 
         for (const auto& e : events)
         {
             switch (e.kind)
             {
             case input_event_kind::mouse_move:
-                m_mousePosition = {e.mouseMove.x * invDpi, e.mouseMove.y * invDpi};
-                if (!m_hasPreviousMousePosition)
+                vp.mousePosition = {e.mouseMove.x * invDpi, e.mouseMove.y * invDpi};
+                if (!vp.hasPreviousMousePosition)
                 {
-                    m_previousMousePosition = m_mousePosition;
-                    m_hasPreviousMousePosition = true;
+                    vp.previousMousePosition = vp.mousePosition;
+                    vp.hasPreviousMousePosition = true;
                 }
                 break;
 
             case input_event_kind::mouse_press:
-                m_mouseDown.set(e.mousePress.key);
-                m_clickedThisFrame.set(e.mousePress.key);
-                m_mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
-                m_mousePosition = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
-                if (!m_hasPreviousMousePosition)
+                vp.mouseDown.set(e.mousePress.key);
+                vp.clickedThisFrame.set(e.mousePress.key);
+                vp.mouseClickPosition[u32(e.mousePress.key)] = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
+                vp.mousePosition = {e.mousePress.x * invDpi, e.mousePress.y * invDpi};
+                if (!vp.hasPreviousMousePosition)
                 {
-                    m_previousMousePosition = m_mousePosition;
-                    m_hasPreviousMousePosition = true;
+                    vp.previousMousePosition = vp.mousePosition;
+                    vp.hasPreviousMousePosition = true;
                 }
                 break;
 
             case input_event_kind::mouse_release:
-                m_mouseDown.unset(e.mouseRelease.key);
-                m_releasedThisFrame.set(e.mouseRelease.key);
-                m_mousePosition = {e.mouseRelease.x * invDpi, e.mouseRelease.y * invDpi};
+                vp.mouseDown.unset(e.mouseRelease.key);
+                vp.releasedThisFrame.set(e.mouseRelease.key);
+                vp.mousePosition = {e.mouseRelease.x * invDpi, e.mouseRelease.y * invDpi};
                 break;
 
             case input_event_kind::mouse_wheel:
-                m_mouseWheel.x += e.mouseWheel.deltaX;
-                m_mouseWheel.y += e.mouseWheel.deltaY;
-                m_mousePosition = {e.mouseWheel.x * invDpi, e.mouseWheel.y * invDpi};
+                vp.mouseWheel.x += e.mouseWheel.deltaX;
+                vp.mouseWheel.y += e.mouseWheel.deltaY;
+                vp.mousePosition = {e.mouseWheel.x * invDpi, e.mouseWheel.y * invDpi};
                 break;
 
             case input_event_kind::keyboard_press:
-                m_keysDown.set(e.keyboardPress.key);
-                m_keysPressedThisFrame.set(e.keyboardPress.key);
+                vp.keysDown.set(e.keyboardPress.key);
+                vp.keysPressedThisFrame.set(e.keyboardPress.key);
                 break;
 
             case input_event_kind::keyboard_release:
-                m_keysDown.unset(e.keyboardRelease.key);
+                vp.keysDown.unset(e.keyboardRelease.key);
                 break;
 
             case input_event_kind::text_input:
                 if (e.textInput.codepoint != 0)
                 {
-                    m_textInputCodepoints.push_back(e.textInput.codepoint);
+                    vp.textInputCodepoints.push_back(e.textInput.codepoint);
                 }
                 break;
 
@@ -328,84 +453,110 @@ namespace oblo::ui
             }
         }
 
-        m_mouseDelta = m_hasPreviousMousePosition ? (m_mousePosition - startMousePos) : vec2{};
-        m_previousMousePosition = m_mousePosition;
+        vp.mouseDelta = vp.hasPreviousMousePosition ? (vp.mousePosition - startMousePos) : vec2{};
+        vp.previousMousePosition = vp.mousePosition;
 
-        m_textureStorage->begin_frame();
+        if (clearTextureCommands)
+        {
+            m_textureStorage->begin_frame();
+        }
 
-        ui::begin_frame(*m_layout, dt);
-        ui::set_layout_size(*m_layout, layoutSize);
+        ui::begin_frame(*vp.layout, dt);
+        ui::set_layout_size(*vp.layout, layoutSize);
 
         // Resolve input once per frame against the previous frame's resolved geometry.
         // hit_test returns the topmost element, so clicks can only hit those.
-        m_hoveredId = ui::hit_test(*m_layout, m_mousePosition);
-        m_pressedId = mouse_clicked_this_frame(mouse_key::left)
-            ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::left))
+        vp.hoveredId = ui::hit_test(*vp.layout, vp.mousePosition);
+        vp.pressedId = vp.clickedThisFrame.contains(mouse_key::left)
+            ? ui::hit_test(*vp.layout, vp.mouseClickPosition[u32(mouse_key::left)])
             : layout_id{};
-        m_rightPressedId = mouse_clicked_this_frame(mouse_key::right)
-            ? ui::hit_test(*m_layout, mouse_click_position(mouse_key::right))
+        vp.rightPressedId = vp.clickedThisFrame.contains(mouse_key::right)
+            ? ui::hit_test(*vp.layout, vp.mouseClickPosition[u32(mouse_key::right)])
             : layout_id{};
 
-        for (auto& id : m_releasedActiveId)
+        for (auto& id : vp.releasedActiveId)
         {
             id = {};
         }
 
-        if (mouse_clicked_this_frame(mouse_key::left) && m_activeId == layout_id{} && m_pressedId != layout_id{})
+        if (vp.clickedThisFrame.contains(mouse_key::left) && vp.activeId == layout_id{} && vp.pressedId != layout_id{})
         {
-            m_activeId = m_pressedId;
+            vp.activeId = vp.pressedId;
         }
 
-        if (mouse_clicked_this_frame(mouse_key::right) && m_rightActiveId == layout_id{} &&
-            m_rightPressedId != layout_id{})
+        if (vp.clickedThisFrame.contains(mouse_key::right) && vp.rightActiveId == layout_id{} &&
+            vp.rightPressedId != layout_id{})
         {
-            m_rightActiveId = m_rightPressedId;
+            vp.rightActiveId = vp.rightPressedId;
         }
 
-        if (mouse_released_this_frame(mouse_key::left) && m_activeId != layout_id{})
+        if (vp.releasedThisFrame.contains(mouse_key::left) && vp.activeId != layout_id{})
         {
-            m_releasedActiveId[u32(mouse_key::left)] = m_activeId;
+            vp.releasedActiveId[u32(mouse_key::left)] = vp.activeId;
 
-            if (m_hoveredId == m_activeId)
+            if (vp.hoveredId == vp.activeId)
             {
-                m_itemClickedThisFrame[u32(mouse_key::left)] = m_activeId;
-                if (m_activeId != layout_id{} && m_activeId == m_lastClickedId &&
-                    m_timeSinceLastClick <= m_theme.doubleClickSeconds)
+                vp.itemClickedThisFrame[u32(mouse_key::left)] = vp.activeId;
+                if (vp.activeId != layout_id{} && vp.activeId == vp.lastClickedId &&
+                    vp.timeSinceLastClick <= m_theme.doubleClickSeconds)
                 {
-                    m_itemDoubleClickedThisFrame = m_activeId;
-                    m_lastClickedId = {};
+                    vp.itemDoubleClickedThisFrame = vp.activeId;
+                    vp.lastClickedId = {};
                 }
                 else
                 {
-                    m_lastClickedId = m_activeId;
-                    m_timeSinceLastClick = 0.f;
+                    vp.lastClickedId = vp.activeId;
+                    vp.timeSinceLastClick = 0.f;
                 }
             }
 
-            m_activeId = layout_id{};
+            vp.activeId = layout_id{};
         }
 
-        if (mouse_released_this_frame(mouse_key::right) && m_rightActiveId != layout_id{})
+        if (vp.releasedThisFrame.contains(mouse_key::right) && vp.rightActiveId != layout_id{})
         {
-            m_releasedActiveId[u32(mouse_key::right)] = m_rightActiveId;
+            vp.releasedActiveId[u32(mouse_key::right)] = vp.rightActiveId;
 
-            if (m_hoveredId == m_rightActiveId)
+            if (vp.hoveredId == vp.rightActiveId)
             {
-                m_itemClickedThisFrame[u32(mouse_key::right)] = m_rightActiveId;
+                vp.itemClickedThisFrame[u32(mouse_key::right)] = vp.rightActiveId;
             }
 
-            m_rightActiveId = layout_id{};
+            vp.rightActiveId = layout_id{};
         }
     }
 
     void context::end_frame()
     {
-        ui::end_frame(*m_layout);
+        m_vp = &m_mainViewport;
+        m_activeViewportId = {};
+        end_viewport_frame_impl(m_mainViewport, true);
+    }
 
-        m_drawCommands.clear();
-        m_pendingDrawCommands.clear();
+    void context::end_viewport_frame(viewport_id vp)
+    {
+        viewport_state* const target = find_viewport(vp);
+        OBLO_ASSERT(target != nullptr);
+        if (!target)
+        {
+            return;
+        }
+        end_viewport_frame_impl(*target, false);
+        if (m_vp == target)
+        {
+            m_vp = &m_mainViewport;
+            m_activeViewportId = {};
+        }
+    }
 
-        for (const layout_element& e : m_layout->previousElements)
+    void context::end_viewport_frame_impl(viewport_state& vp, bool flushDragDrop)
+    {
+        ui::end_frame(*vp.layout);
+
+        vp.drawCommands.clear();
+        vp.pendingDrawCommands.clear();
+
+        for (const layout_element& e : vp.layout->previousElements)
         {
             if (e.kind == layout_element_kind::container)
             {
@@ -428,7 +579,7 @@ namespace oblo::ui
                     .borderWidth = borderWidth,
                 };
 
-                m_pendingDrawCommands.push_back({
+                vp.pendingDrawCommands.push_back({
                     .cmd = cmd,
                     .clipRect = e.clipRect,
                     .zOrder = e.zOrder,
@@ -437,17 +588,17 @@ namespace oblo::ui
             }
             else
             {
-                const FT_Face face = m_layout->fonts.find_font(e.data.text.font);
+                const FT_Face face = vp.layout->fonts->find_font(e.data.text.font);
 
                 if (!face)
                 {
                     continue;
                 }
 
-                if (m_layout->fonts.fonts[e.data.text.font.value - 1].currentPixelSize != e.data.text.fontSize)
+                if (vp.layout->fonts->fonts[e.data.text.font.value - 1].currentPixelSize != e.data.text.fontSize)
                 {
                     FT_Set_Pixel_Sizes(face, 0, e.data.text.fontSize);
-                    m_layout->fonts.fonts[e.data.text.font.value - 1].currentPixelSize = e.data.text.fontSize;
+                    vp.layout->fonts->fonts[e.data.text.font.value - 1].currentPixelSize = e.data.text.fontSize;
                 }
 
                 const f32 ascent = f32(face->size->metrics.ascender >> 6);
@@ -457,7 +608,7 @@ namespace oblo::ui
                 if (const u32 capGlyph = FT_Get_Char_Index(face, 'H'); capGlyph != 0)
                 {
                     if (const expected renderedCap =
-                            m_layout->fonts.get_rendered_glyph({e.data.text.font, e.data.text.fontSize, capGlyph},
+                            vp.layout->fonts->get_rendered_glyph({e.data.text.font, e.data.text.fontSize, capGlyph},
                                 face);
                         renderedCap && renderedCap->bearingY > 0)
                     {
@@ -473,20 +624,20 @@ namespace oblo::ui
 
                 for (const shaped_glyph& sg : e.data.text.glyphs)
                 {
-                    const FT_Face glyphFace = m_layout->fonts.find_font(sg.font);
+                    const FT_Face glyphFace = vp.layout->fonts->find_font(sg.font);
                     if (!glyphFace)
                     {
                         continue;
                     }
 
-                    if (m_layout->fonts.fonts[sg.font.value - 1].currentPixelSize != e.data.text.fontSize)
+                    if (vp.layout->fonts->fonts[sg.font.value - 1].currentPixelSize != e.data.text.fontSize)
                     {
                         FT_Set_Pixel_Sizes(glyphFace, 0, e.data.text.fontSize);
-                        m_layout->fonts.fonts[sg.font.value - 1].currentPixelSize = e.data.text.fontSize;
+                        vp.layout->fonts->fonts[sg.font.value - 1].currentPixelSize = e.data.text.fontSize;
                     }
 
                     const expected rendered =
-                        m_layout->fonts.get_rendered_glyph({sg.font, e.data.text.fontSize, sg.glyphIndex}, glyphFace);
+                        vp.layout->fonts->get_rendered_glyph({sg.font, e.data.text.fontSize, sg.glyphIndex}, glyphFace);
 
                     if (!rendered)
                     {
@@ -515,7 +666,7 @@ namespace oblo::ui
                         .texture = rendered->atlas,
                     };
 
-                    m_pendingDrawCommands.push_back({
+                    vp.pendingDrawCommands.push_back({
                         .cmd = cmd,
                         .clipRect = e.clipRect,
                         .zOrder = e.zOrder,
@@ -527,20 +678,20 @@ namespace oblo::ui
             }
         }
 
-        if (!m_customDrawCommands.empty())
+        if (!vp.customDrawCommands.empty())
         {
-            for (const auto& cmd : m_customDrawCommands)
+            for (const auto& cmd : vp.customDrawCommands)
             {
-                m_pendingDrawCommands.push_back(cmd);
+                vp.pendingDrawCommands.push_back(cmd);
             }
 
-            for (u32 i = 0; i < m_pendingDrawCommands.size32(); ++i)
+            for (u32 i = 0; i < vp.pendingDrawCommands.size32(); ++i)
             {
-                m_pendingDrawCommands[i].order = i;
+                vp.pendingDrawCommands[i].order = i;
             }
 
-            std::sort(m_pendingDrawCommands.begin(),
-                m_pendingDrawCommands.end(),
+            std::sort(vp.pendingDrawCommands.begin(),
+                vp.pendingDrawCommands.end(),
                 [](const layered_draw_command& a, const layered_draw_command& b) noexcept
                 { return a.zOrder < b.zOrder || (a.zOrder == b.zOrder && a.order < b.order); });
         }
@@ -551,7 +702,7 @@ namespace oblo::ui
         const auto rectsEqual = [](const rect& a, const rect& b) noexcept
         { return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height; };
 
-        for (const auto& entry : m_pendingDrawCommands)
+        for (const auto& entry : vp.pendingDrawCommands)
         {
             if (entry.hasClipRect != activeClip || (entry.hasClipRect && !rectsEqual(entry.clipRect, activeClipRect)))
             {
@@ -561,77 +712,90 @@ namespace oblo::ui
                     .bounds = entry.hasClipRect ? entry.clipRect : rect{},
                     .enabled = entry.hasClipRect,
                 };
-                m_drawCommands.push_back(clipCmd);
+                vp.drawCommands.push_back(clipCmd);
 
                 activeClip = entry.hasClipRect;
                 activeClipRect = entry.clipRect;
             }
 
-            m_drawCommands.push_back(entry.cmd);
+            vp.drawCommands.push_back(entry.cmd);
         }
 
-        if (m_dpiScale != 1.f)
+        if (vp.dpiScale != 1.f)
         {
-            for (draw_command& cmd : m_drawCommands)
+            for (draw_command& cmd : vp.drawCommands)
             {
-                scale_draw_command(cmd, m_dpiScale);
+                scale_draw_command(cmd, vp.dpiScale);
             }
         }
 
-        if (m_dragDrop.delivered || !m_mouseDown.contains(mouse_key::left))
+        if (flushDragDrop)
         {
-            m_dragDrop.active = false;
-            m_dragDrop.delivered = false;
-            m_dragDrop.sourceId = {};
-            m_dragDrop.type = {};
-            m_dragDrop.data.clear();
+            bool anyLeftDown = m_mainViewport.mouseDown.contains(mouse_key::left);
+            for (const auto& vpPtr : m_viewports.values())
+            {
+                if (vpPtr && vpPtr->mouseDown.contains(mouse_key::left))
+                {
+                    anyLeftDown = true;
+                    break;
+                }
+            }
+
+            if (m_dragDrop.delivered || !anyLeftDown)
+            {
+                m_dragDrop.active = false;
+                m_dragDrop.delivered = false;
+                m_dragDrop.sourceId = {};
+                m_dragDrop.type = {};
+                m_dragDrop.data.clear();
+            }
         }
 
         // Batch every glyph written this frame into one upload command per atlas.
-        m_layout->fonts.flush_atlas_uploads();
+        vp.layout->fonts->flush_atlas_uploads();
     }
 
     bool context::is_active(layout_id id) const
     {
-        return m_activeId == id;
+        return m_vp->activeId == id;
     }
 
     bool context::is_hovered(layout_id id) const
     {
-        return m_hoveredId == id;
+        return m_vp->hoveredId == id;
     }
 
     bool context::was_clicked(layout_id id) const
     {
-        return m_itemClickedThisFrame[u32(mouse_key::left)] == id;
+        return m_vp->itemClickedThisFrame[u32(mouse_key::left)] == id;
     }
 
     bool context::was_double_clicked(layout_id id) const
     {
-        return m_itemDoubleClickedThisFrame == id;
+        return m_vp->itemDoubleClickedThisFrame == id;
     }
 
     bool context::tooltip_ready(layout_id targetId, f32 delay)
     {
         if (!is_hovered(targetId))
         {
-            if (m_tooltipCandidate == targetId)
+            if (m_vp->tooltipCandidate == targetId)
             {
-                m_tooltipCandidate = layout_id{};
-                m_tooltipHoverTime = 0.f;
+                m_vp->tooltipCandidate = layout_id{};
+                m_vp->tooltipHoverTime = 0.f;
             }
             return false;
         }
 
-        if (m_tooltipCandidate != targetId)
+        if (m_vp->tooltipCandidate != targetId)
         {
-            m_tooltipCandidate = targetId;
-            m_tooltipHoverTime = 0.f;
+            m_vp->tooltipCandidate = targetId;
+            m_vp->tooltipHoverTime = 0.f;
             return false;
         }
 
-        m_tooltipHoverTime += m_dtSeconds;
-        return m_tooltipHoverTime >= delay;
+        m_vp->tooltipHoverTime += m_vp->dtSeconds;
+        return m_vp->tooltipHoverTime >= delay;
     }
 
     span<const texture_command> context::get_texture_commands() const
@@ -678,12 +842,18 @@ namespace oblo::ui
 
     span<const draw_command> context::get_draw_commands() const
     {
-        return m_drawCommands;
+        return m_vp->drawCommands;
+    }
+
+    span<const draw_command> context::get_draw_commands(viewport_id vp) const
+    {
+        const viewport_state* const target = find_viewport(vp);
+        return target ? span<const draw_command>{target->drawCommands} : span<const draw_command>{};
     }
 
     bool context::get_last_frame_rect(layout_id id, rect& out) const
     {
-        if (const rect* const r = ui::get_rect(*m_layout, id))
+        if (const rect* const r = ui::get_rect(*m_vp->layout, id))
         {
             out = *r;
             return true;
@@ -727,9 +897,9 @@ namespace oblo::ui
             return true;
         }
 
-        if (m_activeId == sourceId && m_mouseDown.contains(mouse_key::left))
+        if (m_vp->activeId == sourceId && m_vp->mouseDown.contains(mouse_key::left))
         {
-            const vec2 delta = m_mousePosition - m_mouseClickPosition[u32(mouse_key::left)];
+            const vec2 delta = m_vp->mousePosition - m_vp->mouseClickPosition[u32(mouse_key::left)];
             if (delta.x * delta.x + delta.y * delta.y >= 16.f)
             {
                 m_dragDrop.active = true;
@@ -756,7 +926,7 @@ namespace oblo::ui
         }
 
         rect targetRect{};
-        if (!get_last_frame_rect(targetId, targetRect) || !targetRect.contains(m_mousePosition))
+        if (!get_last_frame_rect(targetId, targetRect) || !targetRect.contains(m_vp->mousePosition))
         {
             return false;
         }
@@ -776,7 +946,7 @@ namespace oblo::ui
 
     span<const byte> context::accept_drag_drop_payload(hashed_string_view type)
     {
-        if (!m_dragDrop.active || m_dragDrop.type != type || !m_releasedThisFrame.contains(mouse_key::left))
+        if (!m_dragDrop.active || m_dragDrop.type != type || !m_vp->releasedThisFrame.contains(mouse_key::left))
         {
             return {};
         }
@@ -787,7 +957,7 @@ namespace oblo::ui
 
     void context::add_draw_command(const draw_command& cmd, const rect* clip)
     {
-        const z_order baseZ = m_layout ? get_current_z_order(*m_layout) : z_order{};
+        const z_order baseZ = m_vp->layout ? get_current_z_order(*m_vp->layout) : z_order{};
         add_layer_draw_command(cmd, baseZ, clip);
     }
 
@@ -799,8 +969,8 @@ namespace oblo::ui
     void context::add_layer_draw_command(const draw_command& cmd, z_order order, const rect* clip)
     {
         rect effectiveClip{};
-        const bool inheritClip = m_layout && order.layer <= get_current_z_order(*m_layout).layer;
-        bool hasClip = inheritClip && get_current_clip_rect(*m_layout, effectiveClip);
+        const bool inheritClip = m_vp->layout && order.layer <= get_current_z_order(*m_vp->layout).layer;
+        bool hasClip = inheritClip && get_current_clip_rect(*m_vp->layout, effectiveClip);
 
         if (clip)
         {
@@ -819,7 +989,7 @@ namespace oblo::ui
             }
         }
 
-        m_customDrawCommands.push_back({
+        m_vp->customDrawCommands.push_back({
             .cmd = cmd,
             .clipRect = effectiveClip,
             .zOrder = order,
@@ -881,16 +1051,16 @@ namespace oblo::ui
             return;
         }
 
-        const FT_Face primaryFace = m_layout->fonts.find_font(resolvedFont);
+        const FT_Face primaryFace = m_vp->layout->fonts->find_font(resolvedFont);
         if (!primaryFace)
         {
             return;
         }
 
-        if (m_layout->fonts.fonts[resolvedFont.value - 1].currentPixelSize != resolvedSize)
+        if (m_vp->layout->fonts->fonts[resolvedFont.value - 1].currentPixelSize != resolvedSize)
         {
             FT_Set_Pixel_Sizes(primaryFace, 0, resolvedSize);
-            m_layout->fonts.fonts[resolvedFont.value - 1].currentPixelSize = resolvedSize;
+            m_vp->layout->fonts->fonts[resolvedFont.value - 1].currentPixelSize = resolvedSize;
         }
 
         const f32 ascent = f32(primaryFace->size->metrics.ascender >> 6);
@@ -917,14 +1087,15 @@ namespace oblo::ui
                 it += 3;
             }
 
-            const resolved_codepoint resolved = m_layout->fonts.resolve_codepoint(resolvedFont, cp);
+            const resolved_codepoint resolved = m_vp->layout->fonts->resolve_codepoint(resolvedFont, cp);
             if (resolved.glyphIndex == 0 || !resolved.face)
             {
                 continue;
             }
 
             const expected rendered =
-                m_layout->fonts.get_rendered_glyph({resolved.font, resolvedSize, resolved.glyphIndex}, resolved.face);
+                m_vp->layout->fonts->get_rendered_glyph({resolved.font, resolvedSize, resolved.glyphIndex},
+                    resolved.face);
             if (!rendered)
             {
                 continue;

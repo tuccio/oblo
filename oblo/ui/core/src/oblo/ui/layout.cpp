@@ -850,8 +850,10 @@ namespace oblo::ui
         }
 
         layout_state* const state = new (memory) layout_state{};
+        state->fonts = &state->ownedFonts;
+        state->ownsFonts = true;
 
-        if (!state->fonts.init())
+        if (!state->ownedFonts.init())
         {
             destroy_state(state);
             return nullptr;
@@ -860,11 +862,30 @@ namespace oblo::ui
         return state;
     }
 
+    layout_state* create_state_with_shared_fonts(font_cache& sharedFonts)
+    {
+        allocator* const allocator = get_global_allocator();
+        auto* const memory = allocator->allocate(sizeof(layout_state), alignof(layout_state));
+
+        if (!memory)
+        {
+            return nullptr;
+        }
+
+        layout_state* const state = new (memory) layout_state{};
+        state->fonts = &sharedFonts;
+        state->ownsFonts = false;
+        return state;
+    }
+
     void destroy_state(layout_state* state)
     {
         if (state)
         {
-            state->fonts.shutdown();
+            if (state->ownsFonts)
+            {
+                state->ownedFonts.shutdown();
+            }
 
             state->~layout_state();
 
@@ -875,12 +896,12 @@ namespace oblo::ui
 
     expected<font_id> load_font_from_file(layout_state& state, cstring_view path)
     {
-        return state.fonts.load_font_from_file(path);
+        return state.fonts->load_font_from_file(path);
     }
 
     expected<font_id> load_font_from_memory(layout_state& state, span<const byte> data)
     {
-        return state.fonts.load_font_from_memory(data);
+        return state.fonts->load_font_from_memory(data);
     }
 
     void begin_container(layout_state& state, const container_descriptor& desc)
@@ -1154,7 +1175,7 @@ namespace oblo::ui
         // Not sure if we really need to store the text, we may just need the glyphs
         const hashed_string_view storedText = store_text(state.frameAllocator, desc.text);
         const span<const shaped_glyph> storedGlyphs =
-            text_to_glyphs(state.frameAllocator, state.fonts, desc.font, desc.color, storedText);
+            text_to_glyphs(state.frameAllocator, *state.fonts, desc.font, desc.color, storedText);
 
         element.data.text = {
             .text = storedText,
@@ -1164,7 +1185,7 @@ namespace oblo::ui
             .fontSize = desc.fontSize,
         };
 
-        const vec2 measured = measure_text(state.fonts, desc.font, desc.fontSize, storedGlyphs);
+        const vec2 measured = measure_text(*state.fonts, desc.font, desc.fontSize, storedGlyphs);
 
         element.contentSize = measured;
         element.effectiveRect = {0.f, 0.f, measured.x, measured.y};
@@ -1196,7 +1217,7 @@ namespace oblo::ui
         element.height = fit_size();
 
         const span<const shaped_glyph> storedGlyphs =
-            spans_to_glyphs(state.frameAllocator, state.fonts, desc.defaultFont, desc.spans);
+            spans_to_glyphs(state.frameAllocator, *state.fonts, desc.defaultFont, desc.spans);
 
         element.data.text = {
             .text = {},
@@ -1206,7 +1227,7 @@ namespace oblo::ui
             .fontSize = desc.fontSize,
         };
 
-        const vec2 measured = measure_text(state.fonts, desc.defaultFont, desc.fontSize, storedGlyphs);
+        const vec2 measured = measure_text(*state.fonts, desc.defaultFont, desc.fontSize, storedGlyphs);
 
         element.contentSize = measured;
         element.effectiveRect = {0.f, 0.f, measured.x, measured.y};
@@ -1216,7 +1237,7 @@ namespace oblo::ui
 
     void add_fallback_font(layout_state& state, font_id primary, font_id fallback)
     {
-        state.fonts.add_fallback_font(primary, fallback);
+        state.fonts->add_fallback_font(primary, fallback);
     }
 
     void set_layout_size(layout_state& state, vec2 size)
@@ -1864,14 +1885,14 @@ namespace oblo::ui
         for (const char *it = sv.data(), *end = sv.data() + sv.size(); it != end;)
         {
             const FT_ULong codepoint = utf8_next_codepoint(&it);
-            const resolved_codepoint resolved = state.fonts.resolve_codepoint(font, u32(codepoint));
+            const resolved_codepoint resolved = state.fonts->resolve_codepoint(font, u32(codepoint));
             if (resolved.glyphIndex == 0 || !resolved.face)
             {
                 continue;
             }
 
             const auto glyph =
-                state.fonts.get_or_add_glyph({resolved.font, fontSize, resolved.glyphIndex}, resolved.face);
+                state.fonts->get_or_add_glyph({resolved.font, fontSize, resolved.glyphIndex}, resolved.face);
             if (glyph)
             {
                 width += glyph->advanceX;

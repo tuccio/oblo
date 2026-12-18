@@ -48,14 +48,30 @@ namespace oblo
         }
     }
 
+    void ui_atlas_cache::begin_frame()
+    {
+        m_frameScoped = true;
+        m_syncedThisFrame = false;
+    }
+
     void ui_atlas_cache::sync(const frame_graph_build_context& ctx,
         span<const ui::texture> textures,
         span<const ui::texture_command> commands)
     {
-        m_transferPass = {};
-
-        m_uploads.clear();
         m_resident.clear();
+
+        if (m_frameScoped && m_syncedThisFrame)
+        {
+            return;
+        }
+
+        if (m_frameScoped)
+        {
+            m_syncedThisFrame = true;
+        }
+
+        m_transferPass = {};
+        m_uploads.clear();
 
         for (const auto& cmd : commands)
         {
@@ -209,6 +225,8 @@ namespace oblo
             }
 
             ctx.end_pass();
+            m_uploads.clear();
+            m_transferPass = {};
         }
     }
 
@@ -219,5 +237,7 @@ namespace oblo
         m_uploads.clear();
         m_subRectScratch.clear();
         m_transferPass = {};
+        m_frameScoped = false;
+        m_syncedThisFrame = false;
     }
 }

@@ -20,6 +20,9 @@ namespace oblo::ui
     struct font;
     using font_id = h16<font>;
 
+    struct viewport;
+    using viewport_id = h32<viewport>;
+
     enum class cursor_shape : u8
     {
         arrow,
@@ -304,10 +307,20 @@ namespace oblo::ui
         void begin_frame(span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale = 1.f);
         void end_frame();
 
+        viewport_id create_viewport();
+        void destroy_viewport(viewport_id vp);
+        void begin_viewport_frame(
+            viewport_id vp, span<const input_event> events, time dt, vec2 layoutSize, f32 dpiScale = 1.f);
+        void end_viewport_frame(viewport_id vp);
+        void set_active_viewport(viewport_id vp);
+        viewport_id active_viewport() const;
+
         f32 dpi_scale() const
         {
-            return m_dpiScale;
+            return m_vp->dpiScale;
         }
+
+        f32 dpi_scale(viewport_id vp) const;
 
         void push_id(string_view str);
         void push_id(u32 id);
@@ -352,7 +365,7 @@ namespace oblo::ui
 
         OBLO_FORCEINLINE layout_state& get_layout()
         {
-            return *m_layout;
+            return *m_vp->layout;
         }
 
         bool is_active(layout_id id) const;
@@ -416,7 +429,7 @@ namespace oblo::ui
             {
                 return true;
             }
-            return ui::is_popup_open(*m_layout, id);
+            return ui::is_popup_open(*m_vp->layout, id);
         }
 
         void set_popup_open(layout_id id, bool state)
@@ -429,43 +442,43 @@ namespace oblo::ui
             {
                 m_openPopups.erase(id);
             }
-            ui::set_popup_open(*m_layout, id, state);
+            ui::set_popup_open(*m_vp->layout, id, state);
         }
 
         void mark_popup_opened(layout_id id)
         {
-            m_popupOpenedThisFrame[id] = true;
+            m_vp->popupOpenedThisFrame[id] = true;
         }
 
         bool popup_opened_this_frame(layout_id id) const
         {
-            return m_popupOpenedThisFrame.contains(id);
+            return m_vp->popupOpenedThisFrame.contains(id);
         }
 
         void set_submenu_owner(layout_id popupId, layout_id ownerId)
         {
-            m_submenuOwners[popupId] = ownerId;
+            m_vp->submenuOwners[popupId] = ownerId;
         }
 
         void push_popup(layout_id id)
         {
-            m_popupStack.push_back(id);
+            m_vp->popupStack.push_back(id);
         }
 
         void pop_popup()
         {
-            OBLO_ASSERT(!m_popupStack.empty());
-            m_popupStack.pop_back();
+            OBLO_ASSERT(!m_vp->popupStack.empty());
+            m_vp->popupStack.pop_back();
         }
 
         layout_id current_popup() const
         {
-            return m_popupStack.empty() ? layout_id{} : m_popupStack.back();
+            return m_vp->popupStack.empty() ? layout_id{} : m_vp->popupStack.back();
         }
 
         bool is_inside_submenu(layout_id ownerId, vec2 p) const
         {
-            for (const auto& [popupId, owner] : m_prevSubmenuOwners)
+            for (const auto& [popupId, owner] : m_vp->prevSubmenuOwners)
             {
                 if (owner == ownerId)
                 {
@@ -483,7 +496,7 @@ namespace oblo::ui
 
         void add_fallback_font(font_id primary, font_id fallback)
         {
-            ui::add_fallback_font(*m_layout, primary, fallback);
+            ui::add_fallback_font(*m_mainViewport.layout, primary, fallback);
         }
 
         span<const texture_command> get_texture_commands() const;
@@ -496,76 +509,77 @@ namespace oblo::ui
 
         // Draw commands generated from the layout at end_frame, in paint order.
         span<const draw_command> get_draw_commands() const;
+        span<const draw_command> get_draw_commands(viewport_id vp) const;
 
         const vec2& mouse_position() const
         {
-            return m_mousePosition;
+            return m_vp->mousePosition;
         }
 
         const vec2& mouse_delta() const
         {
-            return m_mouseDelta;
+            return m_vp->mouseDelta;
         }
 
         const vec2& mouse_wheel() const
         {
-            return m_mouseWheel;
+            return m_vp->mouseWheel;
         }
 
         layout_id hovered_id() const
         {
-            return m_hoveredId;
+            return m_vp->hoveredId;
         }
 
         layout_id active_id() const
         {
-            return m_activeId;
+            return m_vp->activeId;
         }
 
         layout_id pressed_id() const
         {
-            return m_pressedId;
+            return m_vp->pressedId;
         }
 
         layout_id right_pressed_id() const
         {
-            return m_rightPressedId;
+            return m_vp->rightPressedId;
         }
 
         void consume_mouse_wheel()
         {
-            m_mouseWheel = {};
+            m_vp->mouseWheel = {};
         }
 
         bool is_hovered_or_descendant(layout_id id) const
         {
-            return m_layout && ui::is_ancestor_or_self(*m_layout, id, m_hoveredId);
+            return m_vp->layout && ui::is_ancestor_or_self(*m_vp->layout, id, m_vp->hoveredId);
         }
 
         bool is_current_container_hovered() const
         {
-            return m_layout && is_hovered_or_descendant(ui::get_current_container_id(*m_layout));
+            return m_vp->layout && is_hovered_or_descendant(ui::get_current_container_id(*m_vp->layout));
         }
 
         bool was_clicked_in(layout_id containerId, mouse_key key = mouse_key::left) const
         {
-            if (!m_layout || !mouse_released_this_frame(key))
+            if (!m_vp->layout || !mouse_released_this_frame(key))
             {
                 return false;
             }
-            const layout_id pressId = m_releasedActiveId[u32(key)];
-            return ui::is_ancestor_or_self(*m_layout, containerId, pressId) &&
-                ui::is_ancestor_or_self(*m_layout, containerId, m_hoveredId);
+            const layout_id pressId = m_vp->releasedActiveId[u32(key)];
+            return ui::is_ancestor_or_self(*m_vp->layout, containerId, pressId) &&
+                ui::is_ancestor_or_self(*m_vp->layout, containerId, m_vp->hoveredId);
         }
 
         bool was_clicked_in_current_container(mouse_key key = mouse_key::left) const
         {
-            return m_layout && was_clicked_in(ui::get_current_container_id(*m_layout), key);
+            return m_vp->layout && was_clicked_in(ui::get_current_container_id(*m_vp->layout), key);
         }
 
         bool key_down(keyboard_key key) const
         {
-            return m_keysDown.contains(key);
+            return m_vp->keysDown.contains(key);
         }
 
         bool primary_mod_down() const
@@ -579,7 +593,7 @@ namespace oblo::ui
 
         bool key_pressed_this_frame(keyboard_key key) const
         {
-            return m_keysPressedThisFrame.contains(key);
+            return m_vp->keysPressedThisFrame.contains(key);
         }
 
         void add_draw_command(const draw_command& cmd, const rect* clip = nullptr);
@@ -598,22 +612,22 @@ namespace oblo::ui
 
         bool mouse_clicked_this_frame(mouse_key key) const
         {
-            return m_clickedThisFrame.contains(key);
+            return m_vp->clickedThisFrame.contains(key);
         }
 
         const vec2& mouse_click_position(mouse_key key) const
         {
-            return m_mouseClickPosition[u32(key)];
+            return m_vp->mouseClickPosition[u32(key)];
         }
 
         bool mouse_released_this_frame(mouse_key key) const
         {
-            return m_releasedThisFrame.contains(key);
+            return m_vp->releasedThisFrame.contains(key);
         }
 
         bool mouse_down_this_frame(mouse_key key) const
         {
-            return m_mouseDown.contains(key);
+            return m_vp->mouseDown.contains(key);
         }
 
         void push_font(font_id font, u16 fontSize)
@@ -643,23 +657,25 @@ namespace oblo::ui
 
         f32 dt_seconds() const
         {
-            return m_dtSeconds;
+            return m_vp->dtSeconds;
         }
 
         span<const u32> text_input_codepoints() const
         {
-            return m_textInputCodepoints;
+            return m_vp->textInputCodepoints;
         }
 
         void set_cursor(cursor_shape cursor)
         {
-            m_requestedCursor = cursor;
+            m_vp->requestedCursor = cursor;
         }
 
         cursor_shape requested_cursor() const
         {
-            return m_requestedCursor;
+            return m_vp->requestedCursor;
         }
+
+        cursor_shape requested_cursor(viewport_id vp) const;
 
         void set_clipboard_callbacks(const clipboard_callbacks& cb)
         {
@@ -681,17 +697,17 @@ namespace oblo::ui
 
         bool want_capture_mouse() const
         {
-            return bool(m_hoveredId) || bool(m_activeId);
+            return bool(m_vp->hoveredId) || bool(m_vp->activeId);
         }
 
         bool want_capture_keyboard() const
         {
-            return m_wantCaptureKeyboard;
+            return m_vp->wantCaptureKeyboard;
         }
 
         void set_want_capture_keyboard(bool capture)
         {
-            m_wantCaptureKeyboard = capture;
+            m_vp->wantCaptureKeyboard = capture;
         }
 
         const theme& get_theme() const
@@ -724,22 +740,22 @@ namespace oblo::ui
 
         bool is_disabled() const
         {
-            return m_disabledDepth > 0;
+            return m_vp->disabledDepth > 0;
         }
 
         void begin_disabled(bool disabled = true)
         {
             if (disabled)
             {
-                ++m_disabledDepth;
+                ++m_vp->disabledDepth;
             }
         }
 
         void end_disabled(bool disabled = true)
         {
-            if (disabled && m_disabledDepth > 0)
+            if (disabled && m_vp->disabledDepth > 0)
             {
-                --m_disabledDepth;
+                --m_vp->disabledDepth;
             }
         }
 
@@ -766,7 +782,7 @@ namespace oblo::ui
 
         dynamic_array<table_state>& table_stack()
         {
-            return m_tableStack;
+            return m_vp->tableStack;
         }
 
     private:
@@ -781,40 +797,49 @@ namespace oblo::ui
             bool hasClipRect;
         };
 
-    private:
-        layout_state* m_layout{};
-        unique_ptr<texture_storage_impl> m_textureStorage;
-        vec2 m_mousePosition{};
-        vec2 m_previousMousePosition{};
-        vec2 m_mouseDelta{};
-        vec2 m_mouseWheel{};
-        vec2 m_mouseClickPosition[u32(mouse_key::enum_max)]{};
-        flags<mouse_key> m_mouseDown{};
-        flags<mouse_key> m_clickedThisFrame{};
-        flags<mouse_key> m_releasedThisFrame{};
-        flags<keyboard_key> m_keysDown{};
-        flags<keyboard_key> m_keysPressedThisFrame{};
-        layout_id m_hoveredId{};
-        layout_id m_tooltipCandidate{};
-        f32 m_tooltipHoverTime{};
-        layout_id m_colorPickerId{};
-        f32 m_colorPickerHue{};
-        layout_id m_pressedId{};
-        layout_id m_rightPressedId{};
-        layout_id m_activeId{};
-        layout_id m_rightActiveId{};
-        layout_id m_releasedActiveId[u32(mouse_key::enum_max)]{};
-        layout_id m_itemClickedThisFrame[u32(mouse_key::enum_max)]{};
-        layout_id m_itemDoubleClickedThisFrame{};
-        layout_id m_lastClickedId{};
-        f32 m_timeSinceLastClick{10.f};
-        drag_edit_state m_dragEdit{};
-        dynamic_array<font_state> m_fontStack;
-        dynamic_array<u32> m_idStack;
-        dynamic_array<u32> m_textInputCodepoints;
-        dynamic_array<draw_command> m_drawCommands;
-        dynamic_array<layered_draw_command> m_customDrawCommands;
-        dynamic_array<layered_draw_command> m_pendingDrawCommands;
+        struct viewport_state
+        {
+            layout_state* layout{};
+            vec2 mousePosition{};
+            vec2 previousMousePosition{};
+            vec2 mouseDelta{};
+            vec2 mouseWheel{};
+            vec2 mouseClickPosition[u32(mouse_key::enum_max)]{};
+            flags<mouse_key> mouseDown{};
+            flags<mouse_key> clickedThisFrame{};
+            flags<mouse_key> releasedThisFrame{};
+            flags<keyboard_key> keysDown{};
+            flags<keyboard_key> keysPressedThisFrame{};
+            layout_id hoveredId{};
+            layout_id tooltipCandidate{};
+            f32 tooltipHoverTime{};
+            layout_id pressedId{};
+            layout_id rightPressedId{};
+            layout_id activeId{};
+            layout_id rightActiveId{};
+            layout_id releasedActiveId[u32(mouse_key::enum_max)]{};
+            layout_id itemClickedThisFrame[u32(mouse_key::enum_max)]{};
+            layout_id itemDoubleClickedThisFrame{};
+            layout_id lastClickedId{};
+            f32 timeSinceLastClick{10.f};
+            dynamic_array<u32> idStack;
+            dynamic_array<u32> textInputCodepoints;
+            dynamic_array<draw_command> drawCommands;
+            dynamic_array<layered_draw_command> customDrawCommands;
+            dynamic_array<layered_draw_command> pendingDrawCommands;
+            flat_hash_map<layout_id, bool> popupOpenedThisFrame;
+            flat_hash_map<layout_id, layout_id> submenuOwners;
+            flat_hash_map<layout_id, layout_id> prevSubmenuOwners;
+            dynamic_array<layout_id> popupStack;
+            dynamic_array<table_state> tableStack;
+            cursor_shape requestedCursor{cursor_shape::arrow};
+            u32 disabledDepth{};
+            f32 dtSeconds{};
+            f32 dpiScale{1.f};
+            bool hasPreviousMousePosition{};
+            bool wantCaptureKeyboard{};
+        };
+
         struct drag_drop_state
         {
             layout_id sourceId{};
@@ -824,24 +849,34 @@ namespace oblo::ui
             bool delivered{};
         };
 
+        void begin_viewport_frame_impl(viewport_state& vp,
+            span<const input_event> events,
+            time dt,
+            vec2 layoutSize,
+            f32 dpiScale,
+            bool clearTextureCommands);
+        void end_viewport_frame_impl(viewport_state& vp, bool flushDragDrop);
+
+        viewport_state* find_viewport(viewport_id vp);
+        const viewport_state* find_viewport(viewport_id vp) const;
+
+    private:
+        viewport_state m_mainViewport{};
+        viewport_state* m_vp{&m_mainViewport};
+        viewport_id m_activeViewportId{};
+        h32_flat_pool_dense_map<viewport, unique_ptr<viewport_state>> m_viewports;
+        unique_ptr<texture_storage_impl> m_textureStorage;
+        layout_id m_colorPickerId{};
+        f32 m_colorPickerHue{};
+        drag_edit_state m_dragEdit{};
+        dynamic_array<font_state> m_fontStack;
         flat_hash_map<layout_id, vec2> m_scrollOffsets;
         flat_hash_map<layout_id, bool> m_openPopups;
-        flat_hash_map<layout_id, bool> m_popupOpenedThisFrame;
-        flat_hash_map<layout_id, layout_id> m_submenuOwners;
-        flat_hash_map<layout_id, layout_id> m_prevSubmenuOwners;
-        dynamic_array<layout_id> m_popupStack;
         flat_hash_map<layout_id, bool> m_openTrees;
         flat_hash_map<layout_id, text_input_state> m_textInputs;
-        dynamic_array<table_state> m_tableStack;
         drag_drop_state m_dragDrop{};
         theme m_theme{};
         clipboard_callbacks m_clipboard{};
-        cursor_shape m_requestedCursor{cursor_shape::arrow};
-        u32 m_disabledDepth{};
-        f32 m_dtSeconds{};
-        f32 m_dpiScale{1.f};
-        bool m_hasPreviousMousePosition{};
-        bool m_wantCaptureKeyboard{};
     };
 
     class [[nodiscard]] panel_scope
