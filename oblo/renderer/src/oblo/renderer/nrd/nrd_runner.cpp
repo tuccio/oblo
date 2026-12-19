@@ -135,23 +135,32 @@ namespace oblo
         const mat4& prevView,
         const mat4& prevProjection,
         u32 frameIndex,
-        bool resetHistory)
+        bool resetHistory,
+        f32 splitScreen)
     {
         nrd::CommonSettings common{
-            .motionVectorScale = {-0.5f, -0.5f, 0.0f},
+            .motionVectorScale = {0.0f, 0.0f, 0.0f},
             .resourceSize = {u16(resolution.x), u16(resolution.y)},
             .resourceSizePrev = {u16(resolution.x), u16(resolution.y)},
             .rectSize = {u16(resolution.x), u16(resolution.y)},
             .rectSizePrev = {u16(resolution.x), u16(resolution.y)},
             .denoisingRange = 10000.f,
+            .disocclusionThreshold = 0.02f,
+            .splitScreen = splitScreen,
             .frameIndex = frameIndex,
             .accumulationMode =
                 resetHistory ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE,
-            .isMotionVectorInWorldSpace = false,
+            .isMotionVectorInWorldSpace = true,
         };
 
-        std::memcpy(common.viewToClipMatrix, &projection, sizeof(mat4));
-        std::memcpy(common.viewToClipMatrixPrev, &prevProjection, sizeof(mat4));
+        mat4 nrdProj = projection;
+        nrdProj.columns[1].y = -nrdProj.columns[1].y;
+
+        mat4 nrdPrevProj = prevProjection;
+        nrdPrevProj.columns[1].y = -nrdPrevProj.columns[1].y;
+
+        std::memcpy(common.viewToClipMatrix, &nrdProj, sizeof(mat4));
+        std::memcpy(common.viewToClipMatrixPrev, &nrdPrevProj, sizeof(mat4));
         std::memcpy(common.worldToViewMatrix, &view, sizeof(mat4));
         std::memcpy(common.worldToViewMatrixPrev, &prevView, sizeof(mat4));
 

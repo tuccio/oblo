@@ -16,17 +16,14 @@ namespace oblo
         pin::buffer inLightBuffer;
         pin::buffer inLightConfig;
 
-        pin::texture inMotionVectors;
-        pin::texture inDisocclusionMask;
-
         pin::buffer inSkyboxSettingsBuffer;
 
-        pin::texture samplesCountImage;
-        pin::texture outShadedImage;
+        pin::texture outRadianceHitDist;
+        pin::texture outAlbedo;
+        pin::texture outEmissive;
 
         h32<raytracing_pass> ptPass;
         h32<raytracing_pass_instance> ptPassInstance;
-        h32<transfer_pass_instance> clearPassInstance;
 
         pin::buffer inMeshDatabase;
 

@@ -7,12 +7,13 @@
 
 #include <pathtracing/pathtracing>
 #include <renderer/camera>
-#include <renderer/motion_vectors>
 #include <renderer/random/random>
 #include <renderer/random/sampling>
 #include <renderer/shading/pbr>
 #include <renderer/textures>
 #include <visibility/visibility_utils>
+
+#include <renderer/nrd/nrd>
 
 layout(binding = 16) uniform b_CameraBuffer
 {
@@ -21,9 +22,9 @@ layout(binding = 16) uniform b_CameraBuffer
 
 layout(binding = 11) uniform accelerationStructureEXT u_SceneTLAS;
 
-layout(binding = 20, rgba16f) uniform restrict image2D t_OutShadedImage;
-layout(binding = 21, r32ui) uniform restrict uimage2D t_SamplesCount;
-layout(binding = 22, OBLO_MOTION_VECTORS_FORMAT) uniform restrict readonly image2D t_InMotionVectors;
+layout(binding = 20, rgba16f) uniform restrict writeonly image2D t_OutRadianceHitDist;
+layout(binding = 21, rgba16f) uniform restrict writeonly image2D t_OutAlbedo;
+layout(binding = 22, rgba16f) uniform restrict writeonly image2D t_OutEmissive;
 
 layout(location = 0) rayPayloadEXT pathtracing_payload r_Payload;
 
@@ -35,48 +36,38 @@ g_Constants;
 
 const uint g_SamplesPerPixel = 2;
 const uint g_MaxBounces = 4;
-const uint g_MaxSamplesPerPixel = 1u << 14;
+const float g_HitDistNormRange = 10.f;
 
 void main()
 {
     const vec2 positionNDC = screen_to_ndc(gl_LaunchIDEXT.xy, gl_LaunchSizeEXT.xy);
     const ivec2 screenPos = ivec2(gl_LaunchIDEXT.xy);
 
-    // For now we just use motion vectors to reset the accumulation when the camera or the object moves
-    uint previousSamplesCount = imageLoad(t_SamplesCount, screenPos).r;
-
-    const vec2 motionVector = imageLoad(t_InMotionVectors, screenPos).xy;
-    const vec3 history = imageLoad(t_OutShadedImage, screenPos).rgb;
-
-    if (dot(motionVector, motionVector) > 1e-7)
-    {
-        previousSamplesCount = 0;
-    }
-
-    const uint newSamplesCount = previousSamplesCount + g_SamplesPerPixel;
-
-    if (newSamplesCount >= g_MaxSamplesPerPixel)
-    {
-        return;
-    }
-
     const float tMin = 1e-2f;
     const float tMax = 1e6f;
 
     r_Payload.seed = random_seed(g_Constants.randomSeed, gl_LaunchIDEXT.x + gl_LaunchIDEXT.y * gl_LaunchSizeEXT.x);
 
-    vec3 accumulated = vec3(0);
+    vec3 accumulatedRadiance = vec3(0.f);
+    vec3 primaryAlbedo = vec3(0.f);
+    vec3 primaryEmissive = vec3(0.f);
+    float accumulatedHitDist = 0.f;
 
     for (uint sampleIdx = 0; sampleIdx < g_SamplesPerPixel; ++sampleIdx)
     {
-        r_Payload.radiance = vec3(0.0);
-        r_Payload.throughput = vec3(1.0);
+        r_Payload.radiance = vec3(0.f);
+        r_Payload.throughput = vec3(1.f);
+        r_Payload.primaryAlbedo = vec3(0.f);
+        r_Payload.primaryEmissive = vec3(0.f);
         r_Payload.origin = g_Camera.position;
         r_Payload.direction = camera_ray_direction(g_Camera, positionNDC);
+        r_Payload.hitDistance = g_HitDistNormRange;
         r_Payload.done = false;
 
         for (uint depth = 0; depth < g_MaxBounces; ++depth)
         {
+            r_Payload.depth = depth;
+
             traceRayEXT(u_SceneTLAS,
                 gl_RayFlagsOpaqueEXT,
                 0xff, // cull mask
@@ -96,12 +87,24 @@ void main()
             }
         }
 
-        accumulated += r_Payload.radiance;
+        accumulatedRadiance += r_Payload.radiance;
+        accumulatedHitDist += r_Payload.hitDistance;
+
+        if (sampleIdx == 0)
+        {
+            primaryAlbedo = r_Payload.primaryAlbedo;
+            primaryEmissive = r_Payload.primaryEmissive;
+        }
     }
 
-    const vec3 sampleAvg = accumulated / float(g_SamplesPerPixel);
-    const vec3 newAverage = history + (sampleAvg - history) * (float(g_SamplesPerPixel) / float(newSamplesCount));
+    const float invSamples = 1.f / float(g_SamplesPerPixel);
+    const vec3 radianceAvg = accumulatedRadiance * invSamples;
+    const float normHitDist = clamp((accumulatedHitDist * invSamples) / g_HitDistNormRange, 0.f, 1.f);
 
-    imageStore(t_OutShadedImage, screenPos, vec4(newAverage, 1));
-    imageStore(t_SamplesCount, screenPos, uvec4(newSamplesCount, 0, 0, 0));
+    const bool sanitize = false;
+    const vec4 radianceAndHitDist = REBLUR_FrontEnd_PackRadianceAndNormHitDist(radianceAvg, normHitDist, sanitize);
+
+    imageStore(t_OutRadianceHitDist, screenPos, radianceAndHitDist);
+    imageStore(t_OutAlbedo, screenPos, vec4(primaryAlbedo, 1.f));
+    imageStore(t_OutEmissive, screenPos, vec4(primaryEmissive, 1.f));
 }

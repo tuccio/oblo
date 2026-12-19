@@ -37,13 +37,13 @@ namespace oblo::editor
             {
                 auto scroll = ui::scroll_area(u,
                     u.make_id("options_scroll"),
-                    {.width = ui::percent_size(1.f), .height = ui::percent_size(1.f)});
+                    {.width = ui::fill_size(), .height = ui::fill_size()});
 
                 if (ui::begin_table(u, u.make_id("options_table"), 3))
                 {
                     ui::table_setup_column(u, 0, "Name"_hsv, 2.f);
                     ui::table_setup_column(u, 1, "Value"_hsv, 1.f);
-                    ui::table_setup_column(u, 2, "Reset"_hsv, 0.f, 70.f);
+                    ui::table_setup_column(u, 2, "Reset"_hsv, 1.f);
                     ui::table_headers_row(u);
 
                     for (const auto option : m_options->get_options_range())
@@ -77,10 +77,10 @@ namespace oblo::editor
                             const auto [minV, maxV] = m_options->get_option_value_ranges(option);
                             const f32 minF = minV.get_kind() == property_kind::u32 ? f32(minV.get_u32()) : 0.f;
                             const f32 maxF = maxV.get_kind() == property_kind::u32 ? f32(maxV.get_u32()) : 0.f;
-                            f32 fv = f32(value->get_u32());
-                            if (ui::drag_float(u, u.make_id("val"), fv, 1.f, minF, maxF))
+                            i64 v = value->get_u32();
+                            if (ui::drag_int(u, u.make_id("val"), v, 1.f, minF, maxF))
                             {
-                                const u32 newV = fv < 0.f ? 0u : u32(fv + 0.5f);
+                                const u32 newV = v < 0.f ? 0u : u32(v + 0.5f);
                                 m_options->set_option_value(editorLayer, option, property_value_wrapper{newV})
                                     .assert_value();
                             }

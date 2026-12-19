@@ -9,6 +9,7 @@
 #include <oblo/renderer/nodes/debug/raytracing_debug.hpp>
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
 #include <oblo/renderer/nodes/drawing/frustum_culling.hpp>
+#include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
 #include <oblo/renderer/nodes/pathtracing/pathtracing.hpp>
 #include <oblo/renderer/nodes/postprocess/blur_nodes.hpp>
 #include <oblo/renderer/nodes/postprocess/tone_mapping_node.hpp>
@@ -246,23 +247,35 @@ namespace oblo::main_view
 
         {
             const auto pathtracingNode = graph.add_node<pathtracing>();
+            const auto ptDenoiser = graph.add_node<nrd_reblur_diffuse>();
 
             connectShadingPass(pathtracingNode, h32<pathtracing>{});
 
+            graph.bind(ptDenoiser, &nrd_reblur_diffuse::inSplitScreen, 0.f);
+            graph.make_input(ptDenoiser, &nrd_reblur_diffuse::inSplitScreen, InNrdSplitScreen);
+
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, ptDenoiser, &nrd_reblur_diffuse::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::inCameraData, ptDenoiser, &nrd_reblur_diffuse::inCamera);
+            graph.connect(pathtracingNode,
+                &pathtracing::outRadianceHitDist,
+                ptDenoiser,
+                &nrd_reblur_diffuse::inRadianceHitDist);
+            graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_diffuse::inAlbedo);
+            graph.connect(pathtracingNode, &pathtracing::outEmissive, ptDenoiser, &nrd_reblur_diffuse::inEmissive);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, ptDenoiser, &nrd_reblur_diffuse::inViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outNormalRoughness,
+                ptDenoiser,
+                &nrd_reblur_diffuse::inNormalRoughness);
             graph.connect(extraBuffersNode,
                 &visibility_extra_buffers::outMotionVectors,
-                pathtracingNode,
-                &pathtracing::inMotionVectors);
-
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outDisocclusionMask,
-                pathtracingNode,
-                &pathtracing::inDisocclusionMask);
+                ptDenoiser,
+                &nrd_reblur_diffuse::inMotionVectors);
 
             // Path-Tracing pass outputs HDR, and has its own tone-mapping, which leats to the RT debug output
 
             const auto ptToneMapping = graph.add_node<tone_mapping_node>();
-            graph.connect(pathtracingNode, &pathtracing::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
+            graph.connect(ptDenoiser, &nrd_reblur_diffuse::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
 
             graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
         }
@@ -1043,6 +1056,7 @@ namespace oblo
         registry.register_node<deferred_lighting>();
         registry.register_node<draw_call_generator>();
         registry.register_node<entity_picking>();
+        registry.register_node<nrd_reblur_diffuse>();
         registry.register_node<pathtracing>();
         registry.register_node<raytracing_debug>();
         registry.register_node<tone_mapping_node>();

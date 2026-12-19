@@ -213,9 +213,18 @@ namespace oblo::vk
                         {
                             for (auto& path : includeDirs)
                             {
-                                outPath.clear().append(path).append_path(includePath).append(".glsl");
+                                outPath.clear().append(path).append_path(includePath);
 
-                                if (filesystem::exists(outPath).value_or(false))
+                                if (filesystem::exists(outPath).value_or(false) &&
+                                    !filesystem::is_directory(outPath).value_or(false))
+                                {
+                                    return true;
+                                }
+
+                                outPath.append(".glsl");
+
+                                if (filesystem::exists(outPath).value_or(false) &&
+                                    !filesystem::is_directory(outPath).value_or(false))
                                 {
                                     return true;
                                 }

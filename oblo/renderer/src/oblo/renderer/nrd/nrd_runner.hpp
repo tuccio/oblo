@@ -26,7 +26,8 @@ namespace oblo
         const mat4& prevView,
         const mat4& prevProjection,
         u32 frameIndex,
-        bool resetHistory);
+        bool resetHistory,
+        f32 splitScreen = 0.f);
 
     class nrd_runner
     {

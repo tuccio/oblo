@@ -22,6 +22,7 @@ namespace oblo
     struct light_config;
     struct light_data;
     struct skybox_settings;
+    struct nrd_config;
     struct rtao_config;
     struct surfels_gi_config;
 
@@ -57,6 +58,7 @@ namespace oblo
         void setup_skybox(const resource_ptr<texture>& skybox, const skybox_settings& settings);
         void setup_surfels_gi(const surfels_gi_config& giConfig);
         void setup_rtao(const rtao_config& rtaoConfig);
+        void setup_nrd(const nrd_config& nrdConfig);
 
         h32<frame_graph_subgraph> create_scene_view(scene_view_kind kind);
         void remove_scene_view(h32<frame_graph_subgraph> subgraph);

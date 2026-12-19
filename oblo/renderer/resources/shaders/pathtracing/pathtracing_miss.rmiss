@@ -25,6 +25,14 @@ void main()
     const vec4 color = texture_sample_2d_lod(g_SkyboxTexture, OBLO_SAMPLER_LINEAR_REPEAT, uv, 0);
 
     const vec3 skyRadiance = color.xyz * g_SkyboxMultiplier;
-    r_Payload.radiance += r_Payload.throughput * skyRadiance;
+    if (r_Payload.depth == 0)
+    {
+        r_Payload.primaryAlbedo = vec3(0.f);
+        r_Payload.primaryEmissive = skyRadiance;
+    }
+    else
+    {
+        r_Payload.radiance += r_Payload.throughput * skyRadiance;
+    }
     r_Payload.done = true;
 }

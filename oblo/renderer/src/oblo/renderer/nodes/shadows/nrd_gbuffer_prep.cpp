@@ -33,7 +33,7 @@ namespace oblo
             {
                 .width = vbDesc->width,
                 .height = vbDesc->height,
-                .format = gpu::image_format::r16_sfloat,
+                .format = gpu::image_format::r32_sfloat,
             },
             texture_usage::storage_write);
 

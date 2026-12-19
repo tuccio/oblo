@@ -14,7 +14,7 @@
 #include <renderer/meshes/mesh_data>
 #include <renderer/meshes/mesh_indices>
 #include <renderer/meshes/mesh_table>
-#include <renderer/nrd>
+#include <renderer/nrd/nrd>
 #include <renderer/transform>
 #include <visibility/visibility_buffer>
 #include <visibility/visibility_utils>
@@ -22,7 +22,7 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(binding = 0, rg32ui) uniform restrict readonly uimage2D t_InVisibilityBuffer;
-layout(binding = 1, r16f) uniform restrict writeonly image2D t_OutViewZ;
+layout(binding = 1, r32f) uniform restrict writeonly image2D t_OutViewZ;
 layout(binding = 2, rgb10_a2) uniform restrict writeonly image2D t_OutNormalRoughness;
 
 layout(binding = 16) uniform b_CameraBuffer
@@ -46,7 +46,7 @@ void main()
 
     if (!visibility_buffer_parse(vbPixel.xy, vb))
     {
-        imageStore(t_OutViewZ, ivec2(screenPos), vec4(NRD_FP16_MAX, 0.0, 0.0, 0.0));
+        imageStore(t_OutViewZ, ivec2(screenPos), vec4(-NRD_FP16_MAX, 0.0, 0.0, 0.0));
         imageStore(t_OutNormalRoughness, ivec2(screenPos), vec4(0.0));
         return;
     }
@@ -83,8 +83,13 @@ void main()
     const vec3 normalWS = normalize(mat3(transform.normalMatrix) * N);
 
     const vec4 positionVS = g_Camera.view * vec4(positionWS, 1.0);
-    const float viewZ = -positionVS.z;
+    const float viewZ = positionVS.z;
+
+    // TODO
+    const float roughness = 1.f;
+    const uint materialID = 0;
+    const vec4 normalAndRoughness = NRD_FrontEnd_PackNormalAndRoughness(normalWS, roughness, materialID);
 
     imageStore(t_OutViewZ, ivec2(screenPos), vec4(viewZ, 0.0, 0.0, 0.0));
-    imageStore(t_OutNormalRoughness, ivec2(screenPos), nrd_pack_normal_roughness(normalWS, 1.0, 0.0));
+    imageStore(t_OutNormalRoughness, ivec2(screenPos), normalAndRoughness);
 }

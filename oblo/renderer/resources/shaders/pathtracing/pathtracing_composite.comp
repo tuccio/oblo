@@ -1,0 +1,30 @@
+#version 460
+
+#extension GL_GOOGLE_include_directive : require
+
+#include <renderer/nrd/nrd>
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0, rgba16f) uniform restrict readonly image2D t_InDenoisedRadiance;
+layout(binding = 1, rgba16f) uniform restrict readonly image2D t_InAlbedo;
+layout(binding = 2, rgba16f) uniform restrict readonly image2D t_InEmissive;
+layout(binding = 3, rgba16f) uniform restrict writeonly image2D t_OutShadedImage;
+
+void main()
+{
+    const uvec2 resolution = imageSize(t_OutShadedImage);
+    const ivec2 screenPos = ivec2(gl_GlobalInvocationID.xy);
+
+    if (screenPos.x >= int(resolution.x) || screenPos.y >= int(resolution.y))
+    {
+        return;
+    }
+
+    const vec4 denoised = REBLUR_BackEnd_UnpackRadianceAndNormHitDist(imageLoad(t_InDenoisedRadiance, screenPos));
+    const vec3 albedo = imageLoad(t_InAlbedo, screenPos).rgb;
+    const vec3 emissive = imageLoad(t_InEmissive, screenPos).rgb;
+
+    const vec3 finalColor = denoised.rgb * albedo + emissive;
+    imageStore(t_OutShadedImage, screenPos, vec4(finalColor, 1.f));
+}

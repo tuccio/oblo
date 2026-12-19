@@ -64,6 +64,7 @@ namespace oblo
 
         m_giOptions.init(*m_optionsManager);
         m_rtaoOptions.init(*m_optionsManager);
+        m_nrdOptions.init(*m_optionsManager);
 
         m_sceneRenderer->ensure_setup(*ctx.entities);
 
@@ -81,6 +82,10 @@ namespace oblo
         rtao_config rtaoConfig;
         m_rtaoOptions.read(*m_optionsManager, rtaoConfig);
         m_sceneRenderer->setup_rtao(rtaoConfig);
+
+        nrd_config nrdConfig;
+        m_nrdOptions.read(*m_optionsManager, nrdConfig);
+        m_sceneRenderer->setup_nrd(nrdConfig);
 
         const auto lightsRange = ctx.entities->range<light_component, global_transform_component>();
 
