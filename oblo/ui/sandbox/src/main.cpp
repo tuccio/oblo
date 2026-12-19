@@ -134,7 +134,7 @@ namespace oblo::ui
 
             auto& frameGraph = m_renderer->get_frame_graph();
 
-            m_graph = frameGraph.instantiate(m_graphTemplate);
+            m_graph = frameGraph.instantiate(m_graphTemplate, "main");
             m_app.set_output(m_graph, ui_layout_view::OutLayoutImage);
 
             return true;

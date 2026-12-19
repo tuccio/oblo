@@ -220,14 +220,14 @@ namespace oblo::test
         frame_graph frameGraph;
         frameGraph.init(vkEngine->get_gpu_instance());
 
-        const auto mainView = frameGraph.instantiate(mainViewTemplate);
+        const auto mainView = frameGraph.instantiate(mainViewTemplate, "main");
         ASSERT_TRUE(mainView);
 
         ASSERT_TRUE(frameGraph.set_input(mainView, "in_CpuData", fgt_cpu_data{&executionLog}));
 
         const auto shadowMapTemplate = fgt_create_shadow_map(registry);
 
-        const auto shadowMapping = frameGraph.instantiate(shadowMapTemplate);
+        const auto shadowMapping = frameGraph.instantiate(shadowMapTemplate, "shadow");
         ASSERT_TRUE(shadowMapping);
 
         ASSERT_TRUE(frameGraph.set_input(shadowMapping, "in_CpuData", fgt_cpu_data{&executionLog}));
