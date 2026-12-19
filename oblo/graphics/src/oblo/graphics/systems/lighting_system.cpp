@@ -200,7 +200,7 @@ namespace oblo
 
                     if (!v)
                     {
-                        const auto shadowMappingGraph = frameGraph.instantiate(m_rtShadows);
+                        const auto shadowMappingGraph = frameGraph.instantiate(m_rtShadows, "RT Shadows");
 
                         frameGraph.connect(m_sceneRenderer->get_scene_data_provider(),
                             scene_data::OutLightBuffer,

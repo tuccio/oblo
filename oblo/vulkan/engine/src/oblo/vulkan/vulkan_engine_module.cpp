@@ -586,7 +586,7 @@ namespace oblo::vk
             acquiredSwapchains.emplace_back(windowCtx->swapchain);
             acquiredImageSemaphores.emplace_back(windowCtx->acquiredImageSemaphores[semaphoreIndex]);
 
-            auto swapChainGraph = frameGraph.instantiate(swapchainGraphTemplate);
+            auto swapChainGraph = frameGraph.instantiate(swapchainGraphTemplate, "Swapchain");
 
             frameGraph.set_input(swapChainGraph, swapchain_graph::InAcquiredImage, *image).assert_value();
 

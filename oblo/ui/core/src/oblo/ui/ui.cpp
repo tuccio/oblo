@@ -2138,7 +2138,8 @@ namespace oblo::ui
         const theme& t = ctx.get_theme();
         const bool hovered = ctx.is_hovered(id);
 
-        color bg{0.f, 0.f, 0.f, 0.f};
+        color bg{};
+
         if (flags.selected)
         {
             bg = {t.accent.r, t.accent.g, t.accent.b, t.selectionAlpha};

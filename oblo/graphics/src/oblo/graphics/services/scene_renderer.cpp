@@ -169,7 +169,7 @@ namespace oblo
         if (!m_sceneDataProvider)
         {
             const auto provider = scene_data::create(m_nodeRegistry);
-            m_sceneDataProvider = m_frameGraph.instantiate(provider);
+            m_sceneDataProvider = m_frameGraph.instantiate(provider, "Provider");
 
             m_frameGraph
                 .set_input(m_sceneDataProvider,
@@ -184,7 +184,7 @@ namespace oblo
         if (!m_surfelsGI)
         {
             const auto gi = surfels_gi::create(m_nodeRegistry);
-            m_surfelsGI = m_frameGraph.instantiate(gi);
+            m_surfelsGI = m_frameGraph.instantiate(gi, "Surfels GI");
             connect_scene_data_provider_to_surfels_gi(m_frameGraph, m_sceneDataProvider, m_surfelsGI);
 
             // Disable all outputs, effectively only runs GI if some view requires it
@@ -244,7 +244,7 @@ namespace oblo
                 .withPicking = kind == scene_view_kind::editor,
             });
 
-        const auto subgraph = m_frameGraph.instantiate(mainViewTemplate);
+        const auto subgraph = m_frameGraph.instantiate(mainViewTemplate, "Main view");
         m_frameGraph.disable_all_outputs(subgraph);
 
         m_sceneViews.emplace(subgraph);

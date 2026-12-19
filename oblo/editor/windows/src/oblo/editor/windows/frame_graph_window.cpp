@@ -65,20 +65,27 @@ namespace oblo::editor
                     {.width = ui::fixed_size(280.f), .height = ui::percent_size(1.f)});
 
                 m_impl->subgraphs.clear();
+
                 m_impl->frameGraph->fetch_subgraphs(m_impl->subgraphs);
 
                 string_builder builder;
 
-                for (auto& sg : m_impl->subgraphs)
+                for (h32 sg : m_impl->subgraphs)
                 {
                     u.push_id(sg.value);
                     const ui::layout_id sgId = u.make_id("sg");
 
-                    builder.clear().format("Subgraph #{}", sg.value);
+                    m_impl->frameGraph->fetch_name(sg, builder.clear()).assert_value();
+
+                    if (builder.empty())
+                    {
+                        builder.format("Subgraph #{}", sg.value);
+                    }
+
                     if (ui::tree_node(u, sgId, builder.as<hashed_string_view>()))
                     {
                         m_impl->subgraphOutputs.clear();
-                        m_impl->frameGraph->fetch_outputs(sg, m_impl->subgraphOutputs);
+                        m_impl->frameGraph->fetch_outputs(sg, m_impl->subgraphOutputs).assert_value();
 
                         for (u32 outputIndex = 0; outputIndex < m_impl->subgraphOutputs.size32(); ++outputIndex)
                         {

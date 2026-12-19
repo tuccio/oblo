@@ -230,7 +230,7 @@ namespace oblo::editor
 
         m_graphTemplate = ui_layout_view::create(registry);
         m_pushImageTemplate = ui_external_image_push_view::create(registry);
-        m_subgraph = fg.instantiate(m_graphTemplate);
+        m_subgraph = fg.instantiate(m_graphTemplate, "Main window");
         m_activeUi = &m_ui;
         m_activeSubgraph = m_subgraph;
         m_activePushSubgraphs = &m_pushSubgraphs;
@@ -371,7 +371,7 @@ namespace oblo::editor
             return nullptr;
         }
 
-        win->subgraph = fg.instantiate(m_graphTemplate);
+        win->subgraph = fg.instantiate(m_graphTemplate, "Native window");
         win->window->set_output(win->subgraph, ui_layout_view::OutLayoutImage);
 
         const vec2u sz = win->window->get_size();
@@ -677,7 +677,7 @@ namespace oblo::editor
     {
         auto& pushList = *m_activePushSubgraphs;
         const u32 slot = pushList.size32();
-        const auto pushGraph = fg.instantiate(m_pushImageTemplate);
+        const auto pushGraph = fg.instantiate(m_pushImageTemplate, "Push image");
 
         fg.connect(subgraph, output, pushGraph, ui_external_image_push_view::InTexture);
         fg.set_input(pushGraph, ui_external_image_push_view::InSlot, slot).assert_value();
