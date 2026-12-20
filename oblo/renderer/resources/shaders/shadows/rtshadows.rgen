@@ -120,7 +120,7 @@ void main()
     const float tanAngularRadius = g_Constants.punctualLightRadius / max(tMax, 1e-4f);
 #endif
 
-    const float penumbra = SIGMA_FrontEnd_PackPenumbra(r_HitDistance, tanAngularRadius);
+    const float penumbra = SIGMA_FrontEnd_PackPenumbra(r_HitDistance < 0.f ? NRD_FP16_MAX : r_HitDistance, tanAngularRadius);
 
     imageStore(t_OutShadow, ivec2(gl_LaunchIDEXT.xy), vec4(visibility, 0, 0, 1));
     imageStore(t_OutPenumbra, ivec2(gl_LaunchIDEXT.xy), vec4(penumbra, 0, 0, 0));
