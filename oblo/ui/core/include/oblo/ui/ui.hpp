@@ -270,6 +270,8 @@ namespace oblo::ui
         u16 fontSize;
     };
 
+    class id_scope;
+
     class context
     {
     public:
@@ -307,37 +309,9 @@ namespace oblo::ui
         OBLO_FORCEINLINE layout_id make_id(u32 id) const;
         OBLO_FORCEINLINE layout_id make_id(u64 id) const;
 
-        class id_scope
-        {
-        public:
-            id_scope(context& ctx, hashed_string_view str) : m_ctx{&ctx}
-            {
-                m_ctx->push_id(str);
-            }
-
-            id_scope(context& ctx, u32 id) : m_ctx{&ctx}
-            {
-                m_ctx->push_id(id);
-            }
-
-            id_scope(context& ctx, u64 id) : m_ctx{&ctx}
-            {
-                m_ctx->push_id(id);
-            }
-
-            id_scope(const id_scope&) = delete;
-            id_scope(id_scope&&) noexcept = delete;
-            id_scope& operator=(const id_scope&) = delete;
-            id_scope& operator=(id_scope&&) noexcept = delete;
-
-            ~id_scope()
-            {
-                m_ctx->pop_id();
-            }
-
-        private:
-            context* m_ctx;
-        };
+        OBLO_FORCEINLINE id_scope scope_id(hashed_string_view str);
+        OBLO_FORCEINLINE id_scope scope_id(u32 id);
+        OBLO_FORCEINLINE id_scope scope_id(u64 id);
 
         OBLO_FORCEINLINE layout_state& get_layout();
 
@@ -459,6 +433,38 @@ namespace oblo::ui
         theme m_theme{};
     };
 
+    class [[nodiscard]] id_scope
+    {
+    public:
+        id_scope(context& ctx, hashed_string_view str) : m_ctx{&ctx}
+        {
+            m_ctx->push_id(str);
+        }
+
+        id_scope(context& ctx, u32 id) : m_ctx{&ctx}
+        {
+            m_ctx->push_id(id);
+        }
+
+        id_scope(context& ctx, u64 id) : m_ctx{&ctx}
+        {
+            m_ctx->push_id(id);
+        }
+
+        id_scope(const id_scope&) = delete;
+        id_scope(id_scope&&) noexcept = delete;
+        id_scope& operator=(const id_scope&) = delete;
+        id_scope& operator=(id_scope&&) noexcept = delete;
+
+        ~id_scope()
+        {
+            m_ctx->pop_id();
+        }
+
+    private:
+        context* m_ctx;
+    };
+
     OBLO_FORCEINLINE layout_id context::make_id(hashed_string_view str) const
     {
         const u32 h = hash_mix(m_idSeed, u32(str.hash()));
@@ -475,6 +481,21 @@ namespace oblo::ui
     {
         const u32 h = hash_mix(hash_mix(m_idSeed, u32(id)), u32(id >> 32));
         return layout_id{h == 0u ? 1u : h};
+    }
+
+    OBLO_FORCEINLINE id_scope context::scope_id(hashed_string_view str)
+    {
+        return id_scope{*this, str};
+    }
+
+    OBLO_FORCEINLINE id_scope context::scope_id(u32 id)
+    {
+        return id_scope{*this, id};
+    }
+
+    OBLO_FORCEINLINE id_scope context::scope_id(u64 id)
+    {
+        return id_scope{*this, id};
     }
 
     OBLO_FORCEINLINE layout_state& context::get_layout()

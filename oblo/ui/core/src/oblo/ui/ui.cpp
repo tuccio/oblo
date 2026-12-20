@@ -2758,7 +2758,7 @@ namespace oblo::ui
             label(ctx, {}, hashed_string_view{string_view{hexBuf, 7}});
         }
 
-        const context::id_scope scope{ctx, id.value};
+        const id_scope scope{ctx, id.value};
         const layout_id popupId = ctx.make_id("popup");
         const layout_id svId = ctx.make_id("sv");
         const layout_id hueId = ctx.make_id("hue");

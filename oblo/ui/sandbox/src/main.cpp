@@ -492,7 +492,7 @@ namespace oblo::ui
                         easing_names[u32(m_selectedEasing)],
                         ui::combo_style{.width = fixed_size(200.f)}};
 
-                    const ui::context::id_scope easingScope{m_ui, "easing_items"};
+                    const ui::id_scope easingScope{m_ui, "easing_items"};
                     for (u32 i = 0; i < array_size(easing_names); ++i)
                     {
                         if (combo.add_item(m_ui.make_id(i), easing_names[i]))

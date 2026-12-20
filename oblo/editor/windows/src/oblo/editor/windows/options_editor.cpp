@@ -48,13 +48,14 @@ namespace oblo::editor
 
                     for (const auto option : m_options->get_options_range())
                     {
-                        const auto value = m_options->get_option_value(option);
+                        const expected value = m_options->get_option_value(option);
+
                         if (!value)
                         {
                             continue;
                         }
 
-                        u.push_id(option.value);
+                        const ui::id_scope idScope{u, option.value};
                         const cstring_view name = m_options->get_option_name(option);
 
                         ui::table_next_row(u);
@@ -109,8 +110,6 @@ namespace oblo::editor
                         {
                             m_options->clear_option_value(editorLayer, option).assert_value();
                         }
-
-                        u.pop_id();
                     }
 
                     ui::end_table(u);

@@ -361,7 +361,7 @@ namespace oblo::editor
                             ui::alignment::top_right(),
                             {0.f, 2.f}))
                     {
-                        const ui::context::id_scope modeScope{uiCtx, "viewport_mode"};
+                        const ui::id_scope modeScope{uiCtx, "viewport_mode"};
                         for (usize i = 0; i < m_viewportModes.size(); ++i)
                         {
                             if (ui::selectable(uiCtx,
@@ -384,7 +384,7 @@ namespace oblo::editor
                             ui::alignment::top_right(),
                             {0.f, 2.f}))
                     {
-                        const ui::context::id_scope settingsScope{uiCtx, "viewport_settings"};
+                        const ui::id_scope settingsScope{uiCtx, "viewport_settings"};
                         if (ui::menu_item(uiCtx, uiCtx.make_id("show_fps"), "Show FPS", {}, m_showFps))
                         {
                             m_showFps = !m_showFps;

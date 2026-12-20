@@ -152,7 +152,7 @@ namespace oblo::editor
 
                     string_builder pillText;
                     {
-                        const ui::context::id_scope pillScope{u, "severity_pills"};
+                        const ui::id_scope pillScope{u, "severity_pills"};
                         for (u32 s = 0; s < g_severityCount; ++s)
                         {
                             const auto sev = log::severity(s);
@@ -362,7 +362,7 @@ namespace oblo::editor
                     constexpr f32 rowGap = 1.f;
 
                     const ui::list_clipper clipper{u, scrollId, m_state->filteredIndices.size32(), rowHeight, rowGap};
-                    const ui::context::id_scope rowsScope{u, "log_rows"};
+                    const ui::id_scope rowsScope{u, "log_rows"};
 
                     for (u32 displayIdx = clipper.display_start(); displayIdx < clipper.display_end(); ++displayIdx)
                     {

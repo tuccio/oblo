@@ -1009,7 +1009,7 @@ namespace oblo::editor
                         if (ui::begin_popup_anchored(uiCtx, typeFilterPopupId, typeFilterBtnId))
                         {
                             {
-                                const ui::context::id_scope typeFilterScope{uiCtx, "type_filter"};
+                                const ui::id_scope typeFilterScope{uiCtx, "type_filter"};
 
                                 for (u32 i = 0; i < u32(artifactTypeFilters.size()); ++i)
                                 {
@@ -1080,7 +1080,7 @@ namespace oblo::editor
                             const string_view seg = fullPath.substr(pos, end - pos);
                             const bool isLast = (end >= fullPath.size());
 
-                            ui::context::id_scope segScope{uiCtx, segIdx};
+                            ui::id_scope segScope{uiCtx, segIdx};
 
                             if (segIdx > 0)
                             {
@@ -1253,7 +1253,7 @@ namespace oblo::editor
                             rowOpen = true;
                         }
 
-                        const ui::context::id_scope cardScope{uiCtx, "card"};
+                        const ui::id_scope cardScope{uiCtx, "card"};
                         const ui::layout_id cardId = uiCtx.make_id(entryIdx);
 
                         if (pendingSelectionAssetId != uuid{} && entry.meta.assetId == pendingSelectionAssetId)
@@ -1365,7 +1365,7 @@ namespace oblo::editor
 
                             if (renameCtx.is_renaming(&entry))
                             {
-                                ui::context::id_scope renameScope{uiCtx, entryIdx};
+                                ui::id_scope renameScope{uiCtx, entryIdx};
                                 const ui::layout_id renameId = uiCtx.make_id("rename");
                                 if (renameNeedsFocus)
                                 {
@@ -1571,7 +1571,7 @@ namespace oblo::editor
                                     rowOpen = true;
                                 }
 
-                                ui::context::id_scope artScope{uiCtx, hash_all<hash>(art.artifactId)};
+                                ui::id_scope artScope{uiCtx, hash_all<hash>(art.artifactId)};
                                 const ui::layout_id artCardId = uiCtx.make_id("card");
                                 const bool artHov = uiCtx.is_hovered(artCardId);
                                 const ui::color artAccent = g_Colors[hash_all<hash>(art.type) % array_size(g_Colors)];

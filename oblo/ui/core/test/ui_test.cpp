@@ -829,7 +829,7 @@ namespace oblo::ui
 
                 auto scroll = scroll_area(ctx, {10}, {.height = percent_size(1.f)});
 
-                context::id_scope cardScope{ctx, "cards"};
+                id_scope cardScope{ctx, "cards"};
                 for (u32 i = 1; i <= 5; ++i)
                 {
                     auto card = container_builder{}
@@ -847,7 +847,7 @@ namespace oblo::ui
 
         auto makeCardId = [&](u32 i)
         {
-            const context::id_scope cardScope{ctx, "cards"};
+            const id_scope cardScope{ctx, "cards"};
             return ctx.make_id(i);
         };
 

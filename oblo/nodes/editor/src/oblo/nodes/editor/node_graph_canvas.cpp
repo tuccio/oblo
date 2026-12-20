@@ -808,7 +808,7 @@ namespace oblo
                     }
                 };
 
-                const ui::context::id_scope itemsScope{ctx, hasFilter ? "palette_filter" : "palette_browse"};
+                const ui::id_scope itemsScope{ctx, hasFilter ? "palette_filter" : "palette_browse"};
                 u32 idx = 0;
                 for (const node_descriptor* desc : m_addNodeDescs)
                 {
