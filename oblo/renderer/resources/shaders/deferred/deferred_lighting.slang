@@ -115,7 +115,8 @@ float3 surfel_calculate_contribution(float3 position, float3 normal)
             allSum += fallbackWeight * surfelLight.irradiance;
             allWeightSum += fallbackWeight;
 
-            if (distanceWeight > 1e-5f && angleWeight > 1e-5f)
+            if (distanceWeight > 1e-5f && angleWeight > 1e-5f &&
+                b_SurfelsLastUsage[surfelId] < header.currentTimestamp)
             {
                 uint unused;
                 InterlockedMax(b_SurfelsLastUsage[surfelId], header.currentTimestamp, unused);

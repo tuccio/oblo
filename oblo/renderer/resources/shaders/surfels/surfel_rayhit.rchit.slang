@@ -114,8 +114,11 @@ float3 calculate_surfel_gi(float3 position, float3 normal)
                 const uint usageTimestamp = header.currentTimestamp > SURFEL_SECONDARY_USAGE_PRIORITY_PENALTY
                     ? header.currentTimestamp - SURFEL_SECONDARY_USAGE_PRIORITY_PENALTY
                     : 0u;
-                uint unused;
-                InterlockedMax(b_SurfelsLastUsage[surfelId], usageTimestamp, unused);
+                if (b_SurfelsLastUsage[surfelId] < usageTimestamp)
+                {
+                    uint unused;
+                    InterlockedMax(b_SurfelsLastUsage[surfelId], usageTimestamp, unused);
+                }
             }
         }
 
