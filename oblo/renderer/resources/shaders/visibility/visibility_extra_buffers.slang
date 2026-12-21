@@ -11,18 +11,9 @@ import renderer.transform;
 import visibility.visibility_buffer;
 import visibility.visibility_utils;
 
-#ifdef OUT_MOTION_VECTORS
 [[vk::binding(0, 0)]] [[vk::image_format("rg16f")]] RWTexture2D<float2> t_OutMotionVectors;
-#endif
-
-#ifdef OUT_DISOCCLUSION_MASK
 [[vk::binding(1, 0)]] [[vk::image_format("r8")]] RWTexture2D<float> t_OutDisocclusionMask;
-#endif
-
-#if defined(OUT_MOTION_VECTORS) || defined(OUT_DISOCCLUSION_MASK)
 [[vk::binding(5, 0)]] Texture2D<float> t_InLastFrameDepth;
-#endif
-
 [[vk::binding(6, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
 [[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
 
@@ -32,7 +23,8 @@ struct extra_buffers_output
     float disocclusion;
 };
 
-extra_buffers_output calculate_outputs(visibility_buffer_data vb, int2 coords, uint2 resolution)
+extra_buffers_output calculate_outputs<let OutDisocclusion : bool>(
+    visibility_buffer_data vb, int2 coords, uint2 resolution)
 {
     extra_buffers_output r;
     r.motionVectors = float2(0.0f);
@@ -66,37 +58,34 @@ extra_buffers_output calculate_outputs(visibility_buffer_data vb, int2 coords, u
     barycentric_coords bc;
     barycentric_calculate(bc, triangleWS.v, positionWS);
 
-#if defined(OUT_MOTION_VECTORS) || defined(OUT_DISOCCLUSION_MASK)
     const float3 prevPositionWS = barycentric_interpolate(bc, prevTriangleWS.v);
     const float2 prevNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.lastFrameViewProjection, prevPositionWS);
     r.motionVectors = ndc - prevNDC;
-#endif
 
-#ifdef OUT_DISOCCLUSION_MASK
-    const int2 pixelOffset = int2(float2(resolution) * r.motionVectors + float2(0.5f));
-    const int2 oldCoords = coords - pixelOffset;
-
-    if (oldCoords.x < 0 || oldCoords.y < 0 || oldCoords.x >= int(resolution.x) || oldCoords.y >= int(resolution.y))
+    if (OutDisocclusion)
     {
-        r.disocclusion = 1.0f;
-    }
-    else
-    {
-        const float oldSampledDepth = t_InLastFrameDepth.Load(int3(oldCoords, 0));
-        const float oldLinearDepth = camera_linearize_depth_ndc(b_CameraBuffer, oldSampledDepth);
-        const float currentLinearDepth = -mul(b_CameraBuffer.view, float4(positionWS, 1.0f)).z;
+        const int2 pixelOffset = int2(float2(resolution) * r.motionVectors + float2(0.5f));
+        const int2 oldCoords = coords - pixelOffset;
 
-        const float disocclusionTolerance = 3.0f;
-        r.disocclusion = oldLinearDepth > currentLinearDepth + disocclusionTolerance ? 1.0f : 0.0f;
+        if (oldCoords.x < 0 || oldCoords.y < 0 || oldCoords.x >= int(resolution.x) || oldCoords.y >= int(resolution.y))
+        {
+            r.disocclusion = 1.0f;
+        }
+        else
+        {
+            const float oldSampledDepth = t_InLastFrameDepth.Load(int3(oldCoords, 0));
+            const float oldLinearDepth = camera_linearize_depth_ndc(b_CameraBuffer, oldSampledDepth);
+            const float currentLinearDepth = -mul(b_CameraBuffer.view, float4(positionWS, 1.0f)).z;
+
+            const float disocclusionTolerance = 3.0f;
+            r.disocclusion = oldLinearDepth > currentLinearDepth + disocclusionTolerance ? 1.0f : 0.0f;
+        }
     }
-#endif
 
     return r;
 }
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void dispatch_extra_buffers<let OutMotionVectors : bool, let OutDisocclusion : bool>(uint3 dispatchThreadId)
 {
     uint2 resolution;
     t_InVisibilityBuffer.GetDimensions(resolution.x, resolution.y);
@@ -117,14 +106,37 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     if (visibility_buffer_parse(vbPixel, vb))
     {
-        r = calculate_outputs(vb, int2(screenPos), resolution);
+        r = calculate_outputs<OutDisocclusion>(vb, int2(screenPos), resolution);
     }
 
-#ifdef OUT_MOTION_VECTORS
-    t_OutMotionVectors[screenPos] = motion_vectors_encode(r.motionVectors);
-#endif
+    if (OutMotionVectors)
+    {
+        t_OutMotionVectors[screenPos] = motion_vectors_encode(r.motionVectors);
+    }
 
-#ifdef OUT_DISOCCLUSION_MASK
-    t_OutDisocclusionMask[screenPos] = r.disocclusion;
-#endif
+    if (OutDisocclusion)
+    {
+        t_OutDisocclusionMask[screenPos] = r.disocclusion;
+    }
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main_motion_vectors(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    dispatch_extra_buffers<true, false>(dispatchThreadId);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main_disocclusion(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    dispatch_extra_buffers<false, true>(dispatchThreadId);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main_both(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    dispatch_extra_buffers<true, true>(dispatchThreadId);
 }

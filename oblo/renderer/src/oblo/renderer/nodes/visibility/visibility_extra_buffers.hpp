@@ -29,7 +29,9 @@ namespace oblo
         pin::texture inCurrentDepth;
         pin::texture inLastFrameDepth;
 
-        h32<compute_pass> extraBuffersPass;
+        h32<compute_pass> extraBuffersPassMV;
+        h32<compute_pass> extraBuffersPassDisocc;
+        h32<compute_pass> extraBuffersPassBoth;
         h32<compute_pass_instance> extraBuffersPassInstance;
 
         pin::texture outMotionVectors;

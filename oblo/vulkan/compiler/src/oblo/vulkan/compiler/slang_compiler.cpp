@@ -207,7 +207,7 @@ namespace oblo::vk
                 m_error.clear();
 
                 const SlangOptimizationLevel optLevel =
-                    options.codeOptimization ? SLANG_OPTIMIZATION_LEVEL_MAXIMAL : SLANG_OPTIMIZATION_LEVEL_NONE;
+                    options.codeOptimization ? SLANG_OPTIMIZATION_LEVEL_MAXIMAL : SLANG_OPTIMIZATION_LEVEL_DEFAULT;
                 const SlangDebugInfoLevel debugLevel =
                     options.generateDebugInfo ? SLANG_DEBUG_INFO_LEVEL_STANDARD : SLANG_DEBUG_INFO_LEVEL_NONE;
 

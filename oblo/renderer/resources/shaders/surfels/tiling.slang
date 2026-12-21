@@ -154,7 +154,7 @@ float calculate_weight_contribution(float3 position, float3 normal)
             if (distance2 <= threshold)
             {
                 const float angleWeight = max(dot(surfel.normalWS, normal), 0.0f);
-                const float distanceWeight = max(1.0f - (distance2 / threshold) * 4.0f, 1.0f);
+                const float distanceWeight = max(1.0f - (distance2 / threshold) * 4.0f, 0.0f);
                 weightSum += angleWeight * distanceWeight;
             }
         }
