@@ -14,17 +14,17 @@ namespace oblo
     {
         ptPass = ctx.register_raytracing_pass({
             .name = "Path-Tracing Pass",
-            .generation = "./vulkan/shaders/pathtracing/pathtracing_gen.rgen",
+            .generation = "./vulkan/shaders/pathtracing/pathtracing_gen.rgen.slang",
             .miss =
                 {
-                    "./vulkan/shaders/pathtracing/pathtracing_miss.rmiss",
-                    "./vulkan/shaders/pathtracing/pathtracing_shadow.rmiss",
+                    "./vulkan/shaders/pathtracing/pathtracing_miss.rmiss.slang",
+                    "./vulkan/shaders/pathtracing/pathtracing_shadow.rmiss.slang",
                 },
             .hitGroups =
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/pathtracing/pathtracing_hit.rchit"},
+                        .shaders = {"./vulkan/shaders/pathtracing/pathtracing_hit.rchit.slang"},
                     },
                 },
         });

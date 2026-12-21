@@ -16,17 +16,17 @@ namespace oblo
     {
         rtDebugPass = ctx.register_raytracing_pass({
             .name = "Ray-Tracing Debug Pass",
-            .generation = "./vulkan/shaders/raytracing_debug/rtdebug.rgen",
+            .generation = "./vulkan/shaders/raytracing_debug/rtdebug.rgen.slang",
             .miss =
                 {
-                    "./vulkan/shaders/raytracing_debug/rtdebug.rmiss",
-                    "./vulkan/shaders/raytracing_debug/rtdebug_shadow.rmiss",
+                    "./vulkan/shaders/raytracing_debug/rtdebug.rmiss.slang",
+                    "./vulkan/shaders/raytracing_debug/rtdebug_shadow.rmiss.slang",
                 },
             .hitGroups =
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/raytracing_debug/rtdebug.rchit"},
+                        .shaders = {"./vulkan/shaders/raytracing_debug/rtdebug.rchit.slang"},
                     },
                 },
         });

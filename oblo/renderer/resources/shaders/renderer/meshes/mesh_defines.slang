@@ -15,5 +15,10 @@ public static const uint OBLO_MESH_DATA_AABBS = 1u;
 public static const uint OBLO_MESH_DATA_FULL_INDEX_BUFFER = 2u;
 public static const uint OBLO_MESH_DATA_MAX = 3u;
 
+public static const uint OBLO_MESH_DATA_INDEX_TYPE_NONE = 0u;
+public static const uint OBLO_MESH_DATA_INDEX_TYPE_U8 = 1u;
+public static const uint OBLO_MESH_DATA_INDEX_TYPE_U16 = 2u;
+public static const uint OBLO_MESH_DATA_INDEX_TYPE_U32 = 3u;
+
 public static const uint OBLO_MESHLET_MAX_VERTICES = 64u;
 public static const uint OBLO_MESHLET_MAX_PRIMITIVES = 124u;
