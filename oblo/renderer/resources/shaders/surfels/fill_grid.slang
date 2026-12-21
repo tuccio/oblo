@@ -1,13 +1,14 @@
 import renderer.config;
 import renderer.debug.printf;
+import renderer.utility.compute_utility;
 import renderer.utility.hash_map;
 import surfels.surfel_data;
 
 [[vk::binding(0, 0)]] RWStructuredBuffer<uint> b_SurfelsGridFill;
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] ByteAddressBuffer b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] RWByteAddressBuffer b_SurfelsGridData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsGridData;
 
 void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, uint surfelId, int3 cell)
 {
@@ -16,18 +17,18 @@ void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, uint surfelId,
     for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
     {
         const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
-        const hash_map_entry entry = b_SurfelsGridHashMap.Load<hash_map_entry>(surfel_hash_entry_offset(cellIndex));
+        const hash_map_entry entry = surfel_hash_entry_load(b_SurfelsGridHashMap, cellIndex);
 
         bool keepSearching;
         if (hash_map_try_find(entry, hash, keepSearching))
         {
-            const surfel_grid_cell gridCell = b_SurfelsGrid.Load<surfel_grid_cell>(surfel_grid_cell_offset(cellIndex));
+            const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
             uint surfelIndex;
             InterlockedAdd(b_SurfelsGridFill[cellIndex], 1u, surfelIndex);
 
             if (surfelIndex < gridCell.surfelsCount)
             {
-                b_SurfelsGridData.Store<uint>(surfel_grid_data_offset(gridCell.surfelsBegin + surfelIndex), surfelId);
+                b_SurfelsGridData[surfel_grid_data_word(gridCell.surfelsBegin + surfelIndex)] = surfelId;
             }
             else if (OBLO_DEBUG_PRINTF_ENABLED)
             {
@@ -47,8 +48,8 @@ void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, uint surfelId,
 [numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    const uint surfelId = dispatchThreadId.x;
-    const surfel_grid_header gridHeader = b_SurfelsGrid.Load<surfel_grid_header>(0u);
+    const uint surfelId = calculate_global_invocation_index(dispatchThreadId, uint3(OBLO_SUBGROUP_SIZE, 1u, 1u));
+    const surfel_grid_header gridHeader = surfel_grid_header_load(b_SurfelsGrid);
 
     if (surfelId >= gridHeader.maxSurfels)
     {
@@ -62,11 +63,11 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    const uint hashMask = b_SurfelsGridHashMap.Load<uint>(0u);
+    const uint hashMask = b_SurfelsGridHashMap[0u];
     const float3 coordsMin = surfel.positionWS - surfel.radius * SURFEL_SHARING_SCALE;
     const float3 coordsMax = surfel.positionWS + surfel.radius * SURFEL_SHARING_SCALE;
-    const int3 cellMin = surfel_grid_find_cell(gridHeader, coordsMin);
-    const int3 cellMax = surfel_grid_find_cell(gridHeader, coordsMax);
+    const int3 cellMin = max(surfel_grid_find_cell(gridHeader, coordsMin), int3(0));
+    const int3 cellMax = min(surfel_grid_find_cell(gridHeader, coordsMax), gridHeader.cellsCount - int3(1));
 
     for (int x = cellMin.x; x <= cellMax.x; ++x)
     {
@@ -74,11 +75,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         {
             for (int z = cellMin.z; z <= cellMax.z; ++z)
             {
-                const int3 neighboringCell = int3(x, y, z);
-                if (surfel_grid_has_cell(gridHeader, neighboringCell))
-                {
-                    commit_to_grid(gridHeader, hashMask, surfelId, neighboringCell);
-                }
+                commit_to_grid(gridHeader, hashMask, surfelId, int3(x, y, z));
             }
         }
     }

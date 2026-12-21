@@ -8,15 +8,16 @@ import renderer.meshes.mesh_handle;
 import renderer.meshes.mesh_indices;
 import renderer.meshes.mesh_table;
 import renderer.transform;
+import renderer.utility.compute_utility;
 import renderer.utility.hash_map;
 import surfels.surfel_data;
 import visibility.visibility_buffer;
 
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] RWStructuredBuffer<surfel_data> b_SurfelsData;
 [[vk::binding(SURFEL_SPAWN_DATA_BINDING, 0)]] RWStructuredBuffer<surfel_spawn_data> b_SurfelsSpawnData;
-[[vk::binding(SURFEL_STACK_BINDING, 0)]] RWByteAddressBuffer b_SurfelsStack;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] RWByteAddressBuffer b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] RWByteAddressBuffer b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_STACK_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsStack;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsGridHashMap;
 [[vk::binding(SURFEL_LIGHT_ESTIMATOR_DATA_BINDING, 0)]] StructuredBuffer<surfel_light_estimator_data> b_SurfelsLightEstimator;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsLastUsage;
 
@@ -35,9 +36,9 @@ struct push_constants
 
 void stack_free(uint surfelId)
 {
-    int newIndex;
-    b_SurfelsStack.InterlockedAdd(0u, 1, newIndex);
-    b_SurfelsStack.Store<uint>(surfel_stack_entry_offset(uint(newIndex)), surfelId);
+    uint newIndex;
+    InterlockedAdd(b_SurfelsStack[0u], 1u, newIndex);
+    b_SurfelsStack[surfel_stack_entry_word(newIndex)] = surfelId;
 }
 
 void surfel_kill(uint surfelId)
@@ -58,12 +59,12 @@ void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, int3 cell)
     {
         const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
         uint prevId;
-        b_SurfelsGridHashMap.InterlockedCompareExchange(surfel_hash_entry_offset(cellIndex) + 4u, HASH_MAP_EMPTY_ID, hash, prevId);
+        InterlockedCompareExchange(b_SurfelsGridHashMap[surfel_hash_entry_word(cellIndex) + 1u], HASH_MAP_EMPTY_ID, hash, prevId);
 
         if (prevId == HASH_MAP_EMPTY_ID || prevId == hash)
         {
             uint unused;
-            b_SurfelsGrid.InterlockedAdd(surfel_grid_cell_offset(cellIndex), 1u, unused);
+            InterlockedAdd(b_SurfelsGrid[surfel_grid_cell_word(cellIndex)], 1u, unused);
 #ifdef SURFEL_METRICS_ENABLED
             InterlockedAdd(b_SurfelsMetrics[0].hashAcquireSuccess, 1u);
             InterlockedAdd(b_SurfelsMetrics[0].hashCollisions, i);
@@ -81,7 +82,7 @@ void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, int3 cell)
 [numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-    const uint surfelId = dispatchThreadId.x;
+    const uint surfelId = calculate_global_invocation_index(dispatchThreadId, uint3(OBLO_SUBGROUP_SIZE, 1u, 1u));
 
     if (surfelId >= c_PushConstants.maxSurfels)
     {
@@ -104,7 +105,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
 
     const uint lastUsage = b_SurfelsLastUsage[surfelId];
-    const int available = b_SurfelsStack.Load<int>(0u);
+    const int available = asint(b_SurfelsStack[0u]);
     const float availableRatio = clamp(float(max(available, 0)) / float(c_PushConstants.maxSurfels), 0.0f, 1.0f);
     const uint inactiveKillThreshold =
         uint(lerp(float(SURFEL_INACTIVE_KILL_THRESHOLD_MIN), float(SURFEL_INACTIVE_KILL_THRESHOLD_MAX), availableRatio));
@@ -143,7 +144,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     const float3 N = normalize(barycentric_interpolate(bc, triangleNormal));
     const float3 normalWS = normalize(mul((float3x3)xform.normalMatrix, N));
 
-    const surfel_grid_header gridHeader = b_SurfelsGrid.Load<surfel_grid_header>(0u);
+    const surfel_grid_header gridHeader = surfel_grid_header_load_rw(b_SurfelsGrid);
     const float radius = surfel_estimate_radius(gridHeader, c_PushConstants.cameraCentroid, positionWS);
 
     const uint maxRays = SURFEL_MAX_RAYS_PER_SURFEL;
@@ -183,11 +184,11 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     updated.requestedRays = numRequestedRays;
     b_SurfelsData[surfelId] = updated;
 
-    const uint hashMask = b_SurfelsGridHashMap.Load<uint>(0u);
+    const uint hashMask = b_SurfelsGridHashMap[0u];
     const float3 coordsMin = positionWS - radius * SURFEL_SHARING_SCALE;
     const float3 coordsMax = positionWS + radius * SURFEL_SHARING_SCALE;
-    const int3 cellMin = surfel_grid_find_cell(gridHeader, coordsMin);
-    const int3 cellMax = surfel_grid_find_cell(gridHeader, coordsMax);
+    const int3 cellMin = max(surfel_grid_find_cell(gridHeader, coordsMin), int3(0));
+    const int3 cellMax = min(surfel_grid_find_cell(gridHeader, coordsMax), gridHeader.cellsCount - int3(1));
     uint multiplicity = 0u;
 
     for (int x = cellMin.x; x <= cellMax.x; ++x)
@@ -196,12 +197,8 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         {
             for (int z = cellMin.z; z <= cellMax.z; ++z)
             {
-                const int3 neighboringCell = int3(x, y, z);
-                if (surfel_grid_has_cell(gridHeader, neighboringCell))
-                {
-                    commit_to_grid(gridHeader, hashMask, neighboringCell);
-                    ++multiplicity;
-                }
+                commit_to_grid(gridHeader, hashMask, int3(x, y, z));
+                ++multiplicity;
             }
         }
     }

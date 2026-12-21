@@ -206,9 +206,22 @@ public static const uint SURFEL_HASH_ENTRY_SIZE = 8u;
 public static const uint SURFEL_DATA_INDEX_SIZE = 4u;
 public static const uint SURFEL_STACK_HEADER_SIZE = 4u;
 
+// Word (uint) offsets matching std430 header+array buffer layouts
+public static const uint SURFEL_GRID_HEADER_WORDS = 12u;
+public static const uint SURFEL_GRID_CELL_WORDS = 2u;
+public static const uint SURFEL_HASH_MASK_WORDS = 1u;
+public static const uint SURFEL_HASH_ENTRY_WORDS = 2u;
+public static const uint SURFEL_DATA_INDEX_WORDS = 1u;
+public static const uint SURFEL_STACK_HEADER_WORDS = 1u;
+
 public uint surfel_grid_cell_offset(uint cellIndex)
 {
     return SURFEL_GRID_HEADER_SIZE + cellIndex * SURFEL_GRID_CELL_SIZE;
+}
+
+public uint surfel_grid_cell_word(uint cellIndex)
+{
+    return SURFEL_GRID_HEADER_WORDS + cellIndex * SURFEL_GRID_CELL_WORDS;
 }
 
 public uint surfel_hash_entry_offset(uint entryIndex)
@@ -216,12 +229,85 @@ public uint surfel_hash_entry_offset(uint entryIndex)
     return SURFEL_HASH_MASK_SIZE + entryIndex * SURFEL_HASH_ENTRY_SIZE;
 }
 
+public uint surfel_hash_entry_word(uint entryIndex)
+{
+    return SURFEL_HASH_MASK_WORDS + entryIndex * SURFEL_HASH_ENTRY_WORDS;
+}
+
 public uint surfel_grid_data_offset(uint index)
 {
     return SURFEL_DATA_INDEX_SIZE + index * 4u;
 }
 
+public uint surfel_grid_data_word(uint index)
+{
+    return SURFEL_DATA_INDEX_WORDS + index;
+}
+
 public uint surfel_stack_entry_offset(uint index)
 {
     return SURFEL_STACK_HEADER_SIZE + index * 4u;
+}
+
+public uint surfel_stack_entry_word(uint index)
+{
+    return SURFEL_STACK_HEADER_WORDS + index;
+}
+
+public surfel_grid_header surfel_grid_header_load(StructuredBuffer<uint> buf)
+{
+    surfel_grid_header h;
+    h.boundsMin = float3(asfloat(buf[0u]), asfloat(buf[1u]), asfloat(buf[2u]));
+    h.cellSize = asfloat(buf[3u]);
+    h.boundsMax = float3(asfloat(buf[4u]), asfloat(buf[5u]), asfloat(buf[6u]));
+    h.maxSurfels = buf[7u];
+    h.cellsCount = int3(asint(buf[8u]), asint(buf[9u]), asint(buf[10u]));
+    h.currentTimestamp = buf[11u];
+    return h;
+}
+
+public surfel_grid_header surfel_grid_header_load_rw(RWStructuredBuffer<uint> buf)
+{
+    surfel_grid_header h;
+    h.boundsMin = float3(asfloat(buf[0u]), asfloat(buf[1u]), asfloat(buf[2u]));
+    h.cellSize = asfloat(buf[3u]);
+    h.boundsMax = float3(asfloat(buf[4u]), asfloat(buf[5u]), asfloat(buf[6u]));
+    h.maxSurfels = buf[7u];
+    h.cellsCount = int3(asint(buf[8u]), asint(buf[9u]), asint(buf[10u]));
+    h.currentTimestamp = buf[11u];
+    return h;
+}
+
+public void surfel_grid_header_store(RWStructuredBuffer<uint> buf, surfel_grid_header h)
+{
+    buf[0u] = asuint(h.boundsMin.x);
+    buf[1u] = asuint(h.boundsMin.y);
+    buf[2u] = asuint(h.boundsMin.z);
+    buf[3u] = asuint(h.cellSize);
+    buf[4u] = asuint(h.boundsMax.x);
+    buf[5u] = asuint(h.boundsMax.y);
+    buf[6u] = asuint(h.boundsMax.z);
+    buf[7u] = h.maxSurfels;
+    buf[8u] = asuint(h.cellsCount.x);
+    buf[9u] = asuint(h.cellsCount.y);
+    buf[10u] = asuint(h.cellsCount.z);
+    buf[11u] = h.currentTimestamp;
+}
+
+public surfel_grid_cell surfel_grid_cell_load(StructuredBuffer<uint> buf, uint cellIndex)
+{
+    const uint baseWord = surfel_grid_cell_word(cellIndex);
+    surfel_grid_cell c;
+    c.surfelsCount = buf[baseWord];
+    c.surfelsBegin = buf[baseWord + 1u];
+    return c;
+}
+
+public hash_map_entry surfel_hash_entry_load(StructuredBuffer<uint> buf, uint entryIndex)
+{
+    const uint baseWord = surfel_hash_entry_word(entryIndex);
+    hash_map_entry e;
+    e.state = buf[baseWord];
+    e.id = buf[baseWord + 1u];
+    return e;
 }

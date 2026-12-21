@@ -27,9 +27,9 @@ struct push_constants
 [[vk::binding(10, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
 [[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] ByteAddressBuffer b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
 
 groupshared surfel_tile_data g_GroupCandidates[OBLO_SUBGROUP_SIZE];
 
@@ -104,7 +104,7 @@ bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out ui
     for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
     {
         const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
-        const hash_map_entry entry = b_SurfelsGridHashMap.Load<hash_map_entry>(surfel_hash_entry_offset(cellIndex));
+        const hash_map_entry entry = surfel_hash_entry_load(b_SurfelsGridHashMap, cellIndex);
 
         bool keepSearching;
         if (hash_map_try_find(entry, hash, keepSearching))
@@ -126,12 +126,12 @@ bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out ui
 float calculate_weight_contribution(float3 position, float3 normal)
 {
     float weightSum = 0.0f;
-    const surfel_grid_header header = b_SurfelsGrid.Load<surfel_grid_header>(0u);
+    const surfel_grid_header header = surfel_grid_header_load(b_SurfelsGrid);
     const int3 cell = surfel_grid_find_cell(header, position);
 
     if (surfel_grid_has_cell(header, cell))
     {
-        const uint hashMask = b_SurfelsGridHashMap.Load<uint>(0u);
+        const uint hashMask = b_SurfelsGridHashMap[0u];
         uint cellIndex;
 
         if (!find_grid_entry(header, hashMask, cell, cellIndex))
@@ -139,13 +139,13 @@ float calculate_weight_contribution(float3 position, float3 normal)
             return weightSum;
         }
 
-        const surfel_grid_cell gridCell = b_SurfelsGrid.Load<surfel_grid_cell>(surfel_grid_cell_offset(cellIndex));
+        const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
 
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
              surfel_grid_cell_iterator_has_next(it);
              surfel_grid_cell_iterator_advance(it))
         {
-            const uint surfelId = b_SurfelsGridData.Load<uint>(surfel_grid_data_offset(it.index));
+            const uint surfelId = b_SurfelsGridData[surfel_grid_data_word(it.index)];
             const surfel_data surfel = b_SurfelsData[surfelId];
             const float3 pToS = surfel.positionWS - position;
             const float distance2 = dot(pToS, pToS);
@@ -189,6 +189,16 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
 
     const uint subgroupId = localIndex / WaveGetLaneCount();
     const uint lane = WaveGetLaneIndex();
+
+    if (localIndex < OBLO_SUBGROUP_SIZE)
+    {
+        surfel_tile_data empty;
+        empty.worstPixelCoverage = NO_SURFELS_NEEDED;
+        empty.spawnData = surfel_spawn_data_invalid();
+        g_GroupCandidates[localIndex] = empty;
+    }
+
+    GroupMemoryBarrierWithGroupSync();
 
     uint workgroupSeed = random_seed(c_PushConstants.randomSeed, groupId.y * uint(TILE_SIZE) + groupId.x);
     uint subgroupSeed = random_seed(workgroupSeed, subgroupId);

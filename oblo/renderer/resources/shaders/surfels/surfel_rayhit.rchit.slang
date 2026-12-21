@@ -17,9 +17,9 @@ import surfels.surfel_data;
 [[vk::binding(11, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
 
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] ByteAddressBuffer b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
 [[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]] StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsLastUsage;
 
@@ -44,7 +44,7 @@ bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out ui
     for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
     {
         const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
-        const hash_map_entry entry = b_SurfelsGridHashMap.Load<hash_map_entry>(surfel_hash_entry_offset(cellIndex));
+        const hash_map_entry entry = surfel_hash_entry_load(b_SurfelsGridHashMap, cellIndex);
 
         bool keepSearching;
         if (hash_map_try_find(entry, hash, keepSearching))
@@ -67,12 +67,12 @@ float3 calculate_surfel_gi(float3 position, float3 normal)
 {
     float3 irradiance = float3(0.0f);
     float weightSum = 0.0f;
-    const surfel_grid_header header = b_SurfelsGrid.Load<surfel_grid_header>(0u);
+    const surfel_grid_header header = surfel_grid_header_load(b_SurfelsGrid);
     const int3 cell = surfel_grid_find_cell(header, position);
 
     if (surfel_grid_has_cell(header, cell))
     {
-        const uint hashMask = b_SurfelsGridHashMap.Load<uint>(0u);
+        const uint hashMask = b_SurfelsGridHashMap[0u];
         uint cellIndex;
 
         if (!find_grid_entry(header, hashMask, cell, cellIndex))
@@ -83,13 +83,13 @@ float3 calculate_surfel_gi(float3 position, float3 normal)
         float3 allSum = float3(0.0f);
         float allWeightSum = 0.0f;
 
-        const surfel_grid_cell gridCell = b_SurfelsGrid.Load<surfel_grid_cell>(surfel_grid_cell_offset(cellIndex));
+        const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
 
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
              surfel_grid_cell_iterator_has_next(it);
              surfel_grid_cell_iterator_advance(it))
         {
-            const uint surfelId = b_SurfelsGridData.Load<uint>(surfel_grid_data_offset(it.index));
+            const uint surfelId = b_SurfelsGridData[surfel_grid_data_word(it.index)];
             const surfel_data surfel = b_SurfelsData[surfelId];
             const surfel_lighting_data surfelLight = b_InSurfelsLighting[surfelId];
 

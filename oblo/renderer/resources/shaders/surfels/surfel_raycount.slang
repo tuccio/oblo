@@ -26,16 +26,16 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
 {
     const uint globalIndex = dispatchThreadId.x;
 
-    if (globalIndex >= c_PushConstants.inElements)
-    {
-        return;
-    }
+    uint self = 0u;
 
+    if (globalIndex < c_PushConstants.inElements)
+    {
 #ifdef READ_SURFELS
-    const uint self = b_SurfelsData[globalIndex].requestedRays;
+        self = b_SurfelsData[globalIndex].requestedRays;
 #else
-    const uint self = b_InBuffer[globalIndex];
+        self = b_InBuffer[globalIndex];
 #endif
+    }
 
     const uint subgroupId = localIndex / WaveGetLaneCount();
     const uint thisSubgroup = WaveActiveSum(self);

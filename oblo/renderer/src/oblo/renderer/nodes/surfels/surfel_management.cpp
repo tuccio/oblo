@@ -599,7 +599,7 @@ namespace oblo
 
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
+            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
 
             if (withMetrics)
             {

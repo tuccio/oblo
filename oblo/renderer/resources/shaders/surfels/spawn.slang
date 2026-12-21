@@ -4,7 +4,7 @@ import renderer.random.random;
 import surfels.surfel_data;
 
 [[vk::binding(0, 0)]] StructuredBuffer<surfel_tile_data> b_TileCoverage;
-[[vk::binding(SURFEL_STACK_BINDING, 0)]] RWByteAddressBuffer b_SurfelsStack;
+[[vk::binding(SURFEL_STACK_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsStack;
 [[vk::binding(SURFEL_SPAWN_DATA_BINDING, 0)]] RWStructuredBuffer<surfel_spawn_data> b_SurfelsSpawnData;
 [[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]] RWStructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsLastUsage;
@@ -20,18 +20,19 @@ struct push_constants
 
 bool stack_allocate(out uint surfelId)
 {
-    int prev;
-    b_SurfelsStack.InterlockedAdd(0u, -1, prev);
+    uint prevRaw;
+    InterlockedAdd(b_SurfelsStack[0u], uint(-1), prevRaw);
+    const int prev = asint(prevRaw);
 
     if (prev <= 0)
     {
-        int unused;
-        b_SurfelsStack.InterlockedAdd(0u, 1, unused);
+        uint unused;
+        InterlockedAdd(b_SurfelsStack[0u], 1u, unused);
         surfelId = 0u;
         return false;
     }
 
-    surfelId = b_SurfelsStack.Load<uint>(surfel_stack_entry_offset(uint(prev - 1)));
+    surfelId = b_SurfelsStack[surfel_stack_entry_word(uint(prev - 1))];
     return true;
 }
 
