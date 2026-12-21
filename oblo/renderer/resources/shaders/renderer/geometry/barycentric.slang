@@ -40,3 +40,17 @@ public float3 barycentric_interpolate(barycentric_coords coords, float3 values[3
 {
     return coords.lambda[0] * values[0] + coords.lambda[1] * values[1] + coords.lambda[2] * values[2];
 }
+
+public void barycentric_partial_derivatives(
+    barycentric_coords bcDDX, barycentric_coords bcDDY, float2 v, float2 tri[3], out float2 ddx, out float2 ddy)
+{
+    ddx = v - barycentric_interpolate(bcDDX, tri);
+    ddy = v - barycentric_interpolate(bcDDY, tri);
+}
+
+public void barycentric_partial_derivatives(
+    barycentric_coords bcDDX, barycentric_coords bcDDY, float3 v, float3 tri[3], out float3 ddx, out float3 ddy)
+{
+    ddx = v - barycentric_interpolate(bcDDX, tri);
+    ddy = v - barycentric_interpolate(bcDDY, tri);
+}

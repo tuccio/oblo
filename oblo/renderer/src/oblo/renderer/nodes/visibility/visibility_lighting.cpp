@@ -17,7 +17,7 @@ namespace oblo
     {
         gbufferPass = ctx.register_compute_pass({
             .name = "GBuffer Pass",
-            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_gbuffer.comp",
+            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_gbuffer.slang",
         });
     }
 
@@ -227,7 +227,7 @@ namespace oblo
     {
         debugPass = ctx.register_compute_pass({
             .name = "Debug Pass",
-            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_debug.comp",
+            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_debug.slang",
         });
     }
 

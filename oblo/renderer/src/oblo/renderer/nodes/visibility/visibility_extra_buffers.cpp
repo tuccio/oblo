@@ -32,7 +32,7 @@ namespace oblo
     {
         extraBuffersPass = ctx.register_compute_pass({
             .name = "Visibility Temporal Pass",
-            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_extra_buffers.comp",
+            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_extra_buffers.slang",
         });
     }
 

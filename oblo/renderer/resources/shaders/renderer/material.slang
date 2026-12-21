@@ -1,0 +1,20 @@
+module material;
+
+import oblo_gen;
+import renderer.instances;
+
+public struct gpu_material
+{
+    public float3 albedo;
+    public uint albedoTexture;
+    public float metalness;
+    public float roughness;
+    public uint metalnessRoughnessTexture;
+    public uint normalMapTexture;
+    public float ior;
+    public uint _padding[3];
+    public float3 emissive;
+    public uint emissiveTexture;
+};
+
+public static const instance_slot<gpu_material> Materials = { oblo.gen.i_MaterialBuffer };

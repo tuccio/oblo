@@ -21,3 +21,8 @@ public float4 nrd_reblur_unpack_radiance_and_norm_hit_dist(float4 packed)
 {
     return REBLUR_BackEnd_UnpackRadianceAndNormHitDist(packed);
 }
+
+public float4 nrd_reblur_pack_radiance_and_norm_hit_dist(float3 radiance, float normHitDist, bool sanitize)
+{
+    return REBLUR_FrontEnd_PackRadianceAndNormHitDist(radiance, normHitDist, sanitize);
+}
