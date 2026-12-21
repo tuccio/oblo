@@ -20,27 +20,25 @@ namespace oblo
     {
         prepPassInstance = ctx.compute_pass(prepPass, {});
 
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        ctx.acquire(inGBuffer0, texture_usage::storage_read);
+        ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
-
-        const auto vbDesc = ctx.get_current_initializer(inVisibilityBuffer);
-        vbDesc.assert_value();
+        const auto gbufferDesc = ctx.get_current_initializer(inGBuffer0);
+        gbufferDesc.assert_value();
 
         ctx.create(outViewZ,
             {
-                .width = vbDesc->width,
-                .height = vbDesc->height,
+                .width = gbufferDesc->width,
+                .height = gbufferDesc->height,
                 .format = gpu::image_format::r32_sfloat,
             },
             texture_usage::storage_write);
 
         ctx.create(outNormalRoughness,
             {
-                .width = vbDesc->width,
-                .height = vbDesc->height,
+                .width = gbufferDesc->width,
+                .height = gbufferDesc->height,
                 .format = gpu::image_format::a2b10g10r10_unorm_pack32,
             },
             texture_usage::storage_write);
@@ -50,18 +48,17 @@ namespace oblo
     {
         if (const auto pass = ctx.begin_pass(prepPassInstance))
         {
-            const vec2u resolution = ctx.get_resolution(inVisibilityBuffer);
+            const vec2u resolution = ctx.get_resolution(inGBuffer0);
 
             binding_table bindingTable;
 
             bindingTable.bind_buffers({
-                {"b_InstanceTables"_hsv, inInstanceTables},
-                {"b_MeshTables"_hsv, inMeshDatabase},
                 {"b_CameraBuffer"_hsv, inCameraBuffer},
             });
 
             bindingTable.bind_textures({
-                {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
+                {"t_InGBuffer0"_hsv, inGBuffer0},
+                {"t_InGBuffer1"_hsv, inGBuffer1},
                 {"t_OutViewZ"_hsv, outViewZ},
                 {"t_OutNormalRoughness"_hsv, outNormalRoughness},
             });

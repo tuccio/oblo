@@ -81,26 +81,18 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
 
-        graph.connect(visibilityPass,
-            &visibility_pass::outVisibilityBuffer,
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer0,
             nrdGBufferPrep,
-            &nrd_gbuffer_prep::inVisibilityBuffer);
+            &nrd_gbuffer_prep::inGBuffer0);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inGBuffer1);
         graph.connect(viewBuffers,
             &view_buffers_node::outCameraBuffer,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inCameraBuffer);
-        graph.connect(viewBuffers,
-            &view_buffers_node::inMeshDatabase,
-            nrdGBufferPrep,
-            &nrd_gbuffer_prep::inMeshDatabase);
-        graph.connect(viewBuffers,
-            &view_buffers_node::inInstanceTables,
-            nrdGBufferPrep,
-            &nrd_gbuffer_prep::inInstanceTables);
-        graph.connect(viewBuffers,
-            &view_buffers_node::inInstanceBuffers,
-            nrdGBufferPrep,
-            &nrd_gbuffer_prep::inInstanceBuffers);
 
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
@@ -262,9 +254,9 @@ namespace oblo::main_view
                 &nrd_reblur_diffuse::inRadianceHitDist);
             graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_diffuse::inAlbedo);
             graph.connect(pathtracingNode, &pathtracing::outEmissive, ptDenoiser, &nrd_reblur_diffuse::inEmissive);
-            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, ptDenoiser, &nrd_reblur_diffuse::inViewZ);
-            graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outNormalRoughness,
+            graph.connect(pathtracingNode, &pathtracing::outViewZ, ptDenoiser, &nrd_reblur_diffuse::inViewZ);
+            graph.connect(pathtracingNode,
+                &pathtracing::outNormalRoughness,
                 ptDenoiser,
                 &nrd_reblur_diffuse::inNormalRoughness);
             graph.connect(extraBuffersNode,

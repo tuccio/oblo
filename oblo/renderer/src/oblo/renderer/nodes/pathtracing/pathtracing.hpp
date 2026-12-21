@@ -21,6 +21,8 @@ namespace oblo
         pin::texture outRadianceHitDist;
         pin::texture outAlbedo;
         pin::texture outEmissive;
+        pin::texture outViewZ;
+        pin::texture outNormalRoughness;
 
         h32<raytracing_pass> ptPass;
         h32<raytracing_pass_instance> ptPassInstance;

@@ -133,6 +133,10 @@ void main()
     {
         r_Payload.primaryAlbedo = pbr.albedo;
         r_Payload.primaryEmissive = pbr.emissive;
+        r_Payload.primaryPositionWS = positionWS;
+        r_Payload.primaryNormalWS = normalWS;
+        r_Payload.primaryRoughness = pbr.roughness;
+        r_Payload.primaryHit = true;
     }
     else if (r_Payload.depth == 1)
     {

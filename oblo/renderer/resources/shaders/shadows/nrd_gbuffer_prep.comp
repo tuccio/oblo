@@ -1,29 +1,17 @@
 #version 460
 
 #extension GL_GOOGLE_include_directive : require
-#extension GL_EXT_control_flow_attributes : enable
-#extension GL_EXT_buffer_reference : require
-#extension GL_EXT_shader_8bit_storage : require
-#extension GL_ARB_gpu_shader_int64 : require
-#extension GL_KHR_shader_subgroup_quad : require
 
+#include <deferred/gbuffer>
 #include <renderer/camera>
-#include <renderer/instances>
-#include <renderer/math>
-#include <renderer/meshes/mesh_attributes>
-#include <renderer/meshes/mesh_data>
-#include <renderer/meshes/mesh_indices>
-#include <renderer/meshes/mesh_table>
 #include <renderer/nrd/nrd>
-#include <renderer/transform>
-#include <visibility/visibility_buffer>
-#include <visibility/visibility_utils>
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(binding = 0, rg32ui) uniform restrict readonly uimage2D t_InVisibilityBuffer;
-layout(binding = 1, r32f) uniform restrict writeonly image2D t_OutViewZ;
-layout(binding = 2, rgb10_a2) uniform restrict writeonly image2D t_OutNormalRoughness;
+layout(binding = 0, rgba16f) uniform restrict readonly image2D t_InGBuffer0;
+layout(binding = 1, rgba16f) uniform restrict readonly image2D t_InGBuffer1;
+layout(binding = 2, r32f) uniform restrict writeonly image2D t_OutViewZ;
+layout(binding = 3, rgb10_a2) uniform restrict writeonly image2D t_OutNormalRoughness;
 
 layout(binding = 16) uniform b_CameraBuffer
 {
@@ -32,7 +20,7 @@ layout(binding = 16) uniform b_CameraBuffer
 
 void main()
 {
-    const uvec2 resolution = imageSize(t_InVisibilityBuffer);
+    const uvec2 resolution = imageSize(t_InGBuffer0);
     const uvec2 screenPos = gl_GlobalInvocationID.xy;
 
     if (screenPos.x >= resolution.x || screenPos.y >= resolution.y)
@@ -40,55 +28,25 @@ void main()
         return;
     }
 
-    const uvec4 vbPixel = imageLoad(t_InVisibilityBuffer, ivec2(screenPos));
+    gbuffer0 g0;
+    gbuffer_unpack(g0, imageLoad(t_InGBuffer0, ivec2(screenPos)));
 
-    visibility_buffer_data vb;
-
-    if (!visibility_buffer_parse(vbPixel.xy, vb))
+    if (g0.roughness < 0.0)
     {
         imageStore(t_OutViewZ, ivec2(screenPos), vec4(-NRD_FP16_MAX, 0.0, 0.0, 0.0));
         imageStore(t_OutNormalRoughness, ivec2(screenPos), vec4(0.0));
         return;
     }
 
-    const mesh_handle mesh = OBLO_INSTANCE_DATA(vb.instanceTableId, i_MeshHandles, vb.instanceId);
-    const transform transform = OBLO_INSTANCE_DATA(vb.instanceTableId, i_TransformBuffer, vb.instanceId);
+    gbuffer1 g1;
+    gbuffer_unpack(g1, imageLoad(t_InGBuffer1, ivec2(screenPos)));
 
-    const mesh_table meshTable = mesh_table_fetch(mesh);
-    const uvec3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
-
-    triangle triangleWS;
-    vec3 triangleNormal[3];
-
-    [[unroll]] for (uint i = 0; i < 3; ++i)
-    {
-        const uint vertexId = vertexIndices[i];
-        const vec3 vertexPosition = mesh_get_position(meshTable, vertexId);
-        triangleWS.v[i] = (transform.localToWorld * vec4(vertexPosition, 1.0)).xyz;
-        triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
-    }
-
-    const vec2 ndc = screen_to_ndc(screenPos, resolution);
-    const ray cameraRay = visibility_calculate_camera_ray(g_Camera, ndc);
-
-    float intersectionDistance;
-    distance_from_triangle_plane(cameraRay, triangleWS, intersectionDistance);
-
-    const vec3 positionWS = ray_point_at(cameraRay, intersectionDistance);
-
-    barycentric_coords bc;
-    barycentric_calculate(bc, triangleWS.v, positionWS);
-
-    const vec3 N = barycentric_interpolate(bc, triangleNormal);
-    const vec3 normalWS = normalize(mat3(transform.normalMatrix) * N);
-
-    const vec4 positionVS = g_Camera.view * vec4(positionWS, 1.0);
+    const vec3 normalWS = normalize(g1.normal);
+    const vec4 positionVS = g_Camera.view * vec4(g0.position, 1.0);
     const float viewZ = positionVS.z;
 
-    // TODO
-    const float roughness = 1.f;
     const uint materialID = 0;
-    const vec4 normalAndRoughness = NRD_FrontEnd_PackNormalAndRoughness(normalWS, roughness, materialID);
+    const vec4 normalAndRoughness = NRD_FrontEnd_PackNormalAndRoughness(normalWS, g0.roughness, materialID);
 
     imageStore(t_OutViewZ, ivec2(screenPos), vec4(viewZ, 0.0, 0.0, 0.0));
     imageStore(t_OutNormalRoughness, ivec2(screenPos), normalAndRoughness);

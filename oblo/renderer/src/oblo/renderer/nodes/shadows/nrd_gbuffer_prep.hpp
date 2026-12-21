@@ -9,11 +9,9 @@ namespace oblo
 {
     struct nrd_gbuffer_prep
     {
-        pin::texture inVisibilityBuffer;
+        pin::texture inGBuffer0;
+        pin::texture inGBuffer1;
         pin::buffer inCameraBuffer;
-        pin::buffer inMeshDatabase;
-        pin::buffer inInstanceTables;
-        pin::data<instance_data_table_buffers_span> inInstanceBuffers;
 
         pin::texture outViewZ;
         pin::texture outNormalRoughness;

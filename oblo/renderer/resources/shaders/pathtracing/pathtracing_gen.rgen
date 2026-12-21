@@ -25,6 +25,8 @@ layout(binding = 11) uniform accelerationStructureEXT u_SceneTLAS;
 layout(binding = 20, rgba16f) uniform restrict writeonly image2D t_OutRadianceHitDist;
 layout(binding = 21, rgba16f) uniform restrict writeonly image2D t_OutAlbedo;
 layout(binding = 22, rgba16f) uniform restrict writeonly image2D t_OutEmissive;
+layout(binding = 23, r32f) uniform restrict writeonly image2D t_OutViewZ;
+layout(binding = 24, rgb10_a2) uniform restrict writeonly image2D t_OutNormalRoughness;
 
 layout(location = 0) rayPayloadEXT pathtracing_payload r_Payload;
 
@@ -51,6 +53,10 @@ void main()
     vec3 accumulatedRadiance = vec3(0.f);
     vec3 primaryAlbedo = vec3(0.f);
     vec3 primaryEmissive = vec3(0.f);
+    vec3 primaryPositionWS = vec3(0.f);
+    vec3 primaryNormalWS = vec3(0.f);
+    float primaryRoughness = 1.f;
+    bool primaryHit = false;
     float accumulatedHitDist = 0.f;
 
     for (uint sampleIdx = 0; sampleIdx < g_SamplesPerPixel; ++sampleIdx)
@@ -59,6 +65,10 @@ void main()
         r_Payload.throughput = vec3(1.f);
         r_Payload.primaryAlbedo = vec3(0.f);
         r_Payload.primaryEmissive = vec3(0.f);
+        r_Payload.primaryPositionWS = vec3(0.f);
+        r_Payload.primaryNormalWS = vec3(0.f);
+        r_Payload.primaryRoughness = 1.f;
+        r_Payload.primaryHit = false;
         r_Payload.origin = g_Camera.position;
         r_Payload.direction = camera_ray_direction(g_Camera, positionNDC);
         r_Payload.hitDistance = g_HitDistNormRange;
@@ -94,6 +104,10 @@ void main()
         {
             primaryAlbedo = r_Payload.primaryAlbedo;
             primaryEmissive = r_Payload.primaryEmissive;
+            primaryPositionWS = r_Payload.primaryPositionWS;
+            primaryNormalWS = r_Payload.primaryNormalWS;
+            primaryRoughness = r_Payload.primaryRoughness;
+            primaryHit = r_Payload.primaryHit;
         }
     }
 
@@ -107,4 +121,17 @@ void main()
     imageStore(t_OutRadianceHitDist, screenPos, radianceAndHitDist);
     imageStore(t_OutAlbedo, screenPos, vec4(primaryAlbedo, 1.f));
     imageStore(t_OutEmissive, screenPos, vec4(primaryEmissive, 1.f));
+
+    if (primaryHit)
+    {
+        const float viewZ = (g_Camera.view * vec4(primaryPositionWS, 1.0)).z;
+        const vec4 normalAndRoughness = NRD_FrontEnd_PackNormalAndRoughness(primaryNormalWS, primaryRoughness, 0);
+        imageStore(t_OutViewZ, screenPos, vec4(viewZ, 0.0, 0.0, 0.0));
+        imageStore(t_OutNormalRoughness, screenPos, normalAndRoughness);
+    }
+    else
+    {
+        imageStore(t_OutViewZ, screenPos, vec4(-NRD_FP16_MAX, 0.0, 0.0, 0.0));
+        imageStore(t_OutNormalRoughness, screenPos, vec4(0.0));
+    }
 }

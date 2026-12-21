@@ -63,6 +63,22 @@ namespace oblo
             },
             texture_usage::storage_write);
 
+        ctx.create(outViewZ,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r32_sfloat,
+            },
+            texture_usage::storage_write);
+
+        ctx.create(outNormalRoughness,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::a2b10g10r10_unorm_pack32,
+            },
+            texture_usage::storage_write);
+
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
 
         ctx.acquire(inLightConfig, buffer_usage::uniform);
@@ -94,6 +110,8 @@ namespace oblo
             {"t_OutRadianceHitDist"_hsv, outRadianceHitDist},
             {"t_OutAlbedo"_hsv, outAlbedo},
             {"t_OutEmissive"_hsv, outEmissive},
+            {"t_OutViewZ"_hsv, outViewZ},
+            {"t_OutNormalRoughness"_hsv, outNormalRoughness},
         });
 
         bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);

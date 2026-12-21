@@ -29,6 +29,7 @@ void main()
     {
         r_Payload.primaryAlbedo = vec3(0.f);
         r_Payload.primaryEmissive = skyRadiance;
+        r_Payload.primaryHit = false;
     }
     else
     {
