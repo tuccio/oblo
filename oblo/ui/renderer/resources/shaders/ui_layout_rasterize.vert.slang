@@ -35,7 +35,7 @@ struct vs_output
 };
 
 [shader("vertex")]
-vs_output main(uint vertexIndex : SV_VertexID, uint instanceIndex : SV_InstanceID)
+vs_output main(uint vertexIndex : SV_VulkanVertexID, uint instanceIndex : SV_VulkanInstanceID)
 {
     const ui_instance e = b_ElementsData[instanceIndex];
     const uint flagLine = 2u;
