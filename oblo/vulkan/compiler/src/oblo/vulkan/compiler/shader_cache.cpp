@@ -125,6 +125,16 @@ namespace oblo::vk
         return m_glslCompiler;
     }
 
+    void shader_cache::set_slang_compiler(shader_compiler* slangCompiler)
+    {
+        m_slangCompiler = slangCompiler;
+    }
+
+    shader_compiler* shader_cache::get_slang_compiler() const
+    {
+        return m_slangCompiler;
+    }
+
     void shader_cache::set_cache_enabled(bool enable)
     {
         m_cacheEnabled = enable;
@@ -142,13 +152,17 @@ namespace oblo::vk
         constexpr auto numCompilerOptions{count_fields<shader_compiler_options>()};
         static_assert(numCompilerOptions == 3, "The cache hash might need to be updated");
 
-        if (!m_glslCompiler)
+        const bool isSlang = string_view{filePath}.ends_with(".slang");
+        shader_compiler* const compiler = isSlang ? m_slangCompiler : m_glslCompiler;
+
+        if (!compiler)
         {
-            return shader_compiler::result{allocate_unique<error_result>("No GLSL compiler is available")};
+            return shader_compiler::result{
+                allocate_unique<error_result>(isSlang ? "No Slang compiler is available" : "No GLSL compiler is available")};
         }
 
         shader_compiler::result result =
-            m_glslCompiler->preprocess_from_file(allocator, filePath, stage, preprocessorOptions);
+            compiler->preprocess_from_file(allocator, filePath, stage, preprocessorOptions);
 
         if (result.has_errors())
         {
@@ -158,6 +172,11 @@ namespace oblo::vk
         const auto sourceCode = result.get_source_code();
         u64 id = hash_xxh64(sourceCode.data(), sourceCode.size());
 
+        for (const auto define : preprocessorOptions.defines)
+        {
+            id = hash_xxh64(define.data(), define.size(), id);
+        }
+
         id = hash_xxh64(&stage, sizeof(stage), id);
         id = hash_xxh64(&compilerOptions.codeOptimization, sizeof(compilerOptions.codeOptimization), id);
         id = hash_xxh64(&compilerOptions.generateDebugInfo, sizeof(compilerOptions.generateDebugInfo), id);
@@ -165,7 +184,7 @@ namespace oblo::vk
         string_builder spvPath;
         spvPath.append(m_path).append_path_separator().format("{}_{}.spirv", debugName, id);
 
-        if (m_cacheEnabled)
+        if (m_cacheEnabled && !isSlang)
         {
             const auto diskSpv = filesystem::load_binary_file_into_memory(allocator, spvPath, alignof(u32));
 
@@ -183,7 +202,7 @@ namespace oblo::vk
         if (m_cacheEnabled)
         {
             sourceCodePath = spvPath;
-            sourceCodePath.append(glsl_deduce_extension(stage));
+            sourceCodePath.append(isSlang ? cstring_view{".slang"} : glsl_deduce_extension(stage));
 
             write_file(sourceCodePath,
                 as_bytes(span{sourceCode.data(), sourceCode.size()}),
@@ -197,7 +216,7 @@ namespace oblo::vk
             shader_compiler_options optionsCopy = compilerOptions;
             optionsCopy.sourceCodeFilePath = sourceCodePath;
 
-            result = m_glslCompiler->compile(std::move(result), optionsCopy);
+            result = compiler->compile(std::move(result), optionsCopy);
         }
 
         if (!result.has_errors() && m_cacheEnabled)

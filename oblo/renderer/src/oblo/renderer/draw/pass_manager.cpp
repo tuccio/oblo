@@ -426,6 +426,7 @@ namespace oblo
 
         unique_ptr<vk::shader_compiler> glslcCompiler;
         unique_ptr<vk::shader_compiler> glslangCompiler;
+        unique_ptr<vk::shader_compiler> slangcCompiler;
         option_proxy_struct<global_shader_options_proxy> shaderCompilerOptions;
         options_manager* optionsManager{};
         vk::shader_cache shaderCache;
@@ -482,7 +483,8 @@ namespace oblo
         void create_reflection(base_pipeline& newPipeline,
             gpu::shader_stage stage,
             span<const u32> spirv,
-            vertex_inputs_reflection& vertexInputsReflection);
+            vertex_inputs_reflection& vertexInputsReflection,
+            bool isSlang);
 
         hptr<gpu::bind_group> create_descriptor_set(h32<gpu::bind_group_layout> descriptorSetLayout,
             const base_pipeline& pipeline,
@@ -536,34 +538,63 @@ namespace oblo
     {
         OBLO_PROFILE_SCOPE();
 
+        const bool isSlang = string_view{filePath}.ends_with(".slang");
+
         string_builder preambleBuilder{&frameAllocator};
-        preambleBuilder.reserve(1u << 16);
+        dynamic_array<string_view> slangDefines{&frameAllocator};
+        string_builder subgroupDefine{&frameAllocator};
 
-        if (globallyEnablePrintf)
+        if (isSlang)
         {
-            preambleBuilder.format("#define OBLO_DEBUG_PRINTF 1\n");
-            preambleBuilder.format("#extension GL_EXT_debug_printf : enable\n");
+            if (globallyEnablePrintf)
+            {
+                slangDefines.push_back("OBLO_DEBUG_PRINTF=1");
+            }
+
+            subgroupDefine.format("OBLO_SUBGROUP_SIZE={}", subgroupSize);
+            slangDefines.push_back(subgroupDefine.as<string_view>());
+
+            for (const auto& define : builtInDefines)
+            {
+                slangDefines.push_back(define);
+            }
+
+            for (const auto& define : userDefines)
+            {
+                slangDefines.push_back(define.as<string_view>());
+            }
         }
-
-        preambleBuilder.format("#extension GL_GOOGLE_cpp_style_line_directive : enable\n");
-
-        preambleBuilder.format("#define OBLO_SUBGROUP_SIZE {}\n", subgroupSize);
-
-        for (const auto& define : builtInDefines)
+        else
         {
-            preambleBuilder.format("#define {}\n", define);
-        }
+            preambleBuilder.reserve(1u << 16);
 
-        preambleBuilder.append(instanceDataDefines);
+            if (globallyEnablePrintf)
+            {
+                preambleBuilder.format("#define OBLO_DEBUG_PRINTF 1\n");
+                preambleBuilder.format("#extension GL_EXT_debug_printf : enable\n");
+            }
 
-        for (const auto& define : userDefines)
-        {
-            preambleBuilder.format("#define {}\n", define);
+            preambleBuilder.format("#extension GL_GOOGLE_cpp_style_line_directive : enable\n");
+
+            preambleBuilder.format("#define OBLO_SUBGROUP_SIZE {}\n", subgroupSize);
+
+            for (const auto& define : builtInDefines)
+            {
+                preambleBuilder.format("#define {}\n", define);
+            }
+
+            preambleBuilder.append(instanceDataDefines);
+
+            for (const auto& define : userDefines)
+            {
+                preambleBuilder.format("#define {}\n", define);
+            }
         }
 
         const vk::shader_preprocessor_options preprocessorOptions = {
             .emitLineDirectives = emitLineDirectives,
             .preamble = preambleBuilder.as<string_view>(),
+            .defines = slangDefines,
         };
 
         result = shaderCache
@@ -720,9 +751,28 @@ namespace oblo
     void pass_manager::impl::create_reflection(base_pipeline& newPipeline,
         gpu::shader_stage stage,
         span<const u32> spirv,
-        vertex_inputs_reflection& vertexInputsReflection)
+        vertex_inputs_reflection& vertexInputsReflection,
+        bool isSlang)
     {
         spirv_cross::Compiler compiler{spirv.data(), spirv.size()};
+
+        // In GLSL, binding_table matches the block type name (resource.name).
+        // In Slang, resource.name is the generated struct type (e.g. "camera_buffer_std140" / "StructuredBuffer"),
+        // while the variable name (e.g. "b_CameraBuffer" / "b_LightData") is stored on the OpVariable id.
+        const auto getBufferName = [&compiler, isSlang](const spirv_cross::Resource& resource) -> string_view
+        {
+            if (isSlang)
+            {
+                const auto& varName = compiler.get_name(resource.id);
+
+                if (!varName.empty())
+                {
+                    return varName;
+                }
+            }
+
+            return resource.name;
+        };
 
         const auto shaderResources = compiler.get_shader_resources();
 
@@ -783,7 +833,8 @@ namespace oblo
             }
 
             // TODO: We are ignoring the descriptor set here
-            const auto name = interner->get_or_add(storageBuffer.name);
+            const auto nameStr = getBufferName(storageBuffer);
+            const auto name = interner->get_or_add(nameStr);
             const auto location = compiler.get_decoration(storageBuffer.id, spv::DecorationLocation);
             const auto binding = compiler.get_decoration(storageBuffer.id, spv::DecorationBinding);
             const auto readOnly = compiler.get_decoration(storageBuffer.id, spv::DecorationNonWritable) != 0;
@@ -797,7 +848,7 @@ namespace oblo
                 .stageFlags = stage,
             });
 
-            collisionChecker.check(binding, storageBuffer.name.c_str(), newPipeline.label);
+            collisionChecker.check(binding, nameStr.data(), newPipeline.label);
         }
 
         for (const auto& uniformBuffer : shaderResources.uniform_buffers)
@@ -809,7 +860,8 @@ namespace oblo
                 continue;
             }
 
-            const auto name = interner->get_or_add(uniformBuffer.name);
+            const auto nameStr = getBufferName(uniformBuffer);
+            const auto name = interner->get_or_add(nameStr);
             const auto location = compiler.get_decoration(uniformBuffer.id, spv::DecorationLocation);
             const auto binding = compiler.get_decoration(uniformBuffer.id, spv::DecorationBinding);
 
@@ -821,7 +873,7 @@ namespace oblo
                 .stageFlags = stage,
             });
 
-            collisionChecker.check(binding, uniformBuffer.name.c_str(), newPipeline.label);
+            collisionChecker.check(binding, nameStr.data(), newPipeline.label);
         }
 
         for (const auto& storageImage : shaderResources.storage_images)
@@ -1146,12 +1198,14 @@ namespace oblo
         auto* compilerModule = module_manager::get().find<vk::compiler_module>();
         m_impl->glslcCompiler = compilerModule->make_glslc_compiler("./glslc");
         m_impl->glslangCompiler = compilerModule->make_glslang_compiler();
+        m_impl->slangcCompiler = compilerModule->make_slangc_compiler("./slangc");
 
         auto* const optionsModule = module_manager::get().find<options_module>();
         m_impl->optionsManager = &optionsModule->manager();
         m_impl->shaderCompilerOptions.init(*m_impl->optionsManager);
 
         m_impl->shaderCache.init("./spirv");
+        m_impl->shaderCache.set_slang_compiler(m_impl->slangcCompiler.get());
 
         {
             const gpu::sampler_descriptor samplerInfo{
@@ -1361,6 +1415,13 @@ namespace oblo
             });
         }
 
+        if (m_impl->slangcCompiler)
+        {
+            m_impl->slangcCompiler->init({
+                .includeDirectories = paths,
+            });
+        }
+
         m_impl->watchers.clear();
         m_impl->watchers.reserve(paths.size());
 
@@ -1429,34 +1490,32 @@ namespace oblo
     {
         expected<gpu::shader_stage> deduce_rt_shader_stage(string_view p)
         {
-            auto&& ext = filesystem::extension(p);
-
-            if (ext == ".rgen")
+            if (p.ends_with(".rgen") || p.ends_with(".rgen.slang"))
             {
                 return gpu::shader_stage::raygen;
             }
 
-            if (ext == ".rint")
+            if (p.ends_with(".rint") || p.ends_with(".rint.slang"))
             {
                 return gpu::shader_stage::intersection;
             }
 
-            if (ext == ".rahit")
+            if (p.ends_with(".rahit") || p.ends_with(".rahit.slang"))
             {
                 return gpu::shader_stage::any_hit;
             }
 
-            if (ext == ".rchit")
+            if (p.ends_with(".rchit") || p.ends_with(".rchit.slang"))
             {
                 return gpu::shader_stage::closest_hit;
             }
 
-            if (ext == ".rmiss")
+            if (p.ends_with(".rmiss") || p.ends_with(".rmiss.slang"))
             {
                 return gpu::shader_stage::miss;
             }
 
-            if (ext == ".rcall")
+            if (p.ends_with(".rcall") || p.ends_with(".rcall.slang"))
             {
                 return gpu::shader_stage::callable;
             }
@@ -1642,7 +1701,11 @@ namespace oblo
                 .entryFunction = "main",
             });
 
-            m_impl->create_reflection(newPipeline, shaderStage, compilerResult.get_spirv(), vertexInputReflection);
+            m_impl->create_reflection(newPipeline,
+                shaderStage,
+                compilerResult.get_spirv(),
+                vertexInputReflection,
+                string_view{filePath}.ends_with(".slang"));
         }
 
         buffered_array<h32<gpu::bind_group_layout>, 3> bindGroupLayouts;
@@ -1766,7 +1829,11 @@ namespace oblo
                 newPipeline.hasPrintfInclude |= is_printf_include(include);
             }
 
-            m_impl->create_reflection(newPipeline, shaderStage, compilerResult.get_spirv(), vertexInputReflection);
+            m_impl->create_reflection(newPipeline,
+                shaderStage,
+                compilerResult.get_spirv(),
+                vertexInputReflection,
+                string_view{filePath}.ends_with(".slang"));
         }
 
         buffered_array<h32<gpu::bind_group_layout>, 3> bindGroupLayouts;
@@ -1900,7 +1967,11 @@ namespace oblo
             shaderModules.push_back(shaderModule);
             shaderStages.push_back(rtStage);
 
-            m_impl->create_reflection(newPipeline, rtStage, compilerResult.get_spirv(), vertexInputReflection);
+            m_impl->create_reflection(newPipeline,
+                rtStage,
+                compilerResult.get_spirv(),
+                vertexInputReflection,
+                string_view{filePath}.ends_with(".slang"));
         }
 
         h32<gpu::shader_module> raygenShader{};

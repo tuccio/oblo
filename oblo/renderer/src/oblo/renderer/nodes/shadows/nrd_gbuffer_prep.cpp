@@ -12,7 +12,7 @@ namespace oblo
     {
         prepPass = ctx.register_compute_pass({
             .name = "NRD G-Buffer Prep",
-            .shaderSourcePath = "./vulkan/shaders/shadows/nrd_gbuffer_prep.comp",
+            .shaderSourcePath = "./vulkan/shaders/shadows/nrd_gbuffer_prep.slang",
         });
     }
 

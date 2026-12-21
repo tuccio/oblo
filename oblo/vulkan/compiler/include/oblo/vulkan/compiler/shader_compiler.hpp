@@ -17,6 +17,9 @@ namespace oblo::vk
 
         /// @brief An optional preamble that will be added at the top of the shader, right after the version directive
         string_view preamble;
+
+        /// @brief Optional structured preprocessor defines (e.g. "FOO=1" or "BAR 2") for compilers like Slang
+        span<const string_view> defines{};
     };
 
     struct shader_compiler_options

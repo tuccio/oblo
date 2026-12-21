@@ -2,6 +2,7 @@
 
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/vulkan/compiler/glsl_compiler.hpp>
+#include <oblo/vulkan/compiler/slang_compiler.hpp>
 
 #include <glslang/Public/ShaderLang.h>
 
@@ -39,5 +40,19 @@ namespace oblo::vk
     unique_ptr<shader_compiler> compiler_module::make_glslang_compiler() const
     {
         return allocate_unique<glslang_compiler>();
+    }
+
+    unique_ptr<shader_compiler> compiler_module::make_slangc_compiler(cstring_view workDir) const
+    {
+        slangc_compiler slangc;
+
+        if (slangc.find_slangc())
+        {
+            filesystem::create_directories(workDir).assert_value();
+            slangc.set_work_directory(workDir);
+            return allocate_unique<slangc_compiler>(std::move(slangc));
+        }
+
+        return nullptr;
     }
 }
