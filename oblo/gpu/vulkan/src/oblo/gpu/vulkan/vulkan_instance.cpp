@@ -428,52 +428,82 @@ namespace oblo::gpu::vk
         // TODO: It should actually search for the best GPU and check for API version, but we pick the first
         m_physicalDevice = devices[0];
 
+        // Check device extension availability
+        u32 extensionCount{0u};
+
+        if (const VkResult r =
+                vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extensionCount, nullptr);
+            r != VK_SUCCESS)
+        {
+            return translate_error(r);
+        }
+
+        dynamic_array<VkExtensionProperties> availableExtensions;
+        availableExtensions.resize(extensionCount);
+
+        if (const VkResult r = vkEnumerateDeviceExtensionProperties(m_physicalDevice,
+                nullptr,
+                &extensionCount,
+                availableExtensions.data());
+            r != VK_SUCCESS)
+        {
+            return translate_error(r);
+        }
+
+        const auto hasExtension = [&availableExtensions](string_view name)
+        {
+            for (const auto& ext : availableExtensions)
+            {
+                if (name == ext.extensionName)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
         // Check ray tracing extension availability and fall back gracefully if unsupported
         m_isRaytracingEnabled = deviceDescriptor.requireHardwareRaytracing;
 
         if (m_isRaytracingEnabled)
         {
-            u32 extensionCount{0u};
-
-            if (const VkResult r =
-                    vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extensionCount, nullptr);
-                r != VK_SUCCESS)
-            {
-                return translate_error(r);
-            }
-
-            dynamic_array<VkExtensionProperties> availableExtensions;
-            availableExtensions.resize(extensionCount);
-
-            if (const VkResult r = vkEnumerateDeviceExtensionProperties(m_physicalDevice,
-                    nullptr,
-                    &extensionCount,
-                    availableExtensions.data());
-                r != VK_SUCCESS)
-            {
-                return translate_error(r);
-            }
-
             for (const string_view required : required_ray_tracing_extensions)
             {
-                bool found = false;
-
-                for (const auto& ext : availableExtensions)
-                {
-                    if (required == ext.extensionName)
-                    {
-                        found = true;
-                        break;
-                    }
-                }
-
-                if (!found)
+                if (!hasExtension(required))
                 {
                     m_isRaytracingEnabled = false;
                     break;
                 }
             }
         }
+
+        bool enableComputeShaderDerivatives = false;
+
+#ifdef VK_KHR_compute_shader_derivatives
+        VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR computeShaderDerivativesFeatures{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR,
+        };
+
+        if (hasExtension(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME))
+        {
+            VkPhysicalDeviceFeatures2 supportedFeatures{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                .pNext = &computeShaderDerivativesFeatures,
+            };
+
+            vkGetPhysicalDeviceFeatures2(m_physicalDevice, &supportedFeatures);
+
+            if (computeShaderDerivativesFeatures.computeDerivativeGroupQuads)
+            {
+                enableComputeShaderDerivatives = true;
+                computeShaderDerivativesFeatures = {
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR,
+                    .computeDerivativeGroupQuads = VK_TRUE,
+                };
+            }
+        }
+#endif
 
         // Cache the properties so users can query them on demand
         m_accelerationStructureProperties = {
@@ -584,7 +614,7 @@ namespace oblo::gpu::vk
         };
 
         constexpr usize totalExtensions =
-            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions);
+            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 1;
         buffered_array<const char*, totalExtensions> deviceExtensions;
         deviceExtensions.append(std::begin(requiredDeviceExtensions), std::end(requiredDeviceExtensions));
 
@@ -598,6 +628,15 @@ namespace oblo::gpu::vk
         {
             g_physicalDeviceFeatures2.pNext = &g_synchronizationFeatures;
         }
+
+#ifdef VK_KHR_compute_shader_derivatives
+        if (enableComputeShaderDerivatives)
+        {
+            deviceExtensions.push_back(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME);
+            computeShaderDerivativesFeatures.pNext = g_physicalDeviceFeatures2.pNext;
+            g_physicalDeviceFeatures2.pNext = &computeShaderDerivativesFeatures;
+        }
+#endif
 
         const VkDeviceCreateInfo createInfo{
             .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
