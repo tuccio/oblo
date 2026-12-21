@@ -185,9 +185,10 @@ namespace oblo::vk
                 compilation_complete,
             };
 
-            slangc_compilation(allocator& allocator, shader_stage stage) :
-                m_allocator{allocator}, m_stage{stage}, m_sourcePath{&allocator}, m_sourceCode{&allocator},
-                m_defines{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator}, m_spirv{nullptr, 0, &allocator}
+            slangc_compilation(allocator& allocator, shader_stage stage, bool enableDebugPrintf) :
+                m_allocator{allocator}, m_stage{stage}, m_enableDebugPrintf{enableDebugPrintf}, m_sourcePath{&allocator},
+                m_sourceCode{&allocator}, m_defines{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
+                m_spirv{nullptr, 0, &allocator}
             {
             }
 
@@ -243,10 +244,28 @@ namespace oblo::vk
 
                 dynamic_array<cstring_view> args{&m_allocator};
                 args.push_back(m_sourcePath);
+
+                string_builder printfModulePath{&m_allocator};
+                const string_view printfModuleRel = m_enableDebugPrintf ? "renderer/debug/printf_on.slang"
+                                                                        : "renderer/debug/printf_off.slang";
+
+                for (const auto& dir : includeDirs)
+                {
+                    printfModulePath.clear().append(dir).append_path(printfModuleRel);
+
+                    if (filesystem::exists(printfModulePath).value_or(false))
+                    {
+                        args.push_back(printfModulePath);
+                        break;
+                    }
+                }
+
                 args.push_back("-target");
                 args.push_back("spirv");
                 args.push_back("-profile");
                 args.push_back("spirv_1_5");
+                args.push_back("-capability");
+                args.push_back("SPV_KHR_non_semantic_info");
                 args.push_back("-emit-spirv-directly");
                 args.push_back("-matrix-layout-column-major");
                 args.push_back("-fvk-use-gl-layout");
@@ -401,6 +420,7 @@ namespace oblo::vk
             allocator& m_allocator;
             state m_state{state::idle};
             shader_stage m_stage;
+            bool m_enableDebugPrintf{};
             string_builder m_sourcePath;
             string_builder m_sourceCode;
             dynamic_array<string_builder> m_defines;
@@ -446,7 +466,7 @@ namespace oblo::vk
     shader_compiler::result slangc_compiler::preprocess_from_file(
         allocator& allocator, cstring_view path, shader_stage stage, const shader_preprocessor_options& options)
     {
-        auto r = allocate_unique<slangc_compilation>(allocator, stage);
+        auto r = allocate_unique<slangc_compilation>(allocator, stage, options.enableDebugPrintf);
         r->preprocess_from_file(path, options.defines);
         return result{std::move(r)};
     }

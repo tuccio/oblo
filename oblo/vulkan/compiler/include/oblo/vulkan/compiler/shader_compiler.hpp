@@ -20,6 +20,9 @@ namespace oblo::vk
 
         /// @brief Optional structured preprocessor defines (e.g. "FOO=1" or "BAR 2") for compilers like Slang
         span<const string_view> defines{};
+
+        /// @brief Enable debug printf link-time module (Slang)
+        bool enableDebugPrintf{false};
     };
 
     struct shader_compiler_options

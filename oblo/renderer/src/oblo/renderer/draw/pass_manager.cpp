@@ -254,7 +254,8 @@ namespace oblo
 
         bool is_printf_include(string_view path)
         {
-            return path.ends_with("renderer/debug/printf.glsl");
+            return path.ends_with("renderer/debug/printf.glsl") || path.ends_with("renderer/debug/printf.slang") ||
+                path.ends_with("renderer\\debug\\printf.slang");
         }
     }
 
@@ -546,11 +547,6 @@ namespace oblo
 
         if (isSlang)
         {
-            if (globallyEnablePrintf)
-            {
-                slangDefines.push_back("OBLO_DEBUG_PRINTF=1");
-            }
-
             subgroupDefine.format("OBLO_SUBGROUP_SIZE={}", subgroupSize);
             slangDefines.push_back(subgroupDefine.as<string_view>());
 
@@ -595,6 +591,7 @@ namespace oblo
             .emitLineDirectives = emitLineDirectives,
             .preamble = preambleBuilder.as<string_view>(),
             .defines = slangDefines,
+            .enableDebugPrintf = globallyEnablePrintf,
         };
 
         result = shaderCache
