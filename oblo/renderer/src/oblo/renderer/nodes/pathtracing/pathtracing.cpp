@@ -34,7 +34,10 @@ namespace oblo
     {
         const auto resolution = ctx.access(inResolution);
 
-        ptPassInstance = ctx.raytracing_pass(ptPass, {});
+        ptPassInstance = ctx.raytracing_pass(ptPass,
+            {
+                .maxPipelineRayRecursionDepth = 2u,
+            });
 
         ctx.create(outRadianceHitDist,
             {

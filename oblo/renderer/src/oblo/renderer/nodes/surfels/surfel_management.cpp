@@ -915,6 +915,7 @@ namespace oblo
 
         rtPassInstance = ctx.raytracing_pass(rtPass,
             {
+                .maxPipelineRayRecursionDepth = 2u,
                 .defines = defines,
             });
 
