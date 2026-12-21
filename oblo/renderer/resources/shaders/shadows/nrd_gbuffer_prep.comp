@@ -45,8 +45,8 @@ void main()
     const vec4 positionVS = g_Camera.view * vec4(g0.position, 1.0);
     const float viewZ = positionVS.z;
 
-    const uint materialID = 0;
-    const vec4 normalAndRoughness = NRD_FrontEnd_PackNormalAndRoughness(normalWS, g0.roughness, materialID);
+    const vec4 normalAndRoughness =
+        NRD_FrontEnd_PackNormalAndRoughness(normalWS, g0.roughness, NRD_MATERIAL_ID_PBR_OPAQUE);
 
     imageStore(t_OutViewZ, ivec2(screenPos), vec4(viewZ, 0.0, 0.0, 0.0));
     imageStore(t_OutNormalRoughness, ivec2(screenPos), normalAndRoughness);

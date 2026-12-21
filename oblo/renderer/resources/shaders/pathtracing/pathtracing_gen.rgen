@@ -125,7 +125,8 @@ void main()
     if (primaryHit)
     {
         const float viewZ = (g_Camera.view * vec4(primaryPositionWS, 1.0)).z;
-        const vec4 normalAndRoughness = NRD_FrontEnd_PackNormalAndRoughness(primaryNormalWS, primaryRoughness, 0);
+        const vec4 normalAndRoughness =
+            NRD_FrontEnd_PackNormalAndRoughness(primaryNormalWS, primaryRoughness, NRD_MATERIAL_ID_PBR_OPAQUE);
         imageStore(t_OutViewZ, screenPos, vec4(viewZ, 0.0, 0.0, 0.0));
         imageStore(t_OutNormalRoughness, screenPos, normalAndRoughness);
     }
