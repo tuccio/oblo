@@ -21,7 +21,7 @@ namespace oblo
     {
         drawCallGeneratorPass = ctx.register_compute_pass({
             .name = "Draw Call Generator",
-            .shaderSourcePath = "./vulkan/shaders/draw_call_generator/draw_call_generator.comp",
+            .shaderSourcePath = "./vulkan/shaders/draw_call_generator/draw_call_generator.slang",
         });
 
         OBLO_ASSERT(drawCallGeneratorPass);

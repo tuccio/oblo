@@ -15,7 +15,7 @@ namespace oblo
     {
         pickingPass = ctx.register_compute_pass({
             .name = "Entity Picking Pass",
-            .shaderSourcePath = "./vulkan/shaders/entity_picking/entity_picking.comp",
+            .shaderSourcePath = "./vulkan/shaders/entity_picking/entity_picking.slang",
         });
     }
 
