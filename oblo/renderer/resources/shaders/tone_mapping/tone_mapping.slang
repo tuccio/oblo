@@ -6,7 +6,7 @@ import tone_mapping.tonemap;
 [[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> t_OutLDR;
 
 [shader("compute")]
-[numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
+[numthreads(oblo.subgroup_size, 1, 1)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     uint2 resolution;

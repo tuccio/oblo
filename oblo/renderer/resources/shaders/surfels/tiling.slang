@@ -10,6 +10,7 @@ import renderer.meshes.mesh_indices;
 import renderer.meshes.mesh_table;
 import renderer.random.random;
 import renderer.transform;
+import renderer.utility.compute_utility;
 import renderer.utility.hash_map;
 import surfels.reduction;
 import surfels.surfel_data;
@@ -31,15 +32,7 @@ struct push_constants
 [[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
 [[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
 
-groupshared surfel_tile_data g_GroupCandidates[OBLO_SUBGROUP_SIZE];
-
-uint3 get_num_workgroups()
-{
-    return spirv_asm
-    {
-        result:$$uint3 = OpLoad builtin(NumWorkgroups:uint3);
-    };
-}
+groupshared surfel_tile_data g_GroupCandidates[oblo.subgroup_size];
 
 bool read_spawn_data(
     uint2 screenPos, uint2 resolution, out surfel_spawn_data spawnData, out float3 positionWS, out float3 normalWS)
@@ -190,7 +183,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
     const uint subgroupId = localIndex / WaveGetLaneCount();
     const uint lane = WaveGetLaneIndex();
 
-    if (localIndex < OBLO_SUBGROUP_SIZE)
+    if (localIndex < oblo.subgroup_size)
     {
         surfel_tile_data empty;
         empty.worstPixelCoverage = NO_SURFELS_NEEDED;
@@ -205,7 +198,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
 
     {
         const uint bestCandidateIdx = find_lowest_within_subgroup_rand(weightSum, subgroupSeed);
-        const uint subgroupOutIndex = (hash_pcg(workgroupSeed) + subgroupId) % OBLO_SUBGROUP_SIZE;
+        const uint subgroupOutIndex = (hash_pcg(workgroupSeed) + subgroupId) % oblo.subgroup_size;
 
         if (bestCandidateIdx == lane)
         {

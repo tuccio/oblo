@@ -12,11 +12,11 @@ import surfels.surfel_data;
 #endif
 
 [shader("compute")]
-[numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
+[numthreads(oblo.subgroup_size, 1, 1)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     const uint maxSurfels = b_SurfelsGrid[7u];
-    const uint cellIndex = calculate_global_invocation_index(dispatchThreadId, uint3(OBLO_SUBGROUP_SIZE, 1u, 1u));
+    const uint cellIndex = calculate_global_invocation_index(dispatchThreadId, uint3(oblo.subgroup_size, 1u, 1u));
     const uint maxCells = b_SurfelsGridHashMap[0u] + 1u;
 
     if (cellIndex >= maxCells)

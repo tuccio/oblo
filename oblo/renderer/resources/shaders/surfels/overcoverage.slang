@@ -35,7 +35,7 @@ bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out ui
 }
 
 [shader("compute")]
-[numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
+[numthreads(oblo.subgroup_size, 1, 1)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     const uint surfelId = dispatchThreadId.x;

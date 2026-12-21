@@ -1,13 +1,13 @@
 import renderer.config;
 import surfels.surfel_data;
 
-static const uint g_GroupSize = OBLO_SUBGROUP_SIZE * OBLO_SUBGROUP_SIZE;
+static const uint g_GroupSize = oblo.subgroup_size * oblo.subgroup_size;
 
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
 [[vk::binding(0, 0)]] StructuredBuffer<uint> b_InBuffer;
 [[vk::binding(1, 0)]] RWStructuredBuffer<uint> b_OutBuffer;
 
-groupshared uint g_SubgroupsRayCount[g_GroupSize / OBLO_SUBGROUP_SIZE];
+groupshared uint g_SubgroupsRayCount[g_GroupSize / oblo.subgroup_size];
 
 struct push_constants
 {
@@ -28,7 +28,7 @@ void reduce_value(uint self, uint groupIdX, uint localIndex)
 
     GroupMemoryBarrierWithGroupSync();
 
-    if (localIndex >= OBLO_SUBGROUP_SIZE)
+    if (localIndex >= oblo.subgroup_size)
     {
         return;
     }

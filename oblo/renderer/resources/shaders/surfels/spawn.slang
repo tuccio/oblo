@@ -37,7 +37,7 @@ bool stack_allocate(out uint surfelId)
 }
 
 [shader("compute")]
-[numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
+[numthreads(oblo.subgroup_size, 1, 1)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     const uint globalIndex = dispatchThreadId.x;

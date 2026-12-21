@@ -10,6 +10,7 @@ import renderer.meshes.mesh_indices;
 import renderer.meshes.mesh_table;
 import renderer.meshes.skinning;
 import renderer.transform;
+import renderer.utility.compute_utility;
 import visibility.visibility_buffer;
 
 [[vk::binding(0, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
@@ -32,17 +33,9 @@ struct mesh_primitive
     nointerpolation [[vk::location(0)]] uint2 visibilityBufferData;
 };
 
-uint3 get_num_workgroups()
-{
-    return spirv_asm
-    {
-        result:$$uint3 = OpLoad builtin(NumWorkgroups:uint3);
-    };
-}
-
 [shader("mesh")]
 [outputtopology("triangle")]
-[numthreads(OBLO_SUBGROUP_SIZE, 1, 1)]
+[numthreads(oblo.subgroup_size, 1, 1)]
 void main(
     uint3 dispatchThreadId : SV_DispatchThreadID,
     uint drawId : SV_DrawIndex,
@@ -72,7 +65,7 @@ void main(
         return;
     }
 
-    const uint meshletThreadsCount = numWorkGroups.x * OBLO_SUBGROUP_SIZE;
+    const uint meshletThreadsCount = numWorkGroups.x * oblo.subgroup_size;
 
     const uint maxVerticesPerThread = round_up_div(meshletRange.vertexCount, meshletThreadsCount);
     const uint meshletVertexBegin = dispatchThreadId.x * maxVerticesPerThread;
