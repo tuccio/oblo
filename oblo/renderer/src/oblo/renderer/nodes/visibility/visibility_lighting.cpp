@@ -107,7 +107,7 @@ namespace oblo
     {
         lightingPass = ctx.register_compute_pass({
             .name = "Lighting Pass",
-            .shaderSourcePath = "./vulkan/shaders/deferred/deferred_lighting.comp",
+            .shaderSourcePath = "./vulkan/shaders/deferred/deferred_lighting.slang",
         });
     }
 
