@@ -53,6 +53,14 @@ namespace oblo
             },
             texture_usage::storage_write);
 
+        ctx.create(outPenumbra,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r16_sfloat,
+            },
+            texture_usage::storage_write);
+
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
@@ -73,6 +81,7 @@ namespace oblo
         bindingTable.bind_textures({
             {"t_InDepthBuffer", inDepthBuffer},
             {"t_OutShadow", outShadow},
+            {"t_OutPenumbra", outPenumbra},
         });
 
         bindingTable.bind("u_SceneTLAS", inSceneTlas);

@@ -4,10 +4,12 @@
 #include <oblo/core/iterator/enum_range.hpp>
 #include <oblo/renderer/data/blur_configs.hpp>
 #include <oblo/renderer/graph/frame_graph_registry.hpp>
+#include <oblo/renderer/nodes/ao/nrd_reblur_ao.hpp>
 #include <oblo/renderer/nodes/ao/rtao.hpp>
 #include <oblo/renderer/nodes/debug/raytracing_debug.hpp>
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
 #include <oblo/renderer/nodes/drawing/frustum_culling.hpp>
+#include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
 #include <oblo/renderer/nodes/pathtracing/pathtracing.hpp>
 #include <oblo/renderer/nodes/postprocess/blur_nodes.hpp>
 #include <oblo/renderer/nodes/postprocess/tone_mapping_node.hpp>
@@ -19,10 +21,10 @@
 #include <oblo/renderer/nodes/providers/skybox_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
+#include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
+#include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
-#include <oblo/renderer/nodes/shadows/shadow_filter.hpp>
 #include <oblo/renderer/nodes/shadows/shadow_output.hpp>
-#include <oblo/renderer/nodes/shadows/shadow_temporal.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_debug.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_management.hpp>
 #include <oblo/renderer/nodes/utility/entity_picking.hpp>
@@ -46,6 +48,7 @@ namespace oblo::main_view
         const auto extraBuffersNode = graph.add_node<visibility_extra_buffers>();
         const auto deferredLighting = graph.add_node<deferred_lighting>();
         const auto visibilityDebug = graph.add_node<visibility_debug>();
+        const auto nrdGBufferPrep = graph.add_node<nrd_gbuffer_prep>();
 
         // Hacky view buffers node
         graph.make_input(viewBuffers, &view_buffers_node::inResolution, InResolution);
@@ -64,6 +67,7 @@ namespace oblo::main_view
         graph.make_input(viewLightData, &view_light_data_provider::inSkyboxSettingsBuffer, InSkyboxSettingsBuffer);
 
         graph.make_output(viewBuffers, &view_buffers_node::inResolution, OutResolution);
+        graph.make_output(viewBuffers, &view_buffers_node::inCameraData, OutCamera);
         graph.make_output(viewBuffers, &view_buffers_node::outCameraBuffer, OutCameraBuffer);
         graph.make_output(viewBuffers, &view_buffers_node::outCameraDataSink, OutCameraDataSink);
 
@@ -76,6 +80,22 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outVisibilityBuffer, OutVisibilityBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
+
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer0,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inGBuffer0);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inGBuffer1);
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inCameraBuffer);
+
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
 
         // Visibility shading inputs
         graph.make_input(deferredLighting, &deferred_lighting::inShadowSink, InShadowSink);
@@ -219,23 +239,35 @@ namespace oblo::main_view
 
         {
             const auto pathtracingNode = graph.add_node<pathtracing>();
+            const auto ptDenoiser = graph.add_node<nrd_reblur_diffuse>();
 
             connectShadingPass(pathtracingNode, h32<pathtracing>{});
 
+            graph.bind(ptDenoiser, &nrd_reblur_diffuse::inSplitScreen, 0.f);
+            graph.make_input(ptDenoiser, &nrd_reblur_diffuse::inSplitScreen, InNrdSplitScreen);
+
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, ptDenoiser, &nrd_reblur_diffuse::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::inCameraData, ptDenoiser, &nrd_reblur_diffuse::inCamera);
+            graph.connect(pathtracingNode,
+                &pathtracing::outRadianceHitDist,
+                ptDenoiser,
+                &nrd_reblur_diffuse::inRadianceHitDist);
+            graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_diffuse::inAlbedo);
+            graph.connect(pathtracingNode, &pathtracing::outEmissive, ptDenoiser, &nrd_reblur_diffuse::inEmissive);
+            graph.connect(pathtracingNode, &pathtracing::outViewZ, ptDenoiser, &nrd_reblur_diffuse::inViewZ);
+            graph.connect(pathtracingNode,
+                &pathtracing::outNormalRoughness,
+                ptDenoiser,
+                &nrd_reblur_diffuse::inNormalRoughness);
             graph.connect(extraBuffersNode,
                 &visibility_extra_buffers::outMotionVectors,
-                pathtracingNode,
-                &pathtracing::inMotionVectors);
-
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outDisocclusionMask,
-                pathtracingNode,
-                &pathtracing::inDisocclusionMask);
+                ptDenoiser,
+                &nrd_reblur_diffuse::inMotionVectors);
 
             // Path-Tracing pass outputs HDR, and has its own tone-mapping, which leats to the RT debug output
 
             const auto ptToneMapping = graph.add_node<tone_mapping_node>();
-            graph.connect(pathtracingNode, &pathtracing::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
+            graph.connect(ptDenoiser, &nrd_reblur_diffuse::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
 
             graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
         }
@@ -472,23 +504,25 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
 
-            constexpr gaussian_blur_config aoFilterCfg{.kernelSize = 7, .sigma = 1.f};
-            const auto aoFilter = graph.add_node<gaussian_blur>();
+            const auto reblurAo = graph.add_node<nrd_reblur_ao>();
 
-            graph.make_output(aoFilter, &gaussian_blur::outBlurred, OutAmbientOcclusion);
+            graph.make_output(reblurAo, &nrd_reblur_ao::outAO, OutAmbientOcclusion);
 
-            graph.bind(aoFilter, &gaussian_blur::inConfig, aoFilterCfg);
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurAo, &nrd_reblur_ao::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurAo, &nrd_reblur_ao::inCamera);
+            graph.connect(rtaoNode, &rtao::inMaxDistance, reblurAo, &nrd_reblur_ao::inMaxDistance);
+            graph.connect(rtaoNode, &rtao::outRTAmbientOcclusion, reblurAo, &nrd_reblur_ao::inHitDist);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, reblurAo, &nrd_reblur_ao::inViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outNormalRoughness,
+                reblurAo,
+                &nrd_reblur_ao::inNormalRoughness);
+            graph.connect(extraBuffersNode,
+                &visibility_extra_buffers::outMotionVectors,
+                reblurAo,
+                &nrd_reblur_ao::inMotionVectors);
 
-            // We get the temporally filtered RTAO output as input, and output into the history, so next frame will use
-            // the blurred output as history
-            graph.connect(rtaoNode, &rtao::outRTAmbientOcclusion, aoFilter, &gaussian_blur::inSource);
-            graph.connect(rtaoNode, &rtao::inOutHistory, aoFilter, &gaussian_blur::outBlurred);
-
-            // We also use the blurred output as AO for this frame
-            graph.connect(aoFilter,
-                &gaussian_blur::outBlurred,
-                deferredLighting,
-                &deferred_lighting::inAmbientOcclusion);
+            graph.connect(reblurAo, &nrd_reblur_ao::outAO, deferredLighting, &deferred_lighting::inAmbientOcclusion);
         }
 
         // Surfels GI
@@ -708,79 +742,33 @@ namespace oblo::raytraced_shadow_view
         graph.init(registry);
 
         const auto shadows = graph.add_node<raytraced_shadows>();
-        const auto momentFilter = graph.add_node<gaussian_blur>();
-        const auto temporal = graph.add_node<shadow_temporal>();
-        const auto filter0 = graph.add_node<shadow_filter>();
-        const auto filter1 = graph.add_node<shadow_filter>();
-        const auto filter2 = graph.add_node<shadow_filter>();
+        const auto sigma = graph.add_node<nrd_sigma_shadow>();
         const auto output = graph.add_node<shadow_output>();
 
-        constexpr gaussian_blur_config momentFilterCfg{.kernelSize = 17, .sigma = 1};
-
-        graph.bind(momentFilter, &gaussian_blur::inConfig, momentFilterCfg);
-        graph.make_input(momentFilter, &gaussian_blur::inConfig, InMeanFilterConfig);
-
-        graph.bind(filter0, &shadow_filter::passIndex, 0u);
-        graph.bind(filter1, &shadow_filter::passIndex, 1u);
-        graph.bind(filter2, &shadow_filter::passIndex, 2u);
+        graph.bind(sigma, &nrd_sigma_shadow::inConfig, nrd_sigma_shadow_config{});
 
         graph.make_input(shadows, &raytraced_shadows::inResolution, InResolution);
         graph.make_input(shadows, &raytraced_shadows::inLightBuffer, InLightBuffer);
         graph.make_input(shadows, &raytraced_shadows::inCameraBuffer, InCameraBuffer);
         graph.make_input(shadows, &raytraced_shadows::inConfig, InConfig);
         graph.make_input(shadows, &raytraced_shadows::inDepthBuffer, InDepthBuffer);
-
-        graph.make_input(temporal, &shadow_temporal::inDisocclusionMask, InDisocclusionMask);
-        graph.make_input(temporal, &shadow_temporal::inMotionVectors, InMotionVectors);
-
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
-        graph.connect(shadows, &raytraced_shadows::outShadow, momentFilter, &gaussian_blur::inSource);
 
-        graph.connect(shadows, &raytraced_shadows::outShadow, temporal, &shadow_temporal::inShadow);
-        graph.connect(momentFilter, &gaussian_blur::outBlurred, temporal, &shadow_temporal::inShadowMean);
-
-        graph.connect(shadows, &raytraced_shadows::inConfig, temporal, &shadow_temporal::inConfig);
-
-        graph.connect(temporal, &shadow_temporal::outFiltered, filter0, &shadow_filter::inSource);
-        graph.connect(filter0, &shadow_filter::outFiltered, filter1, &shadow_filter::inSource);
-        graph.connect(filter1, &shadow_filter::outFiltered, filter2, &shadow_filter::inSource);
-
-        graph.make_input(filter0, &shadow_filter::inVisibilityBuffer, InVisibilityBuffer);
-        graph.make_input(filter0, &shadow_filter::inMeshDatabase, InMeshDatabase);
-        graph.make_input(filter0, &shadow_filter::inInstanceBuffers, InInstanceBuffers);
-        graph.make_input(filter0, &shadow_filter::inInstanceTables, InInstanceTables);
-
-        for (auto filter : {filter0, filter1, filter2})
-        {
-            graph.connect(shadows, &raytraced_shadows::inCameraBuffer, filter, &shadow_filter::inCameraBuffer);
-            graph.connect(shadows, &raytraced_shadows::inConfig, filter, &shadow_filter::inConfig);
-
-            if (filter != filter0)
-            {
-                graph.connect(filter0, &shadow_filter::inVisibilityBuffer, filter, &shadow_filter::inVisibilityBuffer);
-                graph.connect(filter0, &shadow_filter::inMeshDatabase, filter, &shadow_filter::inMeshDatabase);
-                graph.connect(filter0, &shadow_filter::inInstanceBuffers, filter, &shadow_filter::inInstanceBuffers);
-                graph.connect(filter0, &shadow_filter::inInstanceTables, filter, &shadow_filter::inInstanceTables);
-            }
-        }
-
-        // A little unintuitive, we use the result of the first filter as history for next frame
-        // The first filter pass will create the stable texture
-        graph.connect(temporal, &shadow_temporal::inHistory, filter0, &shadow_filter::outFiltered);
+        graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
+        graph.connect(shadows, &raytraced_shadows::inConfig, sigma, &nrd_sigma_shadow::inShadowConfig);
+        graph.make_input(sigma, &nrd_sigma_shadow::inCamera, InCamera);
+        graph.make_input(sigma, &nrd_sigma_shadow::inMotionVectors, InMotionVectors);
+        graph.make_input(sigma, &nrd_sigma_shadow::inViewZ, InViewZ);
+        graph.make_input(sigma, &nrd_sigma_shadow::inNormalRoughness, InNormalRoughness);
+        graph.connect(shadows, &raytraced_shadows::outPenumbra, sigma, &nrd_sigma_shadow::inPenumbra);
 
         graph.connect(shadows, &raytraced_shadows::inConfig, output, &shadow_output::inConfig);
-
-        graph.connect(filter2, &shadow_filter::outFiltered, output, &shadow_output::outShadow);
+        graph.connect(sigma, &nrd_sigma_shadow::outShadow, output, &shadow_output::outShadow);
 
 #ifdef OBLO_DEBUG // These are here just to be inspected
         graph.make_output(shadows, &raytraced_shadows::outShadow, "Raytraced");
-        graph.make_output(temporal, &shadow_temporal::outFiltered, "TemporalFilter");
-        graph.make_output(filter0, &shadow_filter::outFiltered, "Filter0 - Shadows");
-        graph.make_output(filter1, &shadow_filter::outFiltered, "Filter1 - Shadows");
-        graph.make_output(filter2, &shadow_filter::outFiltered, "Filter2 - Shadows");
-
-        graph.make_output(momentFilter, &gaussian_blur::inOutIntermediate, "Shadow Blur Horizontal");
-        graph.make_output(momentFilter, &gaussian_blur::outBlurred, "Shadow Blur Vertical");
+        graph.make_output(shadows, &raytraced_shadows::outPenumbra, "Raytraced Penumbra");
+        graph.make_output(sigma, &nrd_sigma_shadow::outShadow, "NRD Sigma Shadow");
 #endif
 
         graph.make_output(output, &shadow_output::outShadow, OutShadow);
@@ -1060,10 +1048,12 @@ namespace oblo
         registry.register_node<deferred_lighting>();
         registry.register_node<draw_call_generator>();
         registry.register_node<entity_picking>();
+        registry.register_node<nrd_reblur_diffuse>();
         registry.register_node<pathtracing>();
         registry.register_node<raytracing_debug>();
         registry.register_node<tone_mapping_node>();
         registry.register_node<visibility_extra_buffers>();
+        registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
 
         // Scene data
@@ -1074,10 +1064,10 @@ namespace oblo
         registry.register_node<skybox_provider>();
 
         // Ray-traced shadows
+        registry.register_node<nrd_gbuffer_prep>();
+        registry.register_node<nrd_sigma_shadow>();
         registry.register_node<raytraced_shadows>();
         registry.register_node<shadow_output>();
-        registry.register_node<shadow_filter>();
-        registry.register_node<shadow_temporal>();
 
         // Blurs
         registry.register_node<gaussian_blur>();

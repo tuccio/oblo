@@ -299,7 +299,7 @@ namespace oblo
         return true;
     }
 
-    h32<frame_graph_subgraph> frame_graph::instantiate(const frame_graph_template& graphTemplate)
+    h32<frame_graph_subgraph> frame_graph::instantiate(const frame_graph_template& graphTemplate, string_view name)
     {
         const auto [it, key] = m_impl->subgraphs.emplace();
 
@@ -443,6 +443,8 @@ namespace oblo
 
         const span allVertices = templateToInstanceMap.values();
         it->vertices.assign(allVertices.begin(), allVertices.end());
+
+        it->name = name;
 
         return subgraph;
     }
@@ -990,6 +992,7 @@ namespace oblo
             stages = gpu::pipeline_sync_stage::graphics;
             break;
         case pass_kind::none:
+            stages = gpu::pipeline_sync_stage::compute;
             break;
 
         default:
@@ -1139,20 +1142,20 @@ namespace oblo
         return storage->data;
     }
 
-    void frame_graph::fetch_subgraphs(deque<h32<frame_graph_subgraph>>& outSubgraphs)
+    void frame_graph::fetch_subgraphs(deque<h32<frame_graph_subgraph>>& outSubgraphs) const
     {
         const span subgraphs = m_impl->subgraphs.keys();
         outSubgraphs.append(subgraphs.begin(), subgraphs.end());
     }
 
-    void frame_graph::fetch_outputs(h32<frame_graph_subgraph> subgraph,
-        deque<frame_graph_output_desc>& outSubgraphOutputs)
+    expected<> frame_graph::fetch_outputs(h32<frame_graph_subgraph> subgraph,
+        deque<frame_graph_output_desc>& outSubgraphOutputs) const
     {
         auto* const sg = m_impl->subgraphs.try_find(subgraph);
 
         if (!sg)
         {
-            return;
+            return "Subgraph not found"_err;
         }
 
         for (auto& [name, v] : sg->outputs)
@@ -1172,6 +1175,20 @@ namespace oblo
 
             outSubgraphOutputs.emplace_back(name, storage.typeDesc.typeId);
         }
+        return no_error;
+    }
+
+    expected<> frame_graph::fetch_name(h32<frame_graph_subgraph> subgraph, string_builder& outName) const
+    {
+        auto* const sg = m_impl->subgraphs.try_find(subgraph);
+
+        if (!sg)
+        {
+            return "Subgraph not found"_err;
+        }
+
+        outName.append(sg->name);
+        return no_error;
     }
 
     void frame_graph::push_empty_event_impl(const type_id& type)

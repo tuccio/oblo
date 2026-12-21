@@ -33,7 +33,7 @@ namespace oblo
         frame_graph& operator=(frame_graph&&) noexcept;
         ~frame_graph();
 
-        h32<frame_graph_subgraph> instantiate(const frame_graph_template& graphTemplate);
+        h32<frame_graph_subgraph> instantiate(const frame_graph_template& graphTemplate, string_view name);
         void remove(h32<frame_graph_subgraph> graph);
 
         bool connect(h32<frame_graph_subgraph> srcGraph,
@@ -69,8 +69,12 @@ namespace oblo
             requires std::is_empty_v<T>
         void push_event(const T& e);
 
-        void fetch_subgraphs(deque<h32<frame_graph_subgraph>>& outSubgraphs);
-        void fetch_outputs(h32<frame_graph_subgraph> subgraph, deque<frame_graph_output_desc>& outSubgraphOutputs);
+        void fetch_subgraphs(deque<h32<frame_graph_subgraph>>& outSubgraphs) const;
+
+        expected<> fetch_outputs(h32<frame_graph_subgraph> subgraph,
+            deque<frame_graph_output_desc>& outSubgraphOutputs) const;
+
+        expected<> fetch_name(h32<frame_graph_subgraph> subgraph, string_builder& outName) const;
 
     private:
         void* try_get_input(h32<frame_graph_subgraph> graph, string_view name, const type_id& typeId);

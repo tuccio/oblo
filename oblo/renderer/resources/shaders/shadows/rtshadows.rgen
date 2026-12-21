@@ -8,6 +8,7 @@
 #include <renderer/camera>
 #include <renderer/lights>
 #include <renderer/math>
+#include <renderer/nrd/nrd>
 #include <renderer/random/random>
 #include <renderer/random/sampling>
 
@@ -15,6 +16,7 @@ layout(binding = 11) uniform accelerationStructureEXT u_SceneTLAS;
 
 layout(binding = 12) uniform texture2D t_InDepthBuffer;
 layout(binding = 13, r8) uniform writeonly restrict image2D t_OutShadow;
+layout(binding = 14, r16f) uniform writeonly restrict image2D t_OutPenumbra;
 
 layout(std430, binding = 15) restrict readonly buffer b_LightData
 {
@@ -34,7 +36,7 @@ layout(push_constant) uniform c_PushConstants
 }
 g_Constants;
 
-layout(location = 0) rayPayloadEXT float r_HitVisibility;
+layout(location = 0) rayPayloadEXT float r_HitDistance;
 
 uint linearize_launch_id()
 {
@@ -108,7 +110,18 @@ void main()
         0 // payload location
     );
 
-    visibility = r_HitVisibility;
+    visibility = r_HitDistance < 0.f ? 1.f : 0.f;
+
+#if SHADOW_HARD
+    const float tanAngularRadius = 0.f;
+#elif SHADOW_TYPE == OBLO_LIGHT_TYPE_DIRECTIONAL
+    const float tanAngularRadius = g_Constants.punctualLightRadius / farAway;
+#else
+    const float tanAngularRadius = g_Constants.punctualLightRadius / max(tMax, 1e-4f);
+#endif
+
+    const float penumbra = SIGMA_FrontEnd_PackPenumbra(r_HitDistance < 0.f ? NRD_FP16_MAX : r_HitDistance, tanAngularRadius);
 
     imageStore(t_OutShadow, ivec2(gl_LaunchIDEXT.xy), vec4(visibility, 0, 0, 1));
+    imageStore(t_OutPenumbra, ivec2(gl_LaunchIDEXT.xy), vec4(penumbra, 0, 0, 0));
 }

@@ -52,7 +52,7 @@ layout(push_constant) uniform c_PushConstants
 }
 g_Constants;
 
-layout(location = 0) rayPayloadEXT float r_HitVisibility;
+layout(location = 0) rayPayloadEXT float r_HitDistance;
 
 uint linearize_launch_id()
 {
@@ -146,45 +146,13 @@ void main()
             0 // payload location
         );
 
-        ambientOcclusion = r_HitVisibility * sampleWeight;
+        const float hitDist = r_HitDistance < 0.f ? tMax : r_HitDistance;
+        ambientOcclusion = clamp(hitDist / max(tMax, 1e-4f), 0.f, 1.f);
     }
     else
     {
         ambientOcclusion = 1.f;
     }
 
-    const vec2 historyUV = reproject_coords(screenPos, resolution);
-
-    uint historySamplesCount = 0;
-
-    if (historyUV.x >= 0 && historyUV.x <= 1 && historyUV.y >= 0 && historyUV.y <= 1)
-    {
-
-        const float historyAO =
-            texture(sampler2D(t_InHistory, g_Samplers[OBLO_SAMPLER_LINEAR_CLAMP_EDGE]), historyUV).r;
-
-        const ivec2 historyCoords = ivec2(min(historyUV * resolution, resolution - vec2(1)));
-        const float disocclusion = imageLoad(t_InDisocclusionMask, historyCoords).r;
-
-        const float disocclusionThreshold = .9f;
-
-        float historyWeight = 0.f;
-
-        if (disocclusion < disocclusionThreshold)
-        {
-            // Weigh the history more when we have more samples
-            const uint maxHistorySamples = 8;
-            const float invMaxHistorySamples = 1.f / maxHistorySamples;
-
-            historySamplesCount = imageLoad(t_InOutSamplesCount, historyCoords).r;
-            historySamplesCount = min(maxHistorySamples, 1 + historySamplesCount);
-
-            historyWeight = mix(0, g_Constants.aoMaxHistoryWeight, historySamplesCount * invMaxHistorySamples);
-        }
-
-        ambientOcclusion = mix(ambientOcclusion, historyAO, historyWeight);
-    }
-
     imageStore(t_OutAO, ivec2(gl_LaunchIDEXT.xy), vec4(ambientOcclusion, 0, 0, 1));
-    imageStore(t_InOutSamplesCount, ivec2(gl_LaunchIDEXT.xy), uvec4(historySamplesCount, 0, 0, 1));
 }

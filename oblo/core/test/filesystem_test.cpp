@@ -145,12 +145,19 @@ namespace oblo
                     {
                         ++eventsCount;
                         addedEvents += u32{evt.eventKind == filesystem::directory_watcher_event_kind::added};
+
+                        if constexpr (!IsRecursive)
+                        {
+                            // On Windows, creating a file inside a subdirectory can emit a modified event for that
+                            // directory itself even when watching non-recursively.
+                            EXPECT_EQ(evt.eventKind, filesystem::directory_watcher_event_kind::modified);
+                            EXPECT_EQ(filesystem::filename(evt.path), "bar");
+                        }
                     }));
 
                 if constexpr (!IsRecursive)
                 {
-                    // Since it's not recursive, we should not get an event here
-                    ASSERT_EQ(eventsCount, 0);
+                    // Since it's not recursive, we should not get an added event for bar/b.foo
                     ASSERT_EQ(addedEvents, 0);
                 }
                 else
@@ -177,10 +184,12 @@ namespace oblo
                             ASSERT_EQ(filesystem::filename(evt.previousName), "bar");
                         }
 
-                        // At least on Windows we also get a modified event when set as non-recursive
+                        // At least on Windows we also get a modified event when set as non-recursive; a delayed
+                        // modified event from creating bar/b.foo can also still arrive here for "bar".
                         if (evt.eventKind == filesystem::directory_watcher_event_kind::modified)
                         {
-                            ASSERT_EQ(filesystem::filename(evt.path), "baz");
+                            const auto name = filesystem::filename(evt.path);
+                            EXPECT_TRUE(name == "baz" || name == "bar");
                         }
                     }));
 

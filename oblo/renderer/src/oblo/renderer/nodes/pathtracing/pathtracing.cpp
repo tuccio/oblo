@@ -34,32 +34,50 @@ namespace oblo
     {
         const auto resolution = ctx.access(inResolution);
 
-        // We need a transfer pass just in case to clear, maybe we should implement a way to clear stable textures when
-        // we create them instead
-        clearPassInstance = ctx.transfer_pass();
+        ptPassInstance = ctx.raytracing_pass(ptPass,
+            {
+                .maxPipelineRayRecursionDepth = 2u,
+            });
 
-        ctx.create(outShadedImage,
+        ctx.create(outRadianceHitDist,
             {
                 .width = resolution.x,
                 .height = resolution.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
-                .isStable = true,
             },
-            texture_usage::transfer_destination);
+            texture_usage::storage_write);
 
-        ctx.create(samplesCountImage,
+        ctx.create(outAlbedo,
             {
                 .width = resolution.x,
                 .height = resolution.y,
-                .format = gpu::image_format::r32_uint,
-                .isStable = true,
+                .format = gpu::image_format::r16g16b16a16_sfloat,
             },
-            texture_usage::transfer_destination);
+            texture_usage::storage_write);
 
-        ptPassInstance = ctx.raytracing_pass(ptPass, {});
+        ctx.create(outEmissive,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r16g16b16a16_sfloat,
+            },
+            texture_usage::storage_write);
 
-        ctx.acquire(outShadedImage, texture_usage::storage_write);
-        ctx.acquire(samplesCountImage, texture_usage::storage_write);
+        ctx.create(outViewZ,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r32_sfloat,
+            },
+            texture_usage::storage_write);
+
+        ctx.create(outNormalRoughness,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::a2b10g10r10_unorm_pack32,
+            },
+            texture_usage::storage_write);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
 
@@ -70,11 +88,6 @@ namespace oblo
 
         ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
-
-        ctx.acquire(inDisocclusionMask, texture_usage::storage_read);
-        ctx.acquire(inMotionVectors, texture_usage::storage_read);
-
         acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         randomSeed = ctx.get_random_generator().generate();
@@ -82,17 +95,6 @@ namespace oblo
 
     void pathtracing::execute(const frame_graph_execute_context& ctx)
     {
-        if (const auto pass = ctx.begin_pass(clearPassInstance))
-        {
-            if (ctx.get_frames_alive_count(outShadedImage) == 0 || ctx.get_frames_alive_count(samplesCountImage) == 0)
-            {
-                ctx.clear_color_image(outShadedImage, gpu::clear_color_value{});
-                ctx.clear_color_image(samplesCountImage, gpu::clear_color_value{});
-            }
-
-            ctx.end_pass();
-        }
-
         binding_table bindingTable;
 
         bindingTable.bind_buffers({
@@ -105,10 +107,11 @@ namespace oblo
         });
 
         bindingTable.bind_textures({
-            {"t_OutShadedImage"_hsv, outShadedImage},
-            {"t_InDisocclusionMask"_hsv, inDisocclusionMask},
-            {"t_InMotionVectors"_hsv, inMotionVectors},
-            {"t_SamplesCount"_hsv, samplesCountImage},
+            {"t_OutRadianceHitDist"_hsv, outRadianceHitDist},
+            {"t_OutAlbedo"_hsv, outAlbedo},
+            {"t_OutEmissive"_hsv, outEmissive},
+            {"t_OutViewZ"_hsv, outViewZ},
+            {"t_OutNormalRoughness"_hsv, outNormalRoughness},
         });
 
         bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);

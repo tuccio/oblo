@@ -53,7 +53,7 @@ namespace oblo
 
         m_platform->passManager.set_raytracing_enabled(m_isRayTracingEnabled);
 
-        const string_view includePaths[] = {"./vulkan/shaders/"};
+        const string_view includePaths[] = {"./vulkan/shaders/", "./nrd_shaders/"};
         m_platform->passManager.set_system_include_paths(includePaths);
 
         m_platform->resourceCache.init(m_platform->textureRegistry);

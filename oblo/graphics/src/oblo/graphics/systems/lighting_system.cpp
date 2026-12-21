@@ -64,6 +64,7 @@ namespace oblo
 
         m_giOptions.init(*m_optionsManager);
         m_rtaoOptions.init(*m_optionsManager);
+        m_nrdOptions.init(*m_optionsManager);
 
         m_sceneRenderer->ensure_setup(*ctx.entities);
 
@@ -81,6 +82,10 @@ namespace oblo
         rtao_config rtaoConfig;
         m_rtaoOptions.read(*m_optionsManager, rtaoConfig);
         m_sceneRenderer->setup_rtao(rtaoConfig);
+
+        nrd_config nrdConfig;
+        m_nrdOptions.read(*m_optionsManager, nrdConfig);
+        m_sceneRenderer->setup_nrd(nrdConfig);
 
         const auto lightsRange = ctx.entities->range<light_component, global_transform_component>();
 
@@ -195,12 +200,17 @@ namespace oblo
 
                     if (!v)
                     {
-                        const auto shadowMappingGraph = frameGraph.instantiate(m_rtShadows);
+                        const auto shadowMappingGraph = frameGraph.instantiate(m_rtShadows, "RT Shadows");
 
                         frameGraph.connect(m_sceneRenderer->get_scene_data_provider(),
                             scene_data::OutLightBuffer,
                             shadowMappingGraph,
                             raytraced_shadow_view::InLightBuffer);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutCamera,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InCamera);
 
                         frameGraph.connect(sceneView,
                             main_view::OutCameraBuffer,
@@ -218,14 +228,14 @@ namespace oblo
                             raytraced_shadow_view::InDepthBuffer);
 
                         frameGraph.connect(sceneView,
-                            main_view::OutVisibilityBuffer,
+                            main_view::OutNrdViewZ,
                             shadowMappingGraph,
-                            raytraced_shadow_view::InVisibilityBuffer);
+                            raytraced_shadow_view::InViewZ);
 
                         frameGraph.connect(sceneView,
-                            main_view::OutDisocclusionMask,
+                            main_view::OutNrdNormalRoughness,
                             shadowMappingGraph,
-                            raytraced_shadow_view::InDisocclusionMask);
+                            raytraced_shadow_view::InNormalRoughness);
 
                         frameGraph.connect(sceneView,
                             main_view::OutMotionVectors,
@@ -240,22 +250,9 @@ namespace oblo
                         const auto sceneDataProvider = m_sceneRenderer->get_scene_data_provider();
 
                         frameGraph.connect(sceneDataProvider,
-                            scene_data::OutInstanceTables,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InInstanceTables);
-                        frameGraph.connect(sceneDataProvider,
-                            scene_data::OutInstanceBuffers,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InInstanceBuffers);
-                        frameGraph.connect(sceneDataProvider,
                             scene_data::OutSceneTlas,
                             shadowMappingGraph,
                             raytraced_shadow_view::InSceneTlas);
-
-                        frameGraph.connect(sceneDataProvider,
-                            scene_data::OutMeshDatabase,
-                            shadowMappingGraph,
-                            raytraced_shadow_view::InMeshDatabase);
 
                         const auto [it, ok] = shadow.shadowGraphs.emplace(sceneView, shadowMappingGraph);
 
@@ -268,25 +265,12 @@ namespace oblo
                     const raytraced_shadow_config cfg{
                         .lightIndex = u32(shadow.lightIndex),
                         .type = gpu_light_type(shadow.light->type),
+                        .lightDirection = -lightData[shadow.lightIndex].direction,
                         .shadowPunctualRadius = shadow.light->shadowPunctualRadius,
-                        .temporalAccumulationFactor = shadow.light->shadowTemporalAccumulationFactor,
-                        .depthSigma = shadow.light->shadowDepthSigma,
                         .hardShadows = shadow.light->hardShadows,
                     };
 
                     frameGraph.set_input(*v, raytraced_shadow_view::InConfig, cfg).assert_value();
-
-                    if (shadow.light->shadowMeanFilterSize > 0)
-                    {
-                        frameGraph
-                            .set_input(*v,
-                                raytraced_shadow_view::InMeanFilterConfig,
-                                gaussian_blur_config{
-                                    .kernelSize = shadow.light->shadowMeanFilterSize,
-                                    .sigma = shadow.light->shadowMeanFilterSigma,
-                                })
-                            .assert_value();
-                    }
                 }
             }
         }

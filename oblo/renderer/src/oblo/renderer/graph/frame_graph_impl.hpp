@@ -189,6 +189,8 @@ namespace oblo
 
         name_to_vertex_map inputs;
         name_to_vertex_map outputs;
+
+        string name;
     };
 
     struct frame_graph_bindless_texture

@@ -129,6 +129,22 @@ void main()
 
     const vec3 viewWS = normalize(gl_WorldRayOriginEXT - positionWS);
 
+    if (r_Payload.depth == 0)
+    {
+        r_Payload.primaryAlbedo = pbr.albedo;
+        r_Payload.primaryEmissive = pbr.emissive;
+        r_Payload.primaryPositionWS = positionWS;
+        r_Payload.primaryNormalWS = normalWS;
+        r_Payload.primaryRoughness = pbr.roughness;
+        r_Payload.primaryHit = true;
+    }
+    else if (r_Payload.depth == 1)
+    {
+        r_Payload.hitDistance = gl_HitTEXT;
+    }
+
+    const vec3 diffuseAlbedo = r_Payload.depth == 0 ? vec3(1.f) : pbr.albedo;
+
     if (g_LightConfig.lightsCount > 0)
     {
         const uint lightIndex = hash_pcg(r_Payload.seed) % g_LightConfig.lightsCount;
@@ -165,7 +181,7 @@ void main()
         if (isVisible)
         {
             const float cosTheta = max(dot(normalWS, L), 0.f);
-            const vec3 f = pbr.albedo / float_pi();
+            const vec3 f = diffuseAlbedo / float_pi();
 
             const float pdfLight = 1.f / float(g_LightConfig.lightsCount);
             const float pdfBsdf = cosTheta / float_pi();
@@ -176,10 +192,13 @@ void main()
         }
     }
 
-    r_Payload.radiance += r_Payload.throughput * pbr.emissive;
+    if (r_Payload.depth > 0)
+    {
+        r_Payload.radiance += min(vec3(10), r_Payload.throughput * pbr.emissive);
+    }
 
     // Just a Lambertian material for now, pdf cancels out with cosine sampling pdf
-    r_Payload.throughput *= pbr.albedo;
+    r_Payload.throughput *= diffuseAlbedo;
 
     // Russian roulette
     const float rrMinProbability = .05f;

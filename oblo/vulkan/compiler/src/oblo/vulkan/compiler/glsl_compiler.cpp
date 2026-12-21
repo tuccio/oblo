@@ -209,13 +209,41 @@ namespace oblo::vk
 
                 if (!m_preprocessor.process_from_file(path,
                         preamble,
-                        [includeDirs](string_view includePath, string_builder& outPath)
+                        [includeDirs](string_view includePath,
+                            string_view includingFile,
+                            bool isQuoted,
+                            string_builder& outPath)
                         {
-                            for (auto& path : includeDirs)
+                            const auto tryResolve = [&outPath](string_view baseDir, string_view inc)
                             {
-                                outPath.clear().append(path).append_path(includePath).append(".glsl");
+                                outPath.clear().append(baseDir).append_path(inc);
 
-                                if (filesystem::exists(outPath).value_or(false))
+                                if (filesystem::exists(outPath).value_or(false) &&
+                                    !filesystem::is_directory(outPath).value_or(false))
+                                {
+                                    return true;
+                                }
+
+                                outPath.append(".glsl");
+
+                                return filesystem::exists(outPath).value_or(false) &&
+                                    !filesystem::is_directory(outPath).value_or(false);
+                            };
+
+                            if (isQuoted && !includingFile.empty())
+                            {
+                                string_builder parentDir{includingFile};
+                                parentDir.parent_path();
+
+                                if (tryResolve(parentDir.as<string_view>(), includePath))
+                                {
+                                    return true;
+                                }
+                            }
+
+                            for (auto& dir : includeDirs)
+                            {
+                                if (tryResolve(dir.as<string_view>(), includePath))
                                 {
                                     return true;
                                 }

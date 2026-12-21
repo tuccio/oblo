@@ -33,6 +33,7 @@ namespace oblo::vk
             usize pathBegin;
             usize pathEnd;
             u32 line;
+            bool isQuoted;
             source_file* file;
         };
 
@@ -94,7 +95,7 @@ namespace oblo::vk
                 file->versionDirectiveLength = usize(maybePlus1 + charIt - content.begin());
             }
 
-            // We need to find each #include <...> and track the position in the string in the includes of source_file
+            // We need to find each #include <...> or #include "..." and track the position in the string in the includes of source_file
 
             for (; charIt != content.end();)
             {
@@ -106,23 +107,25 @@ namespace oblo::vk
 
                     if (directive.starts_with("#include"))
                     {
-                        // Find the <
-                        while (charIt != content.end() && *charIt != '\n' && *charIt != '<')
+                        // Find the < or "
+                        while (charIt != content.end() && *charIt != '\n' && *charIt != '<' && *charIt != '"')
                         {
                             ++charIt;
                         }
 
-                        if (charIt != content.end() && *charIt == '<')
+                        if (charIt != content.end() && (*charIt == '<' || *charIt == '"'))
                         {
+                            const bool isQuoted = *charIt == '"';
+                            const char closingChar = isQuoted ? '"' : '>';
                             auto* const includePathBegin = ++charIt;
 
-                            // Find the >
-                            while (charIt != content.end() && *charIt != '\n' && *charIt != '>')
+                            // Find the closing > or "
+                            while (charIt != content.end() && *charIt != '\n' && *charIt != closingChar)
                             {
                                 ++charIt;
                             }
 
-                            if (charIt != content.end() && *charIt == '>')
+                            if (charIt != content.end() && *charIt == closingChar)
                             {
                                 auto* const includeEnd = charIt;
 
@@ -131,6 +134,7 @@ namespace oblo::vk
                                     .pathBegin = usize(includePathBegin - content.begin()),
                                     .pathEnd = usize(includeEnd - content.begin()),
                                     .line = lineCount,
+                                    .isQuoted = isQuoted,
                                 });
                             }
                         }
@@ -159,7 +163,7 @@ namespace oblo::vk
                 // Check if we already found the include
                 const auto includePath = content.substr(include.pathBegin, include.pathEnd - include.pathBegin);
 
-                const auto includeIt = m_includesMap.find(includePath);
+                const auto includeIt = include.isQuoted ? m_includesMap.end() : m_includesMap.find(includePath);
 
                 if (includeIt != m_includesMap.end())
                 {
@@ -170,13 +174,14 @@ namespace oblo::vk
                     // Otherwise search it using the search callback
                     m_builder.clear();
 
-                    if (!resolveInclude(includePath, m_builder))
+                    if (!resolveInclude(includePath, file->fullPath.as<string_view>(), include.isQuoted, m_builder))
                     {
                         m_hasError = true;
                         m_builder.clear().format("Failed to resolve include: {}", includePath);
                         return false;
                     }
 
+                    const bool isNewFile = m_sourceFilesMap.find(m_builder) == m_sourceFilesMap.end();
                     auto* const includeSourceFile = add_or_get_file(m_builder);
 
                     if (!includeSourceFile)
@@ -184,13 +189,19 @@ namespace oblo::vk
                         return false;
                     }
 
-                    // Add it to the includes map, in case we find the same include again
-                    m_includesMap.emplace(includePath, includeSourceFile);
+                    // Add non-quoted includes to the includes map, in case we find the same include again
+                    if (!include.isQuoted)
+                    {
+                        m_includesMap.emplace(includePath, includeSourceFile);
+                    }
 
                     include.file = includeSourceFile;
 
-                    // Add it to the queue for parsing
-                    files.push_back(includeSourceFile);
+                    // Add it to the queue for parsing only if newly loaded
+                    if (isNewFile)
+                    {
+                        files.push_back(includeSourceFile);
+                    }
                 }
             }
         }

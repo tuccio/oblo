@@ -297,7 +297,7 @@ namespace oblo::editor
 
                                 ui::label(uiCtx, {}, "Columns:"_hsv, {.textColor = t.textDisabled});
 
-                                const ui::context::id_scope colScope{uiCtx, "mesh_columns"};
+                                const ui::id_scope colScope{uiCtx, "mesh_columns"};
                                 for (const attribute_kind kind : enum_range<attribute_kind>{})
                                 {
                                     if (is_vertex_attribute(kind) && mesh.has_attribute(kind))

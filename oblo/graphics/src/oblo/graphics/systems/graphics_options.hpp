@@ -216,4 +216,30 @@ namespace oblo
         f32 maxDistance;
         f32 maxHistoryWeight;
     };
+
+    template <>
+    struct option_traits<"r.nrd.splitScreen">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "4bec313e-a26c-4471-94a6-f3741c659504"_uuid,
+            .name = "Split Screen",
+            .category = "Graphics/NRD",
+            .defaultValue = property_value_wrapper{0.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{1.f},
+        };
+    };
+
+    struct nrd_options
+    {
+        option_proxy<"r.nrd.splitScreen"> splitScreen;
+    };
+
+    struct nrd_config
+    {
+        f32 splitScreen;
+    };
 }
