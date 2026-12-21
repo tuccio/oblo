@@ -12,13 +12,13 @@ namespace oblo
     {
         rtPass = ctx.register_raytracing_pass({
             .name = "Ray-Traced Ambient Occlusion",
-            .generation = "./vulkan/shaders/ao/rtao.rgen",
-            .miss = {"./vulkan/shaders/ao/rtao.rmiss"},
+            .generation = "./vulkan/shaders/ao/rtao.rgen.slang",
+            .miss = {"./vulkan/shaders/ao/rtao.rmiss.slang"},
             .hitGroups =
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/ao/rtao.rchit"},
+                        .shaders = {"./vulkan/shaders/ao/rtao.rchit.slang"},
                     },
                 },
         });

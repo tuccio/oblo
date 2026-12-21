@@ -41,3 +41,16 @@ public float3 random_sample_uniform_disk(float radius, float3 N, float2 u)
 
     return T * disk.x + B * disk.y;
 }
+
+/// Samples a cosine-weighted hemisphere oriented with the given normal.
+public float3 random_sample_cosine_hemisphere(float3 N, float2 u)
+{
+    const float2 d = random_sample_uniform_disk(1.0f, u);
+    const float z = sqrt(max(0.0f, 1.0f - d.x * d.x - d.y * d.y));
+
+    float3 T = cross(N, pick_orthogonal(N));
+    const float3 B = cross(T, N);
+    T = cross(B, N);
+
+    return T * d.x + B * d.y + N * z;
+}

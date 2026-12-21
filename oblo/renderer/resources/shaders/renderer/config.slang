@@ -1,4 +1,6 @@
 module config;
 
-// Engine-provided link-time constants populated by the in-memory oblo_config module in slang_compiler.
-public extern static const uint OBLO_SUBGROUP_SIZE;
+import oblo_gen;
+
+// Engine-provided constants populated by the in-memory oblo_gen module in pass_manager.
+public static const uint OBLO_SUBGROUP_SIZE = oblo.gen.subgroup_size;

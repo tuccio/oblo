@@ -21,8 +21,11 @@ namespace oblo::vk
         /// @brief Optional structured preprocessor defines (e.g. "FOO=1" or "BAR 2")
         span<const string_view> defines{};
 
-        /// @brief Optional in-memory source providing link-time constants (e.g. Slang `export static const` items)
+        /// @brief Optional in-memory source module (e.g. Slang generated constants)
         string_view linkConstantsSource{};
+
+        /// @brief Module name for linkConstantsSource (generic; e.g. "oblo_gen")
+        string_view linkConstantsModuleName{"link_constants"};
     };
 
     struct shader_compiler_options

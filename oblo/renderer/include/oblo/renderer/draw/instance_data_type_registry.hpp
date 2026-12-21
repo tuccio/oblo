@@ -24,6 +24,7 @@ namespace oblo
         void register_instance_data(type_id type, hashed_string_view name);
 
         void generate_defines(string_builder& builder) const;
+        void generate_slang_constants(string_builder& builder) const;
 
         const instance_data_type_info* try_find(type_id type) const;
 

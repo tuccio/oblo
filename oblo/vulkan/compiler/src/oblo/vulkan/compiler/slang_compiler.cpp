@@ -127,13 +127,15 @@ namespace oblo::vk
 
             slang_compilation(allocator& allocator, shader_stage stage) :
                 m_allocator{allocator}, m_stage{stage}, m_sourcePath{&allocator}, m_sourceCode{&allocator},
-                m_linkConstantsSource{&allocator}, m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
-                m_spirv{&allocator}
+                m_linkConstantsSource{&allocator}, m_linkConstantsModuleName{&allocator}, m_macros{&allocator},
+                m_sourceFiles{&allocator}, m_error{&allocator}, m_spirv{&allocator}
             {
             }
 
-            bool preprocess_from_file(
-                cstring_view path, span<const string_view> defines, string_view linkConstantsSource)
+            bool preprocess_from_file(cstring_view path,
+                span<const string_view> defines,
+                string_view linkConstantsSource,
+                string_view linkConstantsModuleName)
             {
                 OBLO_ASSERT(m_state == state::idle);
 
@@ -142,6 +144,8 @@ namespace oblo::vk
                 m_sourceFiles.emplace_back(&m_allocator).append(path);
 
                 m_linkConstantsSource.clear().append(linkConstantsSource);
+                m_linkConstantsModuleName.clear().append(
+                    linkConstantsModuleName.empty() ? string_view{"link_constants"} : linkConstantsModuleName);
 
                 m_sourceCode.clear();
 
@@ -284,11 +288,13 @@ namespace oblo::vk
                 Slang::ComPtr<slang::IBlob> diagnostics;
 
                 slang::IModule* configModule = nullptr;
+                string_builder syntheticPath{&m_allocator};
 
                 if (!m_linkConstantsSource.empty())
                 {
-                    configModule = session->loadModuleFromSourceString("link_constants",
-                        "link_constants.slang",
+                    syntheticPath.format("{}.slang", m_linkConstantsModuleName);
+                    configModule = session->loadModuleFromSourceString(m_linkConstantsModuleName.c_str(),
+                        syntheticPath.c_str(),
                         m_linkConstantsSource.c_str(),
                         diagnostics.writeRef());
                     append_diagnostics(diagnostics.get(), m_error);
@@ -335,7 +341,8 @@ namespace oblo::vk
                     const string_view depView{depPath};
 
                     // Skip synthetic in-memory modules
-                    if (depView == "link_constants.slang" || depView == m_sourcePath.as<string_view>())
+                    if ((!syntheticPath.empty() && depView == syntheticPath.as<string_view>()) ||
+                        depView == m_sourcePath.as<string_view>())
                     {
                         continue;
                     }
@@ -452,6 +459,7 @@ namespace oblo::vk
             string_builder m_sourcePath;
             string_builder m_sourceCode;
             string_builder m_linkConstantsSource;
+            string_builder m_linkConstantsModuleName;
             dynamic_array<macro_pair> m_macros;
             dynamic_array<string_builder> m_sourceFiles;
             string_builder m_error;
@@ -479,7 +487,7 @@ namespace oblo::vk
         allocator& allocator, cstring_view path, shader_stage stage, const shader_preprocessor_options& options)
     {
         auto r = allocate_unique<slang_compilation>(allocator, stage);
-        r->preprocess_from_file(path, options.defines, options.linkConstantsSource);
+        r->preprocess_from_file(path, options.defines, options.linkConstantsSource, options.linkConstantsModuleName);
         return result{std::move(r)};
     }
 

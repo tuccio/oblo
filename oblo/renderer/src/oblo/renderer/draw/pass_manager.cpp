@@ -452,6 +452,7 @@ namespace oblo
         u32 subgroupSize;
 
         string_builder instanceDataDefines;
+        string_builder instanceDataSlangConstants;
 
         dynamic_array<filesystem::directory_watcher> watchers;
 
@@ -547,10 +548,13 @@ namespace oblo
 
         if (isSlang)
         {
-            linkConstantsBuilder.format("export static const bool OBLO_DEBUG_PRINTF_ENABLED = {};\n"
-                                        "export static const uint OBLO_SUBGROUP_SIZE = {}u;\n",
+            linkConstantsBuilder.format("public namespace oblo {{ public namespace gen {{\n"
+                                        "    public static const bool debug_printf_enabled = {};\n"
+                                        "    public static const uint subgroup_size = {}u;\n",
                 globallyEnablePrintf ? "true" : "false",
                 subgroupSize);
+            linkConstantsBuilder.append(instanceDataSlangConstants);
+            linkConstantsBuilder.append("}}\n");
 
             for (const auto& define : userDefines)
             {
@@ -589,6 +593,7 @@ namespace oblo
             .preamble = preambleBuilder.as<string_view>(),
             .defines = slangDefines,
             .linkConstantsSource = linkConstantsBuilder.as<string_view>(),
+            .linkConstantsModuleName = "oblo_gen",
         };
 
         result = shaderCache
@@ -1188,6 +1193,7 @@ namespace oblo
         m_impl->textureRegistry = &textureRegistry;
 
         instanceDataTypeRegistry.generate_defines(m_impl->instanceDataDefines);
+        instanceDataTypeRegistry.generate_slang_constants(m_impl->instanceDataSlangConstants);
 
         auto* compilerModule = module_manager::get().find<vk::compiler_module>();
         m_impl->glslcCompiler = compilerModule->make_glslc_compiler("./glslc");
