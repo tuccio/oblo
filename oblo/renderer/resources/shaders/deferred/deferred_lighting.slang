@@ -7,6 +7,11 @@ import renderer.shading.pbr;
 import renderer.textures;
 import skybox.skybox_sample;
 
+#ifdef SURFELS_GI
+import renderer.utility.hash_map;
+import surfels.surfel_data;
+#endif
+
 struct skybox_settings
 {
     float3 g_SkyboxMultiplier;
@@ -26,6 +31,113 @@ struct skybox_settings
 [[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer3;
 
 [[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutShadedImage;
+
+#ifdef SURFELS_GI
+[[vk::binding(5, 0)]] Texture2D<float4> t_InAmbientOcclusion;
+
+[[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]] ByteAddressBuffer b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] ByteAddressBuffer b_SurfelsGridData;
+[[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]] StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
+[[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsLastUsage;
+
+bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out uint outIndex)
+{
+    const uint hash = surfel_grid_cell_hash(header, cell);
+
+    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
+    {
+        const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
+        const hash_map_entry entry = b_SurfelsGridHashMap.Load<hash_map_entry>(surfel_hash_entry_offset(cellIndex));
+
+        bool keepSearching;
+        if (hash_map_try_find(entry, hash, keepSearching))
+        {
+            outIndex = cellIndex;
+            return true;
+        }
+
+        if (!keepSearching)
+        {
+            break;
+        }
+    }
+
+    outIndex = 0u;
+    return false;
+}
+
+float3 surfel_calculate_contribution(float3 position, float3 normal)
+{
+    float3 irradiance = float3(0.0f);
+    float weightSum = 0.0f;
+
+    const surfel_grid_header header = b_SurfelsGrid.Load<surfel_grid_header>(0u);
+    const int3 cell = surfel_grid_find_cell(header, position);
+
+    if (surfel_grid_has_cell(header, cell))
+    {
+        const uint hashMask = b_SurfelsGridHashMap.Load<uint>(0u);
+        uint cellIndex;
+
+        if (!find_grid_entry(header, hashMask, cell, cellIndex))
+        {
+            return irradiance;
+        }
+
+        float3 allSum = float3(0.0f);
+        float allWeightSum = 0.0f;
+
+        const surfel_grid_cell gridCell = b_SurfelsGrid.Load<surfel_grid_cell>(surfel_grid_cell_offset(cellIndex));
+
+        for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
+             surfel_grid_cell_iterator_has_next(it);
+             surfel_grid_cell_iterator_advance(it))
+        {
+            const uint surfelId = b_SurfelsGridData.Load<uint>(surfel_grid_data_offset(it.index));
+            const surfel_data surfel = b_SurfelsData[surfelId];
+            const surfel_lighting_data surfelLight = b_InSurfelsLighting[surfelId];
+
+            const float3 pToS = surfel.positionWS - position;
+            const float distance2 = dot(pToS, pToS);
+            const float maxInfluenceDistance2 = max(1e-6f, SURFEL_SHARING_SCALE2 * surfel.radius * surfel.radius);
+
+            const float angleWeight = max(dot(surfel.normalWS, normal), 0.0f);
+            const float distanceWeight = max(0.0f, 1.0f - distance2 / maxInfluenceDistance2);
+            const float samplesWeight = smoothstep(0.0f, 1.0f, min(float(surfelLight.numSamples) / 32.0f, 1.0f));
+            const float weight = angleWeight * distanceWeight * samplesWeight;
+
+            weightSum += weight;
+            irradiance += weight * surfelLight.irradiance;
+
+            const float fallbackWeight = angleWeight * samplesWeight;
+            allSum += fallbackWeight * surfelLight.irradiance;
+            allWeightSum += fallbackWeight;
+
+            if (distanceWeight > 1e-5f && angleWeight > 1e-5f)
+            {
+                uint unused;
+                InterlockedMax(b_SurfelsLastUsage[surfelId], header.currentTimestamp, unused);
+            }
+        }
+
+        const float3 weightedAvg = weightSum < 1e-1f ? float3(0.0f) : irradiance / weightSum;
+
+        if (weightSum < 1.0f)
+        {
+            const float3 gridAvg = allWeightSum <= 0.0f ? float3(0.0f) : allSum / allWeightSum;
+            irradiance = lerp(gridAvg, weightedAvg, weightSum);
+        }
+        else
+        {
+            irradiance = weightedAvg;
+        }
+    }
+
+    return irradiance;
+}
+#endif
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
@@ -98,6 +210,12 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 
         reflected += visibility * contribution * brdf;
     }
+
+#ifdef SURFELS_GI
+    const float ao = t_InAmbientOcclusion.SampleLevel(g_Samplers[OBLO_SAMPLER_LINEAR_REPEAT], screenUV, 0.0f).r;
+    const float3 giContribution = surfel_calculate_contribution(g0.position, g1.normal);
+    reflected += ao * giContribution * pbr_brdf(g1.normal, viewWS, g1.normal, pbr);
+#endif
 
     t_OutShadedImage[screenPos] = float4(reflected, 1.0f);
 }

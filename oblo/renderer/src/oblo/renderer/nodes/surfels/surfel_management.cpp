@@ -115,7 +115,7 @@ namespace oblo
     {
         initStackPass = ctx.register_compute_pass({
             .name = "Initialize Surfels Pool",
-            .shaderSourcePath = "./vulkan/shaders/surfels/initialize_stack.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/initialize_stack.slang",
         });
 
         OBLO_ASSERT(initStackPass);
@@ -299,7 +299,7 @@ namespace oblo
     {
         tilingPass = ctx.register_compute_pass({
             .name = "Surfel Tiling",
-            .shaderSourcePath = "./vulkan/shaders/surfels/tiling.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/tiling.slang",
         });
 
         OBLO_ASSERT(tilingPass);
@@ -398,7 +398,7 @@ namespace oblo
     {
         spawnPass = ctx.register_compute_pass({
             .name = "Surfel Spawn",
-            .shaderSourcePath = "./vulkan/shaders/surfels/spawn.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/spawn.slang",
         });
 
         OBLO_ASSERT(spawnPass);
@@ -498,27 +498,27 @@ namespace oblo
     {
         overcoveragePass = ctx.register_compute_pass({
             .name = "Surfels Overcoverage Check",
-            .shaderSourcePath = "./vulkan/shaders/surfels/overcoverage.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/overcoverage.slang",
         });
 
         clearPass = ctx.register_compute_pass({
             .name = "Clear Surfels Grid",
-            .shaderSourcePath = "./vulkan/shaders/surfels/clear_grid.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/clear_grid.slang",
         });
 
         updatePass = ctx.register_compute_pass({
             .name = "Surfel Update",
-            .shaderSourcePath = "./vulkan/shaders/surfels/update.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/update.slang",
         });
 
         allocatePass = ctx.register_compute_pass({
             .name = "Surfel Grid Allocate",
-            .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.slang",
         });
 
         fillPass = ctx.register_compute_pass({
             .name = "Surfel Grid Fill",
-            .shaderSourcePath = "./vulkan/shaders/surfels/fill_grid.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/fill_grid.slang",
         });
 
         OBLO_ASSERT(updatePass);
@@ -748,7 +748,7 @@ namespace oblo
     {
         reducePass = ctx.register_compute_pass({
             .name = "Surfel Accumulate Ray Count",
-            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.slang",
         });
 
         const u32 subgroupSize = ctx.get_gpu_info().subgroupSize;
@@ -886,17 +886,17 @@ namespace oblo
     {
         rtPass = ctx.register_raytracing_pass({
             .name = "Surfel Ray-Tracing",
-            .generation = "./vulkan/shaders/surfels/surfel_raygen.rgen",
+            .generation = "./vulkan/shaders/surfels/surfel_raygen.rgen.slang",
             .miss =
                 {
-                    "./vulkan/shaders/surfels/surfel_skybox.rmiss",
-                    "./vulkan/shaders/surfels/surfel_shadow.rmiss",
+                    "./vulkan/shaders/surfels/surfel_skybox.rmiss.slang",
+                    "./vulkan/shaders/surfels/surfel_shadow.rmiss.slang",
                 },
             .hitGroups =
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/surfels/surfel_rayhit.rchit"},
+                        .shaders = {"./vulkan/shaders/surfels/surfel_rayhit.rchit.slang"},
                     },
                 },
         });

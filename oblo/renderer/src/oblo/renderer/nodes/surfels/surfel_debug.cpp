@@ -14,7 +14,7 @@ namespace oblo
     {
         debugPass = ctx.register_compute_pass({
             .name = "GI Debug Pass",
-            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_debug_view.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_debug_view.slang",
         });
     }
 

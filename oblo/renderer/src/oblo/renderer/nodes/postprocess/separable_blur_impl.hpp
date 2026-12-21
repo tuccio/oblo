@@ -15,7 +15,7 @@ namespace oblo
         const auto& shaderName = Config::get_shader_name();
 
         string_builder shaderPath;
-        shaderPath.append("./vulkan/shaders/postprocess/").append(shaderName).append(".comp");
+        shaderPath.append("./vulkan/shaders/postprocess/").append(shaderName).append(".slang");
 
         string_builder passName;
         passName.format("Blur {}", shaderName);
