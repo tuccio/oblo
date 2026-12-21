@@ -18,11 +18,11 @@ namespace oblo::vk
         /// @brief An optional preamble that will be added at the top of the shader, right after the version directive
         string_view preamble;
 
-        /// @brief Optional structured preprocessor defines (e.g. "FOO=1" or "BAR 2") for compilers like Slang
+        /// @brief Optional structured preprocessor defines (e.g. "FOO=1" or "BAR 2")
         span<const string_view> defines{};
 
-        /// @brief Enable debug printf link-time module (Slang)
-        bool enableDebugPrintf{false};
+        /// @brief Optional in-memory source providing link-time constants (e.g. Slang `export static const` items)
+        string_view linkConstantsSource{};
     };
 
     struct shader_compiler_options

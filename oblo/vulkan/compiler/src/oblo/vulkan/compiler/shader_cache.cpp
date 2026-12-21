@@ -308,8 +308,10 @@ namespace oblo::vk
             id = hash_xxh64(define.data(), define.size(), id);
         }
 
+        id = hash_xxh64(preprocessorOptions.linkConstantsSource.data(),
+            preprocessorOptions.linkConstantsSource.size(),
+            id);
         id = hash_xxh64(&stage, sizeof(stage), id);
-        id = hash_xxh64(&preprocessorOptions.enableDebugPrintf, sizeof(preprocessorOptions.enableDebugPrintf), id);
         id = hash_xxh64(&compilerOptions.codeOptimization, sizeof(compilerOptions.codeOptimization), id);
         id = hash_xxh64(&compilerOptions.generateDebugInfo, sizeof(compilerOptions.generateDebugInfo), id);
 

@@ -123,20 +123,24 @@ namespace oblo::vk
                 compilation_complete,
             };
 
-            slang_compilation(allocator& allocator, shader_stage stage, bool enableDebugPrintf) :
-                m_allocator{allocator}, m_stage{stage}, m_enableDebugPrintf{enableDebugPrintf}, m_sourcePath{&allocator},
-                m_sourceCode{&allocator}, m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
+            slang_compilation(allocator& allocator, shader_stage stage) :
+                m_allocator{allocator}, m_stage{stage}, m_sourcePath{&allocator}, m_sourceCode{&allocator},
+                m_linkConstantsSource{&allocator}, m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
                 m_spirv{&allocator}
             {
             }
 
-            bool preprocess_from_file(cstring_view path, span<const string_view> defines)
+            bool preprocess_from_file(cstring_view path,
+                span<const string_view> defines,
+                string_view linkConstantsSource)
             {
                 OBLO_ASSERT(m_state == state::idle);
 
                 m_sourcePath.clear().append(path);
                 m_sourceFiles.clear();
                 m_sourceFiles.emplace_back(&m_allocator).append(path);
+
+                m_linkConstantsSource.clear().append(linkConstantsSource);
 
                 m_sourceCode.clear();
 
@@ -263,21 +267,21 @@ namespace oblo::vk
 
                 Slang::ComPtr<slang::IBlob> diagnostics;
 
-                // Provide OBLO_DEBUG_PRINTF_ENABLED as an in-memory link-time constant module (no disk files needed)
-                const char* const printfConfigSrc = m_enableDebugPrintf
-                    ? "export static const bool OBLO_DEBUG_PRINTF_ENABLED = true;"
-                    : "export static const bool OBLO_DEBUG_PRINTF_ENABLED = false;";
+                slang::IModule* configModule = nullptr;
 
-                slang::IModule* const configModule = session->loadModuleFromSourceString("oblo_config",
-                    "oblo_config.slang",
-                    printfConfigSrc,
-                    diagnostics.writeRef());
-                append_diagnostics(diagnostics.get(), m_error);
-
-                if (!configModule)
+                if (!m_linkConstantsSource.empty())
                 {
-                    m_state = state::compilation_failed;
-                    return false;
+                    configModule = session->loadModuleFromSourceString("link_constants",
+                        "link_constants.slang",
+                        m_linkConstantsSource.c_str(),
+                        diagnostics.writeRef());
+                    append_diagnostics(diagnostics.get(), m_error);
+
+                    if (!configModule)
+                    {
+                        m_state = state::compilation_failed;
+                        return false;
+                    }
                 }
 
                 diagnostics = nullptr;
@@ -315,7 +319,7 @@ namespace oblo::vk
                     const string_view depView{depPath};
 
                     // Skip synthetic in-memory modules
-                    if (depView == "oblo_config.slang" || depView == m_sourcePath.as<string_view>())
+                    if (depView == "link_constants.slang" || depView == m_sourcePath.as<string_view>())
                     {
                         continue;
                     }
@@ -338,13 +342,14 @@ namespace oblo::vk
 
                 append_diagnostics(diagnostics.get(), m_error);
 
-                slang::IComponentType* const components[] = {shaderModule, entryPoint.get(), configModule};
+                slang::IComponentType* components[3] = {shaderModule, entryPoint.get(), configModule};
+                const SlangInt componentCount = configModule ? 3 : 2;
 
                 diagnostics = nullptr;
                 Slang::ComPtr<slang::IComponentType> composedProgram;
 
                 if (SLANG_FAILED(session->createCompositeComponentType(components,
-                        3,
+                        componentCount,
                         composedProgram.writeRef(),
                         diagnostics.writeRef())))
                 {
@@ -428,9 +433,9 @@ namespace oblo::vk
             allocator& m_allocator;
             state m_state{state::idle};
             shader_stage m_stage;
-            bool m_enableDebugPrintf{};
             string_builder m_sourcePath;
             string_builder m_sourceCode;
+            string_builder m_linkConstantsSource;
             dynamic_array<macro_pair> m_macros;
             dynamic_array<string_builder> m_sourceFiles;
             string_builder m_error;
@@ -457,8 +462,8 @@ namespace oblo::vk
     shader_compiler::result slang_compiler::preprocess_from_file(
         allocator& allocator, cstring_view path, shader_stage stage, const shader_preprocessor_options& options)
     {
-        auto r = allocate_unique<slang_compilation>(allocator, stage, options.enableDebugPrintf);
-        r->preprocess_from_file(path, options.defines);
+        auto r = allocate_unique<slang_compilation>(allocator, stage);
+        r->preprocess_from_file(path, options.defines, options.linkConstantsSource);
         return result{std::move(r)};
     }
 

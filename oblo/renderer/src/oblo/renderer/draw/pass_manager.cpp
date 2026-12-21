@@ -542,18 +542,15 @@ namespace oblo
         const bool isSlang = string_view{filePath}.ends_with(".slang");
 
         string_builder preambleBuilder{&frameAllocator};
+        string_builder linkConstantsBuilder{&frameAllocator};
         dynamic_array<string_view> slangDefines{&frameAllocator};
-        string_builder subgroupDefine{&frameAllocator};
 
         if (isSlang)
         {
-            subgroupDefine.format("OBLO_SUBGROUP_SIZE={}", subgroupSize);
-            slangDefines.push_back(subgroupDefine.as<string_view>());
-
-            for (const auto& define : builtInDefines)
-            {
-                slangDefines.push_back(define);
-            }
+            linkConstantsBuilder.format("export static const bool OBLO_DEBUG_PRINTF_ENABLED = {};\n"
+                                        "export static const uint OBLO_SUBGROUP_SIZE = {}u;\n",
+                globallyEnablePrintf ? "true" : "false",
+                subgroupSize);
 
             for (const auto& define : userDefines)
             {
@@ -591,7 +588,7 @@ namespace oblo
             .emitLineDirectives = emitLineDirectives,
             .preamble = preambleBuilder.as<string_view>(),
             .defines = slangDefines,
-            .enableDebugPrintf = globallyEnablePrintf,
+            .linkConstantsSource = linkConstantsBuilder.as<string_view>(),
         };
 
         result = shaderCache
