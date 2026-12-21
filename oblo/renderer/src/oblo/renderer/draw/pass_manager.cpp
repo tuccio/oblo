@@ -838,6 +838,25 @@ namespace oblo
             const auto binding = compiler.get_decoration(storageBuffer.id, spv::DecorationBinding);
             const auto readOnly = compiler.get_decoration(storageBuffer.id, spv::DecorationNonWritable) != 0;
 
+            // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with multiple element types.
+            bool isDuplicateAlias = false;
+
+            for (auto& existing : newPipeline.resources)
+            {
+                if (existing.binding == binding && existing.name == name &&
+                    existing.kind == resource_kind::storage_buffer && existing.stageFlags == stage)
+                {
+                    existing.readOnly = existing.readOnly && readOnly;
+                    isDuplicateAlias = true;
+                    break;
+                }
+            }
+
+            if (isDuplicateAlias)
+            {
+                continue;
+            }
+
             newPipeline.resources.push_back({
                 .name = name,
                 .location = location,
