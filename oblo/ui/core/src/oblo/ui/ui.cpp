@@ -1441,6 +1441,8 @@ namespace oblo::ui
 
     void context::draw_line(vec2 p0, vec2 p1, color c, f32 thickness, const rect* clip)
     {
+        OBLO_ASSERT(std::isfinite(p0.x) && std::isfinite(p0.y) && std::isfinite(p1.x) && std::isfinite(p1.y));
+
         draw_command cmd{};
         cmd.kind = draw_command_kind::line;
         cmd.fill = c;
@@ -1455,6 +1457,9 @@ namespace oblo::ui
 
     void context::draw_cubic_bezier(vec2 p0, vec2 p1, vec2 p2, vec2 p3, color c, f32 thickness, const rect* clip)
     {
+        OBLO_ASSERT(std::isfinite(p0.x) && std::isfinite(p0.y) && std::isfinite(p1.x) && std::isfinite(p1.y) &&
+            std::isfinite(p2.x) && std::isfinite(p2.y) && std::isfinite(p3.x) && std::isfinite(p3.y));
+
         draw_command cmd{};
         cmd.kind = draw_command_kind::cubic_bezier;
         cmd.fill = c;
