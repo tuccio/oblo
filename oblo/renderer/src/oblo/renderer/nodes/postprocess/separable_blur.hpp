@@ -26,11 +26,15 @@ namespace oblo
 
         pin::data<Config> inConfig;
 
-        h32<compute_pass> blurPass;
+        h32<compute_pass> blurPassHR8;
+        h32<compute_pass> blurPassVR8;
+        h32<compute_pass> blurPassHRG8;
+        h32<compute_pass> blurPassVRG8;
         h32<compute_pass_instance> passInstanceH;
         h32<compute_pass_instance> passInstanceV;
 
         span<const f32> kernel;
+        gpu::image_format format{};
 
         void init(const frame_graph_init_context& ctx);
 

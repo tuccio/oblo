@@ -39,6 +39,9 @@ namespace oblo::vk
         /// @brief Add source-level debug info to the SPIR-V
         bool generateDebugInfo{false};
 
+        /// @brief Allow SPV_KHR_non_semantic_info (debug info / DebugPrintf)
+        bool allowNonSemanticInfo{false};
+
         /// @brief Path to the source file, allows the SPIR-V output to reference the file correctly when including
         /// debug info.
         cstring_view sourceCodeFilePath{};

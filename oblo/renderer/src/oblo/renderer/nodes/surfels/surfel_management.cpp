@@ -509,11 +509,25 @@ namespace oblo
         updatePass = ctx.register_compute_pass({
             .name = "Surfel Update",
             .shaderSourcePath = "./vulkan/shaders/surfels/update.slang",
+            .entryPoint = "main",
+        });
+
+        updateMetricsPass = ctx.register_compute_pass({
+            .name = "Surfel Update (Metrics)",
+            .shaderSourcePath = "./vulkan/shaders/surfels/update.slang",
+            .entryPoint = "main_metrics",
         });
 
         allocatePass = ctx.register_compute_pass({
             .name = "Surfel Grid Allocate",
             .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.slang",
+            .entryPoint = "main",
+        });
+
+        allocateMetricsPass = ctx.register_compute_pass({
+            .name = "Surfel Grid Allocate (Metrics)",
+            .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.slang",
+            .entryPoint = "main_metrics",
         });
 
         fillPass = ctx.register_compute_pass({
@@ -534,13 +548,8 @@ namespace oblo
         string_builder multiplicityDefine;
         multiplicityDefine.format("SURFEL_EXPECTED_MULTIPLICITY {}", g_ExpectedSurfelMultiplicity);
 
-        buffered_array<hashed_string_view, 2> defines;
+        buffered_array<hashed_string_view, 1> defines;
         defines.emplace_back(multiplicityDefine.as<hashed_string_view>());
-
-        if (withMetrics)
-        {
-            defines.emplace_back("SURFEL_METRICS_ENABLED"_hsv);
-        }
 
         {
             overcoverageFgPass = ctx.compute_pass(overcoveragePass, {});
@@ -570,7 +579,7 @@ namespace oblo
         }
 
         {
-            updateFgPass = ctx.compute_pass(updatePass,
+            updateFgPass = ctx.compute_pass(withMetrics ? updateMetricsPass : updatePass,
                 {
                     .defines = defines,
                 });
@@ -595,7 +604,7 @@ namespace oblo
         }
 
         {
-            allocateFgPass = ctx.compute_pass(allocatePass, {.defines = defines});
+            allocateFgPass = ctx.compute_pass(withMetrics ? allocateMetricsPass : allocatePass, {.defines = defines});
 
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);

@@ -20,10 +20,7 @@ import visibility.visibility_buffer;
 [[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsGridHashMap;
 [[vk::binding(SURFEL_LIGHT_ESTIMATOR_DATA_BINDING, 0)]] StructuredBuffer<surfel_light_estimator_data> b_SurfelsLightEstimator;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsLastUsage;
-
-#ifdef SURFEL_METRICS_ENABLED
 [[vk::binding(SURFEL_METRICS_BINDING, 0)]] RWStructuredBuffer<surfel_metrics> b_SurfelsMetrics;
-#endif
 
 struct push_constants
 {
@@ -41,17 +38,19 @@ void stack_free(uint surfelId)
     b_SurfelsStack[surfel_stack_entry_word(newIndex)] = surfelId;
 }
 
-void surfel_kill(uint surfelId)
+void surfel_kill<let MetricsEnabled : bool>(uint surfelId)
 {
-#ifdef SURFEL_METRICS_ENABLED
-    InterlockedAdd(b_SurfelsMetrics[0].surfelsKilled, 1u);
-#endif
+    if (MetricsEnabled)
+    {
+        InterlockedAdd(b_SurfelsMetrics[0].surfelsKilled, 1u);
+    }
+
     b_SurfelsData[surfelId] = surfel_data_invalid();
     b_SurfelsSpawnData[surfelId] = surfel_spawn_data_invalid();
     stack_free(surfelId);
 }
 
-void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, int3 cell)
+void commit_to_grid<let MetricsEnabled : bool>(surfel_grid_header gridHeader, uint hashMask, int3 cell)
 {
     const uint hash = surfel_grid_cell_hash(gridHeader, cell);
 
@@ -65,22 +64,22 @@ void commit_to_grid(surfel_grid_header gridHeader, uint hashMask, int3 cell)
         {
             uint unused;
             InterlockedAdd(b_SurfelsGrid[surfel_grid_cell_word(cellIndex)], 1u, unused);
-#ifdef SURFEL_METRICS_ENABLED
-            InterlockedAdd(b_SurfelsMetrics[0].hashAcquireSuccess, 1u);
-            InterlockedAdd(b_SurfelsMetrics[0].hashCollisions, i);
-#endif
+            if (MetricsEnabled)
+            {
+                InterlockedAdd(b_SurfelsMetrics[0].hashAcquireSuccess, 1u);
+                InterlockedAdd(b_SurfelsMetrics[0].hashCollisions, i);
+            }
             return;
         }
     }
 
-#ifdef SURFEL_METRICS_ENABLED
-    InterlockedAdd(b_SurfelsMetrics[0].hashFailures, 1u);
-#endif
+    if (MetricsEnabled)
+    {
+        InterlockedAdd(b_SurfelsMetrics[0].hashFailures, 1u);
+    }
 }
 
-[shader("compute")]
-[numthreads(oblo.subgroup_size, 1, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void update_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
 {
     const uint surfelId = calculate_global_invocation_index(dispatchThreadId, uint3(oblo.subgroup_size, 1u, 1u));
 
@@ -100,7 +99,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     if (!ecs_entity_set_try_find(surfel.entity, entitySetEntry))
     {
-        surfel_kill(surfelId);
+        surfel_kill<MetricsEnabled>(surfelId);
         return;
     }
 
@@ -112,7 +111,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     if (c_PushConstants.currentTimestamp - lastUsage > inactiveKillThreshold)
     {
-        surfel_kill(surfelId);
+        surfel_kill<MetricsEnabled>(surfelId);
         return;
     }
 
@@ -154,12 +153,10 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     if (framesAlive < 1u)
     {
         numRequestedRays = maxRays;
-#ifdef SURFEL_METRICS_ENABLED
-        if (framesAlive == 0u)
+        if (MetricsEnabled && framesAlive == 0u)
         {
             InterlockedAdd(b_SurfelsMetrics[0].surfelsSpawned, 1u);
         }
-#endif
     }
     else
     {
@@ -197,17 +194,32 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         {
             for (int z = cellMin.z; z <= cellMax.z; ++z)
             {
-                commit_to_grid(gridHeader, hashMask, int3(x, y, z));
+                commit_to_grid<MetricsEnabled>(gridHeader, hashMask, int3(x, y, z));
                 ++multiplicity;
             }
         }
     }
 
-#ifdef SURFEL_METRICS_ENABLED
-    InterlockedAdd(b_SurfelsMetrics[0].surfelsAlive, 1u);
-    if (multiplicity > SURFEL_EXPECTED_MULTIPLICITY)
+    if (MetricsEnabled)
     {
-        InterlockedAdd(b_SurfelsMetrics[0].surfelsMultiplicityFailures, 1u);
+        InterlockedAdd(b_SurfelsMetrics[0].surfelsAlive, 1u);
+        if (multiplicity > SURFEL_EXPECTED_MULTIPLICITY)
+        {
+            InterlockedAdd(b_SurfelsMetrics[0].surfelsMultiplicityFailures, 1u);
+        }
     }
-#endif
+}
+
+[shader("compute")]
+[numthreads(oblo.subgroup_size, 1, 1)]
+void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    update_dispatch<false>(dispatchThreadId);
+}
+
+[shader("compute")]
+[numthreads(oblo.subgroup_size, 1, 1)]
+void main_metrics(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    update_dispatch<true>(dispatchThreadId);
 }

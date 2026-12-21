@@ -281,7 +281,7 @@ namespace oblo::vk
         OBLO_PROFILE_SCOPE();
 
         constexpr auto numCompilerOptions{count_fields<shader_compiler_options>()};
-        static_assert(numCompilerOptions == 3, "The cache hash might need to be updated");
+        static_assert(numCompilerOptions == 4, "The cache hash might need to be updated");
 
         const bool isSlang = string_view{filePath}.ends_with(".slang");
         shader_compiler* const compiler = isSlang ? m_slangCompiler : m_glslCompiler;
@@ -320,6 +320,7 @@ namespace oblo::vk
         id = hash_xxh64(&stage, sizeof(stage), id);
         id = hash_xxh64(&compilerOptions.codeOptimization, sizeof(compilerOptions.codeOptimization), id);
         id = hash_xxh64(&compilerOptions.generateDebugInfo, sizeof(compilerOptions.generateDebugInfo), id);
+        id = hash_xxh64(&compilerOptions.allowNonSemanticInfo, sizeof(compilerOptions.allowNonSemanticInfo), id);
 
         string_builder spvPath;
         spvPath.append(m_path).append_path_separator().format("{}_{}.spirv", debugName, id);

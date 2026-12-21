@@ -156,7 +156,9 @@ namespace oblo
         h32<compute_pass> overcoveragePass;
         h32<compute_pass> clearPass;
         h32<compute_pass> updatePass;
+        h32<compute_pass> updateMetricsPass;
         h32<compute_pass> allocatePass;
+        h32<compute_pass> allocateMetricsPass;
         h32<compute_pass> fillPass;
 
         h32<compute_pass_instance> overcoverageFgPass;

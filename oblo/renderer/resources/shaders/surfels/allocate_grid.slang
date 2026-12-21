@@ -6,14 +6,9 @@ import surfels.surfel_data;
 [[vk::binding(SURFEL_GRID_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsGrid;
 [[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
 [[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsGridData;
-
-#ifdef SURFEL_METRICS_ENABLED
 [[vk::binding(SURFEL_METRICS_BINDING, 0)]] RWStructuredBuffer<surfel_metrics> b_SurfelsMetrics;
-#endif
 
-[shader("compute")]
-[numthreads(oblo.subgroup_size, 1, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void allocate_grid_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
 {
     const uint maxSurfels = b_SurfelsGrid[7u];
     const uint cellIndex = calculate_global_invocation_index(dispatchThreadId, uint3(oblo.subgroup_size, 1u, 1u));
@@ -37,12 +32,10 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     const uint maxEntries = SURFEL_EXPECTED_MULTIPLICITY * maxSurfels;
 
-#ifdef SURFEL_METRICS_ENABLED
-    if (surfelsBegin + surfelsCount >= maxEntries)
+    if (MetricsEnabled && surfelsBegin + surfelsCount >= maxEntries)
     {
         InterlockedAdd(b_SurfelsMetrics[0].surfelsExcessAllocations, 1u);
     }
-#endif
 
     if (surfelsBegin + surfelsCount > maxEntries)
     {
@@ -57,4 +50,18 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
 
     b_SurfelsGrid[cellWordOffset + 1u] = surfelsBegin;
+}
+
+[shader("compute")]
+[numthreads(oblo.subgroup_size, 1, 1)]
+void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    allocate_grid_dispatch<false>(dispatchThreadId);
+}
+
+[shader("compute")]
+[numthreads(oblo.subgroup_size, 1, 1)]
+void main_metrics(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    allocate_grid_dispatch<true>(dispatchThreadId);
 }

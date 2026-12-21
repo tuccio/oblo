@@ -1016,6 +1016,7 @@ namespace oblo
         return {
             .codeOptimization = enableShaderOptimizations,
             .generateDebugInfo = emitDebugInfo,
+            .allowNonSemanticInfo = emitDebugInfo || globallyEnablePrintf,
         };
     }
 

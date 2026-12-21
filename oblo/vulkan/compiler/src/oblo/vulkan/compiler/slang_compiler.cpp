@@ -235,7 +235,7 @@ namespace oblo::vk
                     .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = 1},
                 });
 
-                if (nonSemanticCap != SLANG_CAPABILITY_UNKNOWN)
+                if (options.allowNonSemanticInfo && nonSemanticCap != SLANG_CAPABILITY_UNKNOWN)
                 {
                     compilerOptions.push_back({
                         .name = slang::CompilerOptionName::Capability,
