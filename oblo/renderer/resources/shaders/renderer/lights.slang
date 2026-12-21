@@ -8,8 +8,11 @@ public enum light_type : uint
     directional = 2,
 };
 
-public static const uint OBLO_LIGHT_FLAG_SHADOW_CASTER = 1u << 0;
-public static const uint OBLO_LIGHT_FLAG_SHADOW_HARD_SHADOWS = 1u << 1;
+public enum light_flags : uint
+{
+    shadow_caster = 1u << 0,
+    shadow_hard_shadows = 1u << 1,
+};
 
 public struct light_data
 {

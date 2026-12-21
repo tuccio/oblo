@@ -24,7 +24,7 @@ public uint3 mesh_get_primitive_indices(mesh_table t, mesh_handle mesh, uint pri
     const uint globalIndexOffset = primitiveId * 3u;
     uint3 localIndices;
 
-    if (fullIndexBuffer.indexType == OBLO_MESH_DATA_INDEX_TYPE_U16)
+    if (fullIndexBuffer.indexType == uint(mesh_index_type.u16))
     {
         localIndices = uint3(
             uint(mesh_get_full_index_u16(fullIndexBuffer, globalIndexOffset)),

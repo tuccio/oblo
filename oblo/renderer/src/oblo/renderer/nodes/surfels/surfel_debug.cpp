@@ -12,49 +12,31 @@ namespace oblo
 {
     void surfel_debug::init(const frame_graph_init_context& ctx)
     {
-        debugPass = ctx.register_compute_pass({
-            .name = "GI Debug Pass",
-            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_debug_view.slang",
-        });
+        const auto registerMode = [&ctx](string_view entryPoint)
+        {
+            return ctx.register_compute_pass({
+                .name = "GI Debug Pass",
+                .shaderSourcePath = "./vulkan/shaders/surfels/surfel_debug_view.slang",
+                .entryPoint = entryPoint,
+            });
+        };
+
+        debugPasses.resize(u32(mode::enum_max));
+        debugPasses[u32(mode::surfel_grid_id)] = registerMode("mode_grid_id");
+        debugPasses[u32(mode::surfel_lighting)] = registerMode("mode_lighting");
+        debugPasses[u32(mode::surfel_raycount)] = registerMode("mode_raycount");
+        debugPasses[u32(mode::surfel_inconsistency)] = registerMode("mode_inconsistency");
+        debugPasses[u32(mode::surfel_lifetime)] = registerMode("mode_lifetime");
+        debugPasses[u32(mode::surfel_tile_coverage)] = registerMode("mode_tile_coverage");
     }
 
     void surfel_debug::build(const frame_graph_build_context& ctx)
     {
-        hashed_string_view define;
-
         const mode viewMode = ctx.access(inMode);
+        const h32<compute_pass> pass = debugPasses[u32(viewMode)];
+        OBLO_ASSERT(pass);
 
-        switch (viewMode)
-        {
-        case mode::surfel_grid_id:
-            define = "MODE_SURFEL_GRID_ID"_hsv;
-            break;
-
-        case mode::surfel_lighting:
-            define = "MODE_SURFEL_LIGHTING"_hsv;
-            break;
-
-        case mode::surfel_raycount:
-            define = "MODE_SURFEL_RAYCOUNT"_hsv;
-            break;
-
-        case mode::surfel_inconsistency:
-            define = "MODE_SURFEL_INCONSISTENCY"_hsv;
-            break;
-
-        case mode::surfel_lifetime:
-            define = "MODE_SURFEL_LIFETIME"_hsv;
-            break;
-
-        case mode::surfel_tile_coverage:
-            define = "MODE_SURFEL_TILE_COVERAGE"_hsv;
-            break;
-
-        default:
-            unreachable();
-        }
-
-        debugPassInstance = ctx.compute_pass(debugPass, {.defines = span(&define, 1)});
+        debugPassInstance = ctx.compute_pass(pass, {});
 
         const auto& visBufferInit = ctx.get_current_initializer(inVisibilityBuffer).value();
         const vec2u resolution = {visBufferInit.width, visBufferInit.height};

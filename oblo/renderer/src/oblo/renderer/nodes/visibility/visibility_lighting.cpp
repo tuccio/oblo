@@ -108,6 +108,13 @@ namespace oblo
         lightingPass = ctx.register_compute_pass({
             .name = "Lighting Pass",
             .shaderSourcePath = "./vulkan/shaders/deferred/deferred_lighting.slang",
+            .entryPoint = "main_direct",
+        });
+
+        lightingGIPass = ctx.register_compute_pass({
+            .name = "Lighting Pass (Surfels GI)",
+            .shaderSourcePath = "./vulkan/shaders/deferred/deferred_lighting.slang",
+            .entryPoint = "main_surfels_gi",
         });
     }
 
@@ -115,14 +122,7 @@ namespace oblo
     {
         const bool withGI = ctx.has_source(inSurfelsGrid);
 
-        buffered_array<hashed_string_view, 1> defines;
-
-        if (withGI)
-        {
-            defines.emplace_back("SURFELS_GI"_hsv);
-        }
-
-        lightingPassInstance = ctx.compute_pass(lightingPass, {.defines = defines});
+        lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {});
 
         const auto resolution = ctx.access(inResolution);
 
@@ -225,57 +225,34 @@ namespace oblo
 
     void visibility_debug::init(const frame_graph_init_context& ctx)
     {
-        debugPass = ctx.register_compute_pass({
-            .name = "Debug Pass",
-            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_debug.slang",
-        });
+        const auto registerMode = [&ctx](string_view entryPoint)
+        {
+            return ctx.register_compute_pass({
+                .name = "Debug Pass",
+                .shaderSourcePath = "./vulkan/shaders/visibility/visibility_debug.slang",
+                .entryPoint = entryPoint,
+            });
+        };
+
+        debugPasses.passes[u32(visibility_debug_mode::albedo)] = registerMode("out_albedo");
+        debugPasses.passes[u32(visibility_debug_mode::normal_map)] = registerMode("out_normal_map");
+        debugPasses.passes[u32(visibility_debug_mode::normals)] = registerMode("out_normals");
+        debugPasses.passes[u32(visibility_debug_mode::tangents)] = registerMode("out_tangents");
+        debugPasses.passes[u32(visibility_debug_mode::bitangents)] = registerMode("out_bitangents");
+        debugPasses.passes[u32(visibility_debug_mode::uv0)] = registerMode("out_uv0");
+        debugPasses.passes[u32(visibility_debug_mode::meshlet)] = registerMode("out_meshlet");
+        debugPasses.passes[u32(visibility_debug_mode::metalness)] = registerMode("out_metalness");
+        debugPasses.passes[u32(visibility_debug_mode::roughness)] = registerMode("out_roughness");
+        debugPasses.passes[u32(visibility_debug_mode::emissive)] = registerMode("out_emissive");
     }
 
     void visibility_debug::build(const frame_graph_build_context& ctx)
     {
-        hashed_string_view define{};
-
         const auto debugMode = ctx.access(inDebugMode);
+        const h32<compute_pass> pass = debugPasses.passes[u32(debugMode)];
+        OBLO_ASSERT(pass);
 
-        switch (debugMode)
-        {
-        case visibility_debug_mode::albedo:
-            define = "OUT_ALBEDO"_hsv;
-            break;
-        case visibility_debug_mode::normal_map:
-            define = "OUT_NORMAL_MAP"_hsv;
-            break;
-        case visibility_debug_mode::normals:
-            define = "OUT_NORMALS"_hsv;
-            break;
-        case visibility_debug_mode::tangents:
-            define = "OUT_TANGENTS"_hsv;
-            break;
-        case visibility_debug_mode::bitangents:
-            define = "OUT_BITANGENTS"_hsv;
-            break;
-        case visibility_debug_mode::uv0:
-            define = "OUT_UV0"_hsv;
-            break;
-        case visibility_debug_mode::meshlet:
-            define = "OUT_MESHLET"_hsv;
-            break;
-        case visibility_debug_mode::metalness:
-            define = "OUT_METALNESS"_hsv;
-            break;
-        case visibility_debug_mode::roughness:
-            define = "OUT_ROUGHNESS"_hsv;
-            break;
-        case visibility_debug_mode::emissive:
-            define = "OUT_EMISSIVE"_hsv;
-            break;
-        default:
-            unreachable();
-        }
-
-        OBLO_ASSERT(!define.empty());
-
-        debugPassInstance = ctx.compute_pass(debugPass, {.defines = {&define, 1}});
+        debugPassInstance = ctx.compute_pass(pass, {});
 
         const auto resolution = ctx.access(inResolution);
 

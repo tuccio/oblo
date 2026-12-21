@@ -12,8 +12,8 @@ public struct mesh_table
     public uint64_t meshletDataAddress;
     public uint attributesMask;
     public uint indexType;
-    public uint attributeOffsets[OBLO_VERTEX_ATTRIBUTE_MAX];
-    public uint meshDataOffsets[OBLO_MESH_DATA_MAX];
+    public uint attributeOffsets[uint(vertex_attribute.count)];
+    public uint meshDataOffsets[uint(mesh_data_slot.count)];
 };
 
 [[vk::binding(33, 0)]]

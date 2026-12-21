@@ -1,11 +1,14 @@
 module textures;
 
-public static const uint OBLO_SAMPLER_LINEAR_REPEAT = 0u;
-public static const uint OBLO_SAMPLER_LINEAR_CLAMP_EDGE = 1u;
-public static const uint OBLO_SAMPLER_LINEAR_CLAMP_BLACK = 2u;
-public static const uint OBLO_SAMPLER_LINEAR_CLAMP_WHITE = 3u;
-public static const uint OBLO_SAMPLER_NEAREST = 4u;
-public static const uint OBLO_SAMPLER_ANISOTROPIC = 5u;
+public enum sampler_id : uint
+{
+    linear_repeat = 0u,
+    linear_clamp_edge = 1u,
+    linear_clamp_black = 2u,
+    linear_clamp_white = 3u,
+    nearest = 4u,
+    anisotropic = 5u,
+};
 
 [[vk::binding(32, 1)]]
 public SamplerState g_Samplers[];
@@ -21,20 +24,20 @@ public uint texture_get_index(uint textureId)
     return textureId & mask;
 }
 
-public float4 texture_sample_2d(uint textureId, uint samplerId, float2 uv)
+public float4 texture_sample_2d(uint textureId, sampler_id samplerId, float2 uv)
 {
     const uint textureIndex = NonUniformResourceIndex(texture_get_index(textureId));
-    return g_Textures2D[textureIndex].Sample(g_Samplers[samplerId], uv);
+    return g_Textures2D[textureIndex].Sample(g_Samplers[uint(samplerId)], uv);
 }
 
-public float4 texture_sample_2d_lod(uint textureId, uint samplerId, float2 uv, float lod)
+public float4 texture_sample_2d_lod(uint textureId, sampler_id samplerId, float2 uv, float lod)
 {
     const uint textureIndex = NonUniformResourceIndex(texture_get_index(textureId));
-    return g_Textures2D[textureIndex].SampleLevel(g_Samplers[samplerId], uv, lod);
+    return g_Textures2D[textureIndex].SampleLevel(g_Samplers[uint(samplerId)], uv, lod);
 }
 
-public float4 texture_sample_2d_grad(uint textureId, uint samplerId, float2 uv, float2 uvDDX, float2 uvDDY)
+public float4 texture_sample_2d_grad(uint textureId, sampler_id samplerId, float2 uv, float2 uvDDX, float2 uvDDY)
 {
     const uint textureIndex = NonUniformResourceIndex(texture_get_index(textureId));
-    return g_Textures2D[textureIndex].SampleGrad(g_Samplers[samplerId], uv, uvDDX, uvDDY);
+    return g_Textures2D[textureIndex].SampleGrad(g_Samplers[uint(samplerId)], uv, uvDDX, uvDDY);
 }

@@ -18,12 +18,12 @@ public uint4 mesh_get_u16vec4_attribute_as_uvec4(mesh_table t, uint attributeId,
 
 public uint4 mesh_get_joint_indices(mesh_table t, uint vertexId)
 {
-    return mesh_get_u16vec4_attribute_as_uvec4(t, OBLO_VERTEX_ATTRIBUTE_JOINT_INDICES, vertexId);
+    return mesh_get_u16vec4_attribute_as_uvec4(t, uint(vertex_attribute.joint_indices), vertexId);
 }
 
 public float4 mesh_get_joint_weights(mesh_table t, uint vertexId)
 {
-    return mesh_get_vec4_attribute(t, OBLO_VERTEX_ATTRIBUTE_JOINT_WEIGHTS, vertexId);
+    return mesh_get_vec4_attribute(t, uint(vertex_attribute.joint_weights), vertexId);
 }
 
 public static const uint g_skinningMaxChunks = 31u;

@@ -73,7 +73,7 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
     const bool hasSkinningMeshAttributes = mesh_table_has_attributes(
-        meshTable, (1u << OBLO_VERTEX_ATTRIBUTE_JOINT_INDICES) | (1u << OBLO_VERTEX_ATTRIBUTE_JOINT_WEIGHTS));
+        meshTable, (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
     [unroll]
     for (uint i = 0u; i < 3u; ++i)

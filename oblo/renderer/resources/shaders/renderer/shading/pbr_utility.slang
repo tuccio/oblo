@@ -14,13 +14,13 @@ public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, fl
 
     if (material.albedoTexture != 0u)
     {
-        pbr.albedo *= texture_sample_2d_grad(material.albedoTexture, OBLO_SAMPLER_ANISOTROPIC, uv0, uv0DDX, uv0DDY).xyz;
+        pbr.albedo *= texture_sample_2d_grad(material.albedoTexture, sampler_id.anisotropic, uv0, uv0DDX, uv0DDY).xyz;
     }
 
     if (material.metalnessRoughnessTexture != 0u)
     {
         const float4 mr =
-            texture_sample_2d_grad(material.metalnessRoughnessTexture, OBLO_SAMPLER_ANISOTROPIC, uv0, uv0DDX, uv0DDY);
+            texture_sample_2d_grad(material.metalnessRoughnessTexture, sampler_id.anisotropic, uv0, uv0DDX, uv0DDY);
         pbr.metalness *= mr.x;
         pbr.roughness *= mr.y;
     }
@@ -29,7 +29,7 @@ public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, fl
 
     if (material.emissiveTexture != 0u)
     {
-        emitted *= texture_sample_2d_grad(material.emissiveTexture, OBLO_SAMPLER_ANISOTROPIC, uv0, uv0DDX, uv0DDY).xyz;
+        emitted *= texture_sample_2d_grad(material.emissiveTexture, sampler_id.anisotropic, uv0, uv0DDX, uv0DDY).xyz;
     }
 
     pbr.emissive = emitted;

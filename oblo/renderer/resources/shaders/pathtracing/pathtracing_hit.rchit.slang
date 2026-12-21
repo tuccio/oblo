@@ -122,7 +122,7 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
         }
 
         const bool isVisible =
-            (light.flags & OBLO_LIGHT_FLAG_SHADOW_CASTER) == 0u || raytrace_visibility(positionWS, L, maxDistance);
+            (light.flags & uint(light_flags.shadow_caster)) == 0u || raytrace_visibility(positionWS, L, maxDistance);
 
         if (isVisible)
         {

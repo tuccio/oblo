@@ -49,7 +49,7 @@ float4 main(vs_output input) : SV_Target0
 
     if (input.textureId != 0u)
     {
-        const float4 texel = texture_sample_2d(input.textureId, OBLO_SAMPLER_LINEAR_CLAMP_EDGE, input.uv);
+        const float4 texel = texture_sample_2d(input.textureId, sampler_id.linear_clamp_edge, input.uv);
 
         if ((input.flags & flagRgba) != 0u)
         {

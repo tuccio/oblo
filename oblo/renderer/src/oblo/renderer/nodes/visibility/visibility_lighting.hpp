@@ -77,6 +77,7 @@ namespace oblo
         pin::buffer outShadowMaps;
 
         h32<compute_pass> lightingPass;
+        h32<compute_pass> lightingGIPass;
         h32<compute_pass_instance> lightingPassInstance;
 
         void init(const frame_graph_init_context& ctx);
@@ -105,7 +106,12 @@ namespace oblo
 
         pin::texture inMotionVectors;
 
-        h32<compute_pass> debugPass;
+        struct debug_pass_table
+        {
+            h32<compute_pass> passes[u32(visibility_debug_mode::emissive) + 1];
+        };
+
+        debug_pass_table debugPasses;
         h32<compute_pass_instance> debugPassInstance;
 
         void init(const frame_graph_init_context& ctx);

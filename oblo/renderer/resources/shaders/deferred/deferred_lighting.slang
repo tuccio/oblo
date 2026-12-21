@@ -6,11 +6,8 @@ import renderer.quad;
 import renderer.shading.pbr;
 import renderer.textures;
 import skybox.skybox_sample;
-
-#ifdef SURFELS_GI
 import surfels.contribution;
 import surfels.surfel_data;
-#endif
 
 struct skybox_settings
 {
@@ -32,7 +29,6 @@ struct skybox_settings
 
 [[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutShadedImage;
 
-#ifdef SURFELS_GI
 [[vk::binding(5, 0)]] Texture2D<float4> t_InAmbientOcclusion;
 
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
@@ -41,11 +37,8 @@ struct skybox_settings
 [[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
 [[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]] StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsLastUsage;
-#endif
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 {
     const uint2 localGroupId = quad_remap_lane_8x8(groupIndex);
     const uint2 screenPos = groupId.xy * 8u + localGroupId;
@@ -105,7 +98,7 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 
         if (visibilityMap != 0u)
         {
-            visibility = texture_sample_2d_lod(visibilityMap, OBLO_SAMPLER_NEAREST, screenUV, 0.0f).r;
+            visibility = texture_sample_2d_lod(visibilityMap, sampler_id.nearest, screenUV, 0.0f).r;
         }
 
         float3 L;
@@ -115,20 +108,35 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
         reflected += visibility * contribution * brdf;
     }
 
-#ifdef SURFELS_GI
-    const float ao = t_InAmbientOcclusion.SampleLevel(g_Samplers[OBLO_SAMPLER_LINEAR_REPEAT], screenUV, 0.0f).r;
-    const float3 giContribution = surfel_calculate_contribution(
-        g0.position,
-        g1.normal,
-        0u,
-        b_SurfelsData,
-        b_SurfelsGrid,
-        b_SurfelsGridHashMap,
-        b_SurfelsGridData,
-        b_InSurfelsLighting,
-        b_SurfelsLastUsage);
-    reflected += ao * giContribution * pbr_brdf(g1.normal, viewWS, g1.normal, pbr);
-#endif
+    if (UseSurfelsGI)
+    {
+        const float ao = t_InAmbientOcclusion.SampleLevel(g_Samplers[uint(sampler_id.linear_repeat)], screenUV, 0.0f).r;
+        const float3 giContribution = surfel_calculate_contribution(
+            g0.position,
+            g1.normal,
+            0u,
+            b_SurfelsData,
+            b_SurfelsGrid,
+            b_SurfelsGridHashMap,
+            b_SurfelsGridData,
+            b_InSurfelsLighting,
+            b_SurfelsLastUsage);
+        reflected += ao * giContribution * pbr_brdf(g1.normal, viewWS, g1.normal, pbr);
+    }
 
     t_OutShadedImage[screenPos] = float4(reflected, 1.0f);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main_direct(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+    shade_pixel<false>(groupId, groupIndex);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main_surfels_gi(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+    shade_pixel<true>(groupId, groupIndex);
 }

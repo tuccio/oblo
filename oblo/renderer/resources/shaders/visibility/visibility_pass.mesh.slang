@@ -84,7 +84,7 @@ void main(
         has_instance_data(c_PushConstants.instanceTableId, JointSkinningChunks);
 
     const bool hasSkinningMeshAttributes = mesh_table_has_attributes(
-        table, (1u << OBLO_VERTEX_ATTRIBUTE_JOINT_INDICES) | (1u << OBLO_VERTEX_ATTRIBUTE_JOINT_WEIGHTS));
+        table, (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
     const bool performSkinning = hasSkinningInstanceData && hasSkinningMeshAttributes;
 

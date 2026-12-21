@@ -43,7 +43,7 @@ namespace oblo
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
 
-        h32<compute_pass> debugPass;
+        dynamic_array<h32<compute_pass>> debugPasses;
         h32<compute_pass_instance> debugPassInstance;
 
         dynamic_array<f32> sphereGeometryData;

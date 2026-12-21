@@ -29,7 +29,7 @@ public struct full_index_buffer
 
 public aabb mesh_get_aabb(mesh_table t, uint meshId)
 {
-    const uint64_t address = t.meshDataAddress + t.meshDataOffsets[OBLO_MESH_DATA_AABBS];
+    const uint64_t address = t.meshDataAddress + t.meshDataOffsets[uint(mesh_data_slot.aabbs)];
     const padded_aabb padded = ((padded_aabb*)address)[meshId];
 
     aabb res;
@@ -40,13 +40,13 @@ public aabb mesh_get_aabb(mesh_table t, uint meshId)
 
 public full_index_buffer mesh_get_full_index_buffer(mesh_table t, uint meshId)
 {
-    const uint64_t address = t.meshDataAddress + t.meshDataOffsets[OBLO_MESH_DATA_FULL_INDEX_BUFFER];
+    const uint64_t address = t.meshDataAddress + t.meshDataOffsets[uint(mesh_data_slot.full_index_buffer)];
     return ((full_index_buffer*)address)[meshId];
 }
 
 public mesh_draw_range mesh_get_draw_range(mesh_table t, uint meshId)
 {
-    const uint64_t address = t.meshDataAddress + t.meshDataOffsets[OBLO_MESH_DATA_DRAW_RANGE];
+    const uint64_t address = t.meshDataAddress + t.meshDataOffsets[uint(mesh_data_slot.draw_range)];
     return ((mesh_draw_range*)address)[meshId];
 }
 

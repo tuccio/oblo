@@ -32,25 +32,25 @@ public float4 mesh_get_vec4_attribute(mesh_table t, uint attributeId, uint verte
 
 public float3 mesh_get_position(mesh_table t, uint vertexId)
 {
-    return mesh_get_vec3_attribute(t, OBLO_VERTEX_ATTRIBUTE_POSITION, vertexId);
+    return mesh_get_vec3_attribute(t, uint(vertex_attribute.position), vertexId);
 }
 
 public float3 mesh_get_normal(mesh_table t, uint vertexId)
 {
-    return mesh_get_vec3_attribute(t, OBLO_VERTEX_ATTRIBUTE_NORMAL, vertexId);
+    return mesh_get_vec3_attribute(t, uint(vertex_attribute.normal), vertexId);
 }
 
 public float3 mesh_get_tangent(mesh_table t, uint vertexId)
 {
-    return mesh_get_vec3_attribute(t, OBLO_VERTEX_ATTRIBUTE_TANGENT, vertexId);
+    return mesh_get_vec3_attribute(t, uint(vertex_attribute.tangent), vertexId);
 }
 
 public float3 mesh_get_bitangent(mesh_table t, uint vertexId)
 {
-    return mesh_get_vec3_attribute(t, OBLO_VERTEX_ATTRIBUTE_BITANGENT, vertexId);
+    return mesh_get_vec3_attribute(t, uint(vertex_attribute.bitangent), vertexId);
 }
 
 public float2 mesh_get_uv0(mesh_table t, uint vertexId)
 {
-    return mesh_get_vec2_attribute(t, OBLO_VERTEX_ATTRIBUTE_UV0, vertexId);
+    return mesh_get_vec2_attribute(t, uint(vertex_attribute.uv0), vertexId);
 }

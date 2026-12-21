@@ -14,7 +14,7 @@ struct skybox_settings
 void main(inout pathtracing_payload payload)
 {
     const float2 uv = skybox_uv_from_ray_direction(WorldRayDirection());
-    const float4 color = texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, OBLO_SAMPLER_LINEAR_REPEAT, uv, 0.0f);
+    const float4 color = texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, 0.0f);
     const float3 skyRadiance = color.xyz * b_SkyboxSettings.g_SkyboxMultiplier;
 
     if (payload.depth == 0u)
