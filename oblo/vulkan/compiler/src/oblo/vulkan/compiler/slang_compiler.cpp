@@ -4,6 +4,8 @@
 #include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/core/lifetime.hpp>
+#include <oblo/core/time/clock.hpp>
+#include <oblo/core/time/time.hpp>
 #include <oblo/core/unreachable.hpp>
 #include <oblo/vulkan/compiler/shader_compiler_result.hpp>
 
@@ -130,9 +132,8 @@ namespace oblo::vk
             {
             }
 
-            bool preprocess_from_file(cstring_view path,
-                span<const string_view> defines,
-                string_view linkConstantsSource)
+            bool preprocess_from_file(
+                cstring_view path, span<const string_view> defines, string_view linkConstantsSource)
             {
                 OBLO_ASSERT(m_state == state::idle);
 
@@ -144,7 +145,22 @@ namespace oblo::vk
 
                 m_sourceCode.clear();
 
-                if (!filesystem::load_text_file_into_memory(m_sourceCode, m_sourcePath))
+                bool loaded = false;
+
+                // Retry briefly to handle transient editor locks / atomic saves on Windows (e.g. VS Code)
+                for (int attempt = 0; attempt < 5; ++attempt)
+                {
+                    if (filesystem::load_text_file_into_memory(m_sourceCode, m_sourcePath))
+                    {
+                        loaded = true;
+                        break;
+                    }
+
+                    m_sourceCode.clear();
+                    clock::sleep(time::from_milliseconds(5.f));
+                }
+
+                if (!loaded)
                 {
                     m_error.clear().format("Failed to read Slang shader file: {}", m_sourcePath);
                     m_state = state::preprocess_failed;
