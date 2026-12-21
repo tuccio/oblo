@@ -1195,7 +1195,7 @@ namespace oblo
         auto* compilerModule = module_manager::get().find<vk::compiler_module>();
         m_impl->glslcCompiler = compilerModule->make_glslc_compiler("./glslc");
         m_impl->glslangCompiler = compilerModule->make_glslang_compiler();
-        m_impl->slangcCompiler = compilerModule->make_slangc_compiler("./slangc");
+        m_impl->slangcCompiler = compilerModule->make_slang_compiler();
 
         auto* const optionsModule = module_manager::get().find<options_module>();
         m_impl->optionsManager = &optionsModule->manager();

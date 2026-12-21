@@ -38,6 +38,7 @@ class ObloConanRecipe(ConanFile):
         self.requires("meshoptimizer/0.20")
         self.requires("nvidia-nrd/4.18.0")
         self.requires("rapidjson/cci.20230929")
+        self.requires("slang/2026.23.1")
         self.requires("vulkan-headers/1.4.313.0", override=True)
         self.requires("vulkan-loader/1.4.313.0")
         self.requires("vulkan-memory-allocator/3.3.0")
@@ -173,6 +174,10 @@ class ObloConanRecipe(ConanFile):
         if not self._find_recipe(conan_api, "nvidia-nrd/4.18.0"):
             conan_cli.run(
                 ["export", f"{self.recipe_folder}/conan/recipes/nvidia-nrd", "--version", "4.18.0"])
+
+        if not self._find_recipe(conan_api, "slang/2026.23.1"):
+            conan_cli.run(
+                ["export", f"{self.recipe_folder}/conan/recipes/slang", "--version", "2026.23.1"])
 
     def _deploy_dotnet(self, dir):
         # Deploy .NET maintaining the install layout https://github.com/dotnet/designs/blob/main/accepted/2020/install-locations.md#net-core-install-layout

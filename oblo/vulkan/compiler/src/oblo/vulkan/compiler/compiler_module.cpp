@@ -42,15 +42,13 @@ namespace oblo::vk
         return allocate_unique<glslang_compiler>();
     }
 
-    unique_ptr<shader_compiler> compiler_module::make_slangc_compiler(cstring_view workDir) const
+    unique_ptr<shader_compiler> compiler_module::make_slang_compiler() const
     {
-        slangc_compiler slangc;
+        auto slang = allocate_unique<slang_compiler>();
 
-        if (slangc.find_slangc())
+        if (slang->init_global_session())
         {
-            filesystem::create_directories(workDir).assert_value();
-            slangc.set_work_directory(workDir);
-            return allocate_unique<slangc_compiler>(std::move(slangc));
+            return slang;
         }
 
         return nullptr;

@@ -3,13 +3,15 @@
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/vulkan/compiler/shader_compiler.hpp>
 
+#include <slang-com-ptr.h>
+#include <slang.h>
+
 namespace oblo::vk
 {
-    class slangc_compiler final : public shader_compiler
+    class slang_compiler final : public shader_compiler
     {
     public:
-        bool find_slangc();
-        void set_work_directory(string_view workDirectory);
+        bool init_global_session();
 
         void init(const shader_compiler_config& config) override;
 
@@ -21,9 +23,7 @@ namespace oblo::vk
         result compile(result r, const shader_compiler_options& options) override;
 
     private:
-        string_builder m_workDirectory;
-        string_builder m_slangcPath;
+        Slang::ComPtr<slang::IGlobalSession> m_globalSession;
         dynamic_array<string_builder> m_includeDirs;
-        u32 m_counter{};
     };
 }

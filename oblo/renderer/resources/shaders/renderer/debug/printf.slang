@@ -1,6 +1,6 @@
 module debug_printf;
 
-// Link-time constant provided by printf_on.slang / printf_off.slang (zero macros).
+// Link-time constant provided by the in-memory oblo_config module in slang_compiler.
 // Slang dead-code eliminates printf() calls from SPIR-V when false.
 //
 //     if (OBLO_DEBUG_PRINTF_ENABLED)

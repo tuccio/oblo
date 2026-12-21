@@ -4,58 +4,63 @@
 #include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/core/lifetime.hpp>
-#include <oblo/core/platform/core.hpp>
-#include <oblo/core/platform/file.hpp>
-#include <oblo/core/platform/process.hpp>
 #include <oblo/core/unreachable.hpp>
 #include <oblo/vulkan/compiler/shader_compiler_result.hpp>
+
+#include <cstring>
 
 namespace oblo::vk
 {
     namespace
     {
-        cstring_view slang_deduce_stage(shader_stage stage)
+        SlangStage slang_deduce_stage(shader_stage stage)
         {
             switch (stage)
             {
             case shader_stage::vertex:
-                return "vertex";
+                return SLANG_STAGE_VERTEX;
             case shader_stage::fragment:
-                return "fragment";
+                return SLANG_STAGE_FRAGMENT;
             case shader_stage::compute:
-                return "compute";
+                return SLANG_STAGE_COMPUTE;
             case shader_stage::geometry:
-                return "geometry";
+                return SLANG_STAGE_GEOMETRY;
             case shader_stage::tessellation_control:
-                return "hull";
+                return SLANG_STAGE_HULL;
             case shader_stage::tessellation_evaluation:
-                return "domain";
+                return SLANG_STAGE_DOMAIN;
             case shader_stage::mesh:
-                return "mesh";
+                return SLANG_STAGE_MESH;
             case shader_stage::task:
-                return "amplification";
+                return SLANG_STAGE_AMPLIFICATION;
             case shader_stage::raygen:
-                return "raygeneration";
+                return SLANG_STAGE_RAY_GENERATION;
             case shader_stage::intersection:
-                return "intersection";
+                return SLANG_STAGE_INTERSECTION;
             case shader_stage::any_hit:
-                return "anyhit";
+                return SLANG_STAGE_ANY_HIT;
             case shader_stage::closest_hit:
-                return "closesthit";
+                return SLANG_STAGE_CLOSEST_HIT;
             case shader_stage::miss:
-                return "miss";
+                return SLANG_STAGE_MISS;
             case shader_stage::callable:
-                return "callable";
+                return SLANG_STAGE_CALLABLE;
             default:
                 unreachable();
             }
         }
 
-        void normalize_define(string_view raw, string_builder& out)
+        struct macro_pair
         {
-            out.clear();
+            string_builder name;
+            string_builder value;
+        };
 
-            // Trim leading whitespace
+        void split_define(string_view raw, string_builder& outName, string_builder& outValue)
+        {
+            outName.clear();
+            outValue.clear();
+
             while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t'))
             {
                 raw = raw.substr(1);
@@ -66,114 +71,47 @@ namespace oblo::vk
                 return;
             }
 
-            const usize spacePos = raw.find(' ');
             const usize eqPos = raw.find('=');
+            const usize spacePos = raw.find(' ');
 
-            if (eqPos != string_view::npos || spacePos == string_view::npos)
+            usize splitPos = string_view::npos;
+
+            if (eqPos != string_view::npos && (spacePos == string_view::npos || eqPos < spacePos))
             {
-                out.append(raw);
+                splitPos = eqPos;
+            }
+            else if (spacePos != string_view::npos)
+            {
+                splitPos = spacePos;
+            }
+
+            if (splitPos == string_view::npos)
+            {
+                outName.append(raw);
                 return;
             }
 
-            // Convert GLSL-style "NAME VALUE" into Slang-style "NAME=VALUE"
-            const string_view name = raw.substr(0, spacePos);
-            string_view value = raw.substr(spacePos + 1);
+            outName.append(raw.substr(0, splitPos));
+            string_view value = raw.substr(splitPos + 1);
 
             while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
             {
                 value = value.substr(1);
             }
 
-            out.append(name);
-
-            if (!value.empty())
-            {
-                out.append('=').append(value);
-            }
+            outValue.append(value);
         }
 
-        void parse_depfile(string_view content, dynamic_array<string_builder>& outFiles)
+        void append_diagnostics(slang::IBlob* blob, string_builder& out)
         {
-            // Depfile format (Makefile-escaped): <target>: <dep1> <dep2> ...
-            // On Windows, slangc escapes ':' as '\:' and '\' as '\\', e.g. C\:\\path\\file.spv: C\:\\path\\file.slang
-            usize colonPos = string_view::npos;
-
-            for (usize i = 0; i < content.size(); ++i)
+            if (blob && blob->getBufferSize() > 0)
             {
-                if (content[i] == '\\')
-                {
-                    ++i; // Skip escaped character (e.g. '\:', '\\', '\ ')
-                    continue;
-                }
-
-                if (content[i] == ':')
-                {
-                    colonPos = i;
-                    break;
-                }
+                const auto* ptr = static_cast<const char*>(blob->getBufferPointer());
+                out.append(string_view{ptr, blob->getBufferSize()});
             }
-
-            if (colonPos == string_view::npos)
-            {
-                return;
-            }
-
-            const string_view deps = content.substr(colonPos + 1);
-            string_builder current;
-
-            const auto flush = [&]
-            {
-                if (!current.empty())
-                {
-                    outFiles.emplace_back().append(current);
-                    current.clear();
-                }
-            };
-
-            for (usize i = 0; i < deps.size(); ++i)
-            {
-                const char c = deps[i];
-
-                if (c == '\\' && i + 1 < deps.size())
-                {
-                    const char next = deps[i + 1];
-
-                    if (next == ' ' || next == '\t' || next == ':' || next == '\\')
-                    {
-                        current.append(next);
-                        ++i;
-                        continue;
-                    }
-
-                    if (next == '\n')
-                    {
-                        flush();
-                        ++i;
-                        continue;
-                    }
-
-                    if (next == '\r' && i + 2 < deps.size() && deps[i + 2] == '\n')
-                    {
-                        flush();
-                        i += 2;
-                        continue;
-                    }
-                }
-
-                if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
-                {
-                    flush();
-                }
-                else
-                {
-                    current.append(c);
-                }
-            }
-
-            flush();
         }
 
-        struct slangc_compilation final : shader_compiler::result_core
+        struct slang_compilation final : shader_compiler::result_core
         {
         public:
             enum class state : u8
@@ -185,10 +123,10 @@ namespace oblo::vk
                 compilation_complete,
             };
 
-            slangc_compilation(allocator& allocator, shader_stage stage, bool enableDebugPrintf) :
+            slang_compilation(allocator& allocator, shader_stage stage, bool enableDebugPrintf) :
                 m_allocator{allocator}, m_stage{stage}, m_enableDebugPrintf{enableDebugPrintf}, m_sourcePath{&allocator},
-                m_sourceCode{&allocator}, m_defines{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
-                m_spirv{nullptr, 0, &allocator}
+                m_sourceCode{&allocator}, m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
+                m_spirv{&allocator}
             {
             }
 
@@ -209,18 +147,24 @@ namespace oblo::vk
                     return false;
                 }
 
-                m_defines.clear();
-                m_defines.reserve(defines.size());
+                m_macros.clear();
+                m_macros.reserve(defines.size());
 
-                string_builder normalized{&m_allocator};
+                string_builder name{&m_allocator};
+                string_builder value{&m_allocator};
 
                 for (const string_view def : defines)
                 {
-                    normalize_define(def, normalized);
+                    split_define(def, name, value);
 
-                    if (!normalized.empty())
+                    if (!name.empty())
                     {
-                        m_defines.emplace_back(&m_allocator).append(normalized);
+                        auto& pair = m_macros.emplace_back(macro_pair{
+                            .name = string_builder{&m_allocator},
+                            .value = string_builder{&m_allocator},
+                        });
+                        pair.name.append(name);
+                        pair.value.append(value);
                     }
                 }
 
@@ -228,157 +172,224 @@ namespace oblo::vk
                 return true;
             }
 
-            bool compile(const shader_compiler_options& options,
-                cstring_view workDir,
-                cstring_view slangc,
-                span<const string_builder> includeDirs,
-                u32 id)
+            bool compile(slang::IGlobalSession& globalSession,
+                const shader_compiler_options& options,
+                span<const string_builder> includeDirs)
             {
                 OBLO_ASSERT(m_state == state::preprocess_complete);
 
-                string_builder spirvFile{&m_allocator};
-                spirvFile.append(workDir).append_path_separator().format("{}.spirv", id);
-
-                string_builder depFile{&m_allocator};
-                depFile.append(workDir).append_path_separator().format("{}.d", id);
-
-                dynamic_array<cstring_view> args{&m_allocator};
-                args.push_back(m_sourcePath);
-
-                string_builder printfModulePath{&m_allocator};
-                const string_view printfModuleRel = m_enableDebugPrintf ? "renderer/debug/printf_on.slang"
-                                                                        : "renderer/debug/printf_off.slang";
-
-                for (const auto& dir : includeDirs)
-                {
-                    printfModulePath.clear().append(dir).append_path(printfModuleRel);
-
-                    if (filesystem::exists(printfModulePath).value_or(false))
-                    {
-                        args.push_back(printfModulePath);
-                        break;
-                    }
-                }
-
-                args.push_back("-target");
-                args.push_back("spirv");
-                args.push_back("-profile");
-                args.push_back("spirv_1_5");
-                args.push_back("-capability");
-                args.push_back("SPV_KHR_non_semantic_info");
-                args.push_back("-emit-spirv-directly");
-                args.push_back("-matrix-layout-column-major");
-                args.push_back("-fvk-use-gl-layout");
-                args.push_back("-stage");
-                args.push_back(slang_deduce_stage(m_stage));
-                args.push_back("-entry");
-                args.push_back("main");
-                args.push_back(options.codeOptimization ? "-O3" : "-O0");
-
-                if (options.generateDebugInfo)
-                {
-                    args.push_back("-g2");
-                }
-
-                for (const auto& dir : includeDirs)
-                {
-                    args.push_back("-I");
-                    args.push_back(dir);
-                }
-
-                for (const auto& def : m_defines)
-                {
-                    args.push_back("-D");
-                    args.push_back(def);
-                }
-
-                args.push_back("-depfile");
-                args.push_back(depFile);
-
-                args.push_back("-o");
-                args.push_back(spirvFile);
-
-                platform::process slangcProcess;
-                platform::file rPipe, wPipe;
-                constexpr u32 pipeSize = 1u << 12;
-
-                if (!platform::file::create_pipe(rPipe, wPipe, pipeSize))
-                {
-                    // Continue without captured output
-                }
-
-                if (!slangcProcess.start({
-                        .path = slangc,
-                        .arguments = args,
-                        .outputStream = &wPipe,
-                        .errorStream = &wPipe,
-                    }))
-                {
-                    m_error.clear()
-                        .format("Failed to execute {} ", slangc)
-                        .join(args.begin(), args.end(), " ", "\"{}\"");
-
-                    m_state = state::compilation_failed;
-                    return false;
-                }
-
                 m_error.clear();
-                wPipe.close();
 
-                for (char readBuffer[pipeSize];;)
+                const SlangOptimizationLevel optLevel =
+                    options.codeOptimization ? SLANG_OPTIMIZATION_LEVEL_MAXIMAL : SLANG_OPTIMIZATION_LEVEL_NONE;
+                const SlangDebugInfoLevel debugLevel =
+                    options.generateDebugInfo ? SLANG_DEBUG_INFO_LEVEL_STANDARD : SLANG_DEBUG_INFO_LEVEL_NONE;
+
+                const auto nonSemanticCap = globalSession.findCapability("SPV_KHR_non_semantic_info");
+
+                dynamic_array<slang::CompilerOptionEntry> compilerOptions{&m_allocator};
+                compilerOptions.push_back({
+                    .name = slang::CompilerOptionName::Optimization,
+                    .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = static_cast<i32>(optLevel)},
+                });
+                compilerOptions.push_back({
+                    .name = slang::CompilerOptionName::DebugInformation,
+                    .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = static_cast<i32>(debugLevel)},
+                });
+                compilerOptions.push_back({
+                    .name = slang::CompilerOptionName::EmitSpirvDirectly,
+                    .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = 1},
+                });
+                compilerOptions.push_back({
+                    .name = slang::CompilerOptionName::MatrixLayoutColumn,
+                    .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = 1},
+                });
+                compilerOptions.push_back({
+                    .name = slang::CompilerOptionName::VulkanUseGLLayout,
+                    .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = 1},
+                });
+
+                if (nonSemanticCap != SLANG_CAPABILITY_UNKNOWN)
                 {
-                    const bool processDone = slangcProcess.is_done();
-                    const auto res = rPipe.read(readBuffer, pipeSize);
-
-                    if (!res)
-                    {
-                        break;
-                    }
-
-                    if (const auto bytes = *res; bytes > 0)
-                    {
-                        m_error.append(string_view{readBuffer, bytes});
-                    }
-
-                    if (processDone)
-                    {
-                        break;
-                    }
+                    compilerOptions.push_back({
+                        .name = slang::CompilerOptionName::Capability,
+                        .value = {.kind = slang::CompilerOptionValueKind::Int, .intValue0 = nonSemanticCap},
+                    });
                 }
 
-                slangcProcess.wait().assert_value();
+                slang::TargetDesc targetDesc{};
+                targetDesc.format = SLANG_SPIRV;
+                targetDesc.profile = globalSession.findProfile("spirv_1_5");
+                targetDesc.compilerOptionEntries = compilerOptions.data();
+                targetDesc.compilerOptionEntryCount = u32(compilerOptions.size());
 
-                if (const auto exitCode = slangcProcess.get_exit_code().value_or(-1); exitCode != 0)
+                dynamic_array<const char*> searchPaths{&m_allocator};
+                searchPaths.reserve(includeDirs.size());
+
+                for (const auto& dir : includeDirs)
+                {
+                    searchPaths.push_back(dir.c_str());
+                }
+
+                dynamic_array<slang::PreprocessorMacroDesc> macroDescs{&m_allocator};
+                macroDescs.reserve(m_macros.size());
+
+                for (const auto& macro : m_macros)
+                {
+                    macroDescs.push_back({
+                        .name = macro.name.c_str(),
+                        .value = macro.value.c_str(),
+                    });
+                }
+
+                slang::SessionDesc sessionDesc{};
+                sessionDesc.targets = &targetDesc;
+                sessionDesc.targetCount = 1;
+                sessionDesc.searchPaths = searchPaths.data();
+                sessionDesc.searchPathCount = SlangInt(searchPaths.size());
+                sessionDesc.preprocessorMacros = macroDescs.data();
+                sessionDesc.preprocessorMacroCount = SlangInt(macroDescs.size());
+                sessionDesc.compilerOptionEntries = compilerOptions.data();
+                sessionDesc.compilerOptionEntryCount = u32(compilerOptions.size());
+
+                Slang::ComPtr<slang::ISession> session;
+
+                if (SLANG_FAILED(globalSession.createSession(sessionDesc, session.writeRef())))
+                {
+                    m_error.append("Failed to create Slang compilation session");
+                    m_state = state::compilation_failed;
+                    return false;
+                }
+
+                Slang::ComPtr<slang::IBlob> diagnostics;
+
+                // Provide OBLO_DEBUG_PRINTF_ENABLED as an in-memory link-time constant module (no disk files needed)
+                const char* const printfConfigSrc = m_enableDebugPrintf
+                    ? "export static const bool OBLO_DEBUG_PRINTF_ENABLED = true;"
+                    : "export static const bool OBLO_DEBUG_PRINTF_ENABLED = false;";
+
+                slang::IModule* const configModule = session->loadModuleFromSourceString("oblo_config",
+                    "oblo_config.slang",
+                    printfConfigSrc,
+                    diagnostics.writeRef());
+                append_diagnostics(diagnostics.get(), m_error);
+
+                if (!configModule)
                 {
                     m_state = state::compilation_failed;
                     return false;
                 }
 
-                string_builder depContent{&m_allocator};
+                diagnostics = nullptr;
 
-                if (filesystem::load_text_file_into_memory(depContent, depFile))
+                string_builder moduleName{&m_allocator};
+                moduleName.append(filesystem::stem(m_sourcePath));
+
+                slang::IModule* const shaderModule = session->loadModuleFromSourceString(moduleName.c_str(),
+                    m_sourcePath.c_str(),
+                    m_sourceCode.c_str(),
+                    diagnostics.writeRef());
+                append_diagnostics(diagnostics.get(), m_error);
+
+                if (!shaderModule)
                 {
-                    m_sourceFiles.clear();
-                    parse_depfile(depContent.as<string_view>(), m_sourceFiles);
-
-                    if (m_sourceFiles.empty())
-                    {
-                        m_sourceFiles.emplace_back(&m_allocator).append(m_sourcePath);
-                    }
-                }
-
-                auto spvData = filesystem::load_binary_file_into_memory(m_spirv.get_deleter().get_allocator(),
-                    spirvFile,
-                    alignof(u32));
-
-                if (!spvData)
-                {
-                    m_error.clear().format("A filesystem error occurred while reading spirv from {}", spirvFile);
                     m_state = state::compilation_failed;
                     return false;
                 }
 
-                m_spirv = std::move(*spvData);
+                // Collect all file dependencies (main file + imported Slang modules + included HLSL headers)
+                m_sourceFiles.clear();
+                m_sourceFiles.emplace_back(&m_allocator).append(m_sourcePath);
+
+                const SlangInt32 depCount = shaderModule->getDependencyFileCount();
+
+                for (SlangInt32 i = 0; i < depCount; ++i)
+                {
+                    const char* const depPath = shaderModule->getDependencyFilePath(i);
+
+                    if (!depPath || depPath[0] == '\0')
+                    {
+                        continue;
+                    }
+
+                    const string_view depView{depPath};
+
+                    // Skip synthetic in-memory modules
+                    if (depView == "oblo_config.slang" || depView == m_sourcePath.as<string_view>())
+                    {
+                        continue;
+                    }
+
+                    m_sourceFiles.emplace_back(&m_allocator).append(depView);
+                }
+
+                diagnostics = nullptr;
+                Slang::ComPtr<slang::IEntryPoint> entryPoint;
+
+                if (SLANG_FAILED(shaderModule->findAndCheckEntryPoint("main",
+                        slang_deduce_stage(m_stage),
+                        entryPoint.writeRef(),
+                        diagnostics.writeRef())))
+                {
+                    append_diagnostics(diagnostics.get(), m_error);
+                    m_state = state::compilation_failed;
+                    return false;
+                }
+
+                append_diagnostics(diagnostics.get(), m_error);
+
+                slang::IComponentType* const components[] = {shaderModule, entryPoint.get(), configModule};
+
+                diagnostics = nullptr;
+                Slang::ComPtr<slang::IComponentType> composedProgram;
+
+                if (SLANG_FAILED(session->createCompositeComponentType(components,
+                        3,
+                        composedProgram.writeRef(),
+                        diagnostics.writeRef())))
+                {
+                    append_diagnostics(diagnostics.get(), m_error);
+                    m_state = state::compilation_failed;
+                    return false;
+                }
+
+                append_diagnostics(diagnostics.get(), m_error);
+
+                diagnostics = nullptr;
+                Slang::ComPtr<slang::IComponentType> linkedProgram;
+
+                if (SLANG_FAILED(composedProgram->link(linkedProgram.writeRef(), diagnostics.writeRef())))
+                {
+                    append_diagnostics(diagnostics.get(), m_error);
+                    m_state = state::compilation_failed;
+                    return false;
+                }
+
+                append_diagnostics(diagnostics.get(), m_error);
+
+                diagnostics = nullptr;
+                Slang::ComPtr<slang::IBlob> spirvBlob;
+
+                if (SLANG_FAILED(linkedProgram->getEntryPointCode(0, 0, spirvBlob.writeRef(), diagnostics.writeRef())))
+                {
+                    append_diagnostics(diagnostics.get(), m_error);
+                    m_state = state::compilation_failed;
+                    return false;
+                }
+
+                append_diagnostics(diagnostics.get(), m_error);
+
+                const usize spvBytes = spirvBlob->getBufferSize();
+
+                if (spvBytes == 0 || (spvBytes % sizeof(u32)) != 0)
+                {
+                    m_error.append("Slang produced an empty or unaligned SPIR-V binary");
+                    m_state = state::compilation_failed;
+                    return false;
+                }
+
+                m_spirv.resize(spvBytes / sizeof(u32));
+                std::memcpy(m_spirv.data(), spirvBlob->getBufferPointer(), spvBytes);
                 m_state = state::compilation_complete;
                 return true;
             }
@@ -410,10 +421,7 @@ namespace oblo::vk
             span<const u32> get_spirv() override
             {
                 OBLO_ASSERT(m_state == state::compilation_complete);
-                OBLO_ASSERT(m_spirv.size() % sizeof(u32) == 0);
-
-                const auto n = m_spirv.size() / sizeof(u32);
-                return span{start_lifetime_as_array<u32>(m_spirv.data(), n), n};
+                return m_spirv;
             }
 
         private:
@@ -423,36 +431,19 @@ namespace oblo::vk
             bool m_enableDebugPrintf{};
             string_builder m_sourcePath;
             string_builder m_sourceCode;
-            dynamic_array<string_builder> m_defines;
+            dynamic_array<macro_pair> m_macros;
             dynamic_array<string_builder> m_sourceFiles;
             string_builder m_error;
-            unique_ptr<byte[]> m_spirv;
+            dynamic_array<u32> m_spirv;
         };
     }
 
-    bool slangc_compiler::find_slangc()
+    bool slang_compiler::init_global_session()
     {
-        if (platform::read_environment_variable(m_slangcPath, "VULKAN_SDK"))
-        {
-            m_slangcPath.append_path("Bin").append_path("slangc");
-
-            if constexpr (platform::is_windows())
-            {
-                m_slangcPath.append(".exe");
-            }
-
-            return filesystem::exists(m_slangcPath).value_or(false);
-        }
-
-        return false;
+        return SLANG_SUCCEEDED(slang::createGlobalSession(m_globalSession.writeRef()));
     }
 
-    void slangc_compiler::set_work_directory(string_view workDirectory)
-    {
-        m_workDirectory = workDirectory;
-    }
-
-    void slangc_compiler::init(const shader_compiler_config& config)
+    void slang_compiler::init(const shader_compiler_config& config)
     {
         m_includeDirs.clear();
         m_includeDirs.reserve(config.includeDirectories.size());
@@ -463,22 +454,17 @@ namespace oblo::vk
         }
     }
 
-    shader_compiler::result slangc_compiler::preprocess_from_file(
+    shader_compiler::result slang_compiler::preprocess_from_file(
         allocator& allocator, cstring_view path, shader_stage stage, const shader_preprocessor_options& options)
     {
-        auto r = allocate_unique<slangc_compilation>(allocator, stage, options.enableDebugPrintf);
+        auto r = allocate_unique<slang_compilation>(allocator, stage, options.enableDebugPrintf);
         r->preprocess_from_file(path, options.defines);
         return result{std::move(r)};
     }
 
-    shader_compiler::result slangc_compiler::compile(result r, const shader_compiler_options& options)
+    shader_compiler::result slang_compiler::compile(result r, const shader_compiler_options& options)
     {
-        get_shader_compiler_result_core_as<slangc_compilation>(r).compile(options,
-            m_workDirectory,
-            m_slangcPath,
-            m_includeDirs,
-            ++m_counter);
-
+        get_shader_compiler_result_core_as<slang_compilation>(r).compile(*m_globalSession, options, m_includeDirs);
         return r;
     }
 }
