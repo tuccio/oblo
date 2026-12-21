@@ -1,4 +1,4 @@
-#pragma once
+module random;
 
 /// Implementation of Tiny Encryption Algorithm.
 public uint hash_tea(uint val0, uint val1)

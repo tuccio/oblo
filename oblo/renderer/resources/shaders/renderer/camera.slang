@@ -1,6 +1,6 @@
-#pragma once
+module camera;
 
-#include "renderer/geometry/volumes.slang"
+import renderer.geometry.volumes;
 
 public struct camera_buffer
 {

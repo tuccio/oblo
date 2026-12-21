@@ -1,7 +1,7 @@
-#pragma once
+module sampling;
 
-#include "renderer/constants.slang"
-#include "renderer/math.slang"
+import renderer.constants;
+import renderer.math;
 
 /// Samples a disk of given radius.
 public float2 random_sample_uniform_disk(float radius, float2 u)

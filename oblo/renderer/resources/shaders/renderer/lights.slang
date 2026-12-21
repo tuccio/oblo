@@ -1,9 +1,12 @@
-#pragma once
+module lights;
 
-// Matches light_type enum in the engine (macros so preprocessor #if works)
-#define OBLO_LIGHT_TYPE_POINT 0
-#define OBLO_LIGHT_TYPE_SPOT 1
-#define OBLO_LIGHT_TYPE_DIRECTIONAL 2
+// Matches light_type enum in the engine
+public enum light_type : uint
+{
+    point = 0,
+    spot = 1,
+    directional = 2,
+};
 
 public static const uint OBLO_LIGHT_FLAG_SHADOW_CASTER = 1u << 0;
 public static const uint OBLO_LIGHT_FLAG_SHADOW_HARD_SHADOWS = 1u << 1;
@@ -57,7 +60,7 @@ public float3 light_contribution(light_data light, float3 positionWS, out float3
 {
     float attenuation = 1.0f;
 
-    if (light.type == OBLO_LIGHT_TYPE_DIRECTIONAL)
+    if (light.type == uint(light_type.directional))
     {
         L = -light.direction;
     }

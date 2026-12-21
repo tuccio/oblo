@@ -1,4 +1,4 @@
-#pragma once
+module volumes;
 
 public struct padded_aabb
 {

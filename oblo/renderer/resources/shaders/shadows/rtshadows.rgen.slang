@@ -1,9 +1,9 @@
-#include "renderer/camera.slang"
-#include "renderer/lights.slang"
-#include "renderer/math.slang"
-#include "renderer/nrd/nrd.slang"
-#include "renderer/random/random.slang"
-#include "renderer/random/sampling.slang"
+import renderer.camera;
+import renderer.lights;
+import renderer.math;
+import renderer.nrd.nrd;
+import renderer.random.random;
+import renderer.random.sampling;
 
 [[vk::binding(11, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
 
@@ -35,6 +35,55 @@ uint linearize_launch_id()
     return id.y * size.x + id.x;
 }
 
+void compute_shadow_ray<let Type : light_type, let Hard : bool>(
+    light_data light,
+    float3 origin,
+    float punctualLightRadius,
+    inout uint seed,
+    out float3 direction,
+    out float tMax,
+    out float tanAngularRadius)
+{
+    if (Type == light_type.directional)
+    {
+        const float farAway = 10000.0f;
+        const float3 L = -light.direction;
+        tMax = 1e6f;
+
+        if (Hard)
+        {
+            direction = L;
+            tanAngularRadius = 0.0f;
+        }
+        else
+        {
+            const float2 rand = random_uniform_2d(seed);
+            const float3 target = random_sample_uniform_disk(punctualLightRadius, L, rand) + L * farAway;
+            direction = normalize(target - origin);
+            tanAngularRadius = punctualLightRadius / farAway;
+        }
+    }
+    else
+    {
+        float3 target;
+
+        if (Hard)
+        {
+            target = light.position;
+        }
+        else
+        {
+            const float2 rand = random_uniform_2d(seed);
+            target = random_sample_uniform_disk(punctualLightRadius, light.direction, rand) + light.position;
+        }
+
+        const float3 weightedDir = target - origin;
+        direction = normalize(weightedDir);
+        tMax = length(weightedDir);
+        tanAngularRadius = Hard ? 0.0f : punctualLightRadius / max(tMax, 1e-4f);
+    }
+}
+
 [shader("raygeneration")]
 void main()
 {
@@ -51,36 +100,20 @@ void main()
     const light_data light = b_LightData[c_PushConstants.lightIndex];
 
     const float tMin = light.shadowBias;
-
-#if SHADOW_TYPE == OBLO_LIGHT_TYPE_DIRECTIONAL
-    const float farAway = 10000.0f;
-    const float3 L = -light.direction;
-    const float3 offset = L * farAway;
-    const float tMax = 1e6f;
-#endif
-
     const float3 origin = positionWS;
 
-#if SHADOW_TYPE == OBLO_LIGHT_TYPE_DIRECTIONAL
-    #if SHADOW_HARD
-    const float3 direction = L;
-    #else
-    const float2 rand = random_uniform_2d(seed);
-    const float3 target = random_sample_uniform_disk(c_PushConstants.punctualLightRadius, L, rand) + offset;
-    const float3 direction = normalize(target - origin);
-    #endif
-#elif SHADOW_TYPE == OBLO_LIGHT_TYPE_POINT || SHADOW_TYPE == OBLO_LIGHT_TYPE_SPOT
-    const float2 rand = random_uniform_2d(seed);
-    #if SHADOW_HARD
-    const float3 target = light.position;
-    #else
-    const float3 target =
-        random_sample_uniform_disk(c_PushConstants.punctualLightRadius, light.direction, rand) + light.position;
-    #endif
-    const float3 weightedDir = target - origin;
-    const float3 direction = normalize(weightedDir);
-    const float tMax = length(weightedDir);
-#endif
+    float3 direction;
+    float tMax;
+    float tanAngularRadius;
+
+    compute_shadow_ray<light_type(SHADOW_TYPE), (SHADOW_HARD != 0)>(
+        light,
+        origin,
+        c_PushConstants.punctualLightRadius,
+        seed,
+        direction,
+        tMax,
+        tanAngularRadius);
 
     RayDesc ray;
     ray.Origin = origin;
@@ -102,17 +135,8 @@ void main()
         payload);
 
     const float visibility = payload.hitDistance < 0.0f ? 1.0f : 0.0f;
-
-#if SHADOW_HARD
-    const float tanAngularRadius = 0.0f;
-#elif SHADOW_TYPE == OBLO_LIGHT_TYPE_DIRECTIONAL
-    const float tanAngularRadius = c_PushConstants.punctualLightRadius / farAway;
-#else
-    const float tanAngularRadius = c_PushConstants.punctualLightRadius / max(tMax, 1e-4f);
-#endif
-
     const float penumbra =
-        SIGMA_FrontEnd_PackPenumbra(payload.hitDistance < 0.0f ? NRD_FP16_MAX : payload.hitDistance, tanAngularRadius);
+        nrd_pack_penumbra(payload.hitDistance < 0.0f ? NRD_FP16_MAX_VALUE : payload.hitDistance, tanAngularRadius);
 
     t_OutShadow[launchId] = visibility;
     t_OutPenumbra[launchId] = penumbra;

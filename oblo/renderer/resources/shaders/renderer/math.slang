@@ -1,4 +1,4 @@
-#pragma once
+module math;
 
 public float pow2(float x)
 {

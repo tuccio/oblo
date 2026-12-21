@@ -1,4 +1,4 @@
-#pragma once
+module gbuffer;
 
 public struct gbuffer0
 {

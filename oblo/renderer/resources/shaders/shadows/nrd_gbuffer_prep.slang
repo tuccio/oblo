@@ -1,6 +1,6 @@
-#include "deferred/gbuffer.slang"
-#include "renderer/camera.slang"
-#include "renderer/nrd/nrd.slang"
+import deferred.gbuffer;
+import renderer.camera;
+import renderer.nrd.nrd;
 
 [[vk::binding(0, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer0;
 [[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer1;
@@ -28,7 +28,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     if (g0.roughness < 0.0f)
     {
-        t_OutViewZ[screenPos] = -NRD_FP16_MAX;
+        t_OutViewZ[screenPos] = -NRD_FP16_MAX_VALUE;
         t_OutNormalRoughness[screenPos] = float4(0.0f, 0.0f, 0.0f, 0.0f);
         return;
     }
@@ -41,7 +41,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     const float viewZ = positionVS.z;
 
     const float4 normalAndRoughness =
-        NRD_FrontEnd_PackNormalAndRoughness(normalWS, g0.roughness, NRD_MATERIAL_ID_PBR_OPAQUE);
+        nrd_pack_normal_and_roughness(normalWS, g0.roughness, NRD_MATERIAL_ID_PBR_OPAQUE);
 
     t_OutViewZ[screenPos] = viewZ;
     t_OutNormalRoughness[screenPos] = normalAndRoughness;
