@@ -3,12 +3,8 @@ import surfels.surfel_data;
 
 static const uint g_GroupSize = OBLO_SUBGROUP_SIZE * OBLO_SUBGROUP_SIZE;
 
-#ifdef READ_SURFELS
 [[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-#else
 [[vk::binding(0, 0)]] StructuredBuffer<uint> b_InBuffer;
-#endif
-
 [[vk::binding(1, 0)]] RWStructuredBuffer<uint> b_OutBuffer;
 
 groupshared uint g_SubgroupsRayCount[g_GroupSize / OBLO_SUBGROUP_SIZE];
@@ -20,23 +16,8 @@ struct push_constants
 
 [[vk::push_constant]] push_constants c_PushConstants;
 
-[shader("compute")]
-[numthreads(g_GroupSize, 1, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint localIndex : SV_GroupIndex)
+void reduce_value(uint self, uint groupIdX, uint localIndex)
 {
-    const uint globalIndex = dispatchThreadId.x;
-
-    uint self = 0u;
-
-    if (globalIndex < c_PushConstants.inElements)
-    {
-#ifdef READ_SURFELS
-        self = b_SurfelsData[globalIndex].requestedRays;
-#else
-        self = b_InBuffer[globalIndex];
-#endif
-    }
-
     const uint subgroupId = localIndex / WaveGetLaneCount();
     const uint thisSubgroup = WaveActiveSum(self);
 
@@ -57,6 +38,26 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
 
     if (localIndex == 0u)
     {
-        b_OutBuffer[groupId.x] = finalRayCount;
+        b_OutBuffer[groupIdX] = finalRayCount;
     }
+}
+
+[shader("compute")]
+[numthreads(g_GroupSize, 1, 1)]
+void reduce_surfels(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint localIndex : SV_GroupIndex)
+{
+    const uint self = dispatchThreadId.x < c_PushConstants.inElements
+        ? b_SurfelsData[dispatchThreadId.x].requestedRays
+        : 0u;
+    reduce_value(self, groupId.x, localIndex);
+}
+
+[shader("compute")]
+[numthreads(g_GroupSize, 1, 1)]
+void reduce_uints(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint localIndex : SV_GroupIndex)
+{
+    const uint self = dispatchThreadId.x < c_PushConstants.inElements
+        ? b_InBuffer[dispatchThreadId.x]
+        : 0u;
+    reduce_value(self, groupId.x, localIndex);
 }

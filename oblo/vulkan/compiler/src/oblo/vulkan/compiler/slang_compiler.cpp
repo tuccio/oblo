@@ -127,15 +127,16 @@ namespace oblo::vk
 
             slang_compilation(allocator& allocator, shader_stage stage) :
                 m_allocator{allocator}, m_stage{stage}, m_sourcePath{&allocator}, m_sourceCode{&allocator},
-                m_linkConstantsSource{&allocator}, m_linkConstantsModuleName{&allocator}, m_macros{&allocator},
-                m_sourceFiles{&allocator}, m_error{&allocator}, m_spirv{&allocator}
+                m_linkConstantsSource{&allocator}, m_linkConstantsModuleName{&allocator}, m_entryPoint{&allocator},
+                m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator}, m_spirv{&allocator}
             {
             }
 
             bool preprocess_from_file(cstring_view path,
                 span<const string_view> defines,
                 string_view linkConstantsSource,
-                string_view linkConstantsModuleName)
+                string_view linkConstantsModuleName,
+                string_view entryPoint)
             {
                 OBLO_ASSERT(m_state == state::idle);
 
@@ -146,6 +147,7 @@ namespace oblo::vk
                 m_linkConstantsSource.clear().append(linkConstantsSource);
                 m_linkConstantsModuleName.clear().append(
                     linkConstantsModuleName.empty() ? string_view{"link_constants"} : linkConstantsModuleName);
+                m_entryPoint.clear().append(entryPoint.empty() ? string_view{"main"} : entryPoint);
 
                 m_sourceCode.clear();
 
@@ -353,7 +355,7 @@ namespace oblo::vk
                 diagnostics = nullptr;
                 Slang::ComPtr<slang::IEntryPoint> entryPoint;
 
-                if (SLANG_FAILED(shaderModule->findAndCheckEntryPoint("main",
+                if (SLANG_FAILED(shaderModule->findAndCheckEntryPoint(m_entryPoint.c_str(),
                         slang_deduce_stage(m_stage),
                         entryPoint.writeRef(),
                         diagnostics.writeRef())))
@@ -460,6 +462,7 @@ namespace oblo::vk
             string_builder m_sourceCode;
             string_builder m_linkConstantsSource;
             string_builder m_linkConstantsModuleName;
+            string_builder m_entryPoint;
             dynamic_array<macro_pair> m_macros;
             dynamic_array<string_builder> m_sourceFiles;
             string_builder m_error;
@@ -487,7 +490,11 @@ namespace oblo::vk
         allocator& allocator, cstring_view path, shader_stage stage, const shader_preprocessor_options& options)
     {
         auto r = allocate_unique<slang_compilation>(allocator, stage);
-        r->preprocess_from_file(path, options.defines, options.linkConstantsSource, options.linkConstantsModuleName);
+        r->preprocess_from_file(path,
+            options.defines,
+            options.linkConstantsSource,
+            options.linkConstantsModuleName,
+            options.entryPoint);
         return result{std::move(r)};
     }
 

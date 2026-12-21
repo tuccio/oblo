@@ -276,6 +276,7 @@ namespace oblo
         h32<string> name;
 
         string shaderSourcePath;
+        string entryPoint;
 
         dynamic_array<compute_pass_variant> variants;
 
@@ -476,7 +477,8 @@ namespace oblo
             span<const hashed_string_view> defines,
             string_view debugName,
             const vk::shader_compiler_options& compilerOptions,
-            vk::shader_compiler::result& result);
+            vk::shader_compiler::result& result,
+            string_view entryPoint = "main");
 
         bool create_layout_from_reflection(base_pipeline& newPipeline,
             dynamic_array<h32<gpu::bind_group_layout>>& bindGroupLayouts,
@@ -536,7 +538,8 @@ namespace oblo
         span<const hashed_string_view> userDefines,
         string_view debugName,
         const vk::shader_compiler_options& compilerOptions,
-        vk::shader_compiler::result& result)
+        vk::shader_compiler::result& result,
+        string_view entryPoint)
     {
         OBLO_PROFILE_SCOPE();
 
@@ -594,6 +597,7 @@ namespace oblo
             .defines = slangDefines,
             .linkConstantsSource = linkConstantsBuilder.as<string_view>(),
             .linkConstantsModuleName = "oblo_gen",
+            .entryPoint = entryPoint,
         };
 
         result = shaderCache
@@ -1499,6 +1503,7 @@ namespace oblo
         computePass.name = m_impl->interner->get_or_add(desc.name);
 
         computePass.shaderSourcePath = desc.shaderSourcePath;
+        computePass.entryPoint = desc.entryPoint.empty() ? string_view{"main"} : desc.entryPoint;
 
         m_impl->add_watch(desc.shaderSourcePath, handle);
 
@@ -1832,7 +1837,8 @@ namespace oblo
                 desc.defines,
                 make_debug_name(builder, *m_impl->interner, computePass->name, filePath),
                 compilerOptions,
-                compilerResult);
+                compilerResult,
+                computePass->entryPoint);
 
             if (!shaderModule)
             {

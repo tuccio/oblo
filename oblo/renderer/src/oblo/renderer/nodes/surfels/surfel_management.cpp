@@ -749,6 +749,13 @@ namespace oblo
         reducePass = ctx.register_compute_pass({
             .name = "Surfel Accumulate Ray Count",
             .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.slang",
+            .entryPoint = "reduce_surfels",
+        });
+
+        reduceUintsPass = ctx.register_compute_pass({
+            .name = "Surfel Accumulate Ray Count (Reduce)",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.slang",
+            .entryPoint = "reduce_uints",
         });
 
         const u32 subgroupSize = ctx.get_gpu_info().subgroupSize;
@@ -774,13 +781,9 @@ namespace oblo
 
         u32 inputSurfels = maxSurfels;
 
-        const hashed_string_view firstReductionDefines[] = {"READ_SURFELS"_hsv};
-
         for (u32 i = 0; i < reductionPassesCount; ++i)
         {
-            const auto defines = i > 0 ? span<const hashed_string_view>{} : span{firstReductionDefines};
-
-            const auto subpassId = ctx.compute_pass(reducePass, {.defines = defines});
+            const auto subpassId = ctx.compute_pass(i == 0 ? reducePass : reduceUintsPass, {});
 
             const auto inputBuffer = i == 0 ? inSurfelsData : subpasses[i - 1].outputBuffer;
 

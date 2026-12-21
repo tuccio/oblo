@@ -181,6 +181,7 @@ namespace oblo
         pin::buffer inSurfelsData;
 
         h32<compute_pass> reducePass;
+        h32<compute_pass> reduceUintsPass;
 
         struct subpass_info;
 

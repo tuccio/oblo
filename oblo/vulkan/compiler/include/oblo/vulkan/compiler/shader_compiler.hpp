@@ -26,6 +26,9 @@ namespace oblo::vk
 
         /// @brief Module name for linkConstantsSource (generic; e.g. "oblo_gen")
         string_view linkConstantsModuleName{"link_constants"};
+
+        /// @brief Entry point name to compile (used by Slang; defaults to "main")
+        string_view entryPoint{"main"};
     };
 
     struct shader_compiler_options
