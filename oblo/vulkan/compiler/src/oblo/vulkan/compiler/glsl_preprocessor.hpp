@@ -10,7 +10,8 @@
 
 namespace oblo::vk
 {
-    using resolve_include_fn = function_ref<bool(string_view include, string_builder& out)>;
+    using resolve_include_fn =
+        function_ref<bool(string_view include, string_view includingFile, bool isQuoted, string_builder& out)>;
 
     class glsl_preprocessor
     {

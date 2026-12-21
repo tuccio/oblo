@@ -5,7 +5,7 @@ import os
 
 
 class NrdConan(ConanFile):
-    name = "nrd"
+    name = "nvidia-nrd"
     homepage = "https://github.com/NVIDIA-RTX/NRD"
     description = "NVIDIA Real-Time Denoisers (NRD) is a spatio-temporal API-agnostic denoising library."
     license = "MIT"
@@ -63,7 +63,8 @@ class NrdConan(ConanFile):
         copy(self, "LICENSE.txt", self.source_folder, os.path.join(self.package_folder, "licenses"))
         copy(self, "*.h", os.path.join(self.source_folder, "Include"), os.path.join(self.package_folder, "include"))
         copy(self, "*.hpp", os.path.join(self.source_folder, "Include"), os.path.join(self.package_folder, "include"))
-        copy(self, "*.hlsli", os.path.join(self.source_folder, "Include"), os.path.join(self.package_folder, "include"))
+        copy(self, "NRD.hlsli", os.path.join(self.source_folder, "Shaders"), os.path.join(self.package_folder, "include"))
+        copy(self, "NRDConfig.hlsli", os.path.join(self.source_folder, "Shaders"), os.path.join(self.package_folder, "include"))
 
         bin_dir = os.path.join(self.source_folder, "_Bin")
         copy(self, "*NRD*.lib", bin_dir, os.path.join(self.package_folder, "lib"), keep_path=False)
