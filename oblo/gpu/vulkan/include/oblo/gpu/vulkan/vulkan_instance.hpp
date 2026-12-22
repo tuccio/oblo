@@ -265,6 +265,24 @@ namespace oblo::gpu::vk
 
         void cmd_profile_collect_metrics(hptr<command_buffer> cmd) override;
 
+        // Pipeline executable statistics (VK_KHR_pipeline_executable_properties)
+
+        bool is_pipeline_executable_properties_enabled() const override;
+
+        result<> query_pipeline_executables(
+            h32<graphics_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;
+        result<> query_pipeline_executables(
+            h32<compute_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;
+        result<> query_pipeline_executables(
+            h32<raytracing_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;
+
+        // On-demand GPU frame capture
+
+        void request_frame_capture() override;
+        bool is_frame_capture_active() const override;
+        frame_capture_state get_frame_capture_state() const override;
+        result<> read_frame_capture(dynamic_array<gpu_pass_timing>& outTimings) override;
+
         // Vulkan specific
         VkInstance get_instance() const;
         VkPhysicalDevice get_physical_device() const;
@@ -299,6 +317,7 @@ namespace oblo::gpu::vk
         struct swapchain_impl;
 
         struct profiling_impl;
+        struct frame_capture_impl;
 
     private:
         h32<image> register_image(
@@ -316,6 +335,9 @@ namespace oblo::gpu::vk
             VkPipelineLayout* pipelineLayout,
             const debug_label& label);
 
+        result<> query_pipeline_executables_impl(
+            VkPipeline pipeline, dynamic_array<pipeline_executable_info>& outExecutables) const;
+
         void initialize_descriptor_set(VkDescriptorSet descriptorSet, span<const bind_group_data> data);
 
         VkSampler get_or_create_dummy_sampler();
@@ -328,8 +350,10 @@ namespace oblo::gpu::vk
         dynamic_array<queue_impl> m_queues;
 
         unique_ptr<profiling_impl> m_profiling;
+        unique_ptr<frame_capture_impl> m_frameCapture;
 
         bool m_isRaytracingEnabled{};
+        bool m_isPipelineExecutablePropertiesEnabled{};
 
         h32<sampler> m_dummySampler{};
 

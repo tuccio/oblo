@@ -163,6 +163,26 @@ namespace oblo::gpu::vk
     };
 #endif
 
+    struct vulkan_instance::frame_capture_impl
+    {
+        static constexpr u32 max_passes = 256u;
+        static constexpr u32 max_queries = max_passes * 2u;
+
+        struct scope_entry
+        {
+            void* tracyScope{};
+            u32 endQuery{};
+        };
+
+        VkQueryPool queryPool{};
+        frame_capture_state state{frame_capture_state::idle};
+        bool waitingForGpu{};
+        u64 targetSubmitIndex{};
+        u32 nextPassIndex{};
+        dynamic_array<string> passLabels;
+        dynamic_array<scope_entry> scopes;
+    };
+
     struct vulkan_instance::acceleration_structure_impl
     {
         VkAccelerationStructureKHR vkAccelerationStructure{};
@@ -356,6 +376,10 @@ namespace oblo::gpu::vk
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCreateRayTracingPipelinesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetRayTracingShaderGroupHandlesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCmdTraceRaysKHR);
+#ifdef VK_KHR_pipeline_executable_properties
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutablePropertiesKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutableStatisticsKHR);
+#endif
 
         m_allocator.set_object_debug_utils(m_objLabeler);
 
@@ -365,6 +389,16 @@ namespace oblo::gpu::vk
     void vulkan_instance::shutdown()
     {
         m_profiling.reset();
+
+        if (m_frameCapture)
+        {
+            if (m_frameCapture->queryPool && m_device)
+            {
+                vkDestroyQueryPool(m_device, m_frameCapture->queryPool, m_allocator.get_allocation_callbacks());
+            }
+
+            m_frameCapture.reset();
+        }
 
         shutdown_tracked_queue_context();
 
@@ -505,6 +539,33 @@ namespace oblo::gpu::vk
         }
 #endif
 
+        bool enablePipelineExecutableProperties = false;
+
+#ifdef VK_KHR_pipeline_executable_properties
+        VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pipelineExecutableFeatures{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR,
+        };
+
+        if (hasExtension(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME))
+        {
+            VkPhysicalDeviceFeatures2 supportedFeatures{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                .pNext = &pipelineExecutableFeatures,
+            };
+
+            vkGetPhysicalDeviceFeatures2(m_physicalDevice, &supportedFeatures);
+
+            if (pipelineExecutableFeatures.pipelineExecutableInfo)
+            {
+                enablePipelineExecutableProperties = true;
+                pipelineExecutableFeatures = {
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR,
+                    .pipelineExecutableInfo = VK_TRUE,
+                };
+            }
+        }
+#endif
+
         // Cache the properties so users can query them on demand
         m_accelerationStructureProperties = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR,
@@ -614,7 +675,7 @@ namespace oblo::gpu::vk
         };
 
         constexpr usize totalExtensions =
-            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 1;
+            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 2;
         buffered_array<const char*, totalExtensions> deviceExtensions;
         deviceExtensions.append(std::begin(requiredDeviceExtensions), std::end(requiredDeviceExtensions));
 
@@ -637,6 +698,17 @@ namespace oblo::gpu::vk
             g_physicalDeviceFeatures2.pNext = &computeShaderDerivativesFeatures;
         }
 #endif
+
+#ifdef VK_KHR_pipeline_executable_properties
+        if (enablePipelineExecutableProperties)
+        {
+            deviceExtensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+            pipelineExecutableFeatures.pNext = g_physicalDeviceFeatures2.pNext;
+            g_physicalDeviceFeatures2.pNext = &pipelineExecutableFeatures;
+        }
+#endif
+
+        m_isPipelineExecutablePropertiesEnabled = enablePipelineExecutableProperties;
 
         const VkDeviceCreateInfo createInfo{
             .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
@@ -1966,9 +2038,18 @@ namespace oblo::gpu::vk
             .pDynamicStates = dynamicStates,
         };
 
+        VkPipelineCreateFlags pipelineFlags = 0u;
+#ifdef VK_KHR_pipeline_executable_properties
+        if (m_isPipelineExecutablePropertiesEnabled && descriptor.captureStatistics)
+        {
+            pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+        }
+#endif
+
         const VkGraphicsPipelineCreateInfo pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &pipelineRenderingCreateInfo,
+            .flags = pipelineFlags,
             .stageCount = stageCreateInfo.size32(),
             .pStages = stageCreateInfo.data(),
             .pVertexInputState = &vertexBufferInputInfo,
@@ -2038,8 +2119,17 @@ namespace oblo::gpu::vk
             .pName = descriptor.entryFunction ? descriptor.entryFunction : "main",
         };
 
+        VkPipelineCreateFlags pipelineFlags = 0u;
+#ifdef VK_KHR_pipeline_executable_properties
+        if (m_isPipelineExecutablePropertiesEnabled && descriptor.captureStatistics)
+        {
+            pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+        }
+#endif
+
         const VkComputePipelineCreateInfo pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .flags = pipelineFlags,
             .stage = shaderStageInfo,
             .layout = newPipeline->pipelineLayout,
         };
@@ -2205,8 +2295,17 @@ namespace oblo::gpu::vk
             });
         }
 
+        VkPipelineCreateFlags pipelineFlags = 0u;
+#ifdef VK_KHR_pipeline_executable_properties
+        if (m_isPipelineExecutablePropertiesEnabled && descriptor.captureStatistics)
+        {
+            pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+        }
+#endif
+
         const VkRayTracingPipelineCreateInfoKHR pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR,
+            .flags = pipelineFlags,
             .stageCount = shaderStages.size32(),
             .pStages = shaderStages.data(),
             .groupCount = shaderGroups.size32(),
@@ -2600,6 +2699,13 @@ namespace oblo::gpu::vk
         }
 
         const u64 submitIndex = m_submitIndex;
+        if (m_frameCapture && m_frameCapture->state == frame_capture_state::recording &&
+            !m_frameCapture->waitingForGpu && descriptor.isLastOfFrame)
+        {
+            m_frameCapture->targetSubmitIndex = submitIndex;
+            m_frameCapture->waitingForGpu = true;
+        }
+
         m_perFrameSetPool.on_submit(submitIndex);
         end_tracked_queue_submit();
 
@@ -3247,56 +3353,388 @@ namespace oblo::gpu::vk
 
     result<hptr<profiling_context>> vulkan_instance::cmd_profile_begin(hptr<command_buffer> cmd, cstring_view label)
     {
+        const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
+        void* tracyScope = nullptr;
+
 #ifdef TRACY_ENABLE
-
-        // NOTE: This allocation is not thread-safe
-        auto* const scopeMem = m_profiling->allocator.allocate(sizeof(tracy::VkCtxScope), alignof(tracy::VkCtxScope));
-
-        if (!scopeMem)
+        if (m_profiling)
         {
-            return error::out_of_memory;
+            // NOTE: This allocation is not thread-safe
+            auto* const scopeMem =
+                m_profiling->allocator.allocate(sizeof(tracy::VkCtxScope), alignof(tracy::VkCtxScope));
+
+            if (!scopeMem)
+            {
+                return error::out_of_memory;
+            }
+
+            // Keep labels stable in memory, because Tracy will query for them at a later point
+            // NOTE: This is also not thread-safe
+            const auto [it, inserted] = m_profiling->sourceLocations.emplace(label, tracy::SourceLocationData{});
+
+            if (inserted)
+            {
+                it->second.name = it->first.c_str();
+            }
+
+            tracyScope = new (scopeMem) tracy::VkCtxScope{m_profiling.get(), &it->second, vkCmd, true};
         }
-
-        // Keep labels stable n memory, because Tracy will query for them at a later point
-        // NOTE: This is also not thread-safe
-        const auto [it, inserted] = m_profiling->sourceLocations.emplace(label, tracy::SourceLocationData{});
-
-        if (inserted)
-        {
-            it->second.name = it->first.c_str();
-        }
-
-        auto* const scope =
-            new (scopeMem) tracy::VkCtxScope{m_profiling.get(), &it->second, unwrap_handle<VkCommandBuffer>(cmd), true};
-
-        return std::bit_cast<hptr<profiling_context>>(scope);
-#else
-        (void) cmd;
-        (void) label;
-        return error::invalid_usage;
 #endif
+
+        if (m_frameCapture && m_frameCapture->state == frame_capture_state::recording &&
+            !m_frameCapture->waitingForGpu && m_frameCapture->nextPassIndex < frame_capture_impl::max_passes)
+        {
+            const u32 passIndex = m_frameCapture->nextPassIndex++;
+            const u32 startQuery = passIndex * 2u;
+            const u32 endQuery = startQuery + 1u;
+
+            m_frameCapture->passLabels.emplace_back(label);
+            m_frameCapture->scopes.push_back({
+                .tracyScope = tracyScope,
+                .endQuery = endQuery,
+            });
+
+            vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_frameCapture->queryPool, startQuery);
+
+            const uintptr_t encoded = (uintptr_t(passIndex) << 1u) | uintptr_t(1u);
+            return std::bit_cast<hptr<profiling_context>>(encoded);
+        }
+
+        if (tracyScope)
+        {
+            return std::bit_cast<hptr<profiling_context>>(tracyScope);
+        }
+
+        return error::invalid_usage;
     }
 
-    void vulkan_instance::cmd_profile_end(hptr<command_buffer>, hptr<profiling_context> context)
+    void vulkan_instance::cmd_profile_end(hptr<command_buffer> cmd, hptr<profiling_context> context)
     {
+        const uintptr_t raw = std::bit_cast<uintptr_t>(context);
+
+        if ((raw & uintptr_t(1u)) != 0u)
+        {
+            const u32 passIndex = u32(raw >> 1u);
+            if (m_frameCapture && passIndex < m_frameCapture->scopes.size())
+            {
+                const auto& scope = m_frameCapture->scopes[passIndex];
+                vkCmdWriteTimestamp(unwrap_handle<VkCommandBuffer>(cmd),
+                    VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                    m_frameCapture->queryPool,
+                    scope.endQuery);
+
+#ifdef TRACY_ENABLE
+                if (scope.tracyScope)
+                {
+                    static_cast<tracy::VkCtxScope*>(scope.tracyScope)->~VkCtxScope();
+                }
+#endif
+            }
+
+            return;
+        }
+
 #ifdef TRACY_ENABLE
         auto* const scope = unwrap_handle<tracy::VkCtxScope*>(context);
         scope->~VkCtxScope();
 #else
+        (void) cmd;
         (void) context;
 #endif
     }
 
     void vulkan_instance::cmd_profile_collect_metrics(hptr<command_buffer> cmd)
     {
-#ifdef TRACY_ENABLE
         const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
-        TracyVkCollect(m_profiling.get(), vkCmd);
 
-        m_profiling->allocator.restore_all();
-#else
-        (void) cmd;
+#ifdef TRACY_ENABLE
+        if (m_profiling)
+        {
+            TracyVkCollect(m_profiling.get(), vkCmd);
+            m_profiling->allocator.restore_all();
+        }
 #endif
+
+        if (m_frameCapture)
+        {
+            if (m_frameCapture->state == frame_capture_state::recording && m_frameCapture->waitingForGpu &&
+                is_submit_done(m_frameCapture->targetSubmitIndex))
+            {
+                m_frameCapture->state = frame_capture_state::ready;
+                m_frameCapture->waitingForGpu = false;
+            }
+            else if (m_frameCapture->state == frame_capture_state::pending)
+            {
+                vkCmdResetQueryPool(vkCmd, m_frameCapture->queryPool, 0u, frame_capture_impl::max_queries);
+                m_frameCapture->nextPassIndex = 0u;
+                m_frameCapture->waitingForGpu = false;
+                m_frameCapture->passLabels.clear();
+                m_frameCapture->scopes.clear();
+                m_frameCapture->state = frame_capture_state::recording;
+            }
+        }
+    }
+
+    bool vulkan_instance::is_pipeline_executable_properties_enabled() const
+    {
+        return m_isPipelineExecutablePropertiesEnabled;
+    }
+
+    result<> vulkan_instance::query_pipeline_executables_impl(VkPipeline pipeline,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        outExecutables.clear();
+
+#ifdef VK_KHR_pipeline_executable_properties
+        if (!m_isPipelineExecutablePropertiesEnabled || !m_loadedFunctions.vkGetPipelineExecutablePropertiesKHR ||
+            !m_loadedFunctions.vkGetPipelineExecutableStatisticsKHR)
+        {
+            return error::invalid_usage;
+        }
+
+        const VkPipelineInfoKHR pipelineInfo{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR,
+            .pipeline = pipeline,
+        };
+
+        u32 executableCount = 0u;
+        VkResult r =
+            m_loadedFunctions.vkGetPipelineExecutablePropertiesKHR(m_device, &pipelineInfo, &executableCount, nullptr);
+
+        if (r != VK_SUCCESS)
+        {
+            return translate_error(r);
+        }
+
+        if (executableCount == 0u)
+        {
+            return no_error;
+        }
+
+        buffered_array<VkPipelineExecutablePropertiesKHR, 8> vkProps;
+        vkProps.resize(executableCount,
+            VkPipelineExecutablePropertiesKHR{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR,
+            });
+
+        r = m_loadedFunctions.vkGetPipelineExecutablePropertiesKHR(m_device,
+            &pipelineInfo,
+            &executableCount,
+            vkProps.data());
+
+        if (r != VK_SUCCESS)
+        {
+            return translate_error(r);
+        }
+
+        outExecutables.reserve(executableCount);
+
+        for (u32 i = 0u; i < executableCount; ++i)
+        {
+            pipeline_executable_info info;
+            info.name = vkProps[i].name;
+            info.description = vkProps[i].description;
+            info.subgroupSize = vkProps[i].subgroupSize;
+
+            const VkPipelineExecutableInfoKHR execInfo{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR,
+                .pipeline = pipeline,
+                .executableIndex = i,
+            };
+
+            u32 statCount = 0u;
+            r = m_loadedFunctions.vkGetPipelineExecutableStatisticsKHR(m_device, &execInfo, &statCount, nullptr);
+
+            if (r == VK_SUCCESS && statCount > 0u)
+            {
+                buffered_array<VkPipelineExecutableStatisticKHR, 32> vkStats;
+                vkStats.resize(statCount,
+                    VkPipelineExecutableStatisticKHR{
+                        .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR,
+                    });
+
+                r = m_loadedFunctions.vkGetPipelineExecutableStatisticsKHR(m_device,
+                    &execInfo,
+                    &statCount,
+                    vkStats.data());
+
+                if (r == VK_SUCCESS)
+                {
+                    info.statistics.reserve(statCount);
+
+                    for (u32 s = 0u; s < statCount; ++s)
+                    {
+                        pipeline_executable_statistic stat;
+                        stat.name = vkStats[s].name;
+                        stat.description = vkStats[s].description;
+
+                        switch (vkStats[s].format)
+                        {
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR:
+                            stat.format = pipeline_executable_statistic_format::bool32;
+                            stat.value.b32 = vkStats[s].value.b32 != VK_FALSE;
+                            break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR:
+                            stat.format = pipeline_executable_statistic_format::i64;
+                            stat.value.i64 = vkStats[s].value.i64;
+                            break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
+                            stat.format = pipeline_executable_statistic_format::u64;
+                            stat.value.u64 = vkStats[s].value.u64;
+                            break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR:
+                            stat.format = pipeline_executable_statistic_format::f64;
+                            stat.value.f64 = vkStats[s].value.f64;
+                            break;
+                        default:
+                            continue;
+                        }
+
+                        info.statistics.emplace_back(std::move(stat));
+                    }
+                }
+            }
+
+            outExecutables.emplace_back(std::move(info));
+        }
+
+        return no_error;
+#else
+        (void) pipeline;
+        return error::invalid_usage;
+#endif
+    }
+
+    result<> vulkan_instance::query_pipeline_executables(h32<graphics_pipeline> handle,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        return query_pipeline_executables_impl(m_renderPipelines.at(handle).pipeline, outExecutables);
+    }
+
+    result<> vulkan_instance::query_pipeline_executables(h32<compute_pipeline> handle,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        return query_pipeline_executables_impl(m_computePipelines.at(handle).pipeline, outExecutables);
+    }
+
+    result<> vulkan_instance::query_pipeline_executables(h32<raytracing_pipeline> handle,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        return query_pipeline_executables_impl(m_raytracingPipelines.at(handle).pipeline, outExecutables);
+    }
+
+    void vulkan_instance::request_frame_capture()
+    {
+        if (!m_frameCapture)
+        {
+            m_frameCapture = allocate_unique<frame_capture_impl>();
+
+            const VkQueryPoolCreateInfo poolInfo{
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = frame_capture_impl::max_queries,
+            };
+
+            if (vkCreateQueryPool(m_device,
+                    &poolInfo,
+                    m_allocator.get_allocation_callbacks(),
+                    &m_frameCapture->queryPool) != VK_SUCCESS)
+            {
+                m_frameCapture.reset();
+                return;
+            }
+
+            m_frameCapture->passLabels.reserve(frame_capture_impl::max_passes);
+            m_frameCapture->scopes.reserve(frame_capture_impl::max_passes);
+        }
+
+        if (m_frameCapture->state == frame_capture_state::idle || m_frameCapture->state == frame_capture_state::ready)
+        {
+            m_frameCapture->waitingForGpu = false;
+            m_frameCapture->nextPassIndex = 0u;
+            m_frameCapture->state = frame_capture_state::pending;
+        }
+    }
+
+    bool vulkan_instance::is_frame_capture_active() const
+    {
+        return m_frameCapture &&
+            (m_frameCapture->state == frame_capture_state::pending ||
+                m_frameCapture->state == frame_capture_state::recording);
+    }
+
+    frame_capture_state vulkan_instance::get_frame_capture_state() const
+    {
+        if (!m_frameCapture)
+        {
+            return frame_capture_state::idle;
+        }
+
+        if (m_frameCapture->state == frame_capture_state::recording && m_frameCapture->waitingForGpu &&
+            is_submit_done(m_frameCapture->targetSubmitIndex))
+        {
+            m_frameCapture->state = frame_capture_state::ready;
+            m_frameCapture->waitingForGpu = false;
+        }
+
+        return m_frameCapture->state;
+    }
+
+    result<> vulkan_instance::read_frame_capture(dynamic_array<gpu_pass_timing>& outTimings)
+    {
+        outTimings.clear();
+
+        if (!m_frameCapture || get_frame_capture_state() != frame_capture_state::ready)
+        {
+            return error::invalid_usage;
+        }
+
+        const u32 passCount = m_frameCapture->nextPassIndex;
+
+        if (passCount > 0u)
+        {
+            const u32 queryCount = passCount * 2u;
+            dynamic_array<u64> results;
+            results.resize(queryCount, 0u);
+
+            const VkResult r = vkGetQueryPoolResults(m_device,
+                m_frameCapture->queryPool,
+                0u,
+                queryCount,
+                sizeof(u64) * queryCount,
+                results.data(),
+                sizeof(u64),
+                VK_QUERY_RESULT_64_BIT);
+
+            if (r != VK_SUCCESS)
+            {
+                return translate_error(r);
+            }
+
+            const f64 msPerTick = f64(m_physicalDeviceProperties.properties.limits.timestampPeriod) * 1e-6;
+            outTimings.reserve(passCount);
+
+            for (u32 i = 0u; i < passCount; ++i)
+            {
+                const u64 startTick = results[i * 2u];
+                const u64 endTick = results[i * 2u + 1u];
+                const f64 durationMs = endTick >= startTick ? f64(endTick - startTick) * msPerTick : 0.0;
+
+                outTimings.push_back({
+                    .label = m_frameCapture->passLabels[i],
+                    .durationMs = durationMs,
+                    .startTick = startTick,
+                    .endTick = endTick,
+                });
+            }
+        }
+
+        m_frameCapture->passLabels.clear();
+        m_frameCapture->scopes.clear();
+        m_frameCapture->nextPassIndex = 0u;
+        m_frameCapture->state = frame_capture_state::idle;
+
+        return no_error;
     }
 
     VkInstance vulkan_instance::get_instance() const

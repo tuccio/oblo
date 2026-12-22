@@ -1,10 +1,14 @@
 #pragma once
 
 #include <oblo/core/handle.hpp>
+#include <oblo/core/invoke/function_ref.hpp>
+#include <oblo/core/span.hpp>
+#include <oblo/core/string/cstring_view.hpp>
 #include <oblo/core/string/string_interner.hpp>
 #include <oblo/gpu/command_buffer_pool_manager.hpp>
 #include <oblo/gpu/forward.hpp>
 #include <oblo/gpu/staging_buffer.hpp>
+#include <oblo/gpu/structs.hpp>
 #include <oblo/renderer/draw/upload_buffers.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 
@@ -50,6 +54,9 @@ namespace oblo
 
         void set_profiling_enabled(bool enable);
         bool is_profiling_enabled() const;
+
+        void collect_pipeline_executable_stats(
+            function_ref<void(cstring_view, span<const gpu::pipeline_executable_info>)> visitor) const;
 
         hptr<gpu::command_buffer> get_active_command_buffer();
 

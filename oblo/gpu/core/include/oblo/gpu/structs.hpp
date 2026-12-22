@@ -1,9 +1,11 @@
 #pragma once
 
+#include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/flags.hpp>
 #include <oblo/core/handle.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/debug_label.hpp>
+#include <oblo/core/string/string.hpp>
 #include <oblo/core/variant.hpp>
 #include <oblo/gpu/enums.hpp>
 #include <oblo/gpu/error.hpp>
@@ -231,6 +233,7 @@ namespace oblo::gpu
         depth_stencil_state depthStencilState;
         rasterization_state rasterizationState;
         primitive_topology primitiveTopology{primitive_topology::triangle_list};
+        bool captureStatistics{false};
         debug_label debugLabel = std::source_location::current();
     };
 
@@ -252,6 +255,7 @@ namespace oblo::gpu
         span<const push_constant_range> pushConstants;
         span<const h32<bind_group_layout>> bindGroupLayouts;
         const char* entryFunction = "main";
+        bool captureStatistics{false};
         debug_label debugLabel = std::source_location::current();
     };
 
@@ -263,6 +267,7 @@ namespace oblo::gpu
         span<const push_constant_range> pushConstants;
         span<const h32<bind_group_layout>> bindGroupLayouts;
         u32 maxPipelineRayRecursionDepth{0};
+        bool captureStatistics{false};
         debug_label debugLabel = std::source_location::current();
     };
 
@@ -534,5 +539,51 @@ namespace oblo::gpu
         u32 groupCountX;
         u32 groupCountY;
         u32 groupCountZ;
+    };
+
+    enum class pipeline_executable_statistic_format : u8
+    {
+        bool32,
+        i64,
+        u64,
+        f64,
+    };
+
+    struct pipeline_executable_statistic
+    {
+        string name;
+        string description;
+        pipeline_executable_statistic_format format;
+        union
+        {
+            bool b32;
+            i64 i64;
+            u64 u64;
+            f64 f64;
+        } value;
+    };
+
+    struct pipeline_executable_info
+    {
+        string name;
+        string description;
+        u32 subgroupSize{};
+        dynamic_array<pipeline_executable_statistic> statistics;
+    };
+
+    enum class frame_capture_state : u8
+    {
+        idle,
+        pending,
+        recording,
+        ready,
+    };
+
+    struct gpu_pass_timing
+    {
+        string label;
+        f64 durationMs{};
+        u64 startTick{};
+        u64 endTick{};
     };
 }

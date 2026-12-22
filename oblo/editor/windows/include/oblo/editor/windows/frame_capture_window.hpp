@@ -6,13 +6,13 @@ namespace oblo::editor
 {
     struct window_update_context;
 
-    class metrics_window final
+    class profiler_window final
     {
     public:
-        metrics_window();
-        metrics_window(const metrics_window&) = delete;
-        metrics_window(metrics_window&&) = delete;
-        ~metrics_window();
+        profiler_window();
+        profiler_window(const profiler_window&) = delete;
+        profiler_window(profiler_window&&) = delete;
+        ~profiler_window();
 
         bool init(const window_update_context&);
         bool update(const window_update_context&);

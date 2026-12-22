@@ -168,6 +168,13 @@ namespace oblo
         return m_platform->passManager.is_profiling_enabled();
     }
 
+    void renderer::collect_pipeline_executable_stats(
+        function_ref<void(cstring_view, span<const gpu::pipeline_executable_info>)> visitor) const
+    {
+        dynamic_array<gpu::pipeline_executable_info> scratch;
+        m_platform->passManager.collect_pipeline_executable_stats(scratch, visitor);
+    }
+
     hptr<gpu::command_buffer> renderer::get_active_command_buffer()
     {
         if (m_currentCmdBuffer)
