@@ -54,6 +54,7 @@ namespace oblo
             texture_usage::storage_write);
 
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
@@ -72,6 +73,7 @@ namespace oblo
 
         bindingTable.bind_textures({
             {"t_InDepthBuffer", inDepthBuffer},
+            {"t_InNormalRoughness", inNormalRoughness},
             {"t_OutShadow", outShadow},
             {"t_OutPenumbra", outPenumbra},
         });

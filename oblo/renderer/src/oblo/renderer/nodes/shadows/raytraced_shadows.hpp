@@ -18,6 +18,7 @@ namespace oblo
         pin::acceleration_structure inSceneTlas;
 
         pin::texture inDepthBuffer;
+        pin::texture inNormalRoughness;
         pin::texture outShadow;
         pin::texture outPenumbra;
 

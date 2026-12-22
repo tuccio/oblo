@@ -13,6 +13,7 @@ import renderer.random.sampling;
 
 [[vk::binding(15, 0)]] StructuredBuffer<light_data> b_LightData;
 [[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(17, 0)]] Texture2D<float4> t_InNormalRoughness;
 
 struct push_constants
 {
@@ -95,15 +96,27 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    uint seed = random_seed(launchId.y * launchSize.x + launchId.x, c_PushConstants.randomSeed);
-
     const float2 positionNDC = screen_to_ndc(launchId, launchSize);
     const float3 positionWS = camera_unproject_world_space(b_CameraBuffer, positionNDC, depth);
 
     const light_data light = b_LightData[c_PushConstants.lightIndex];
+    const float3 origin = positionWS;
+
+    const float3 normalWS = nrd_unpack_normal_and_roughness(t_InNormalRoughness.Load(int3(launchId, 0))).xyz;
+    const float3 toLight = light_type(SHADOW_TYPE) == light_type.directional
+        ? -light.direction
+        : (light.position - origin);
+
+    if (dot(normalWS, toLight) <= 0.0f)
+    {
+        t_OutShadow[launchId] = 0.0f;
+        t_OutPenumbra[launchId] = nrd_pack_penumbra(0.0f, 0.0f);
+        return;
+    }
+
+    uint seed = random_seed(launchId.y * launchSize.x + launchId.x, c_PushConstants.randomSeed);
 
     const float tMin = light.shadowBias;
-    const float3 origin = positionWS;
 
     float3 direction;
     float tMax;

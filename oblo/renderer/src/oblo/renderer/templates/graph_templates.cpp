@@ -749,6 +749,7 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(shadows, &raytraced_shadows::inCameraBuffer, InCameraBuffer);
         graph.make_input(shadows, &raytraced_shadows::inConfig, InConfig);
         graph.make_input(shadows, &raytraced_shadows::inDepthBuffer, InDepthBuffer);
+        graph.make_input(shadows, &raytraced_shadows::inNormalRoughness, InNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
 
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
@@ -756,7 +757,7 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(sigma, &nrd_sigma_shadow::inCamera, InCamera);
         graph.make_input(sigma, &nrd_sigma_shadow::inMotionVectors, InMotionVectors);
         graph.make_input(sigma, &nrd_sigma_shadow::inViewZ, InViewZ);
-        graph.make_input(sigma, &nrd_sigma_shadow::inNormalRoughness, InNormalRoughness);
+        graph.connect(shadows, &raytraced_shadows::inNormalRoughness, sigma, &nrd_sigma_shadow::inNormalRoughness);
         graph.connect(shadows, &raytraced_shadows::outPenumbra, sigma, &nrd_sigma_shadow::inPenumbra);
 
         graph.connect(shadows, &raytraced_shadows::inConfig, output, &shadow_output::inConfig);
