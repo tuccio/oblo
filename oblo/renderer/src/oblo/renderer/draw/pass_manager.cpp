@@ -1804,6 +1804,7 @@ namespace oblo
             .depthStencilState = desc.depthStencilState,
             .rasterizationState = desc.rasterizationState,
             .primitiveTopology = desc.primitiveTopology,
+            .captureStatistics = m_impl->gpu->is_pipeline_executable_properties_enabled(),
             .debugLabel = debug_label{newPipeline.label},
         });
 
@@ -1813,6 +1814,7 @@ namespace oblo
         }
 
         pipelineIt->pipeline = *graphicsPipeline;
+        capture_pipeline_executables(*m_impl->gpu, *pipelineIt, *graphicsPipeline);
         renderPass->variants.push_back({.hash = expectedHash, .pipeline = pipelineHandle});
         return pipelineHandle;
     }
