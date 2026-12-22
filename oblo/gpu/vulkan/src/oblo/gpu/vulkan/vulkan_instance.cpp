@@ -167,20 +167,39 @@ namespace oblo::gpu::vk
     {
         static constexpr u32 max_passes = 256u;
         static constexpr u32 max_queries = max_passes * 2u;
+        static constexpr u32 max_perf_counters = 32u;
 
         struct scope_entry
         {
             void* tracyScope{};
             u32 endQuery{};
+            u32 perfQuery{};
+        };
+
+        struct perf_counter_meta
+        {
+            u32 index{};
+            string name;
+            string category;
+            string unit;
+#ifdef VK_KHR_performance_query
+            VkPerformanceCounterStorageKHR storage{};
+#endif
         };
 
         VkQueryPool queryPool{};
+        VkQueryPool perfQueryPool{};
+        bool profilingLockAcquired{};
+        bool perfQueryActive{};
         frame_capture_state state{frame_capture_state::idle};
         bool waitingForGpu{};
         u64 targetSubmitIndex{};
         u32 nextPassIndex{};
+        u32 queueFamilyIndex{};
         dynamic_array<string> passLabels;
         dynamic_array<scope_entry> scopes;
+        dynamic_array<perf_counter_meta> selectedCounters;
+        dynamic_array<u32> selectedCounterIndices;
     };
 
     struct vulkan_instance::acceleration_structure_impl
@@ -380,6 +399,12 @@ namespace oblo::gpu::vk
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutablePropertiesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutableStatisticsKHR);
 #endif
+#ifdef VK_KHR_performance_query
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkAcquireProfilingLockKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkReleaseProfilingLockKHR);
+#endif
 
         m_allocator.set_object_debug_utils(m_objLabeler);
 
@@ -392,6 +417,18 @@ namespace oblo::gpu::vk
 
         if (m_frameCapture)
         {
+#ifdef VK_KHR_performance_query
+            if (m_frameCapture->profilingLockAcquired && m_loadedFunctions.vkReleaseProfilingLockKHR && m_device)
+            {
+                m_loadedFunctions.vkReleaseProfilingLockKHR(m_device);
+                m_frameCapture->profilingLockAcquired = false;
+            }
+#endif
+            if (m_frameCapture->perfQueryPool && m_device)
+            {
+                vkDestroyQueryPool(m_device, m_frameCapture->perfQueryPool, m_allocator.get_allocation_callbacks());
+            }
+
             if (m_frameCapture->queryPool && m_device)
             {
                 vkDestroyQueryPool(m_device, m_frameCapture->queryPool, m_allocator.get_allocation_callbacks());
@@ -567,6 +604,36 @@ namespace oblo::gpu::vk
         }
 #endif
 
+        bool enablePerformanceQuery = false;
+
+#ifdef VK_KHR_performance_query
+        VkPhysicalDevicePerformanceQueryFeaturesKHR performanceQueryFeatures{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR,
+        };
+
+        if (hasExtension(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME) &&
+            m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR &&
+            m_loadedFunctions.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR &&
+            m_loadedFunctions.vkAcquireProfilingLockKHR && m_loadedFunctions.vkReleaseProfilingLockKHR)
+        {
+            VkPhysicalDeviceFeatures2 supportedFeatures{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                .pNext = &performanceQueryFeatures,
+            };
+
+            vkGetPhysicalDeviceFeatures2(m_physicalDevice, &supportedFeatures);
+
+            if (performanceQueryFeatures.performanceCounterQueryPools)
+            {
+                enablePerformanceQuery = true;
+                performanceQueryFeatures = {
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR,
+                    .performanceCounterQueryPools = VK_TRUE,
+                };
+            }
+        }
+#endif
+
         // Cache the properties so users can query them on demand
         m_accelerationStructureProperties = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR,
@@ -676,7 +743,7 @@ namespace oblo::gpu::vk
         };
 
         constexpr usize totalExtensions =
-            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 2;
+            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 3;
         buffered_array<const char*, totalExtensions> deviceExtensions;
         deviceExtensions.append(std::begin(requiredDeviceExtensions), std::end(requiredDeviceExtensions));
 
@@ -708,6 +775,17 @@ namespace oblo::gpu::vk
             g_physicalDeviceFeatures2.pNext = &pipelineExecutableFeatures;
         }
 #endif
+
+#ifdef VK_KHR_performance_query
+        if (enablePerformanceQuery)
+        {
+            deviceExtensions.push_back(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
+            performanceQueryFeatures.pNext = g_physicalDeviceFeatures2.pNext;
+            g_physicalDeviceFeatures2.pNext = &performanceQueryFeatures;
+        }
+#endif
+
+        m_isPerformanceQueryEnabled = enablePerformanceQuery;
 
         m_isPipelineExecutablePropertiesEnabled = enablePipelineExecutableProperties;
 
@@ -2682,9 +2760,23 @@ namespace oblo::gpu::vk
             .pSignalSemaphoreValues = signalSemaphoreValues.data(),
         };
 
+        const void* submitNext = anyTimelineSemaphore ? static_cast<const void*>(&timelineInfo) : nullptr;
+#ifdef VK_KHR_performance_query
+        VkPerformanceQuerySubmitInfoKHR perfSubmitInfo{
+            .sType = VK_STRUCTURE_TYPE_PERFORMANCE_QUERY_SUBMIT_INFO_KHR,
+            .pNext = submitNext,
+            .counterPassIndex = 0u,
+        };
+        if (m_frameCapture && m_frameCapture->state == frame_capture_state::recording &&
+            m_frameCapture->perfQueryActive && !m_frameCapture->waitingForGpu)
+        {
+            submitNext = &perfSubmitInfo;
+        }
+#endif
+
         const VkSubmitInfo submitInfo{
             .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .pNext = anyTimelineSemaphore ? &timelineInfo : nullptr,
+            .pNext = submitNext,
             .waitSemaphoreCount = waitSemaphores.size32(),
             .pWaitSemaphores = waitSemaphores.data(),
             .pWaitDstStageMask = waitStages.data(),
@@ -3395,9 +3487,14 @@ namespace oblo::gpu::vk
             m_frameCapture->scopes.push_back({
                 .tracyScope = tracyScope,
                 .endQuery = endQuery,
+                .perfQuery = passIndex,
             });
 
             vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_frameCapture->queryPool, startQuery);
+            if (m_frameCapture->perfQueryActive && m_frameCapture->perfQueryPool)
+            {
+                vkCmdBeginQuery(vkCmd, m_frameCapture->perfQueryPool, passIndex, 0u);
+            }
 
             const uintptr_t encoded = (uintptr_t(passIndex) << 1u) | uintptr_t(1u);
             return std::bit_cast<hptr<profiling_context>>(encoded);
@@ -3421,7 +3518,12 @@ namespace oblo::gpu::vk
             if (m_frameCapture && passIndex < m_frameCapture->scopes.size())
             {
                 const auto& scope = m_frameCapture->scopes[passIndex];
-                vkCmdWriteTimestamp(unwrap_handle<VkCommandBuffer>(cmd),
+                const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
+                if (m_frameCapture->perfQueryActive && m_frameCapture->perfQueryPool)
+                {
+                    vkCmdEndQuery(vkCmd, m_frameCapture->perfQueryPool, scope.perfQuery);
+                }
+                vkCmdWriteTimestamp(vkCmd,
                     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                     m_frameCapture->queryPool,
                     scope.endQuery);
@@ -3469,6 +3571,31 @@ namespace oblo::gpu::vk
             else if (m_frameCapture->state == frame_capture_state::pending)
             {
                 vkCmdResetQueryPool(vkCmd, m_frameCapture->queryPool, 0u, frame_capture_impl::max_queries);
+                m_frameCapture->perfQueryActive = false;
+
+#ifdef VK_KHR_performance_query
+                if (m_frameCapture->perfQueryPool && !m_frameCapture->selectedCounterIndices.empty())
+                {
+                    if (!m_frameCapture->profilingLockAcquired && m_loadedFunctions.vkAcquireProfilingLockKHR)
+                    {
+                        const VkAcquireProfilingLockInfoKHR lockInfo{
+                            .sType = VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR,
+                            .timeout = 0u,
+                        };
+                        if (m_loadedFunctions.vkAcquireProfilingLockKHR(m_device, &lockInfo) == VK_SUCCESS)
+                        {
+                            m_frameCapture->profilingLockAcquired = true;
+                        }
+                    }
+
+                    if (m_frameCapture->profilingLockAcquired)
+                    {
+                        vkCmdResetQueryPool(vkCmd, m_frameCapture->perfQueryPool, 0u, frame_capture_impl::max_passes);
+                        m_frameCapture->perfQueryActive = true;
+                    }
+                }
+#endif
+
                 m_frameCapture->nextPassIndex = 0u;
                 m_frameCapture->waitingForGpu = false;
                 m_frameCapture->passLabels.clear();
@@ -3647,8 +3774,174 @@ namespace oblo::gpu::vk
                 return;
             }
 
+            m_frameCapture->queueFamilyIndex = m_queues.empty() ? 0u : m_queues[0].familyIndex;
             m_frameCapture->passLabels.reserve(frame_capture_impl::max_passes);
             m_frameCapture->scopes.reserve(frame_capture_impl::max_passes);
+
+#ifdef VK_KHR_performance_query
+            if (m_isPerformanceQueryEnabled &&
+                m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR &&
+                m_loadedFunctions.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR)
+            {
+                u32 counterCount = 0u;
+                if (m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(m_physicalDevice,
+                        m_frameCapture->queueFamilyIndex,
+                        &counterCount,
+                        nullptr,
+                        nullptr) == VK_SUCCESS &&
+                    counterCount > 0u)
+                {
+                    dynamic_array<VkPerformanceCounterKHR> counters;
+                    counters.resize(counterCount,
+                        VkPerformanceCounterKHR{.sType = VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR});
+
+                    dynamic_array<VkPerformanceCounterDescriptionKHR> descs;
+                    descs.resize(counterCount,
+                        VkPerformanceCounterDescriptionKHR{
+                            .sType = VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR});
+
+                    if (m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
+                            m_physicalDevice,
+                            m_frameCapture->queueFamilyIndex,
+                            &counterCount,
+                            counters.data(),
+                            descs.data()) == VK_SUCCESS)
+                    {
+                        auto unit_to_str = [](VkPerformanceCounterUnitKHR unit) -> const char*
+                        {
+                            switch (unit)
+                            {
+                            case VK_PERFORMANCE_COUNTER_UNIT_PERCENTAGE_KHR:
+                                return "%";
+                            case VK_PERFORMANCE_COUNTER_UNIT_NANOSECONDS_KHR:
+                                return "ns";
+                            case VK_PERFORMANCE_COUNTER_UNIT_BYTES_KHR:
+                                return "B";
+                            case VK_PERFORMANCE_COUNTER_UNIT_BYTES_PER_SECOND_KHR:
+                                return "B/s";
+                            case VK_PERFORMANCE_COUNTER_UNIT_HERTZ_KHR:
+                                return "Hz";
+                            case VK_PERFORMANCE_COUNTER_UNIT_CYCLES_KHR:
+                                return "cycles";
+                            default:
+                                return "";
+                            }
+                        };
+
+                        auto is_priority = [](string_view name, string_view category) -> bool
+                        {
+                            constexpr string_view keywords[] = {
+                                "Ray",
+                                "RT_",
+                                "BVH",
+                                "EU_",
+                                "XVE_",
+                                "Occupancy",
+                                "Stall",
+                                "L3_",
+                                "Memory",
+                                "Scratch",
+                                "Spill",
+                                "SIMD",
+                                "Active",
+                                "ALU",
+                                "Sampler",
+                            };
+                            for (const auto kw : keywords)
+                            {
+                                if (name.find(kw) != string_view::npos || category.find(kw) != string_view::npos)
+                                {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        };
+
+                        auto try_add_counter = [&](u32 idx)
+                        {
+                            if (m_frameCapture->selectedCounterIndices.size() >= frame_capture_impl::max_perf_counters)
+                            {
+                                return;
+                            }
+
+                            m_frameCapture->selectedCounterIndices.push_back(idx);
+
+                            const VkQueryPoolPerformanceCreateInfoKHR perfInfo{
+                                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR,
+                                .queueFamilyIndex = m_frameCapture->queueFamilyIndex,
+                                .counterIndexCount = m_frameCapture->selectedCounterIndices.size32(),
+                                .pCounterIndices = m_frameCapture->selectedCounterIndices.data(),
+                            };
+
+                            u32 numPasses = 0u;
+                            m_loadedFunctions.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR(m_physicalDevice,
+                                &perfInfo,
+                                &numPasses);
+
+                            if (numPasses == 1u)
+                            {
+                                m_frameCapture->selectedCounters.push_back({
+                                    .index = idx,
+                                    .name = descs[idx].name,
+                                    .category = descs[idx].category,
+                                    .unit = unit_to_str(counters[idx].unit),
+                                    .storage = counters[idx].storage,
+                                });
+                            }
+                            else
+                            {
+                                m_frameCapture->selectedCounterIndices.pop_back();
+                            }
+                        };
+
+                        // First pass: prioritize RT, EU, stall, memory, L3, occupancy counters
+                        for (u32 i = 0u; i < counterCount; ++i)
+                        {
+                            if (is_priority(descs[i].name, descs[i].category))
+                            {
+                                try_add_counter(i);
+                            }
+                        }
+
+                        // Second pass: fill remaining single-pass slots
+                        for (u32 i = 0u; i < counterCount; ++i)
+                        {
+                            if (!is_priority(descs[i].name, descs[i].category))
+                            {
+                                try_add_counter(i);
+                            }
+                        }
+
+                        if (!m_frameCapture->selectedCounterIndices.empty())
+                        {
+                            const VkQueryPoolPerformanceCreateInfoKHR perfCreateInfo{
+                                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR,
+                                .queueFamilyIndex = m_frameCapture->queueFamilyIndex,
+                                .counterIndexCount = m_frameCapture->selectedCounterIndices.size32(),
+                                .pCounterIndices = m_frameCapture->selectedCounterIndices.data(),
+                            };
+
+                            const VkQueryPoolCreateInfo perfPoolInfo{
+                                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                .pNext = &perfCreateInfo,
+                                .queryType = VK_QUERY_TYPE_PERFORMANCE_QUERY_KHR,
+                                .queryCount = frame_capture_impl::max_passes,
+                            };
+
+                            if (vkCreateQueryPool(m_device,
+                                    &perfPoolInfo,
+                                    m_allocator.get_allocation_callbacks(),
+                                    &m_frameCapture->perfQueryPool) != VK_SUCCESS)
+                            {
+                                m_frameCapture->perfQueryPool = nullptr;
+                                m_frameCapture->selectedCounters.clear();
+                                m_frameCapture->selectedCounterIndices.clear();
+                            }
+                        }
+                    }
+                }
+            }
+#endif
         }
 
         if (m_frameCapture->state == frame_capture_state::idle || m_frameCapture->state == frame_capture_state::ready)
@@ -3730,7 +4023,81 @@ namespace oblo::gpu::vk
                     .endTick = endTick,
                 });
             }
+
+#ifdef VK_KHR_performance_query
+            if (m_frameCapture->perfQueryActive && m_frameCapture->perfQueryPool &&
+                !m_frameCapture->selectedCounters.empty())
+            {
+                const u32 numCounters = m_frameCapture->selectedCounters.size32();
+                const usize stride = sizeof(VkPerformanceCounterResultKHR) * numCounters;
+                dynamic_array<VkPerformanceCounterResultKHR> perfResults;
+                perfResults.resize(usize(passCount) * numCounters);
+
+                if (vkGetQueryPoolResults(m_device,
+                        m_frameCapture->perfQueryPool,
+                        0u,
+                        passCount,
+                        stride * passCount,
+                        perfResults.data(),
+                        stride,
+                        VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS)
+                {
+                    for (u32 i = 0u; i < passCount; ++i)
+                    {
+                        auto& dst = outTimings[i].perfCounters;
+                        dst.reserve(numCounters);
+
+                        for (u32 c = 0u; c < numCounters; ++c)
+                        {
+                            const auto& meta = m_frameCapture->selectedCounters[c];
+                            const auto& res = perfResults[usize(i) * numCounters + c];
+                            f64 val = 0.0;
+
+                            switch (meta.storage)
+                            {
+                            case VK_PERFORMANCE_COUNTER_STORAGE_INT32_KHR:
+                                val = f64(res.int32);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_INT64_KHR:
+                                val = f64(res.int64);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_UINT32_KHR:
+                                val = f64(res.uint32);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_UINT64_KHR:
+                                val = f64(res.uint64);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_FLOAT32_KHR:
+                                val = f64(res.float32);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_FLOAT64_KHR:
+                                val = res.float64;
+                                break;
+                            default:
+                                break;
+                            }
+
+                            dst.push_back({
+                                .name = meta.name,
+                                .category = meta.category,
+                                .unit = meta.unit,
+                                .value = val,
+                            });
+                        }
+                    }
+                }
+            }
+#endif
         }
+
+#ifdef VK_KHR_performance_query
+        if (m_frameCapture->profilingLockAcquired && m_loadedFunctions.vkReleaseProfilingLockKHR)
+        {
+            m_loadedFunctions.vkReleaseProfilingLockKHR(m_device);
+            m_frameCapture->profilingLockAcquired = false;
+        }
+#endif
+        m_frameCapture->perfQueryActive = false;
 
         m_frameCapture->passLabels.clear();
         m_frameCapture->scopes.clear();
@@ -3738,6 +4105,16 @@ namespace oblo::gpu::vk
         m_frameCapture->state = frame_capture_state::idle;
 
         return no_error;
+    }
+
+    bool vulkan_instance::is_performance_query_enabled() const
+    {
+        return m_isPerformanceQueryEnabled;
+    }
+
+    u32 vulkan_instance::get_performance_counter_count() const
+    {
+        return m_frameCapture ? m_frameCapture->selectedCounters.size32() : 0u;
     }
 
     VkInstance vulkan_instance::get_instance() const

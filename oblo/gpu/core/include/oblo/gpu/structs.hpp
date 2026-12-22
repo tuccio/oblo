@@ -576,11 +576,20 @@ namespace oblo::gpu
         ready,
     };
 
+    struct gpu_perf_counter_value
+    {
+        string name;
+        string category;
+        string unit;
+        f64 value{};
+    };
+
     struct gpu_pass_timing
     {
         string label;
         f64 durationMs{};
         u64 startTick{};
         u64 endTick{};
+        dynamic_array<gpu_perf_counter_value> perfCounters;
     };
 }

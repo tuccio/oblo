@@ -310,6 +310,9 @@ namespace oblo::gpu
         virtual frame_capture_state get_frame_capture_state() const = 0;
         virtual result<> read_frame_capture(dynamic_array<gpu_pass_timing>& outTimings) = 0;
 
+        virtual bool is_performance_query_enabled() const = 0;
+        virtual u32 get_performance_counter_count() const = 0;
+
     protected:
         struct submit_info;
         struct disposable_object;

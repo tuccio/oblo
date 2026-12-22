@@ -344,10 +344,18 @@ namespace oblo::editor
                         }
                     }
                 }
-                else
+                else if (p.perfCounters.empty())
                 {
                     append_csv_escaped(sb, p.label);
                     sb.format(",{:.4f},{:.2f},,,,\n", p.durationMs, pct);
+                }
+
+                for (const auto& counter : p.perfCounters)
+                {
+                    append_csv_escaped(sb, p.label);
+                    sb.format(",{:.4f},{:.2f},,perf_counter,", p.durationMs, pct);
+                    append_csv_escaped(sb, counter.name);
+                    sb.format(",{:.3f}\n", counter.value);
                 }
             }
 
@@ -395,6 +403,17 @@ namespace oblo::editor
                         {
                             write_stat_value(doc, statsNode, hashed_string_view{stat.name}, stat);
                         }
+                    }
+                }
+
+                if (!p.perfCounters.empty())
+                {
+                    const u32 perfNode = doc.child_object(passNode, "perfCounters"_hsv);
+                    for (const auto& counter : p.perfCounters)
+                    {
+                        doc.child_value(perfNode,
+                            hashed_string_view{counter.name},
+                            property_value_wrapper{counter.value});
                     }
                 }
             }
@@ -613,9 +632,32 @@ namespace oblo::editor
                                 ctx.pop_id();
                             }
                         }
-                        else
+                        else if (pass.perfCounters.empty())
                         {
                             ui::label(ctx, ctx.make_id("no_stats"), "  No pipeline executable statistics available");
+                        }
+
+                        if (!pass.perfCounters.empty())
+                        {
+                            ui::label(ctx, ctx.make_id("perf_hdr"_hsv), "Hardware Counters");
+                            const ui::id_scope perfCounters{ctx, "perf_counters"_hsv};
+
+                            for (u32 c = 0; c < pass.perfCounters.size(); ++c)
+                            {
+                                const auto& counter = pass.perfCounters[c];
+                                ctx.push_id(c);
+                                sb.clear();
+                                if (!counter.unit.empty())
+                                {
+                                    sb.format("  {}: {:.3f} {}", counter.name, counter.value, counter.unit);
+                                }
+                                else
+                                {
+                                    sb.format("  {}: {:.3f}", counter.name, counter.value);
+                                }
+                                ui::label(ctx, ctx.make_id("perf_line"), sb.as<hashed_string_view>());
+                                ctx.pop_id();
+                            }
                         }
                     }
 

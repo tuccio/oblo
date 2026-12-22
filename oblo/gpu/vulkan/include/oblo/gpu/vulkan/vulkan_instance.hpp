@@ -269,12 +269,12 @@ namespace oblo::gpu::vk
 
         bool has_pipeline_executables_info() const override;
 
-        result<> query_pipeline_executables(
-            h32<graphics_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;
-        result<> query_pipeline_executables(
-            h32<compute_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;
-        result<> query_pipeline_executables(
-            h32<raytracing_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;
+        result<> query_pipeline_executables(h32<graphics_pipeline> handle,
+            dynamic_array<pipeline_executable_info>& outExecutables) const override;
+        result<> query_pipeline_executables(h32<compute_pipeline> handle,
+            dynamic_array<pipeline_executable_info>& outExecutables) const override;
+        result<> query_pipeline_executables(h32<raytracing_pipeline> handle,
+            dynamic_array<pipeline_executable_info>& outExecutables) const override;
 
         // On-demand GPU frame capture
 
@@ -282,6 +282,11 @@ namespace oblo::gpu::vk
         bool is_frame_capture_active() const override;
         frame_capture_state get_frame_capture_state() const override;
         result<> read_frame_capture(dynamic_array<gpu_pass_timing>& outTimings) override;
+
+        // Hardware performance queries (VK_KHR_performance_query)
+
+        bool is_performance_query_enabled() const override;
+        u32 get_performance_counter_count() const override;
 
         // Vulkan specific
         VkInstance get_instance() const;
@@ -335,8 +340,8 @@ namespace oblo::gpu::vk
             VkPipelineLayout* pipelineLayout,
             const debug_label& label);
 
-        result<> query_pipeline_executables_impl(
-            VkPipeline pipeline, dynamic_array<pipeline_executable_info>& outExecutables) const;
+        result<> query_pipeline_executables_impl(VkPipeline pipeline,
+            dynamic_array<pipeline_executable_info>& outExecutables) const;
 
         void initialize_descriptor_set(VkDescriptorSet descriptorSet, span<const bind_group_data> data);
 
@@ -354,6 +359,7 @@ namespace oblo::gpu::vk
 
         bool m_isRaytracingEnabled{};
         bool m_isPipelineExecutablePropertiesEnabled{};
+        bool m_isPerformanceQueryEnabled{};
 
         h32<sampler> m_dummySampler{};
 

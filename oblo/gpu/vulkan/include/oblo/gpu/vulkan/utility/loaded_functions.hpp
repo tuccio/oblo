@@ -23,5 +23,14 @@ namespace oblo::gpu::vk
         PFN_vkGetPipelineExecutablePropertiesKHR vkGetPipelineExecutablePropertiesKHR;
         PFN_vkGetPipelineExecutableStatisticsKHR vkGetPipelineExecutableStatisticsKHR;
 #endif
+
+#ifdef VK_KHR_performance_query
+        PFN_vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR
+            vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR;
+        PFN_vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR
+            vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR;
+        PFN_vkAcquireProfilingLockKHR vkAcquireProfilingLockKHR;
+        PFN_vkReleaseProfilingLockKHR vkReleaseProfilingLockKHR;
+#endif
     };
 }
