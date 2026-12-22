@@ -4,6 +4,7 @@ oblo_add_library(
 )
 
 find_package(glslang REQUIRED)
+find_package(slang REQUIRED)
 
 target_link_libraries(
     oblo_vulkan_compiler
@@ -15,4 +16,5 @@ target_link_libraries(
     oblo::log
     glslang::glslang
     glslang::SPIRV
+    slang::slang
 )

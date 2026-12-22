@@ -25,7 +25,7 @@ namespace oblo
 
         compositePass = ctx.register_compute_pass({
             .name = "Path-Tracing Composite",
-            .shaderSourcePath = "./vulkan/shaders/pathtracing/pathtracing_composite.comp",
+            .shaderSourcePath = "./vulkan/shaders/pathtracing/pathtracing_composite.slang",
         });
     }
 

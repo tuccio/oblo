@@ -20,10 +20,11 @@ namespace oblo
             .stages = make_span_initializer<render_pass_stage>({
                 {
                     .stage = gpu::shader_stage::mesh,
-                    .shaderSourcePath = "./vulkan/shaders/visibility/visibility_pass.mesh",
+                    .shaderSourcePath = "./vulkan/shaders/visibility/visibility_pass.mesh.slang",
                 },
                 {
                     .stage = gpu::shader_stage::fragment,
+                    // Kept as GLSL due to Slang lacking PerPrimitiveEXT on fragment inputs (shader-slang/slang#7019)
                     .shaderSourcePath = "./vulkan/shaders/visibility/visibility_pass.frag",
                 },
             }),

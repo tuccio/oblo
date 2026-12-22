@@ -17,5 +17,6 @@ namespace oblo::vk
 
         OBLO_VULKAN_COMPILER_API unique_ptr<shader_compiler> make_glslc_compiler(cstring_view workDir) const;
         OBLO_VULKAN_COMPILER_API unique_ptr<shader_compiler> make_glslang_compiler() const;
+        OBLO_VULKAN_COMPILER_API unique_ptr<shader_compiler> make_slang_compiler() const;
     };
 }

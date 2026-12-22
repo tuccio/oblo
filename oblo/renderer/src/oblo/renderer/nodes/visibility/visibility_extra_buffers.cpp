@@ -9,30 +9,24 @@
 
 namespace oblo
 {
-    namespace
-    {
-        void make_defines(dynamic_array<hashed_string_view>& out,
-            flags<visibility_extra_buffers::enabled_buffers> enabledBuffers)
-        {
-            using enabled_buffers = visibility_extra_buffers::enabled_buffers;
-
-            if (enabledBuffers.contains(enabled_buffers::motion_vectors))
-            {
-                out.emplace_back("OUT_MOTION_VECTORS"_hsv);
-            }
-
-            if (enabledBuffers.contains(enabled_buffers::disocclusion_mask))
-            {
-                out.emplace_back("OUT_DISOCCLUSION_MASK"_hsv);
-            }
-        }
-    }
-
     void visibility_extra_buffers::init(const frame_graph_init_context& ctx)
     {
-        extraBuffersPass = ctx.register_compute_pass({
-            .name = "Visibility Temporal Pass",
-            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_extra_buffers.comp",
+        extraBuffersPassMV = ctx.register_compute_pass({
+            .name = "Visibility Temporal Pass (Motion Vectors)",
+            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_extra_buffers.slang",
+            .entryPoint = "main_motion_vectors",
+        });
+
+        extraBuffersPassDisocc = ctx.register_compute_pass({
+            .name = "Visibility Temporal Pass (Disocclusion)",
+            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_extra_buffers.slang",
+            .entryPoint = "main_disocclusion",
+        });
+
+        extraBuffersPassBoth = ctx.register_compute_pass({
+            .name = "Visibility Temporal Pass (MV + Disocclusion)",
+            .shaderSourcePath = "./vulkan/shaders/visibility/visibility_extra_buffers.slang",
+            .entryPoint = "main_both",
         });
     }
 
@@ -49,10 +43,12 @@ namespace oblo
             return;
         }
 
-        buffered_array<hashed_string_view, u32(enabled_buffers::enum_max)> defines;
-        make_defines(defines, enabledBuffers);
+        const bool outMV = enabledBuffers.contains(enabled_buffers::motion_vectors);
+        const bool outDisocc = enabledBuffers.contains(enabled_buffers::disocclusion_mask);
+        const h32<compute_pass> pass =
+            (outMV && outDisocc) ? extraBuffersPassBoth : (outMV ? extraBuffersPassMV : extraBuffersPassDisocc);
 
-        extraBuffersPassInstance = ctx.compute_pass(extraBuffersPass, {defines});
+        extraBuffersPassInstance = ctx.compute_pass(pass, {});
 
         const auto imageInitializer = ctx.get_current_initializer(inVisibilityBuffer);
         imageInitializer.assert_value();

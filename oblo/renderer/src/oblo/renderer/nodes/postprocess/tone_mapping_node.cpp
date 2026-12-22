@@ -11,7 +11,7 @@ namespace oblo
     {
         toneMappingPass = ctx.register_compute_pass({
             .name = "Tone-Mapping Pass",
-            .shaderSourcePath = "./vulkan/shaders/tone_mapping/tone_mapping.comp",
+            .shaderSourcePath = "./vulkan/shaders/tone_mapping/tone_mapping.slang",
         });
     }
 

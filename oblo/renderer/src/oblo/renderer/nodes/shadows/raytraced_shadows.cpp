@@ -17,13 +17,13 @@ namespace oblo
     {
         shadowPass = ctx.register_raytracing_pass({
             .name = "Ray-Traced Shadows",
-            .generation = "./vulkan/shaders/shadows/rtshadows.rgen",
-            .miss = {"./vulkan/shaders/shadows/rtshadows.rmiss"},
+            .generation = "./vulkan/shaders/shadows/rtshadows.rgen.slang",
+            .miss = {"./vulkan/shaders/shadows/rtshadows.rmiss.slang"},
             .hitGroups =
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/shadows/rtshadows.rchit"},
+                        .shaders = {"./vulkan/shaders/shadows/rtshadows.rchit.slang"},
                     },
                 },
         });

@@ -2,10 +2,12 @@
 
 #include <cstddef>
 #include <new>
-#include <type_traits>
 
 namespace oblo
 {
+    template <typename T>
+    class span;
+
     template <typename T>
     T* start_lifetime_as(void* ptr) noexcept
     {
@@ -36,5 +38,17 @@ namespace oblo
     const T* start_lifetime_as_array(const void* ptr, std::size_t n) noexcept
     {
         return start_lifetime_as_array<T>(const_cast<void*>(ptr), n);
+    }
+
+    template <typename T>
+    span<T> start_lifetime_as_span(void* ptr, std::size_t n) noexcept
+    {
+        return span<T>{start_lifetime_as_array<T>(ptr, n), n};
+    }
+
+    template <typename T>
+    span<const T> start_lifetime_as_span(const void* ptr, std::size_t n) noexcept
+    {
+        return span<const T>{start_lifetime_as_array<T>(const_cast<void*>(ptr), n), n};
     }
 }

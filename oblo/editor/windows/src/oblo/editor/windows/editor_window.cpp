@@ -175,7 +175,9 @@ namespace oblo::editor
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_options"), "Options"_hsv))
                 {
-                    ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle);
+                    ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle,
+                        window_flags::unique_sibling,
+                        {});
                     ui::close_popup(uiCtx, windowsId);
                 }
 

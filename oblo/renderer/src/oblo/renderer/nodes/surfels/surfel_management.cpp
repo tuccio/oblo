@@ -115,7 +115,7 @@ namespace oblo
     {
         initStackPass = ctx.register_compute_pass({
             .name = "Initialize Surfels Pool",
-            .shaderSourcePath = "./vulkan/shaders/surfels/initialize_stack.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/initialize_stack.slang",
         });
 
         OBLO_ASSERT(initStackPass);
@@ -299,7 +299,7 @@ namespace oblo
     {
         tilingPass = ctx.register_compute_pass({
             .name = "Surfel Tiling",
-            .shaderSourcePath = "./vulkan/shaders/surfels/tiling.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/tiling.slang",
         });
 
         OBLO_ASSERT(tilingPass);
@@ -398,7 +398,7 @@ namespace oblo
     {
         spawnPass = ctx.register_compute_pass({
             .name = "Surfel Spawn",
-            .shaderSourcePath = "./vulkan/shaders/surfels/spawn.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/spawn.slang",
         });
 
         OBLO_ASSERT(spawnPass);
@@ -498,27 +498,41 @@ namespace oblo
     {
         overcoveragePass = ctx.register_compute_pass({
             .name = "Surfels Overcoverage Check",
-            .shaderSourcePath = "./vulkan/shaders/surfels/overcoverage.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/overcoverage.slang",
         });
 
         clearPass = ctx.register_compute_pass({
             .name = "Clear Surfels Grid",
-            .shaderSourcePath = "./vulkan/shaders/surfels/clear_grid.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/clear_grid.slang",
         });
 
         updatePass = ctx.register_compute_pass({
             .name = "Surfel Update",
-            .shaderSourcePath = "./vulkan/shaders/surfels/update.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/update.slang",
+            .entryPoint = "main",
+        });
+
+        updateMetricsPass = ctx.register_compute_pass({
+            .name = "Surfel Update (Metrics)",
+            .shaderSourcePath = "./vulkan/shaders/surfels/update.slang",
+            .entryPoint = "main_metrics",
         });
 
         allocatePass = ctx.register_compute_pass({
             .name = "Surfel Grid Allocate",
-            .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.slang",
+            .entryPoint = "main",
+        });
+
+        allocateMetricsPass = ctx.register_compute_pass({
+            .name = "Surfel Grid Allocate (Metrics)",
+            .shaderSourcePath = "./vulkan/shaders/surfels/allocate_grid.slang",
+            .entryPoint = "main_metrics",
         });
 
         fillPass = ctx.register_compute_pass({
             .name = "Surfel Grid Fill",
-            .shaderSourcePath = "./vulkan/shaders/surfels/fill_grid.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/fill_grid.slang",
         });
 
         OBLO_ASSERT(updatePass);
@@ -534,13 +548,8 @@ namespace oblo
         string_builder multiplicityDefine;
         multiplicityDefine.format("SURFEL_EXPECTED_MULTIPLICITY {}", g_ExpectedSurfelMultiplicity);
 
-        buffered_array<hashed_string_view, 2> defines;
+        buffered_array<hashed_string_view, 1> defines;
         defines.emplace_back(multiplicityDefine.as<hashed_string_view>());
-
-        if (withMetrics)
-        {
-            defines.emplace_back("SURFEL_METRICS_ENABLED"_hsv);
-        }
 
         {
             overcoverageFgPass = ctx.compute_pass(overcoveragePass, {});
@@ -570,7 +579,7 @@ namespace oblo
         }
 
         {
-            updateFgPass = ctx.compute_pass(updatePass,
+            updateFgPass = ctx.compute_pass(withMetrics ? updateMetricsPass : updatePass,
                 {
                     .defines = defines,
                 });
@@ -595,11 +604,11 @@ namespace oblo
         }
 
         {
-            allocateFgPass = ctx.compute_pass(allocatePass, {.defines = defines});
+            allocateFgPass = ctx.compute_pass(withMetrics ? allocateMetricsPass : allocatePass, {.defines = defines});
 
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
+            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
 
             if (withMetrics)
             {
@@ -748,7 +757,14 @@ namespace oblo
     {
         reducePass = ctx.register_compute_pass({
             .name = "Surfel Accumulate Ray Count",
-            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.comp",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.slang",
+            .entryPoint = "reduce_surfels",
+        });
+
+        reduceUintsPass = ctx.register_compute_pass({
+            .name = "Surfel Accumulate Ray Count (Reduce)",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_raycount.slang",
+            .entryPoint = "reduce_uints",
         });
 
         const u32 subgroupSize = ctx.get_gpu_info().subgroupSize;
@@ -774,13 +790,9 @@ namespace oblo
 
         u32 inputSurfels = maxSurfels;
 
-        const hashed_string_view firstReductionDefines[] = {"READ_SURFELS"_hsv};
-
         for (u32 i = 0; i < reductionPassesCount; ++i)
         {
-            const auto defines = i > 0 ? span<const hashed_string_view>{} : span{firstReductionDefines};
-
-            const auto subpassId = ctx.compute_pass(reducePass, {.defines = defines});
+            const auto subpassId = ctx.compute_pass(i == 0 ? reducePass : reduceUintsPass, {});
 
             const auto inputBuffer = i == 0 ? inSurfelsData : subpasses[i - 1].outputBuffer;
 
@@ -886,17 +898,17 @@ namespace oblo
     {
         rtPass = ctx.register_raytracing_pass({
             .name = "Surfel Ray-Tracing",
-            .generation = "./vulkan/shaders/surfels/surfel_raygen.rgen",
+            .generation = "./vulkan/shaders/surfels/surfel_raygen.rgen.slang",
             .miss =
                 {
-                    "./vulkan/shaders/surfels/surfel_skybox.rmiss",
-                    "./vulkan/shaders/surfels/surfel_shadow.rmiss",
+                    "./vulkan/shaders/surfels/surfel_skybox.rmiss.slang",
+                    "./vulkan/shaders/surfels/surfel_shadow.rmiss.slang",
                 },
             .hitGroups =
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/surfels/surfel_rayhit.rchit"},
+                        .shaders = {"./vulkan/shaders/surfels/surfel_rayhit.rchit.slang"},
                     },
                 },
         });

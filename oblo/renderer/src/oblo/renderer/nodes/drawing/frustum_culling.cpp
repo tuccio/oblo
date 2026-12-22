@@ -28,7 +28,7 @@ namespace oblo
     {
         cullPass = ctx.register_compute_pass({
             .name = "Frustum Culling",
-            .shaderSourcePath = "./vulkan/shaders/frustum_culling/cull.comp",
+            .shaderSourcePath = "./vulkan/shaders/frustum_culling/cull.slang",
         });
 
         OBLO_ASSERT(cullPass);

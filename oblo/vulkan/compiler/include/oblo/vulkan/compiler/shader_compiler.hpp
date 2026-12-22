@@ -17,6 +17,18 @@ namespace oblo::vk
 
         /// @brief An optional preamble that will be added at the top of the shader, right after the version directive
         string_view preamble;
+
+        /// @brief Optional structured preprocessor defines (e.g. "FOO=1" or "BAR 2")
+        span<const string_view> defines{};
+
+        /// @brief Optional in-memory source module (e.g. Slang generated constants)
+        string_view linkConstantsSource{};
+
+        /// @brief Module name for linkConstantsSource (generic; e.g. "oblo_gen")
+        string_view linkConstantsModuleName{"link_constants"};
+
+        /// @brief Entry point name to compile (used by Slang; defaults to "main")
+        string_view entryPoint{"main"};
     };
 
     struct shader_compiler_options
@@ -26,6 +38,9 @@ namespace oblo::vk
 
         /// @brief Add source-level debug info to the SPIR-V
         bool generateDebugInfo{false};
+
+        /// @brief Allow SPV_KHR_non_semantic_info (debug info / DebugPrintf)
+        bool allowNonSemanticInfo{false};
 
         /// @brief Path to the source file, allows the SPIR-V output to reference the file correctly when including
         /// debug info.

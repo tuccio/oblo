@@ -11,6 +11,7 @@ namespace oblo
     {
         string_view name;
         string_view shaderSourcePath;
+        string_view entryPoint{"main"};
     };
 
     struct compute_pipeline_initializer

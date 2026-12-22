@@ -29,11 +29,11 @@ namespace oblo
             .stages = make_span_initializer<render_pass_stage>({
                 {
                     .stage = gpu::shader_stage::vertex,
-                    .shaderSourcePath = "./ui_layout/shaders/ui_layout_rasterize.vert",
+                    .shaderSourcePath = "./ui_layout/shaders/ui_layout_rasterize.vert.slang",
                 },
                 {
                     .stage = gpu::shader_stage::fragment,
-                    .shaderSourcePath = "./ui_layout/shaders/ui_layout_rasterize.frag",
+                    .shaderSourcePath = "./ui_layout/shaders/ui_layout_rasterize.frag.slang",
                 },
             }),
         });

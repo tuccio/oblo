@@ -55,6 +55,14 @@ namespace oblo
         }
     }
 
+    void instance_data_type_registry::generate_slang_constants(string_builder& builder) const
+    {
+        for (auto& [_, info] : m_instanceDataTypeNames)
+        {
+            builder.format("    public static const uint {} = {}u;\n", info.bufferName, info.gpuBufferId);
+        }
+    }
+
     const instance_data_type_info* instance_data_type_registry::try_find(type_id type) const
     {
         const auto it = m_instanceDataTypeNames.find(type);

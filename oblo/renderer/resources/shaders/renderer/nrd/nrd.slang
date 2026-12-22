@@ -1,0 +1,28 @@
+module nrd;
+
+// Slang compiles HLSL directly — no #define NRD_GLSL or [flatten] CMake patch required!
+#include <NRD.hlsli>
+
+// NRD uses 2 bits to avoid blurring across different material IDs
+public static const uint NRD_MATERIAL_ID_PBR_OPAQUE = 0u;
+public static const float NRD_FP16_MAX_VALUE = NRD_FP16_MAX;
+
+public float4 nrd_pack_normal_and_roughness(float3 normalWS, float roughness, uint materialId)
+{
+    return NRD_FrontEnd_PackNormalAndRoughness(normalWS, roughness, materialId);
+}
+
+public float nrd_pack_penumbra(float hitDist, float tanAngularRadius)
+{
+    return SIGMA_FrontEnd_PackPenumbra(hitDist, tanAngularRadius);
+}
+
+public float4 nrd_reblur_unpack_radiance_and_norm_hit_dist(float4 packed)
+{
+    return REBLUR_BackEnd_UnpackRadianceAndNormHitDist(packed);
+}
+
+public float4 nrd_reblur_pack_radiance_and_norm_hit_dist(float3 radiance, float normHitDist, bool sanitize)
+{
+    return REBLUR_FrontEnd_PackRadianceAndNormHitDist(radiance, normHitDist, sanitize);
+}

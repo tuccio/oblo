@@ -2,6 +2,7 @@
 
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/vulkan/compiler/glsl_compiler.hpp>
+#include <oblo/vulkan/compiler/slang_compiler.hpp>
 
 #include <glslang/Public/ShaderLang.h>
 
@@ -39,5 +40,17 @@ namespace oblo::vk
     unique_ptr<shader_compiler> compiler_module::make_glslang_compiler() const
     {
         return allocate_unique<glslang_compiler>();
+    }
+
+    unique_ptr<shader_compiler> compiler_module::make_slang_compiler() const
+    {
+        auto slang = allocate_unique<slang_compiler>();
+
+        if (slang->init_global_session())
+        {
+            return slang;
+        }
+
+        return nullptr;
     }
 }
