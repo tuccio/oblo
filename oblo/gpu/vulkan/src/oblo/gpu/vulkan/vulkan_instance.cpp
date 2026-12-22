@@ -546,7 +546,8 @@ namespace oblo::gpu::vk
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR,
         };
 
-        if (hasExtension(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME))
+        if (deviceDescriptor.withPipelineExecutablesInfo &&
+            hasExtension(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME))
         {
             VkPhysicalDeviceFeatures2 supportedFeatures{
                 .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
@@ -2040,7 +2041,7 @@ namespace oblo::gpu::vk
 
         VkPipelineCreateFlags pipelineFlags = 0u;
 #ifdef VK_KHR_pipeline_executable_properties
-        if (m_isPipelineExecutablePropertiesEnabled && descriptor.captureStatistics)
+        if (m_isPipelineExecutablePropertiesEnabled)
         {
             pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
         }
@@ -2120,8 +2121,9 @@ namespace oblo::gpu::vk
         };
 
         VkPipelineCreateFlags pipelineFlags = 0u;
+
 #ifdef VK_KHR_pipeline_executable_properties
-        if (m_isPipelineExecutablePropertiesEnabled && descriptor.captureStatistics)
+        if (m_isPipelineExecutablePropertiesEnabled)
         {
             pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
         }
@@ -2296,8 +2298,9 @@ namespace oblo::gpu::vk
         }
 
         VkPipelineCreateFlags pipelineFlags = 0u;
+
 #ifdef VK_KHR_pipeline_executable_properties
-        if (m_isPipelineExecutablePropertiesEnabled && descriptor.captureStatistics)
+        if (m_isPipelineExecutablePropertiesEnabled)
         {
             pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
         }
@@ -3475,7 +3478,7 @@ namespace oblo::gpu::vk
         }
     }
 
-    bool vulkan_instance::is_pipeline_executable_properties_enabled() const
+    bool vulkan_instance::has_pipeline_executables_info() const
     {
         return m_isPipelineExecutablePropertiesEnabled;
     }

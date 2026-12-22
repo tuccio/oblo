@@ -267,7 +267,7 @@ namespace oblo::gpu::vk
 
         // Pipeline executable statistics (VK_KHR_pipeline_executable_properties)
 
-        bool is_pipeline_executable_properties_enabled() const override;
+        bool has_pipeline_executables_info() const override;
 
         result<> query_pipeline_executables(
             h32<graphics_pipeline> handle, dynamic_array<pipeline_executable_info>& outExecutables) const override;

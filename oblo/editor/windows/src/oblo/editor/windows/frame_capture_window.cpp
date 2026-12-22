@@ -6,6 +6,7 @@
 #include <oblo/core/string/string.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/editor/service_context.hpp>
+#include <oblo/editor/ui/constants.hpp>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/data_inspector.hpp>
@@ -520,11 +521,12 @@ namespace oblo::editor
                     {.textColor = ctx.get_theme().textDisabled});
             }
 
-            if (gpu && !gpu->is_pipeline_executable_properties_enabled())
+            if (gpu && !gpu->has_pipeline_executables_info())
             {
                 ui::label(ctx,
                     ctx.make_id("ext_warn"),
-                    "VK_KHR_pipeline_executable_properties not supported by driver (timings only)");
+                    "Pipeline executables info is disabled or not supported",
+                    {.textColor = colors::yellow});
             }
 
             {

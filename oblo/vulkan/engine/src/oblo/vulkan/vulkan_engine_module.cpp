@@ -43,6 +43,20 @@ namespace oblo
             .defaultValue = property_value_wrapper{true},
         };
     };
+
+    template <>
+    struct option_traits<"r.withPipelineExecutablesInfo">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "3179ab59-f536-4890-a294-809033fc9d39"_uuid,
+            .name = "With Pipeline Executables Info",
+            .category = "Graphics",
+            .defaultValue = property_value_wrapper{false},
+        };
+    };
 }
 
 namespace oblo::vk
@@ -91,8 +105,9 @@ namespace oblo::vk
 
         struct renderer_options
         {
-            // We only read this at startup, any change requires a reset
+            // We only read these at startup, any change requires a reset
             option_proxy<"r.requireHardwareRaytracing"> requireHardwareRaytracing;
+            option_proxy<"r.withPipelineExecutablesInfo"> withPipelineExecutablesInfo;
         };
 
         struct vulkan_window_context final : public graphics_window_context
@@ -383,9 +398,11 @@ namespace oblo::vk
         auto& optionsManager = module_manager::get().find<options_module>()->manager();
         options.init(optionsManager);
         const bool requireHardwareRaytracing = options.requireHardwareRaytracing.read(optionsManager);
+        const bool withPipelineExecutablesInfo = options.withPipelineExecutablesInfo.read(optionsManager);
 
         const gpu::device_descriptor deviceDescriptor{
             .requireHardwareRaytracing = requireHardwareRaytracing,
+            .withPipelineExecutablesInfo = withPipelineExecutablesInfo,
         };
 
         if (!ctx.finalize_init(deviceDescriptor, hiddenWindowSurface))

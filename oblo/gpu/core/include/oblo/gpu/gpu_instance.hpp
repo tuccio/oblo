@@ -294,7 +294,7 @@ namespace oblo::gpu
 
         virtual void cmd_profile_collect_metrics(hptr<command_buffer> cmd) = 0;
 
-        virtual bool is_pipeline_executable_properties_enabled() const = 0;
+        virtual bool has_pipeline_executables_info() const = 0;
 
         virtual result<> query_pipeline_executables(h32<graphics_pipeline> handle,
             dynamic_array<pipeline_executable_info>& outExecutables) const = 0;

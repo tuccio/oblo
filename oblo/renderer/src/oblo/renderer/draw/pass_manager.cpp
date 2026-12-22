@@ -362,7 +362,7 @@ namespace oblo
         template <typename PipelineHandle>
         void capture_pipeline_executables(gpu::gpu_instance& gpu, base_pipeline& pipeline, PipelineHandle handle)
         {
-            if (!gpu.is_pipeline_executable_properties_enabled())
+            if (!gpu.has_pipeline_executables_info())
             {
                 return;
             }
@@ -370,7 +370,9 @@ namespace oblo
             const auto r = gpu.query_pipeline_executables(handle, pipeline.executables);
             if (!r)
             {
-                log::warn("[{}] query_pipeline_executables failed (error {})", pipeline.label, static_cast<int>(r.error()));
+                log::warn("[{}] query_pipeline_executables failed (error {})",
+                    pipeline.label,
+                    static_cast<int>(r.error()));
                 return;
             }
 
@@ -895,7 +897,8 @@ namespace oblo
             const auto binding = compiler.get_decoration(storageBuffer.id, spv::DecorationBinding);
             const auto readOnly = compiler.get_decoration(storageBuffer.id, spv::DecorationNonWritable) != 0;
 
-            // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with multiple element types.
+            // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with
+            // multiple element types.
             bool isDuplicateAlias = false;
 
             for (auto& existing : newPipeline.resources)
@@ -1804,7 +1807,6 @@ namespace oblo
             .depthStencilState = desc.depthStencilState,
             .rasterizationState = desc.rasterizationState,
             .primitiveTopology = desc.primitiveTopology,
-            .captureStatistics = m_impl->gpu->is_pipeline_executable_properties_enabled(),
             .debugLabel = debug_label{newPipeline.label},
         });
 
@@ -1929,7 +1931,6 @@ namespace oblo
             .computeShader = shaderModule,
             .pushConstants = pushConstantRanges,
             .bindGroupLayouts = bindGroupLayouts,
-            .captureStatistics = m_impl->gpu->is_pipeline_executable_properties_enabled(),
             .debugLabel = debug_label{newPipeline.label},
         });
 
@@ -2114,7 +2115,6 @@ namespace oblo
             .pushConstants = pushConstantRanges,
             .bindGroupLayouts = bindGroupLayouts,
             .maxPipelineRayRecursionDepth = desc.maxPipelineRayRecursionDepth,
-            .captureStatistics = m_impl->gpu->is_pipeline_executable_properties_enabled(),
             .debugLabel = debug_label{newPipeline.label},
         });
 

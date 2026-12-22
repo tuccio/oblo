@@ -106,6 +106,7 @@ namespace oblo::gpu
     struct device_descriptor
     {
         bool requireHardwareRaytracing;
+        bool withPipelineExecutablesInfo;
     };
 
     struct fence_descriptor
@@ -233,7 +234,6 @@ namespace oblo::gpu
         depth_stencil_state depthStencilState;
         rasterization_state rasterizationState;
         primitive_topology primitiveTopology{primitive_topology::triangle_list};
-        bool captureStatistics{false};
         debug_label debugLabel = std::source_location::current();
     };
 
@@ -255,7 +255,6 @@ namespace oblo::gpu
         span<const push_constant_range> pushConstants;
         span<const h32<bind_group_layout>> bindGroupLayouts;
         const char* entryFunction = "main";
-        bool captureStatistics{false};
         debug_label debugLabel = std::source_location::current();
     };
 
@@ -267,7 +266,6 @@ namespace oblo::gpu
         span<const push_constant_range> pushConstants;
         span<const h32<bind_group_layout>> bindGroupLayouts;
         u32 maxPipelineRayRecursionDepth{0};
-        bool captureStatistics{false};
         debug_label debugLabel = std::source_location::current();
     };
 
@@ -554,8 +552,7 @@ namespace oblo::gpu
         string name;
         string description;
         pipeline_executable_statistic_format format;
-        union
-        {
+        union {
             bool b32;
             i64 i64;
             u64 u64;
