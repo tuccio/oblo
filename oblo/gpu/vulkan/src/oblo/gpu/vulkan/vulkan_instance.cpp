@@ -163,6 +163,45 @@ namespace oblo::gpu::vk
     };
 #endif
 
+    struct vulkan_instance::frame_capture_impl
+    {
+        static constexpr u32 max_passes = 256u;
+        static constexpr u32 max_queries = max_passes * 2u;
+        static constexpr u32 max_perf_counters = 32u;
+
+        struct scope_entry
+        {
+            void* tracyScope{};
+            u32 endQuery{};
+            u32 perfQuery{};
+        };
+
+        struct perf_counter_meta
+        {
+            u32 index{};
+            string name;
+            string category;
+            string unit;
+#ifdef VK_KHR_performance_query
+            VkPerformanceCounterStorageKHR storage{};
+#endif
+        };
+
+        VkQueryPool queryPool{};
+        VkQueryPool perfQueryPool{};
+        bool profilingLockAcquired{};
+        bool perfQueryActive{};
+        frame_capture_state state{frame_capture_state::idle};
+        bool waitingForGpu{};
+        u64 targetSubmitIndex{};
+        u32 nextPassIndex{};
+        u32 queueFamilyIndex{};
+        dynamic_array<string> passLabels;
+        dynamic_array<scope_entry> scopes;
+        dynamic_array<perf_counter_meta> selectedCounters;
+        dynamic_array<u32> selectedCounterIndices;
+    };
+
     struct vulkan_instance::acceleration_structure_impl
     {
         VkAccelerationStructureKHR vkAccelerationStructure{};
@@ -356,6 +395,16 @@ namespace oblo::gpu::vk
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCreateRayTracingPipelinesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetRayTracingShaderGroupHandlesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCmdTraceRaysKHR);
+#ifdef VK_KHR_pipeline_executable_properties
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutablePropertiesKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutableStatisticsKHR);
+#endif
+#ifdef VK_KHR_performance_query
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkAcquireProfilingLockKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkReleaseProfilingLockKHR);
+#endif
 
         m_allocator.set_object_debug_utils(m_objLabeler);
 
@@ -365,6 +414,28 @@ namespace oblo::gpu::vk
     void vulkan_instance::shutdown()
     {
         m_profiling.reset();
+
+        if (m_frameCapture)
+        {
+#ifdef VK_KHR_performance_query
+            if (m_frameCapture->profilingLockAcquired && m_loadedFunctions.vkReleaseProfilingLockKHR && m_device)
+            {
+                m_loadedFunctions.vkReleaseProfilingLockKHR(m_device);
+                m_frameCapture->profilingLockAcquired = false;
+            }
+#endif
+            if (m_frameCapture->perfQueryPool && m_device)
+            {
+                vkDestroyQueryPool(m_device, m_frameCapture->perfQueryPool, m_allocator.get_allocation_callbacks());
+            }
+
+            if (m_frameCapture->queryPool && m_device)
+            {
+                vkDestroyQueryPool(m_device, m_frameCapture->queryPool, m_allocator.get_allocation_callbacks());
+            }
+
+            m_frameCapture.reset();
+        }
 
         shutdown_tracked_queue_context();
 
@@ -505,6 +576,64 @@ namespace oblo::gpu::vk
         }
 #endif
 
+        bool enablePipelineExecutableProperties = false;
+
+#ifdef VK_KHR_pipeline_executable_properties
+        VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pipelineExecutableFeatures{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR,
+        };
+
+        if (deviceDescriptor.withPipelineExecutablesInfo &&
+            hasExtension(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME))
+        {
+            VkPhysicalDeviceFeatures2 supportedFeatures{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                .pNext = &pipelineExecutableFeatures,
+            };
+
+            vkGetPhysicalDeviceFeatures2(m_physicalDevice, &supportedFeatures);
+
+            if (pipelineExecutableFeatures.pipelineExecutableInfo)
+            {
+                enablePipelineExecutableProperties = true;
+                pipelineExecutableFeatures = {
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR,
+                    .pipelineExecutableInfo = VK_TRUE,
+                };
+            }
+        }
+#endif
+
+        bool enablePerformanceQuery = false;
+
+#ifdef VK_KHR_performance_query
+        VkPhysicalDevicePerformanceQueryFeaturesKHR performanceQueryFeatures{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR,
+        };
+
+        if (hasExtension(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME) &&
+            m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR &&
+            m_loadedFunctions.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR &&
+            m_loadedFunctions.vkAcquireProfilingLockKHR && m_loadedFunctions.vkReleaseProfilingLockKHR)
+        {
+            VkPhysicalDeviceFeatures2 supportedFeatures{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                .pNext = &performanceQueryFeatures,
+            };
+
+            vkGetPhysicalDeviceFeatures2(m_physicalDevice, &supportedFeatures);
+
+            if (performanceQueryFeatures.performanceCounterQueryPools)
+            {
+                enablePerformanceQuery = true;
+                performanceQueryFeatures = {
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR,
+                    .performanceCounterQueryPools = VK_TRUE,
+                };
+            }
+        }
+#endif
+
         // Cache the properties so users can query them on demand
         m_accelerationStructureProperties = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR,
@@ -614,7 +743,7 @@ namespace oblo::gpu::vk
         };
 
         constexpr usize totalExtensions =
-            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 1;
+            array_size(requiredDeviceExtensions) + array_size(required_ray_tracing_extensions) + 3;
         buffered_array<const char*, totalExtensions> deviceExtensions;
         deviceExtensions.append(std::begin(requiredDeviceExtensions), std::end(requiredDeviceExtensions));
 
@@ -637,6 +766,28 @@ namespace oblo::gpu::vk
             g_physicalDeviceFeatures2.pNext = &computeShaderDerivativesFeatures;
         }
 #endif
+
+#ifdef VK_KHR_pipeline_executable_properties
+        if (enablePipelineExecutableProperties)
+        {
+            deviceExtensions.push_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+            pipelineExecutableFeatures.pNext = g_physicalDeviceFeatures2.pNext;
+            g_physicalDeviceFeatures2.pNext = &pipelineExecutableFeatures;
+        }
+#endif
+
+#ifdef VK_KHR_performance_query
+        if (enablePerformanceQuery)
+        {
+            deviceExtensions.push_back(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
+            performanceQueryFeatures.pNext = g_physicalDeviceFeatures2.pNext;
+            g_physicalDeviceFeatures2.pNext = &performanceQueryFeatures;
+        }
+#endif
+
+        m_isPerformanceQueryEnabled = enablePerformanceQuery;
+
+        m_isPipelineExecutablePropertiesEnabled = enablePipelineExecutableProperties;
 
         const VkDeviceCreateInfo createInfo{
             .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
@@ -1966,9 +2117,18 @@ namespace oblo::gpu::vk
             .pDynamicStates = dynamicStates,
         };
 
+        VkPipelineCreateFlags pipelineFlags = 0u;
+#ifdef VK_KHR_pipeline_executable_properties
+        if (m_isPipelineExecutablePropertiesEnabled)
+        {
+            pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+        }
+#endif
+
         const VkGraphicsPipelineCreateInfo pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &pipelineRenderingCreateInfo,
+            .flags = pipelineFlags,
             .stageCount = stageCreateInfo.size32(),
             .pStages = stageCreateInfo.data(),
             .pVertexInputState = &vertexBufferInputInfo,
@@ -2038,8 +2198,18 @@ namespace oblo::gpu::vk
             .pName = descriptor.entryFunction ? descriptor.entryFunction : "main",
         };
 
+        VkPipelineCreateFlags pipelineFlags = 0u;
+
+#ifdef VK_KHR_pipeline_executable_properties
+        if (m_isPipelineExecutablePropertiesEnabled)
+        {
+            pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+        }
+#endif
+
         const VkComputePipelineCreateInfo pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .flags = pipelineFlags,
             .stage = shaderStageInfo,
             .layout = newPipeline->pipelineLayout,
         };
@@ -2205,8 +2375,18 @@ namespace oblo::gpu::vk
             });
         }
 
+        VkPipelineCreateFlags pipelineFlags = 0u;
+
+#ifdef VK_KHR_pipeline_executable_properties
+        if (m_isPipelineExecutablePropertiesEnabled)
+        {
+            pipelineFlags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+        }
+#endif
+
         const VkRayTracingPipelineCreateInfoKHR pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR,
+            .flags = pipelineFlags,
             .stageCount = shaderStages.size32(),
             .pStages = shaderStages.data(),
             .groupCount = shaderGroups.size32(),
@@ -2580,9 +2760,23 @@ namespace oblo::gpu::vk
             .pSignalSemaphoreValues = signalSemaphoreValues.data(),
         };
 
+        const void* submitNext = anyTimelineSemaphore ? static_cast<const void*>(&timelineInfo) : nullptr;
+#ifdef VK_KHR_performance_query
+        VkPerformanceQuerySubmitInfoKHR perfSubmitInfo{
+            .sType = VK_STRUCTURE_TYPE_PERFORMANCE_QUERY_SUBMIT_INFO_KHR,
+            .pNext = submitNext,
+            .counterPassIndex = 0u,
+        };
+        if (m_frameCapture && m_frameCapture->state == frame_capture_state::recording &&
+            m_frameCapture->perfQueryActive && !m_frameCapture->waitingForGpu)
+        {
+            submitNext = &perfSubmitInfo;
+        }
+#endif
+
         const VkSubmitInfo submitInfo{
             .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .pNext = anyTimelineSemaphore ? &timelineInfo : nullptr,
+            .pNext = submitNext,
             .waitSemaphoreCount = waitSemaphores.size32(),
             .pWaitSemaphores = waitSemaphores.data(),
             .pWaitDstStageMask = waitStages.data(),
@@ -2600,6 +2794,13 @@ namespace oblo::gpu::vk
         }
 
         const u64 submitIndex = m_submitIndex;
+        if (m_frameCapture && m_frameCapture->state == frame_capture_state::recording &&
+            !m_frameCapture->waitingForGpu && descriptor.isLastOfFrame)
+        {
+            m_frameCapture->targetSubmitIndex = submitIndex;
+            m_frameCapture->waitingForGpu = true;
+        }
+
         m_perFrameSetPool.on_submit(submitIndex);
         end_tracked_queue_submit();
 
@@ -3247,56 +3448,673 @@ namespace oblo::gpu::vk
 
     result<hptr<profiling_context>> vulkan_instance::cmd_profile_begin(hptr<command_buffer> cmd, cstring_view label)
     {
+        const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
+        void* tracyScope = nullptr;
+
 #ifdef TRACY_ENABLE
-
-        // NOTE: This allocation is not thread-safe
-        auto* const scopeMem = m_profiling->allocator.allocate(sizeof(tracy::VkCtxScope), alignof(tracy::VkCtxScope));
-
-        if (!scopeMem)
+        if (m_profiling)
         {
-            return error::out_of_memory;
+            // NOTE: This allocation is not thread-safe
+            auto* const scopeMem =
+                m_profiling->allocator.allocate(sizeof(tracy::VkCtxScope), alignof(tracy::VkCtxScope));
+
+            if (!scopeMem)
+            {
+                return error::out_of_memory;
+            }
+
+            // Keep labels stable in memory, because Tracy will query for them at a later point
+            // NOTE: This is also not thread-safe
+            const auto [it, inserted] = m_profiling->sourceLocations.emplace(label, tracy::SourceLocationData{});
+
+            if (inserted)
+            {
+                it->second.name = it->first.c_str();
+            }
+
+            tracyScope = new (scopeMem) tracy::VkCtxScope{m_profiling.get(), &it->second, vkCmd, true};
         }
-
-        // Keep labels stable n memory, because Tracy will query for them at a later point
-        // NOTE: This is also not thread-safe
-        const auto [it, inserted] = m_profiling->sourceLocations.emplace(label, tracy::SourceLocationData{});
-
-        if (inserted)
-        {
-            it->second.name = it->first.c_str();
-        }
-
-        auto* const scope =
-            new (scopeMem) tracy::VkCtxScope{m_profiling.get(), &it->second, unwrap_handle<VkCommandBuffer>(cmd), true};
-
-        return std::bit_cast<hptr<profiling_context>>(scope);
-#else
-        (void) cmd;
-        (void) label;
-        return error::invalid_usage;
 #endif
+
+        if (m_frameCapture && m_frameCapture->state == frame_capture_state::recording &&
+            !m_frameCapture->waitingForGpu && m_frameCapture->nextPassIndex < frame_capture_impl::max_passes)
+        {
+            const u32 passIndex = m_frameCapture->nextPassIndex++;
+            const u32 startQuery = passIndex * 2u;
+            const u32 endQuery = startQuery + 1u;
+
+            m_frameCapture->passLabels.emplace_back(label);
+            m_frameCapture->scopes.push_back({
+                .tracyScope = tracyScope,
+                .endQuery = endQuery,
+                .perfQuery = passIndex,
+            });
+
+            vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_frameCapture->queryPool, startQuery);
+            if (m_frameCapture->perfQueryActive && m_frameCapture->perfQueryPool)
+            {
+                vkCmdBeginQuery(vkCmd, m_frameCapture->perfQueryPool, passIndex, 0u);
+            }
+
+            const uintptr_t encoded = (uintptr_t(passIndex) << 1u) | uintptr_t(1u);
+            return std::bit_cast<hptr<profiling_context>>(encoded);
+        }
+
+        if (tracyScope)
+        {
+            return std::bit_cast<hptr<profiling_context>>(tracyScope);
+        }
+
+        return error::invalid_usage;
     }
 
-    void vulkan_instance::cmd_profile_end(hptr<command_buffer>, hptr<profiling_context> context)
+    void vulkan_instance::cmd_profile_end(hptr<command_buffer> cmd, hptr<profiling_context> context)
     {
+        const uintptr_t raw = std::bit_cast<uintptr_t>(context);
+
+        if ((raw & uintptr_t(1u)) != 0u)
+        {
+            const u32 passIndex = u32(raw >> 1u);
+            if (m_frameCapture && passIndex < m_frameCapture->scopes.size())
+            {
+                const auto& scope = m_frameCapture->scopes[passIndex];
+                const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
+                if (m_frameCapture->perfQueryActive && m_frameCapture->perfQueryPool)
+                {
+                    vkCmdEndQuery(vkCmd, m_frameCapture->perfQueryPool, scope.perfQuery);
+                }
+                vkCmdWriteTimestamp(vkCmd,
+                    VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                    m_frameCapture->queryPool,
+                    scope.endQuery);
+
+#ifdef TRACY_ENABLE
+                if (scope.tracyScope)
+                {
+                    static_cast<tracy::VkCtxScope*>(scope.tracyScope)->~VkCtxScope();
+                }
+#endif
+            }
+
+            return;
+        }
+
 #ifdef TRACY_ENABLE
         auto* const scope = unwrap_handle<tracy::VkCtxScope*>(context);
         scope->~VkCtxScope();
 #else
+        (void) cmd;
         (void) context;
 #endif
     }
 
     void vulkan_instance::cmd_profile_collect_metrics(hptr<command_buffer> cmd)
     {
-#ifdef TRACY_ENABLE
         const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
-        TracyVkCollect(m_profiling.get(), vkCmd);
 
-        m_profiling->allocator.restore_all();
-#else
-        (void) cmd;
+#ifdef TRACY_ENABLE
+        if (m_profiling)
+        {
+            TracyVkCollect(m_profiling.get(), vkCmd);
+            m_profiling->allocator.restore_all();
+        }
 #endif
+
+        if (m_frameCapture)
+        {
+            if (m_frameCapture->state == frame_capture_state::recording && m_frameCapture->waitingForGpu &&
+                is_submit_done(m_frameCapture->targetSubmitIndex))
+            {
+                m_frameCapture->state = frame_capture_state::ready;
+                m_frameCapture->waitingForGpu = false;
+            }
+            else if (m_frameCapture->state == frame_capture_state::pending)
+            {
+                vkCmdResetQueryPool(vkCmd, m_frameCapture->queryPool, 0u, frame_capture_impl::max_queries);
+                m_frameCapture->perfQueryActive = false;
+
+#ifdef VK_KHR_performance_query
+                if (m_frameCapture->perfQueryPool && !m_frameCapture->selectedCounterIndices.empty())
+                {
+                    if (!m_frameCapture->profilingLockAcquired && m_loadedFunctions.vkAcquireProfilingLockKHR)
+                    {
+                        const VkAcquireProfilingLockInfoKHR lockInfo{
+                            .sType = VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR,
+                            .timeout = 0u,
+                        };
+                        if (m_loadedFunctions.vkAcquireProfilingLockKHR(m_device, &lockInfo) == VK_SUCCESS)
+                        {
+                            m_frameCapture->profilingLockAcquired = true;
+                        }
+                    }
+
+                    if (m_frameCapture->profilingLockAcquired)
+                    {
+                        vkCmdResetQueryPool(vkCmd, m_frameCapture->perfQueryPool, 0u, frame_capture_impl::max_passes);
+                        m_frameCapture->perfQueryActive = true;
+                    }
+                }
+#endif
+
+                m_frameCapture->nextPassIndex = 0u;
+                m_frameCapture->waitingForGpu = false;
+                m_frameCapture->passLabels.clear();
+                m_frameCapture->scopes.clear();
+                m_frameCapture->state = frame_capture_state::recording;
+            }
+        }
+    }
+
+    bool vulkan_instance::has_pipeline_executables_info() const
+    {
+        return m_isPipelineExecutablePropertiesEnabled;
+    }
+
+    result<> vulkan_instance::query_pipeline_executables_impl(VkPipeline pipeline,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        outExecutables.clear();
+
+#ifdef VK_KHR_pipeline_executable_properties
+        if (!m_isPipelineExecutablePropertiesEnabled || !m_loadedFunctions.vkGetPipelineExecutablePropertiesKHR ||
+            !m_loadedFunctions.vkGetPipelineExecutableStatisticsKHR)
+        {
+            return error::invalid_usage;
+        }
+
+        const VkPipelineInfoKHR pipelineInfo{
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR,
+            .pipeline = pipeline,
+        };
+
+        u32 executableCount = 0u;
+        VkResult r =
+            m_loadedFunctions.vkGetPipelineExecutablePropertiesKHR(m_device, &pipelineInfo, &executableCount, nullptr);
+
+        if (r != VK_SUCCESS)
+        {
+            return translate_error(r);
+        }
+
+        if (executableCount == 0u)
+        {
+            return no_error;
+        }
+
+        buffered_array<VkPipelineExecutablePropertiesKHR, 8> vkProps;
+        vkProps.resize(executableCount,
+            VkPipelineExecutablePropertiesKHR{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR,
+            });
+
+        r = m_loadedFunctions.vkGetPipelineExecutablePropertiesKHR(m_device,
+            &pipelineInfo,
+            &executableCount,
+            vkProps.data());
+
+        if (r != VK_SUCCESS)
+        {
+            return translate_error(r);
+        }
+
+        outExecutables.reserve(executableCount);
+
+        for (u32 i = 0u; i < executableCount; ++i)
+        {
+            pipeline_executable_info info;
+            info.name = vkProps[i].name;
+            info.description = vkProps[i].description;
+            info.subgroupSize = vkProps[i].subgroupSize;
+
+            const VkPipelineExecutableInfoKHR execInfo{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR,
+                .pipeline = pipeline,
+                .executableIndex = i,
+            };
+
+            u32 statCount = 0u;
+            r = m_loadedFunctions.vkGetPipelineExecutableStatisticsKHR(m_device, &execInfo, &statCount, nullptr);
+
+            if (r == VK_SUCCESS && statCount > 0u)
+            {
+                buffered_array<VkPipelineExecutableStatisticKHR, 32> vkStats;
+                vkStats.resize(statCount,
+                    VkPipelineExecutableStatisticKHR{
+                        .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR,
+                    });
+
+                r = m_loadedFunctions.vkGetPipelineExecutableStatisticsKHR(m_device,
+                    &execInfo,
+                    &statCount,
+                    vkStats.data());
+
+                if (r == VK_SUCCESS)
+                {
+                    info.statistics.reserve(statCount);
+
+                    for (u32 s = 0u; s < statCount; ++s)
+                    {
+                        pipeline_executable_statistic stat;
+                        stat.name = vkStats[s].name;
+                        stat.description = vkStats[s].description;
+
+                        switch (vkStats[s].format)
+                        {
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR:
+                            stat.format = pipeline_executable_statistic_format::bool32;
+                            stat.value.b32 = vkStats[s].value.b32 != VK_FALSE;
+                            break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR:
+                            stat.format = pipeline_executable_statistic_format::i64;
+                            stat.value.i64 = vkStats[s].value.i64;
+                            break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
+                            stat.format = pipeline_executable_statistic_format::u64;
+                            stat.value.u64 = vkStats[s].value.u64;
+                            break;
+                        case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR:
+                            stat.format = pipeline_executable_statistic_format::f64;
+                            stat.value.f64 = vkStats[s].value.f64;
+                            break;
+                        default:
+                            continue;
+                        }
+
+                        info.statistics.emplace_back(std::move(stat));
+                    }
+                }
+            }
+
+            outExecutables.emplace_back(std::move(info));
+        }
+
+        return no_error;
+#else
+        (void) pipeline;
+        return error::invalid_usage;
+#endif
+    }
+
+    result<> vulkan_instance::query_pipeline_executables(h32<graphics_pipeline> handle,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        return query_pipeline_executables_impl(m_renderPipelines.at(handle).pipeline, outExecutables);
+    }
+
+    result<> vulkan_instance::query_pipeline_executables(h32<compute_pipeline> handle,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        return query_pipeline_executables_impl(m_computePipelines.at(handle).pipeline, outExecutables);
+    }
+
+    result<> vulkan_instance::query_pipeline_executables(h32<raytracing_pipeline> handle,
+        dynamic_array<pipeline_executable_info>& outExecutables) const
+    {
+        return query_pipeline_executables_impl(m_raytracingPipelines.at(handle).pipeline, outExecutables);
+    }
+
+    void vulkan_instance::request_frame_capture()
+    {
+        if (!m_frameCapture)
+        {
+            m_frameCapture = allocate_unique<frame_capture_impl>();
+
+            const VkQueryPoolCreateInfo poolInfo{
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = frame_capture_impl::max_queries,
+            };
+
+            if (vkCreateQueryPool(m_device,
+                    &poolInfo,
+                    m_allocator.get_allocation_callbacks(),
+                    &m_frameCapture->queryPool) != VK_SUCCESS)
+            {
+                m_frameCapture.reset();
+                return;
+            }
+
+            m_frameCapture->queueFamilyIndex = m_queues.empty() ? 0u : m_queues[0].familyIndex;
+            m_frameCapture->passLabels.reserve(frame_capture_impl::max_passes);
+            m_frameCapture->scopes.reserve(frame_capture_impl::max_passes);
+
+#ifdef VK_KHR_performance_query
+            if (m_isPerformanceQueryEnabled &&
+                m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR &&
+                m_loadedFunctions.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR)
+            {
+                u32 counterCount = 0u;
+                if (m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(m_physicalDevice,
+                        m_frameCapture->queueFamilyIndex,
+                        &counterCount,
+                        nullptr,
+                        nullptr) == VK_SUCCESS &&
+                    counterCount > 0u)
+                {
+                    dynamic_array<VkPerformanceCounterKHR> counters;
+                    counters.resize(counterCount,
+                        VkPerformanceCounterKHR{.sType = VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_KHR});
+
+                    dynamic_array<VkPerformanceCounterDescriptionKHR> descs;
+                    descs.resize(counterCount,
+                        VkPerformanceCounterDescriptionKHR{
+                            .sType = VK_STRUCTURE_TYPE_PERFORMANCE_COUNTER_DESCRIPTION_KHR});
+
+                    if (m_loadedFunctions.vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
+                            m_physicalDevice,
+                            m_frameCapture->queueFamilyIndex,
+                            &counterCount,
+                            counters.data(),
+                            descs.data()) == VK_SUCCESS)
+                    {
+                        auto unit_to_str = [](VkPerformanceCounterUnitKHR unit) -> const char*
+                        {
+                            switch (unit)
+                            {
+                            case VK_PERFORMANCE_COUNTER_UNIT_PERCENTAGE_KHR:
+                                return "%";
+                            case VK_PERFORMANCE_COUNTER_UNIT_NANOSECONDS_KHR:
+                                return "ns";
+                            case VK_PERFORMANCE_COUNTER_UNIT_BYTES_KHR:
+                                return "B";
+                            case VK_PERFORMANCE_COUNTER_UNIT_BYTES_PER_SECOND_KHR:
+                                return "B/s";
+                            case VK_PERFORMANCE_COUNTER_UNIT_HERTZ_KHR:
+                                return "Hz";
+                            case VK_PERFORMANCE_COUNTER_UNIT_CYCLES_KHR:
+                                return "cycles";
+                            default:
+                                return "";
+                            }
+                        };
+
+                        auto is_priority = [](string_view name, string_view category) -> bool
+                        {
+                            constexpr string_view keywords[] = {
+                                "Ray",
+                                "RT_",
+                                "BVH",
+                                "EU_",
+                                "XVE_",
+                                "Occupancy",
+                                "Stall",
+                                "L3_",
+                                "Memory",
+                                "Scratch",
+                                "Spill",
+                                "SIMD",
+                                "Active",
+                                "ALU",
+                                "Sampler",
+                            };
+                            for (const auto kw : keywords)
+                            {
+                                if (name.find(kw) != string_view::npos || category.find(kw) != string_view::npos)
+                                {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        };
+
+                        auto try_add_counter = [&](u32 idx)
+                        {
+                            if (m_frameCapture->selectedCounterIndices.size() >= frame_capture_impl::max_perf_counters)
+                            {
+                                return;
+                            }
+
+                            m_frameCapture->selectedCounterIndices.push_back(idx);
+
+                            const VkQueryPoolPerformanceCreateInfoKHR perfInfo{
+                                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR,
+                                .queueFamilyIndex = m_frameCapture->queueFamilyIndex,
+                                .counterIndexCount = m_frameCapture->selectedCounterIndices.size32(),
+                                .pCounterIndices = m_frameCapture->selectedCounterIndices.data(),
+                            };
+
+                            u32 numPasses = 0u;
+                            m_loadedFunctions.vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR(m_physicalDevice,
+                                &perfInfo,
+                                &numPasses);
+
+                            if (numPasses == 1u)
+                            {
+                                m_frameCapture->selectedCounters.push_back({
+                                    .index = idx,
+                                    .name = descs[idx].name,
+                                    .category = descs[idx].category,
+                                    .unit = unit_to_str(counters[idx].unit),
+                                    .storage = counters[idx].storage,
+                                });
+                            }
+                            else
+                            {
+                                m_frameCapture->selectedCounterIndices.pop_back();
+                            }
+                        };
+
+                        // First pass: prioritize RT, EU, stall, memory, L3, occupancy counters
+                        for (u32 i = 0u; i < counterCount; ++i)
+                        {
+                            if (is_priority(descs[i].name, descs[i].category))
+                            {
+                                try_add_counter(i);
+                            }
+                        }
+
+                        // Second pass: fill remaining single-pass slots
+                        for (u32 i = 0u; i < counterCount; ++i)
+                        {
+                            if (!is_priority(descs[i].name, descs[i].category))
+                            {
+                                try_add_counter(i);
+                            }
+                        }
+
+                        if (!m_frameCapture->selectedCounterIndices.empty())
+                        {
+                            const VkQueryPoolPerformanceCreateInfoKHR perfCreateInfo{
+                                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_PERFORMANCE_CREATE_INFO_KHR,
+                                .queueFamilyIndex = m_frameCapture->queueFamilyIndex,
+                                .counterIndexCount = m_frameCapture->selectedCounterIndices.size32(),
+                                .pCounterIndices = m_frameCapture->selectedCounterIndices.data(),
+                            };
+
+                            const VkQueryPoolCreateInfo perfPoolInfo{
+                                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                .pNext = &perfCreateInfo,
+                                .queryType = VK_QUERY_TYPE_PERFORMANCE_QUERY_KHR,
+                                .queryCount = frame_capture_impl::max_passes,
+                            };
+
+                            if (vkCreateQueryPool(m_device,
+                                    &perfPoolInfo,
+                                    m_allocator.get_allocation_callbacks(),
+                                    &m_frameCapture->perfQueryPool) != VK_SUCCESS)
+                            {
+                                m_frameCapture->perfQueryPool = nullptr;
+                                m_frameCapture->selectedCounters.clear();
+                                m_frameCapture->selectedCounterIndices.clear();
+                            }
+                        }
+                    }
+                }
+            }
+#endif
+        }
+
+        if (m_frameCapture->state == frame_capture_state::idle || m_frameCapture->state == frame_capture_state::ready)
+        {
+            m_frameCapture->waitingForGpu = false;
+            m_frameCapture->nextPassIndex = 0u;
+            m_frameCapture->state = frame_capture_state::pending;
+        }
+    }
+
+    bool vulkan_instance::is_frame_capture_active() const
+    {
+        return m_frameCapture &&
+            (m_frameCapture->state == frame_capture_state::pending ||
+                m_frameCapture->state == frame_capture_state::recording);
+    }
+
+    frame_capture_state vulkan_instance::get_frame_capture_state() const
+    {
+        if (!m_frameCapture)
+        {
+            return frame_capture_state::idle;
+        }
+
+        if (m_frameCapture->state == frame_capture_state::recording && m_frameCapture->waitingForGpu &&
+            is_submit_done(m_frameCapture->targetSubmitIndex))
+        {
+            m_frameCapture->state = frame_capture_state::ready;
+            m_frameCapture->waitingForGpu = false;
+        }
+
+        return m_frameCapture->state;
+    }
+
+    result<> vulkan_instance::read_frame_capture(dynamic_array<gpu_pass_timing>& outTimings)
+    {
+        outTimings.clear();
+
+        if (!m_frameCapture || get_frame_capture_state() != frame_capture_state::ready)
+        {
+            return error::invalid_usage;
+        }
+
+        const u32 passCount = m_frameCapture->nextPassIndex;
+
+        if (passCount > 0u)
+        {
+            const u32 queryCount = passCount * 2u;
+            dynamic_array<u64> results;
+            results.resize(queryCount, 0u);
+
+            const VkResult r = vkGetQueryPoolResults(m_device,
+                m_frameCapture->queryPool,
+                0u,
+                queryCount,
+                sizeof(u64) * queryCount,
+                results.data(),
+                sizeof(u64),
+                VK_QUERY_RESULT_64_BIT);
+
+            if (r != VK_SUCCESS)
+            {
+                return translate_error(r);
+            }
+
+            const f64 msPerTick = f64(m_physicalDeviceProperties.properties.limits.timestampPeriod) * 1e-6;
+            outTimings.reserve(passCount);
+
+            for (u32 i = 0u; i < passCount; ++i)
+            {
+                const u64 startTick = results[i * 2u];
+                const u64 endTick = results[i * 2u + 1u];
+                const f64 durationMs = endTick >= startTick ? f64(endTick - startTick) * msPerTick : 0.0;
+
+                outTimings.push_back({
+                    .label = m_frameCapture->passLabels[i],
+                    .durationMs = durationMs,
+                    .startTick = startTick,
+                    .endTick = endTick,
+                });
+            }
+
+#ifdef VK_KHR_performance_query
+            if (m_frameCapture->perfQueryActive && m_frameCapture->perfQueryPool &&
+                !m_frameCapture->selectedCounters.empty())
+            {
+                const u32 numCounters = m_frameCapture->selectedCounters.size32();
+                const usize stride = sizeof(VkPerformanceCounterResultKHR) * numCounters;
+                dynamic_array<VkPerformanceCounterResultKHR> perfResults;
+                perfResults.resize(usize(passCount) * numCounters);
+
+                if (vkGetQueryPoolResults(m_device,
+                        m_frameCapture->perfQueryPool,
+                        0u,
+                        passCount,
+                        stride * passCount,
+                        perfResults.data(),
+                        stride,
+                        VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS)
+                {
+                    for (u32 i = 0u; i < passCount; ++i)
+                    {
+                        auto& dst = outTimings[i].perfCounters;
+                        dst.reserve(numCounters);
+
+                        for (u32 c = 0u; c < numCounters; ++c)
+                        {
+                            const auto& meta = m_frameCapture->selectedCounters[c];
+                            const auto& res = perfResults[usize(i) * numCounters + c];
+                            f64 val = 0.0;
+
+                            switch (meta.storage)
+                            {
+                            case VK_PERFORMANCE_COUNTER_STORAGE_INT32_KHR:
+                                val = f64(res.int32);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_INT64_KHR:
+                                val = f64(res.int64);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_UINT32_KHR:
+                                val = f64(res.uint32);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_UINT64_KHR:
+                                val = f64(res.uint64);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_FLOAT32_KHR:
+                                val = f64(res.float32);
+                                break;
+                            case VK_PERFORMANCE_COUNTER_STORAGE_FLOAT64_KHR:
+                                val = res.float64;
+                                break;
+                            default:
+                                break;
+                            }
+
+                            dst.push_back({
+                                .name = meta.name,
+                                .category = meta.category,
+                                .unit = meta.unit,
+                                .value = val,
+                            });
+                        }
+                    }
+                }
+            }
+#endif
+        }
+
+#ifdef VK_KHR_performance_query
+        if (m_frameCapture->profilingLockAcquired && m_loadedFunctions.vkReleaseProfilingLockKHR)
+        {
+            m_loadedFunctions.vkReleaseProfilingLockKHR(m_device);
+            m_frameCapture->profilingLockAcquired = false;
+        }
+#endif
+        m_frameCapture->perfQueryActive = false;
+
+        m_frameCapture->passLabels.clear();
+        m_frameCapture->scopes.clear();
+        m_frameCapture->nextPassIndex = 0u;
+        m_frameCapture->state = frame_capture_state::idle;
+
+        return no_error;
+    }
+
+    bool vulkan_instance::is_performance_query_enabled() const
+    {
+        return m_isPerformanceQueryEnabled;
+    }
+
+    u32 vulkan_instance::get_performance_counter_count() const
+    {
+        return m_frameCapture ? m_frameCapture->selectedCounters.size32() : 0u;
     }
 
     VkInstance vulkan_instance::get_instance() const

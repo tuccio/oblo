@@ -66,8 +66,11 @@ namespace oblo::gpu
     struct bind_group_data;
     struct device_info;
     struct global_memory_barrier;
+    struct gpu_pass_timing;
     struct image_state_transition;
     struct memory_properties;
+    struct pipeline_executable_info;
+    struct pipeline_executable_statistic;
     struct profiling_context;
     struct push_constant_range;
     struct rectangle;
@@ -81,11 +84,13 @@ namespace oblo::gpu
 
     enum class buffer_usage : u8;
     enum class data_format : u32;
+    enum class frame_capture_state : u8;
     enum class image_resource_state : u8;
     enum class image_usage : u8;
     enum class maytracing_hit_type : u8;
     enum class resh_index_type : u8;
     enum class pass_kind : u8;
+    enum class pipeline_executable_statistic_format : u8;
     enum class pipeline_sync_stage : u8;
     enum class resource_binding_kind : u8;
     enum class shader_module_format : u8;

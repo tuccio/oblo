@@ -18,6 +18,7 @@
 #include <oblo/core/string/transparent_string_hash.hpp>
 #include <oblo/core/unreachable.hpp>
 #include <oblo/gpu/gpu_instance.hpp>
+#include <oblo/gpu/structs.hpp>
 #include <oblo/gpu/vulkan/gpu_allocator.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_manager.hpp>
@@ -329,6 +330,8 @@ namespace oblo
 
         const char* label{};
 
+        dynamic_array<gpu::pipeline_executable_info> executables;
+
         u32 lastRecompilationChangeId{};
 
         void init(const char* name)
@@ -356,6 +359,25 @@ namespace oblo
 
     namespace
     {
+        template <typename PipelineHandle>
+        void capture_pipeline_executables(gpu::gpu_instance& gpu, base_pipeline& pipeline, PipelineHandle handle)
+        {
+            if (!gpu.has_pipeline_executables_info())
+            {
+                return;
+            }
+
+            const expected r = gpu.query_pipeline_executables(handle, pipeline.executables);
+
+            if (!r)
+            {
+                log::warn("[{}] query_pipeline_executables failed (error {})",
+                    pipeline.label,
+                    static_cast<int>(r.error()));
+                return;
+            }
+        }
+
         template <typename T>
         void destroy_pipeline(gpu::gpu_instance& ctx, const T& variant)
         {
@@ -842,7 +864,8 @@ namespace oblo
             const auto binding = compiler.get_decoration(storageBuffer.id, spv::DecorationBinding);
             const auto readOnly = compiler.get_decoration(storageBuffer.id, spv::DecorationNonWritable) != 0;
 
-            // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with multiple element types.
+            // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with
+            // multiple element types.
             bool isDuplicateAlias = false;
 
             for (auto& existing : newPipeline.resources)
@@ -1760,6 +1783,7 @@ namespace oblo
         }
 
         pipelineIt->pipeline = *graphicsPipeline;
+        capture_pipeline_executables(*m_impl->gpu, *pipelineIt, *graphicsPipeline);
         renderPass->variants.push_back({.hash = expectedHash, .pipeline = pipelineHandle});
         return pipelineHandle;
     }
@@ -1883,6 +1907,7 @@ namespace oblo
         }
 
         pipelineIt->pipeline = *computePipeline;
+        capture_pipeline_executables(*m_impl->gpu, *pipelineIt, *computePipeline);
         computePass->variants.push_back({.hash = expectedHash, .pipeline = pipelineHandle});
 
         return pipelineHandle;
@@ -2066,6 +2091,7 @@ namespace oblo
         }
 
         pipelineIt->pipeline = *rayTracingPipeline;
+        capture_pipeline_executables(*m_impl->gpu, *pipelineIt, *rayTracingPipeline);
         raytracingPass->variants.push_back({.hash = expectedHash, .pipeline = pipelineHandle});
         return pipelineHandle;
     }
@@ -2106,12 +2132,15 @@ namespace oblo
 
         m_impl->propagate_pipeline_invalidation();
 
-        if (m_impl->enableProfilingThisFrame)
+        const bool profilingNeeded =
+            (m_impl->enableProfiling && m_impl->gpu->is_profiler_attached()) || m_impl->gpu->is_frame_capture_active();
+
+        if (m_impl->enableProfilingThisFrame || profilingNeeded)
         {
             m_impl->gpu->cmd_profile_collect_metrics(commandBuffer);
         }
 
-        m_impl->enableProfilingThisFrame = m_impl->enableProfiling && m_impl->gpu->is_profiler_attached();
+        m_impl->enableProfilingThisFrame = profilingNeeded;
     }
 
     void pass_manager::end_frame() {}
@@ -2396,5 +2425,33 @@ namespace oblo
     const string_interner& pass_manager::get_string_interner() const
     {
         return *m_impl->interner;
+    }
+
+    void pass_manager::collect_pipeline_executable_stats(
+        function_ref<void(cstring_view, span<const gpu::pipeline_executable_info>)> visitor) const
+    {
+        for (const auto& pipeline : m_impl->computePipelines.values())
+        {
+            if (pipeline.label && !pipeline.executables.empty())
+            {
+                visitor(cstring_view{pipeline.label}, pipeline.executables);
+            }
+        }
+
+        for (const auto& pipeline : m_impl->raytracingPipelines.values())
+        {
+            if (pipeline.label && !pipeline.executables.empty())
+            {
+                visitor(cstring_view{pipeline.label}, pipeline.executables);
+            }
+        }
+
+        for (const auto& pipeline : m_impl->renderPipelines.values())
+        {
+            if (pipeline.label && !pipeline.executables.empty())
+            {
+                visitor(cstring_view{pipeline.label}, pipeline.executables);
+            }
+        }
     }
 }

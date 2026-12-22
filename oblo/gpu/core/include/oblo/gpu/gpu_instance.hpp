@@ -294,6 +294,25 @@ namespace oblo::gpu
 
         virtual void cmd_profile_collect_metrics(hptr<command_buffer> cmd) = 0;
 
+        virtual bool has_pipeline_executables_info() const = 0;
+
+        virtual result<> query_pipeline_executables(h32<graphics_pipeline> handle,
+            dynamic_array<pipeline_executable_info>& outExecutables) const = 0;
+
+        virtual result<> query_pipeline_executables(h32<compute_pipeline> handle,
+            dynamic_array<pipeline_executable_info>& outExecutables) const = 0;
+
+        virtual result<> query_pipeline_executables(h32<raytracing_pipeline> handle,
+            dynamic_array<pipeline_executable_info>& outExecutables) const = 0;
+
+        virtual void request_frame_capture() = 0;
+        virtual bool is_frame_capture_active() const = 0;
+        virtual frame_capture_state get_frame_capture_state() const = 0;
+        virtual result<> read_frame_capture(dynamic_array<gpu_pass_timing>& outTimings) = 0;
+
+        virtual bool is_performance_query_enabled() const = 0;
+        virtual u32 get_performance_counter_count() const = 0;
+
     protected:
         struct submit_info;
         struct disposable_object;

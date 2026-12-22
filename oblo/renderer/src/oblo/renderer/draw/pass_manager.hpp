@@ -120,6 +120,9 @@ namespace oblo
 
         const string_interner& get_string_interner() const;
 
+        void collect_pipeline_executable_stats(
+            function_ref<void(cstring_view, span<const gpu::pipeline_executable_info>)> visitor) const;
+
     private:
         struct impl;
 

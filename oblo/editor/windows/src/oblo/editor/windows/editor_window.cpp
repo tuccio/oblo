@@ -8,8 +8,8 @@
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
+#include <oblo/editor/windows/frame_capture_window.hpp>
 #include <oblo/editor/windows/frame_graph_window.hpp>
-#include <oblo/editor/windows/metrics_window.hpp>
 #include <oblo/editor/windows/options_editor.hpp>
 #include <oblo/editor/windows/viewport.hpp>
 #include <oblo/log/log.hpp>
@@ -194,9 +194,9 @@ namespace oblo::editor
                     ui::close_popup(uiCtx, devId);
                 }
 
-                if (ui::menu_item(uiCtx, uiCtx.make_id("d_metrics"), "Metrics Monitor"_hsv))
+                if (ui::menu_item(uiCtx, uiCtx.make_id("d_profiler"), "Frame Capture"_hsv))
                 {
-                    ctx.windowManager.create_child_window<metrics_window>(ctx.windowHandle,
+                    ctx.windowManager.create_child_window<frame_capture_window>(ctx.windowHandle,
                         window_flags::unique_sibling,
                         {});
                     ui::close_popup(uiCtx, devId);
@@ -206,7 +206,7 @@ namespace oblo::editor
                 {
                     const bool profiling = renderer->is_profiling_enabled();
 
-                    if (ui::menu_item(uiCtx, uiCtx.make_id("d_gpu_prof"), "GPU profiling"_hsv, {}, profiling))
+                    if (ui::menu_item(uiCtx, uiCtx.make_id("d_gpu_prof"), "GPU Profiling"_hsv, {}, profiling))
                     {
                         renderer->set_profiling_enabled(!profiling);
                         ui::close_popup(uiCtx, devId);
