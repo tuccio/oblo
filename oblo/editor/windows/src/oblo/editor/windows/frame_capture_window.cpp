@@ -489,11 +489,16 @@ namespace oblo::editor
                     ui::label(ctx, ctx.make_id("no_capture"), "Click Capture Frame to record GPU pass timings.");
                 }
 
-                u32 idx = 0;
+                // This is here in order to keep ids stable for passes, e.g. to keep header collapse state across frames
+                // when doing continuous capture
+                flat_hash_map<hashed_string_view, u32> passesMultiplicity;
 
                 for (const auto& pass : passTimings)
                 {
-                    ctx.push_id(++idx);
+                    const auto [hIt, _] = passesMultiplicity.emplace(hashed_string_view{pass.label}, 0);
+
+                    const ui::id_scope passScope{ctx, hIt->first};
+                    const ui::id_scope passCountScope{ctx, hIt->second++};
                     const f64 pct = totalDurationMs > 0.0 ? (pass.durationMs / totalDurationMs) * 100.0 : 0.0;
 
                     sb.clear();
@@ -537,7 +542,8 @@ namespace oblo::editor
                             for (u32 c = 0; c < pass.perfCounters.size(); ++c)
                             {
                                 const auto& counter = pass.perfCounters[c];
-                                ctx.push_id(c);
+                                const ui::id_scope counterScope{ctx, c};
+
                                 sb.clear();
                                 if (!counter.unit.empty())
                                 {
@@ -548,12 +554,9 @@ namespace oblo::editor
                                     sb.format("  {}: {:.3f}", counter.name, counter.value);
                                 }
                                 ui::label(ctx, ctx.make_id("perf_line"), sb.as<hashed_string_view>());
-                                ctx.pop_id();
                             }
                         }
                     }
-
-                    ctx.pop_id();
                 }
             }
             else
