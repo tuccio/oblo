@@ -1402,53 +1402,61 @@ namespace oblo::editor
 
                             if (!isDir && entry.artifacts.size() > 1)
                             {
-                                ui::rect cardRect{};
-                                if (uiCtx.get_last_frame_rect(cardId, cardRect))
+                                const ui::id_scope badgeScope{uiCtx, entryIdx};
+                                const ui::layout_id badgeId = uiCtx.make_id("artifact_badge");
+                                const bool isExpanded = (expandedAsset == entry.meta.assetId);
+                                const bool hovBadge = uiCtx.is_hovered(badgeId);
+                                const ui::color fg = (isExpanded || hovBadge) ? t.text : t.textDisabled;
+
+                                string_builder countStr;
+                                countStr.format("{}", entry.artifacts.size());
+
                                 {
-                                    string_builder countStr;
-                                    countStr.format("{}", entry.artifacts.size());
-                                    const f32 countW =
-                                        ui::measure_text_width(uiCtx.get_layout(), countStr.view(), curFont.font, 11);
-                                    const f32 badgeW = max(24.f, 17.f + countW);
-                                    const bool isExpanded = (expandedAsset == entry.meta.assetId);
-                                    const ui::rect badgeRect{
-                                        cardRect.x + cardRect.width - badgeW - 4.f,
-                                        cardRect.y + 4.f,
-                                        badgeW,
-                                        15.f,
-                                    };
-                                    const bool hovBadge = badgeRect.contains(uiCtx.mouse_position());
-                                    ui::draw_command badgeBg{};
-                                    badgeBg.kind = ui::draw_command_kind::rect;
-                                    badgeBg.fill = isExpanded
-                                        ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
-                                        : (hovBadge ? ui::color{1.f, 1.f, 1.f, g_editorTheme.subtleTintAlpha}
-                                                    : g_editorTheme.badgeBg);
-                                    badgeBg.rect = {
-                                        .bounds = badgeRect,
-                                        .cornerRadius = vec4::splat(g_editorTheme.smallCornerRadius),
-                                    };
-                                    uiCtx.add_draw_command(badgeBg);
+                                    auto badge = ui::container_builder{}
+                                                     .id(badgeId)
+                                                     .direction(ui::layout_direction::left_to_right)
+                                                     .width(ui::fit_size(24.f, 0.f))
+                                                     .height(ui::fixed_size(15.f))
+                                                     .padding({4.f, 4.f, 0.f, 0.f})
+                                                     .gap(2.f)
+                                                     .align(ui::alignment::center())
+                                                     .background_color(isExpanded
+                                                             ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
+                                                             : (hovBadge
+                                                                       ? ui::color{1.f, 1.f, 1.f, g_editorTheme.subtleTintAlpha}
+                                                                       : g_editorTheme.badgeBg))
+                                                     .corner_radius(g_editorTheme.smallCornerRadius)
+                                                     .floating({
+                                                         .anchorPoint = ui::alignment::top_right(),
+                                                         .selfPoint = ui::alignment::top_right(),
+                                                         .offset = {-4.f, 4.f},
+                                                     })
+                                                     .build(uiCtx.get_layout());
 
-                                    const vec2 chevCenter{badgeRect.x + 6.5f, badgeRect.y + badgeRect.height * 0.5f};
-                                    ui::draw_chevron(uiCtx,
-                                        chevCenter,
-                                        2.5f,
-                                        isExpanded,
-                                        (isExpanded || hovBadge) ? t.text : t.textDisabled,
-                                        1.3f);
+                                    ui::add_icon(uiCtx.get_layout(),
+                                        {
+                                            .icon = isExpanded ? uiCtx.get_builtin_icons().chevronDown
+                                                               : uiCtx.get_builtin_icons().chevronRight,
+                                            .color = fg,
+                                            .size = 8.f,
+                                            .halfSize = 2.5f,
+                                            .thickness = 1.3f,
+                                        });
 
-                                    uiCtx.draw_text({badgeRect.x + 12.5f, badgeRect.y + 1.f},
-                                        countStr.view(),
-                                        (isExpanded || hovBadge) ? t.text : t.textDisabled,
+                                    ui::label(uiCtx,
                                         {},
-                                        11);
+                                        countStr.as<hashed_string_view>(),
+                                        {
+                                            .textColor = fg,
+                                            .padding = {},
+                                            .fontSize = 11,
+                                        });
+                                }
 
-                                    if (hovBadge && uiCtx.mouse_clicked_this_frame(mouse_key::left))
-                                    {
-                                        expandedAsset = isExpanded ? uuid{} : entry.meta.assetId;
-                                        replace_selection(&entry);
-                                    }
+                                if (uiCtx.was_clicked(badgeId))
+                                {
+                                    expandedAsset = isExpanded ? uuid{} : entry.meta.assetId;
+                                    replace_selection(&entry);
                                 }
                             }
                         }

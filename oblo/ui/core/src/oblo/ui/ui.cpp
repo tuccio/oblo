@@ -2465,26 +2465,6 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    void draw_chevron(context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, const rect* clip)
-    {
-        if (down)
-        {
-            const vec2 p0{center.x - halfSize, center.y - halfSize * 0.45f};
-            const vec2 p1{center.x, center.y + halfSize * 0.55f};
-            const vec2 p2{center.x + halfSize, center.y - halfSize * 0.45f};
-            ctx.draw_line(p0, p1, c, thickness, clip);
-            ctx.draw_line(p1, p2, c, thickness, clip);
-        }
-        else
-        {
-            const vec2 p0{center.x - halfSize * 0.45f, center.y - halfSize};
-            const vec2 p1{center.x + halfSize * 0.55f, center.y};
-            const vec2 p2{center.x - halfSize * 0.45f, center.y + halfSize};
-            ctx.draw_line(p0, p1, c, thickness, clip);
-            ctx.draw_line(p1, p2, c, thickness, clip);
-        }
-    }
-
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text)
     {
         if (!ctx.is_hovered(targetId) || text.empty())
@@ -4485,45 +4465,47 @@ namespace oblo::ui
 
         if (length > 0)
         {
-            rect boxRect{};
-            if (ctx.get_last_frame_rect(id, boxRect))
+            const id_scope clearScope{ctx, id.value};
+            const layout_id clearBtnId = ctx.make_id("clear");
+            const bool hovered = ctx.is_hovered(clearBtnId);
+            const theme& t = ctx.get_theme();
+            constexpr f32 btnSize = 15.f;
+
             {
-                const f32 btnSize = 15.f;
-                const rect clearRect{
-                    boxRect.x + boxRect.width - btnSize - 4.f,
-                    boxRect.y + (boxRect.height - btnSize) * 0.5f,
-                    btnSize,
-                    btnSize,
-                };
-                const bool hovered = ctx.is_hovered(id) && clearRect.contains(ctx.mouse_position());
-                const theme& t = ctx.get_theme();
+                auto clearBtn = container_builder{}
+                                    .id(clearBtnId)
+                                    .width(fixed_size(btnSize))
+                                    .height(fixed_size(btnSize))
+                                    .background_color(hovered ? color{1.f, 1.f, 1.f, 0.12f} : color{})
+                                    .corner_radius(3.f)
+                                    .align(alignment::center())
+                                    .floating({
+                                        .anchorId = id,
+                                        .anchorPoint = alignment::center_right(),
+                                        .selfPoint = alignment::center_right(),
+                                        .offset = {-4.f, 0.f},
+                                    })
+                                    .build(ctx.get_layout());
 
-                if (hovered)
-                {
-                    draw_command bg{};
-                    bg.kind = draw_command_kind::rect;
-                    bg.fill = {1.f, 1.f, 1.f, 0.12f};
-                    bg.rect = {.bounds = clearRect, .cornerRadius = vec4::splat(3.f)};
-                    ctx.add_draw_command(bg, &boxRect);
-                }
-
-                const f32 cx = clearRect.x + clearRect.width * 0.5f;
-                const f32 cy = clearRect.y + clearRect.height * 0.5f;
-                constexpr f32 half = 3.5f;
-                const color xCol = hovered ? t.text : t.textDisabled;
-                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, &boxRect);
-                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, &boxRect);
-
-                if (hovered && ctx.mouse_clicked_this_frame(mouse_key::left))
-                {
-                    length = 0;
-                    if (capacity > 0)
+                add_icon(ctx.get_layout(),
                     {
-                        buffer[0] = '\0';
-                    }
-                    ctx.focus_text_input(id);
-                    changed = true;
+                        .icon = ctx.get_builtin_icons().cross,
+                        .color = hovered ? t.text : t.textDisabled,
+                        .size = btnSize,
+                        .halfSize = 3.5f,
+                        .thickness = 1.4f,
+                    });
+            }
+
+            if (ctx.was_clicked(clearBtnId))
+            {
+                length = 0;
+                if (capacity > 0)
+                {
+                    buffer[0] = '\0';
                 }
+                ctx.focus_text_input(id);
+                changed = true;
             }
         }
 
