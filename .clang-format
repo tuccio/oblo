@@ -18,7 +18,6 @@ CompactNamespaces: false
 Cpp11BracedListStyle: true
 IncludeBlocks: Preserve
 IndentPPDirectives: BeforeHash
-Language: Cpp
 SortIncludes: true
 SpaceAfterCStyleCast: true
 Standard: Cpp11
