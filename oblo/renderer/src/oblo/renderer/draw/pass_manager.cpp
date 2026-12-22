@@ -367,7 +367,8 @@ namespace oblo
                 return;
             }
 
-            const auto r = gpu.query_pipeline_executables(handle, pipeline.executables);
+            const expected r = gpu.query_pipeline_executables(handle, pipeline.executables);
+
             if (!r)
             {
                 log::warn("[{}] query_pipeline_executables failed (error {})",
@@ -375,40 +376,6 @@ namespace oblo
                     static_cast<int>(r.error()));
                 return;
             }
-
-            if (pipeline.executables.empty())
-            {
-                log::warn("[{}] Driver returned 0 pipeline executables", pipeline.label);
-                return;
-            }
-
-            string_builder sb;
-            sb.format("[{}] {} executable(s):", pipeline.label, pipeline.executables.size());
-            for (const auto& exec : pipeline.executables)
-            {
-                sb.format(" [{} subgroup={}", exec.name, exec.subgroupSize);
-                for (const auto& stat : exec.statistics)
-                {
-                    switch (stat.format)
-                    {
-                    case gpu::pipeline_executable_statistic_format::bool32:
-                        sb.format(" {}={}", stat.name, stat.value.b32);
-                        break;
-                    case gpu::pipeline_executable_statistic_format::i64:
-                        sb.format(" {}={}", stat.name, stat.value.i64);
-                        break;
-                    case gpu::pipeline_executable_statistic_format::u64:
-                        sb.format(" {}={}", stat.name, stat.value.u64);
-                        break;
-                    case gpu::pipeline_executable_statistic_format::f64:
-                        sb.format(" {}={:.2f}", stat.name, stat.value.f64);
-                        break;
-                    }
-                }
-                sb.append("]");
-            }
-
-            log::info("{}", sb.view());
         }
 
         template <typename T>

@@ -20,8 +20,6 @@
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/properties/property_registry.hpp>
 #include <oblo/properties/property_value_wrapper.hpp>
-#include <oblo/properties/serialization/data_document.hpp>
-#include <oblo/properties/serialization/json.hpp>
 #include <oblo/renderer/draw/resource_cache.hpp>
 #include <oblo/renderer/renderer.hpp>
 
@@ -101,26 +99,6 @@ namespace oblo::editor
                 }
             }
             sb.append('"');
-        }
-
-        void write_stat_value(
-            data_document& doc, u32 parent, hashed_string_view key, const gpu::pipeline_executable_statistic& stat)
-        {
-            switch (stat.format)
-            {
-            case gpu::pipeline_executable_statistic_format::bool32:
-                doc.child_value(parent, key, property_value_wrapper{stat.value.b32});
-                break;
-            case gpu::pipeline_executable_statistic_format::i64:
-                doc.child_value(parent, key, property_value_wrapper{stat.value.i64});
-                break;
-            case gpu::pipeline_executable_statistic_format::u64:
-                doc.child_value(parent, key, property_value_wrapper{stat.value.u64});
-                break;
-            case gpu::pipeline_executable_statistic_format::f64:
-                doc.child_value(parent, key, property_value_wrapper{stat.value.f64});
-                break;
-            }
         }
     }
 
@@ -362,87 +340,6 @@ namespace oblo::editor
             return string{sb.view()};
         }
 
-        data_document build_export_document() const
-        {
-            data_document doc;
-            doc.init();
-
-            const u32 root = doc.get_root();
-            doc.make_object(root);
-
-            doc.child_value(root, "deviceSubgroupSize"_hsv, property_value_wrapper{deviceSubgroupSize});
-            doc.child_value(root, "totalDurationMs"_hsv, property_value_wrapper{totalDurationMs});
-
-            const u32 passesNode = doc.child_array(root, "passes"_hsv);
-
-            for (const auto& p : passTimings)
-            {
-                const f64 pct = totalDurationMs > 0.0 ? (p.durationMs / totalDurationMs) * 100.0 : 0.0;
-
-                const u32 passNode = doc.array_push_back(passesNode);
-                doc.make_object(passNode);
-
-                doc.child_value(passNode, "label"_hsv, property_value_wrapper{string_view{p.label}});
-                doc.child_value(passNode, "durationMs"_hsv, property_value_wrapper{p.durationMs});
-                doc.child_value(passNode, "percent"_hsv, property_value_wrapper{pct});
-
-                const u32 execsNode = doc.child_array(passNode, "executables"_hsv);
-
-                if (const auto* stats = find_stats(p.label))
-                {
-                    for (const auto& exec : stats->executables)
-                    {
-                        const u32 execNode = doc.array_push_back(execsNode);
-                        doc.make_object(execNode);
-
-                        doc.child_value(execNode, "name"_hsv, property_value_wrapper{string_view{exec.name}});
-                        doc.child_value(execNode, "subgroupSize"_hsv, property_value_wrapper{exec.subgroupSize});
-
-                        const u32 statsNode = doc.child_object(execNode, "statistics"_hsv);
-                        for (const auto& stat : exec.statistics)
-                        {
-                            write_stat_value(doc, statsNode, hashed_string_view{stat.name}, stat);
-                        }
-                    }
-                }
-
-                if (!p.perfCounters.empty())
-                {
-                    const u32 perfNode = doc.child_object(passNode, "perfCounters"_hsv);
-                    for (const auto& counter : p.perfCounters)
-                    {
-                        doc.child_value(perfNode,
-                            hashed_string_view{counter.name},
-                            property_value_wrapper{counter.value});
-                    }
-                }
-            }
-
-            return doc;
-        }
-
-        void export_json()
-        {
-            const auto now = std::chrono::system_clock::now().time_since_epoch();
-            const auto secs = std::chrono::duration_cast<std::chrono::seconds>(now).count();
-
-            const auto dirRes = filesystem::create_directories("captures");
-            (void) dirRes;
-
-            string_builder pathBuilder;
-            pathBuilder.format("captures/profile_{}.json", secs);
-            lastExportPath = string{pathBuilder.view()};
-
-            const data_document doc = build_export_document();
-            if (const auto r = json::write(doc, lastExportPath.c_str()); !r)
-            {
-                log::error("Failed to write frame capture to {}", lastExportPath);
-                return;
-            }
-
-            log::info("Exported frame capture to {}", lastExportPath);
-        }
-
         void draw()
         {
             if (!shell)
@@ -507,11 +404,6 @@ namespace oblo::editor
                     const string csv = build_csv();
                     ctx.set_clipboard_text(csv.c_str());
                     log::info("Copied GPU profile CSV to clipboard");
-                }
-
-                if (ui::button(ctx, ctx.make_id("export_json"), "Export JSON"_hsv))
-                {
-                    export_json();
                 }
 
                 if (noPassTimings)
