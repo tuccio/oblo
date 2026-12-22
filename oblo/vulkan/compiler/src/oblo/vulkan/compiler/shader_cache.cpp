@@ -69,7 +69,8 @@ namespace oblo::vk
             deque<string_builder> m_sourceFilesOverride;
         };
 
-        bool compute_files_hash(frame_allocator& allocator, const deque<string_view>& files, u64& outHash)
+        template <typename String>
+        bool compute_files_hash(frame_allocator& allocator, const deque<String>& files, u64& outHash)
         {
             u64 hash = 0;
             dynamic_array<byte> buffer{&allocator};
@@ -87,30 +88,6 @@ namespace oblo::vk
                 }
 
                 hash = hash_xxh64(filePath.data(), filePath.size(), hash);
-                hash = hash_xxh64(data->data(), data->size(), hash);
-            }
-
-            outHash = hash;
-            return true;
-        }
-
-        bool compute_files_hash(frame_allocator& allocator, const deque<string_builder>& files, u64& outHash)
-        {
-            u64 hash = 0;
-            dynamic_array<byte> buffer{&allocator};
-
-            for (const auto& filePath : files)
-            {
-                buffer.clear();
-                const auto data = filesystem::load_binary_file_into_memory(buffer, filePath);
-
-                if (!data)
-                {
-                    return false;
-                }
-
-                const auto view = filePath.as<string_view>();
-                hash = hash_xxh64(view.data(), view.size(), hash);
                 hash = hash_xxh64(data->data(), data->size(), hash);
             }
 
