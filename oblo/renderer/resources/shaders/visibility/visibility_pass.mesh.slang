@@ -13,15 +13,18 @@ import renderer.transform;
 import renderer.utility.compute_utility;
 import visibility.visibility_buffer;
 
-[[vk::binding(0, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(1, 0)]] StructuredBuffer<uint> b_PreCullingIdMap;
+[[vk::binding(0, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(1, 0)]]
+StructuredBuffer<uint> b_PreCullingIdMap;
 
 struct push_constants
 {
     uint instanceTableId;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
 struct mesh_vertex
 {
@@ -30,18 +33,17 @@ struct mesh_vertex
 
 struct mesh_primitive
 {
-    nointerpolation [[vk::location(0)]] uint2 visibilityBufferData;
+    nointerpolation[[vk::location(0)]] uint2 visibilityBufferData;
 };
 
 [shader("mesh")]
 [outputtopology("triangle")]
 [numthreads(oblo.subgroup_size, 1, 1)]
-void main(
-    uint3 dispatchThreadId : SV_DispatchThreadID,
-    uint drawId : SV_DrawIndex,
-    out vertices mesh_vertex outVertices[OBLO_MESHLET_MAX_VERTICES],
-    out indices uint3 outTriangles[OBLO_MESHLET_MAX_PRIMITIVES],
-    out primitives mesh_primitive outPrimitives[OBLO_MESHLET_MAX_PRIMITIVES])
+void main(uint3 dispatchThreadId: SV_DispatchThreadID,
+          uint drawId: SV_DrawIndex,
+          out vertices mesh_vertex outVertices[OBLO_MESHLET_MAX_VERTICES],
+          out indices uint3 outTriangles[OBLO_MESHLET_MAX_PRIMITIVES],
+          out primitives mesh_primitive outPrimitives[OBLO_MESHLET_MAX_PRIMITIVES])
 {
     const uint3 numWorkGroups = get_num_workgroups();
     const uint preCullingId = b_PreCullingIdMap[drawId];
@@ -73,18 +75,18 @@ void main(
 
     const uint baseVertex = meshRange.vertexOffset + meshletRange.vertexOffset;
 
-    const bool hasSkinningInstanceData =
-        has_instance_data(c_PushConstants.instanceTableId, JointSkinningChunks);
+    const bool hasSkinningInstanceData = has_instance_data(c_PushConstants.instanceTableId, JointSkinningChunks);
 
-    const bool hasSkinningMeshAttributes = mesh_table_has_attributes(
-        table, (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
+    const bool hasSkinningMeshAttributes = mesh_table_has_attributes(table,
+                                                                     (1u << uint(vertex_attribute.joint_indices)) |
+                                                                         (1u << uint(vertex_attribute.joint_weights)));
 
     const bool performSkinning = hasSkinningInstanceData && hasSkinningMeshAttributes;
 
     if (performSkinning)
     {
-        const skinning_joint_chunks chunks =
-            get_instance_data(c_PushConstants.instanceTableId, JointSkinningChunks, preCullingId);
+        skinning_joint_chunks* chunks =
+            get_instance_data_ptr(c_PushConstants.instanceTableId, JointSkinningChunks, preCullingId);
 
         for (uint meshletVertexId = meshletVertexBegin; meshletVertexId < meshletVertexEnd; ++meshletVertexId)
         {
@@ -94,8 +96,7 @@ void main(
             const uint4 inJointIndices = mesh_get_joint_indices(table, meshVertexId);
             const float4 inJointWeights = mesh_get_joint_weights(table, meshVertexId);
 
-            const float4x4 skinningMatrix =
-                skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
+            const float4x4 skinningMatrix = skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
 
             const float4 positionWS = mul(skinningMatrix, float4(inPosition, 1.0f));
             const float4 positionNDC = mul(b_CameraBuffer.viewProjection, positionWS);

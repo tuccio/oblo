@@ -25,10 +25,21 @@ public struct instance_slot<T>
     public uint id;
 };
 
+public T* get_instance_data_ptr<T>(uint tableId, uint instanceDataId, uint index)
+{
+    const uint64_t address = get_instance_data_address(tableId, instanceDataId);
+    return ((T*) address) + index;
+}
+
+public T* get_instance_data_ptr<T>(uint tableId, instance_slot<T> slot, uint index)
+{
+    return get_instance_data_ptr<T>(tableId, slot.id, index);
+}
+
 public T get_instance_data<T>(uint tableId, uint instanceDataId, uint index)
 {
     const uint64_t address = get_instance_data_address(tableId, instanceDataId);
-    return ((T*)address)[index];
+    return ((T*) address)[index];
 }
 
 public T get_instance_data<T>(uint tableId, instance_slot<T> slot, uint index)

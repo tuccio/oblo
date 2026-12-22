@@ -12,7 +12,7 @@ import renderer.meshes.mesh_table;
 public uint4 mesh_get_u16vec4_attribute_as_uvec4(mesh_table t, uint attributeId, uint vertexId)
 {
     const uint64_t address = t.vertexDataAddress + t.attributeOffsets[attributeId];
-    const vector<uint16_t, 4> r = ((vector<uint16_t, 4>*)address)[vertexId];
+    const vector<uint16_t, 4> r = ((vector<uint16_t, 4>*) address)[vertexId];
     return uint4(uint(r.x), uint(r.y), uint(r.z), uint(r.w));
 }
 
@@ -41,7 +41,9 @@ public struct skinning_joint_transform
 };
 
 public static const instance_slot<skinning_joint_chunks> JointSkinningChunks = { oblo.gen.i_JointSkinningChunksBuffer };
-public static const instance_slot<skinning_joint_transform> JointSkinningTransforms = { oblo.gen.i_JointSkinningTransformBuffer };
+public static const instance_slot<skinning_joint_transform> JointSkinningTransforms = {
+    oblo.gen.i_JointSkinningTransformBuffer
+};
 
 void skinning_split_chunk_index(uint jointIndex, out uint chunkIndex, out uint localJointIndex)
 {
@@ -49,7 +51,7 @@ void skinning_split_chunk_index(uint jointIndex, out uint chunkIndex, out uint l
     localJointIndex = jointIndex % g_skinningJointsPerChunk;
 }
 
-public float4x4 skinning_fetch_matrix(skinning_joint_chunks chunks, uint jointIndex)
+public float4x4 skinning_fetch_matrix(skinning_joint_chunks* chunks, uint jointIndex)
 {
     uint chunkIndex;
     uint localJointIndex;
@@ -59,7 +61,7 @@ public float4x4 skinning_fetch_matrix(skinning_joint_chunks chunks, uint jointIn
 
     if (chunkIndex < g_skinningMaxChunks && localJointIndex < g_skinningJointsPerChunk)
     {
-        const ecs_entity jointChunk = chunks.chunks[chunkIndex];
+        const ecs_entity jointChunk = chunks->chunks[chunkIndex];
 
         if (ecs_entity_is_valid(jointChunk))
         {
@@ -71,10 +73,10 @@ public float4x4 skinning_fetch_matrix(skinning_joint_chunks chunks, uint jointIn
                 uint instanceId;
                 instance_parse_global_id(entityInfo.globalInstanceId, instanceTableId, instanceId);
 
-                const skinning_joint_transform xform =
-                    get_instance_data(instanceTableId, JointSkinningTransforms, instanceId);
+                skinning_joint_transform* xform =
+                    get_instance_data_ptr(instanceTableId, JointSkinningTransforms, instanceId);
 
-                result = xform.jointMatrices[localJointIndex];
+                result = xform->jointMatrices[localJointIndex];
             }
         }
     }
@@ -82,8 +84,9 @@ public float4x4 skinning_fetch_matrix(skinning_joint_chunks chunks, uint jointIn
     return result;
 }
 
-public float4x4 skinning_calculate_weighted_matrix(
-    skinning_joint_chunks chunks, uint4 jointIndices, float4 jointWeights)
+public float4x4 skinning_calculate_weighted_matrix(skinning_joint_chunks* chunks,
+                                                   uint4 jointIndices,
+                                                   float4 jointWeights)
 {
     return jointWeights[0] * skinning_fetch_matrix(chunks, jointIndices[0]) +
         jointWeights[1] * skinning_fetch_matrix(chunks, jointIndices[1]) +
