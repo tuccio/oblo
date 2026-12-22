@@ -20,6 +20,7 @@ namespace oblo
         giPassInstance = ctx.compute_pass(giPass, {});
 
         const auto resolution = ctx.access(inResolution);
+        const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
 
         ctx.acquire(inGBuffer0, texture_usage::storage_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
@@ -33,8 +34,8 @@ namespace oblo
 
         ctx.create(outSurfelGI,
             {
-                .width = resolution.x,
-                .height = resolution.y,
+                .width = halfRes.x,
+                .height = halfRes.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "Surfels GI",
             },
@@ -63,10 +64,11 @@ namespace oblo
         if (const auto pass = ctx.begin_pass(giPassInstance))
         {
             const auto resolution = ctx.access(inResolution);
+            const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
 
             ctx.bind_descriptor_sets(bindingTable);
 
-            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
+            ctx.dispatch_compute(round_up_div(halfRes.x, 8u), round_up_div(halfRes.y, 8u), 1);
 
             ctx.end_pass();
         }

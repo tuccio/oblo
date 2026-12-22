@@ -19,22 +19,46 @@ import surfels.surfel_data;
 void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 {
     const uint2 localGroupId = quad_remap_lane_8x8(groupIndex);
-    const uint2 screenPos = groupId.xy * 8u + localGroupId;
+    const uint2 giPos = groupId.xy * 8u + localGroupId;
 
-    uint2 resolution;
-    t_InGBuffer0.GetDimensions(resolution.x, resolution.y);
+    uint2 giResolution;
+    t_OutSurfelGI.GetDimensions(giResolution.x, giResolution.y);
 
-    if (screenPos.x >= resolution.x || screenPos.y >= resolution.y)
+    if (giPos.x >= giResolution.x || giPos.y >= giResolution.y)
     {
         return;
     }
 
+    uint2 fullResolution;
+    t_InGBuffer0.GetDimensions(fullResolution.x, fullResolution.y);
+
+    uint2 screenPos = min(giPos * 2u, fullResolution - 1u);
+
     gbuffer0 g0;
     gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
 
+    // If the top-left pixel of the 2x2 block is sky, try the other 3 pixels to avoid dark silhouettes.
     if (g0.roughness < 0.0f)
     {
-        t_OutSurfelGI[screenPos] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        static const uint2 offsets[3] = {uint2(1u, 0u), uint2(0u, 1u), uint2(1u, 1u)};
+        [unroll]
+        for (uint i = 0u; i < 3u; ++i)
+        {
+            const uint2 candidatePos = min(giPos * 2u + offsets[i], fullResolution - 1u);
+            gbuffer0 candidate;
+            gbuffer_unpack(candidate, t_InGBuffer0[candidatePos]);
+            if (candidate.roughness >= 0.0f)
+            {
+                screenPos = candidatePos;
+                g0 = candidate;
+                break;
+            }
+        }
+    }
+
+    if (g0.roughness < 0.0f)
+    {
+        t_OutSurfelGI[giPos] = float4(0.0f, 0.0f, 0.0f, 0.0f);
         return;
     }
 
@@ -52,5 +76,5 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
         b_InSurfelsLighting,
         b_SurfelsLastUsage);
 
-    t_OutSurfelGI[screenPos] = float4(giContribution, 1.0f);
+    t_OutSurfelGI[giPos] = float4(giContribution, 1.0f);
 }
