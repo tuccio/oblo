@@ -486,7 +486,8 @@ namespace oblo::main_view
             graph.make_input(rtaoNode, &rtao::inMaxHistoryWeight, InRTAOMaxHistoryWeight);
             graph.make_output(rtaoNode, &rtao::outRTAmbientOcclusion, OutRTAmbientOcclusion);
 
-            graph.connect(visibilityPass, &visibility_pass::outVisibilityBuffer, rtaoNode, &rtao::inVisibilityBuffer);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, rtaoNode, &rtao::inGBuffer0);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, rtaoNode, &rtao::inGBuffer1);
 
             graph.connect(extraBuffersNode,
                 &visibility_extra_buffers::outDisocclusionMask,
@@ -498,10 +499,6 @@ namespace oblo::main_view
                 rtaoNode,
                 &rtao::inMotionVectors);
 
-            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, rtaoNode, &rtao::inCameraBuffer);
-            graph.connect(viewBuffers, &view_buffers_node::inMeshDatabase, rtaoNode, &rtao::inMeshDatabase);
-            graph.connect(viewBuffers, &view_buffers_node::inInstanceTables, rtaoNode, &rtao::inInstanceTables);
-            graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
 
             const auto reblurAo = graph.add_node<nrd_reblur_ao>();

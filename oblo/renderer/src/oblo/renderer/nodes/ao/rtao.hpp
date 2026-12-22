@@ -2,15 +2,13 @@
 
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
-#include <oblo/renderer/nodes/providers/instance_table_node.hpp>
 
 namespace oblo
 {
     struct rtao
     {
-        pin::buffer inCameraBuffer;
-
-        pin::texture inVisibilityBuffer;
+        pin::texture inGBuffer0;
+        pin::texture inGBuffer1;
         pin::texture inOutHistory;
         pin::texture inOutHistorySamplesCount;
         pin::texture outRTAmbientOcclusion;
@@ -18,12 +16,9 @@ namespace oblo
         pin::texture inDisocclusionMask;
         pin::texture inMotionVectors;
 
-        h32<raytracing_pass> rtPass;
-        h32<raytracing_pass_instance> rtPassInstance;
+        h32<compute_pass> rtPass;
+        h32<compute_pass_instance> rtPassInstance;
 
-        pin::buffer inMeshDatabase;
-        pin::buffer inInstanceTables;
-        pin::data<instance_data_table_buffers_span> inInstanceBuffers;
         pin::acceleration_structure inSceneTlas;
 
         pin::data<f32> inBias;
