@@ -138,7 +138,11 @@ namespace oblo::ui
     {
         container,
         text,
+        icon,
     };
+
+    struct icon;
+    using icon_id = h32<icon>;
 
     enum class alignment_x : u8
     {
@@ -162,6 +166,11 @@ namespace oblo::ui
         static constexpr alignment center_left() noexcept
         {
             return {alignment_x::left, alignment_y::center};
+        }
+
+        static constexpr alignment center_right() noexcept
+        {
+            return {alignment_x::right, alignment_y::center};
         }
 
         static constexpr alignment top_left() noexcept
@@ -371,6 +380,16 @@ namespace oblo::ui
         u16 fontSize{14};
     };
 
+    struct icon_descriptor
+    {
+        layout_id elementId{};
+        icon_id icon{};
+        color color{1.f, 1.f, 1.f, 1.f};
+        f32 size{12.f};
+        f32 halfSize{3.5f};
+        f32 thickness{1.5f};
+    };
+
     constexpr u32 invalid_index = ~u32{};
 
     struct layout_element;
@@ -407,6 +426,7 @@ namespace oblo::ui
 
     void add_text(layout_state& state, const text_descriptor& desc);
     void add_rich_text(layout_state& state, const rich_text_descriptor& desc);
+    void add_icon(layout_state& state, const icon_descriptor& desc);
 
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);
     f32 measure_text_width(layout_state& state, string_view text, font_id font, u16 fontSize);

@@ -116,14 +116,27 @@ namespace oblo::editor
                 {
                     .textColor = m_currentRef.is_nil() ? t.textDisabled : t.text,
                 });
-        }
 
-        {
-            ui::rect btnRect{};
-            if (ctx.get_last_frame_rect(btnId, btnRect))
             {
-                const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
-                ui::draw_chevron(ctx, center, 3.5f, true, hov ? t.text : t.textDisabled, 1.5f);
+                auto iconBox = ui::container_builder{}
+                                   .width(ui::fixed_size(10.f))
+                                   .height(ui::fixed_size(10.f))
+                                   .align(ui::alignment::center())
+                                   .floating({
+                                       .anchorPoint = ui::alignment::center_right(),
+                                       .selfPoint = ui::alignment::center_right(),
+                                       .offset = {-6.f, 0.f},
+                                   })
+                                   .build(ctx.get_layout());
+
+                ui::add_icon(ctx.get_layout(),
+                    {
+                        .icon = ctx.get_builtin_icons().chevronDown,
+                        .color = hov ? t.text : t.textDisabled,
+                        .size = 10.f,
+                        .halfSize = 3.5f,
+                        .thickness = 1.5f,
+                    });
             }
         }
 

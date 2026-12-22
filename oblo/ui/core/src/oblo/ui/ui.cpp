@@ -54,6 +54,62 @@ namespace oblo::ui
 
             return out.as<hashed_string_view>();
         }
+
+        void emit_line(dynamic_array<draw_command>& out, vec2 p0, vec2 p1, color c, f32 thickness)
+        {
+            draw_command cmd{};
+            cmd.kind = draw_command_kind::line;
+            cmd.fill = c;
+            cmd.line = {
+                .p0 = p0,
+                .p1 = p1,
+                .thickness = thickness,
+            };
+            out.push_back(cmd);
+        }
+
+        void draw_chevron_down_icon(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)
+        {
+            const rect& r = drawCtx.bounds;
+            const vec2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            const f32 hs = drawCtx.halfSize;
+            const vec2 p0{center.x - hs, center.y - hs * 0.45f};
+            const vec2 p1{center.x, center.y + hs * 0.55f};
+            const vec2 p2{center.x + hs, center.y - hs * 0.45f};
+            emit_line(out, p0, p1, drawCtx.color, drawCtx.thickness);
+            emit_line(out, p1, p2, drawCtx.color, drawCtx.thickness);
+        }
+
+        void draw_chevron_right_icon(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)
+        {
+            const rect& r = drawCtx.bounds;
+            const vec2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            const f32 hs = drawCtx.halfSize;
+            const vec2 p0{center.x - hs * 0.45f, center.y - hs};
+            const vec2 p1{center.x + hs * 0.55f, center.y};
+            const vec2 p2{center.x - hs * 0.45f, center.y + hs};
+            emit_line(out, p0, p1, drawCtx.color, drawCtx.thickness);
+            emit_line(out, p1, p2, drawCtx.color, drawCtx.thickness);
+        }
+
+        void draw_checkmark_icon(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)
+        {
+            const rect& r = drawCtx.bounds;
+            const f32 s = min(r.width, r.height);
+            const f32 x = r.x + (r.width - s) * 0.5f;
+            const f32 y = r.y + (r.height - s) * 0.5f;
+            emit_line(out, {x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, drawCtx.color, drawCtx.thickness);
+            emit_line(out, {x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, drawCtx.color, drawCtx.thickness);
+        }
+
+        void draw_cross_icon(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)
+        {
+            const rect& r = drawCtx.bounds;
+            const vec2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            const f32 hs = drawCtx.halfSize;
+            emit_line(out, {center.x - hs, center.y - hs}, {center.x + hs, center.y + hs}, drawCtx.color, drawCtx.thickness);
+            emit_line(out, {center.x + hs, center.y - hs}, {center.x - hs, center.y + hs}, drawCtx.color, drawCtx.thickness);
+        }
     }
 
     struct text_input_state
@@ -136,6 +192,7 @@ namespace oblo::ui
         dynamic_array<draw_command> drawCommands;
         dynamic_array<layered_draw_command> customDrawCommands;
         dynamic_array<layered_draw_command> pendingDrawCommands;
+        dynamic_array<draw_command> iconDrawCommands;
         flat_hash_map<layout_id, bool> popupOpenedThisFrame;
         flat_hash_map<layout_id, layout_id> submenuOwners;
         flat_hash_map<layout_id, layout_id> prevSubmenuOwners;
@@ -164,6 +221,8 @@ namespace oblo::ui
         viewport_state* vp{&mainViewport};
         viewport_id activeViewportId{};
         h32_flat_pool_dense_map<viewport, unique_ptr<viewport_state>> viewports;
+        h32_flat_pool_dense_map<icon, icon_draw_fn> icons;
+        builtin_icons builtinIcons{};
         texture_storage textureStorage{};
         layout_id colorPickerId{};
         f32 colorPickerHue{};
@@ -332,6 +391,14 @@ namespace oblo::ui
         m_activeLayout = m_impl->mainViewport.layout;
         m_idSeed = 0u;
 
+        m_impl->icons.clear();
+        m_impl->builtinIcons = {
+            .chevronRight = register_icon(draw_chevron_right_icon),
+            .chevronDown = register_icon(draw_chevron_down_icon),
+            .checkmark = register_icon(draw_checkmark_icon),
+            .cross = register_icon(draw_cross_icon),
+        };
+
         return m_impl->mainViewport.layout != nullptr;
     }
 
@@ -496,6 +563,22 @@ namespace oblo::ui
     void context::add_fallback_font(font_id primary, font_id fallback)
     {
         ui::add_fallback_font(*m_impl->mainViewport.layout, primary, fallback);
+    }
+
+    icon_id context::register_icon(icon_draw_fn fn)
+    {
+        auto [it, id] = m_impl->icons.emplace(fn);
+        return id;
+    }
+
+    void context::unregister_icon(icon_id id)
+    {
+        m_impl->icons.erase(id);
+    }
+
+    const builtin_icons& context::get_builtin_icons() const
+    {
+        return m_impl->builtinIcons;
     }
 
     const vec2& context::mouse_position() const
@@ -990,6 +1073,34 @@ namespace oblo::ui
                     .zOrder = e.zOrder,
                     .hasClipRect = e.hasClipRect,
                 });
+            }
+            else if (e.kind == layout_element_kind::icon)
+            {
+                const icon_draw_fn* const entry = state.icons.try_find(e.data.icon.icon);
+                if (!entry)
+                {
+                    continue;
+                }
+
+                const icon_draw_context drawCtx{
+                    .bounds = e.get_current_rect(),
+                    .color = e.data.icon.color,
+                    .halfSize = e.data.icon.halfSize,
+                    .thickness = e.data.icon.thickness,
+                };
+
+                vp.iconDrawCommands.clear();
+                (*entry)(drawCtx, vp.iconDrawCommands);
+
+                for (const draw_command& cmd : vp.iconDrawCommands)
+                {
+                    vp.pendingDrawCommands.push_back({
+                        .cmd = cmd,
+                        .clipRect = e.clipRect,
+                        .zOrder = e.zOrder,
+                        .hasClipRect = e.hasClipRect,
+                    });
+                }
             }
             else
             {
@@ -1932,22 +2043,29 @@ namespace oblo::ui
                     .fontSize = currentFont.fontSize,
                 });
 
-            ui::end_container(ctx.get_layout());
-
             {
-                rect r{};
+                auto iconBox = container_builder{}
+                                   .width(fixed_size(checkSlot * 0.6f))
+                                   .height(fixed_size(checkSlot * 0.6f))
+                                   .align(alignment::center())
+                                   .floating({
+                                       .anchorPoint = alignment::center_right(),
+                                       .selfPoint = alignment::center_right(),
+                                       .offset = {-8.f, 0.f},
+                                   })
+                                   .build(ctx.get_layout());
 
-                if (ctx.get_last_frame_rect(id, r))
-                {
-                    const f32 s = checkSlot * 0.25f;
-                    const f32 x = r.max().x - 8.f - s;
-                    const f32 y = r.y + r.height * 0.5f;
-                    const f32 thickness = max(1.5f, checkSlot * 0.1f);
-
-                    ctx.draw_line({x, y - s}, {x + s, y}, t.text, thickness);
-                    ctx.draw_line({x + s, y}, {x, y + s}, t.text, thickness);
-                }
+                add_icon(ctx.get_layout(),
+                    {
+                        .icon = ctx.get_builtin_icons().chevronRight,
+                        .color = t.text,
+                        .size = checkSlot * 0.6f,
+                        .halfSize = checkSlot * 0.25f,
+                        .thickness = max(1.5f, checkSlot * 0.1f),
+                    });
             }
+
+            ui::end_container(ctx.get_layout());
 
             if (!open)
             {
@@ -2092,26 +2210,20 @@ namespace oblo::ui
 
         const f32 checkSlot = f32(currentFont.fontSize);
 
+        if (checked)
+        {
+            add_icon(ctx.get_layout(),
+                {
+                    .icon = ctx.get_builtin_icons().checkmark,
+                    .color = t.accent,
+                    .size = checkSlot,
+                    .thickness = max(1.5f, checkSlot * 0.11f),
+                });
+        }
+        else
         {
             auto slot =
                 container_builder{}.width(fixed_size(checkSlot)).height(fixed_size(checkSlot)).build(ctx.get_layout());
-        }
-
-        if (checked)
-        {
-            rect itemRect{};
-
-            if (ctx.get_last_frame_rect(id, itemRect))
-            {
-                const f32 s = checkSlot;
-                const f32 x = itemRect.x + 8.f;
-                const f32 y = itemRect.y + (itemRect.height - s) * 0.5f;
-
-                const f32 thickness = max(1.5f, s * 0.11f);
-
-                ctx.draw_line({x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, t.accent, thickness);
-                ctx.draw_line({x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, t.accent, thickness);
-            }
         }
 
         add_text(ctx.get_layout(),
@@ -2184,6 +2296,18 @@ namespace oblo::ui
             shown = truncate_to_width(ctx, truncated, labelText, currentFont, availableTextWidth);
         }
 
+        if (!flags.leaf)
+        {
+            add_icon(ctx.get_layout(),
+                {
+                    .icon = open ? ctx.get_builtin_icons().chevronDown : ctx.get_builtin_icons().chevronRight,
+                    .color = t.textDisabled,
+                    .size = 12.f,
+                    .halfSize = 3.5f,
+                    .thickness = 1.5f,
+                });
+        }
+        else
         {
             auto iconSpacer =
                 container_builder{}.width(fixed_size(12.f)).height(fixed_size(12.f)).build(ctx.get_layout());
@@ -2198,15 +2322,6 @@ namespace oblo::ui
             });
 
         ui::end_container(ctx.get_layout());
-
-        if (!flags.leaf)
-        {
-            if (hasRowRect)
-            {
-                const vec2 center{rowRect.x + 6.f + indent + 6.f, rowRect.y + rowRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
-            }
-        }
 
         bool nowOpen = open;
         if (!flags.leaf && !ctx.is_disabled() && ctx.was_clicked(id))
@@ -2243,44 +2358,50 @@ namespace oblo::ui
 
         const container_descriptor desc{
             .elementId = id,
-            .direction = layout_direction::left_to_right,
+            .direction = layout_direction::top_to_bottom,
             .width = percent_size(1.f),
             .height = fit_size(),
             .backgroundColor = hovered ? t.hoverOverlay : t.subtleOverlay,
             .cornerRadius = vec4::splat(5.f),
-            .childGap = 8.f,
-            .padding = {8.f, 8.f, 6.f, 6.f},
-            .alignment = alignment::center_left(),
         };
 
         ui::begin_container(ctx.get_layout(), desc);
-        const font_state currentFont = resolve_font(ctx, {}, 0);
         {
-            auto iconSpacer =
-                container_builder{}.width(fixed_size(12.f)).height(fixed_size(12.f)).build(ctx.get_layout());
-        }
-        add_text(ctx.get_layout(),
-            {
-                .text = labelText,
-                .color = t.text,
-                .font = currentFont.font,
-                .fontSize = currentFont.fontSize,
-            });
-        ui::end_container(ctx.get_layout());
+            const container_descriptor rowDesc{
+                .direction = layout_direction::left_to_right,
+                .width = percent_size(1.f),
+                .height = fit_size(),
+                .childGap = 8.f,
+                .padding = {8.f, 8.f, 6.f, 6.f},
+                .alignment = alignment::center_left(),
+            };
 
-        {
-            rect hdrRect{};
-            if (ctx.get_last_frame_rect(id, hdrRect))
-            {
-                const vec2 center{hdrRect.x + 8.f + 6.f, hdrRect.y + hdrRect.height * 0.5f};
-                draw_chevron(ctx, center, 3.5f, open, t.textDisabled, 1.5f);
-                draw_command hairline{};
-                hairline.kind = draw_command_kind::rect;
-                hairline.fill = t.border;
-                hairline.rect = {.bounds = {hdrRect.x, hdrRect.y + hdrRect.height - 1.f, hdrRect.width, 1.f}};
-                ctx.add_draw_command(hairline);
-            }
+            ui::begin_container(ctx.get_layout(), rowDesc);
+            const font_state currentFont = resolve_font(ctx, {}, 0);
+            add_icon(ctx.get_layout(),
+                {
+                    .icon = open ? ctx.get_builtin_icons().chevronDown : ctx.get_builtin_icons().chevronRight,
+                    .color = t.textDisabled,
+                    .size = 12.f,
+                    .halfSize = 3.5f,
+                    .thickness = 1.5f,
+                });
+            add_text(ctx.get_layout(),
+                {
+                    .text = labelText,
+                    .color = t.text,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+            ui::end_container(ctx.get_layout());
+
+            auto hairline = container_builder{}
+                                .width(percent_size(1.f))
+                                .height(fixed_size(1.f))
+                                .background_color(t.border)
+                                .build(ctx.get_layout());
         }
+        ui::end_container(ctx.get_layout());
 
         bool nowOpen = open;
         if (!ctx.is_disabled() && ctx.was_clicked(id))
@@ -2342,26 +2463,6 @@ namespace oblo::ui
         };
         ui::begin_container(ctx.get_layout(), desc);
         ui::end_container(ctx.get_layout());
-    }
-
-    void draw_chevron(context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness, const rect* clip)
-    {
-        if (down)
-        {
-            const vec2 p0{center.x - halfSize, center.y - halfSize * 0.45f};
-            const vec2 p1{center.x, center.y + halfSize * 0.55f};
-            const vec2 p2{center.x + halfSize, center.y - halfSize * 0.45f};
-            ctx.draw_line(p0, p1, c, thickness, clip);
-            ctx.draw_line(p1, p2, c, thickness, clip);
-        }
-        else
-        {
-            const vec2 p0{center.x - halfSize * 0.45f, center.y - halfSize};
-            const vec2 p1{center.x + halfSize * 0.55f, center.y};
-            const vec2 p2{center.x - halfSize * 0.45f, center.y + halfSize};
-            ctx.draw_line(p0, p1, c, thickness, clip);
-            ctx.draw_line(p1, p2, c, thickness, clip);
-        }
     }
 
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text)
@@ -2544,6 +2645,24 @@ namespace oblo::ui
         };
 
         ui::begin_container(ctx.get_layout(), desc);
+        if (accent.a > 0.f)
+        {
+            const container_descriptor accentDesc{
+                .width = fixed_size(3.f),
+                .height = percent_size(1.f),
+                .backgroundColor = accent,
+                .cornerRadius = vec4::splat(1.5f),
+                .floating =
+                    {
+                        .anchorPoint = alignment::center_left(),
+                        .selfPoint = alignment::center_left(),
+                        .offset = {4.f, 0.f},
+                    },
+                .isFloating = true,
+            };
+            ui::begin_container(ctx.get_layout(), accentDesc);
+            ui::end_container(ctx.get_layout());
+        }
         const font_state currentFont = resolve_font(ctx, {}, 0);
         add_text(ctx.get_layout(),
             {
@@ -2553,18 +2672,6 @@ namespace oblo::ui
                 .fontSize = currentFont.fontSize,
             });
         ui::end_container(ctx.get_layout());
-
-        if (accent.a > 0.f)
-        {
-            rect r{};
-
-            if (ctx.get_last_frame_rect(id, r))
-            {
-                // Keep the accent below popups/menus (which use zIndex >= 100) so it does not
-                // render on top of context menus opened elsewhere.
-                ctx.draw_line({r.x + 5.f, r.y + 4.f}, {r.x + 5.f, r.max().y - 4.f}, accent, 3.f);
-            }
-        }
 
         return changed;
     }
@@ -3374,26 +3481,16 @@ namespace oblo::ui
                                  .border_width(1.f)
                                  .align(alignment::center())
                                  .build(ctx.get_layout());
-        }
 
-        if (checked)
-        {
-            rect rowRect{};
-            if (ctx.get_last_frame_rect(id, rowRect))
+            if (checked)
             {
-                const f32 s = style.boxSize;
-                const f32 bx = rowRect.x;
-                const f32 by = rowRect.y + (rowRect.height - s) * 0.5f;
-
-                const color mark = style.checkColor;
-                const f32 thickness = max(1.5f, s * 0.11f);
-
-                const vec2 p0{bx + s * 0.22f, by + s * 0.52f};
-                const vec2 p1{bx + s * 0.42f, by + s * 0.72f};
-                const vec2 p2{bx + s * 0.78f, by + s * 0.28f};
-
-                ctx.draw_line(p0, p1, mark, thickness);
-                ctx.draw_line(p1, p2, mark, thickness);
+                add_icon(ctx.get_layout(),
+                    {
+                        .icon = ctx.get_builtin_icons().checkmark,
+                        .color = style.checkColor,
+                        .size = style.boxSize,
+                        .thickness = max(1.5f, style.boxSize * 0.11f),
+                    });
             }
         }
 
@@ -3494,20 +3591,27 @@ namespace oblo::ui
         const bool headerActive = ctx.is_active(id);
         const bool headerHovered = ctx.is_hovered(id);
         const color hdrBg = headerActive ? style.activeColor : (headerHovered ? style.hoverColor : style.idleColor);
+        const color hdrBorder = (m_open && style.openBorderColor.a > 0.f) ? style.openBorderColor : style.borderColor;
+        const color baseChevron = style.chevronColor.a > 0.f ? style.chevronColor : style.textColor;
+        const color chevronCol =
+            ((headerHovered || m_open) && style.chevronHoverColor.a > 0.f) ? style.chevronHoverColor : baseChevron;
 
-        // Reserve space for the chevron drawn on the right side of the header.
+        // Reserve space for the floating right-aligned chevron so header text never overlaps it.
         padding hdrPadding = style.padding;
         hdrPadding.right += 16.f;
 
         const container_descriptor desc{
             .elementId = id,
-            .direction = layout_direction::top_to_bottom,
+            .direction = layout_direction::left_to_right,
             .width = style.width,
             .height = style.height,
             .backgroundColor = hdrBg,
             .cornerRadius = vec4::splat(style.cornerRadius),
+            .borderColor = hdrBorder,
+            .borderWidth = style.borderWidth,
             .childGap = 0.f,
             .padding = hdrPadding,
+            .alignment = alignment::center_left(),
         };
 
         ui::begin_container(ctx.get_layout(), desc);
@@ -3522,6 +3626,28 @@ namespace oblo::ui
                 .fontSize = currentFont.fontSize,
             });
 
+        {
+            auto iconBox = container_builder{}
+                               .width(fixed_size(10.f))
+                               .height(fixed_size(10.f))
+                               .align(alignment::center())
+                               .floating({
+                                   .anchorPoint = alignment::center_right(),
+                                   .selfPoint = alignment::center_right(),
+                                   .offset = {-style.padding.right, 0.f},
+                               })
+                               .build(ctx.get_layout());
+
+            add_icon(ctx.get_layout(),
+                {
+                    .icon = ctx.get_builtin_icons().chevronDown,
+                    .color = chevronCol,
+                    .size = 10.f,
+                    .halfSize = 3.5f,
+                    .thickness = 1.5f,
+                });
+        }
+
         if (ctx.was_clicked(id))
         {
             m_open = !m_open;
@@ -3531,18 +3657,25 @@ namespace oblo::ui
 
         if (m_popupOpen)
         {
-            // Make the popup at least as wide as the combo box itself when the width is fit-sized.
-            sizing popupWidth = style.width;
+            // Make the popup at least as wide as the combo box itself, while allowing it to grow
+            // to fit longer item labels without clipping.
+            f32 minPopupWidth = 0.f;
 
-            if (style.width.kind == sizing_kind::fit)
+            if (style.width.kind == sizing_kind::fixed)
+            {
+                minPopupWidth = style.width.sizing.fixed.size;
+            }
+            else
             {
                 rect hdrRect{};
 
                 if (ctx.get_last_frame_rect(id, hdrRect) && hdrRect.width > 0.f)
                 {
-                    popupWidth = fixed_size(hdrRect.width);
+                    minPopupWidth = hdrRect.width;
                 }
             }
+
+            const sizing popupWidth = fit_size(minPopupWidth, 0.f);
 
             const container_descriptor popupDesc{
                 .direction = layout_direction::top_to_bottom,
@@ -3550,14 +3683,16 @@ namespace oblo::ui
                 .height = fit_size(),
                 .backgroundColor = style.popupColor,
                 .cornerRadius = vec4::splat(style.cornerRadius),
+                .borderColor = style.popupBorderColor,
+                .borderWidth = style.popupBorderWidth,
                 .childGap = style.itemGap,
                 .padding = {style.popupPadding, style.popupPadding, style.popupPadding, style.popupPadding},
                 .floating =
                     floating_config{
                         .anchorId = id,
-                        .anchorPoint = alignment::bottom_left(),
-                        .selfPoint = alignment::top_left(),
-                        .offset = {0.f, 4.f},
+                        .anchorPoint = style.popupAnchorPoint,
+                        .selfPoint = style.popupSelfPoint,
+                        .offset = style.popupOffset,
                         .layer = draw_layer::popup,
                         .ignoreParentClip = true,
                     },
@@ -3568,20 +3703,22 @@ namespace oblo::ui
         }
     }
 
-    bool combo_box_builder::add_item(layout_id itemId, hashed_string_view text)
+    bool combo_box_builder::add_item(layout_id itemId, hashed_string_view text, bool selected)
     {
         bool clicked = false;
 
         if (m_popupOpen)
         {
+            const color selectedColor =
+                m_style.selectedItemColor.a > 0.f ? m_style.selectedItemColor : m_style.popupHoverColor;
             const button_style itemButtonStyle{
-                .idleColor = m_style.popupColor,
+                .idleColor = selected ? selectedColor : m_style.popupColor,
                 .hoverColor = m_style.popupHoverColor,
                 .activeColor = m_style.popupHoverColor,
                 .textColor = m_style.popupTextColor,
                 .cornerRadius = m_style.cornerRadius,
                 .padding = m_style.padding,
-                .width = percent_size(1.f),
+                .width = fill_size(),
                 .font = m_style.font,
                 .fontSize = m_style.fontSize,
             };
@@ -3618,15 +3755,6 @@ namespace oblo::ui
         m_ctx->set_popup_open(m_id, m_open);
 
         end_container(m_ctx->get_layout());
-
-        // Chevron indicator on the right side of the header.
-        rect hdrRect{};
-        if (m_ctx->get_last_frame_rect(m_id, hdrRect) && hdrRect.width > 0.f)
-        {
-            const vec2 chevronCenter{hdrRect.max().x - m_style.padding.right - 4.f,
-                hdrRect.position().y + hdrRect.height * 0.5f};
-            draw_chevron(*m_ctx, chevronCenter, 3.5f, m_open, m_style.textColor, 1.5f);
-        }
     }
 
     bool slider(context& ctx, layout_id id, f32& value, const slider_style& style, f32 min, f32 max)
@@ -4337,45 +4465,47 @@ namespace oblo::ui
 
         if (length > 0)
         {
-            rect boxRect{};
-            if (ctx.get_last_frame_rect(id, boxRect))
+            const id_scope clearScope{ctx, id.value};
+            const layout_id clearBtnId = ctx.make_id("clear");
+            const bool hovered = ctx.is_hovered(clearBtnId);
+            const theme& t = ctx.get_theme();
+            constexpr f32 btnSize = 15.f;
+
             {
-                const f32 btnSize = 15.f;
-                const rect clearRect{
-                    boxRect.x + boxRect.width - btnSize - 4.f,
-                    boxRect.y + (boxRect.height - btnSize) * 0.5f,
-                    btnSize,
-                    btnSize,
-                };
-                const bool hovered = ctx.is_hovered(id) && clearRect.contains(ctx.mouse_position());
-                const theme& t = ctx.get_theme();
+                auto clearBtn = container_builder{}
+                                    .id(clearBtnId)
+                                    .width(fixed_size(btnSize))
+                                    .height(fixed_size(btnSize))
+                                    .background_color(hovered ? color{1.f, 1.f, 1.f, 0.12f} : color{})
+                                    .corner_radius(3.f)
+                                    .align(alignment::center())
+                                    .floating({
+                                        .anchorId = id,
+                                        .anchorPoint = alignment::center_right(),
+                                        .selfPoint = alignment::center_right(),
+                                        .offset = {-4.f, 0.f},
+                                    })
+                                    .build(ctx.get_layout());
 
-                if (hovered)
-                {
-                    draw_command bg{};
-                    bg.kind = draw_command_kind::rect;
-                    bg.fill = {1.f, 1.f, 1.f, 0.12f};
-                    bg.rect = {.bounds = clearRect, .cornerRadius = vec4::splat(3.f)};
-                    ctx.add_draw_command(bg, &boxRect);
-                }
-
-                const f32 cx = clearRect.x + clearRect.width * 0.5f;
-                const f32 cy = clearRect.y + clearRect.height * 0.5f;
-                constexpr f32 half = 3.5f;
-                const color xCol = hovered ? t.text : t.textDisabled;
-                ctx.draw_line({cx - half, cy - half}, {cx + half, cy + half}, xCol, 1.4f, &boxRect);
-                ctx.draw_line({cx + half, cy - half}, {cx - half, cy + half}, xCol, 1.4f, &boxRect);
-
-                if (hovered && ctx.mouse_clicked_this_frame(mouse_key::left))
-                {
-                    length = 0;
-                    if (capacity > 0)
+                add_icon(ctx.get_layout(),
                     {
-                        buffer[0] = '\0';
-                    }
-                    ctx.focus_text_input(id);
-                    changed = true;
+                        .icon = ctx.get_builtin_icons().cross,
+                        .color = hovered ? t.text : t.textDisabled,
+                        .size = btnSize,
+                        .halfSize = 3.5f,
+                        .thickness = 1.4f,
+                    });
+            }
+
+            if (ctx.was_clicked(clearBtnId))
+            {
+                length = 0;
+                if (capacity > 0)
+                {
+                    buffer[0] = '\0';
                 }
+                ctx.focus_text_input(id);
+                changed = true;
             }
         }
 

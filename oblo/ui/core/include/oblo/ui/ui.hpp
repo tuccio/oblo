@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/span.hpp>
+#include <oblo/core/invoke/function_ref.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
@@ -126,6 +127,24 @@ namespace oblo::ui
     static_assert(std::is_trivially_copyable_v<draw_command>);
     static_assert(sizeof(draw_command) <= 72);
 
+    struct icon_draw_context
+    {
+        rect bounds;
+        color color;
+        f32 halfSize;
+        f32 thickness;
+    };
+
+    using icon_draw_fn = function_ref<void(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)>;
+
+    struct builtin_icons
+    {
+        icon_id chevronRight{};
+        icon_id chevronDown{};
+        icon_id checkmark{};
+        icon_id cross{};
+    };
+
     struct theme
     {
         color text{0.91f, 0.92f, 0.94f, 1.f};
@@ -249,13 +268,24 @@ namespace oblo::ui
         color hoverColor{0.35f, 0.35f, 0.42f, 1.f};
         color activeColor{0.45f, 0.45f, 0.55f, 1.f};
         color textColor{1.f, 1.f, 1.f, 1.f};
+        color borderColor{};
+        color openBorderColor{};
+        color chevronColor{};
+        color chevronHoverColor{};
+        f32 borderWidth{0.f};
         color popupColor{0.18f, 0.18f, 0.22f, 1.f};
         color popupHoverColor{0.30f, 0.30f, 0.38f, 1.f};
+        color popupBorderColor{};
         color popupTextColor{1.f, 1.f, 1.f, 1.f};
+        color selectedItemColor{};
+        f32 popupBorderWidth{0.f};
         f32 cornerRadius{4.f};
         f32 itemGap{2.f};
         f32 popupPadding{4.f};
         padding padding{10.f, 10.f, 6.f, 6.f};
+        alignment popupAnchorPoint{alignment::bottom_left()};
+        alignment popupSelfPoint{alignment::top_left()};
+        vec2 popupOffset{0.f, 4.f};
 
         sizing width{fit_size()};
         sizing height{fit_size()};
@@ -330,6 +360,10 @@ namespace oblo::ui
         void set_popup_open(layout_id id, bool state);
 
         void add_fallback_font(font_id primary, font_id fallback);
+
+        icon_id register_icon(icon_draw_fn fn);
+        void unregister_icon(icon_id id);
+        const builtin_icons& get_builtin_icons() const;
 
         span<const texture_command> get_texture_commands() const;
 
@@ -594,8 +628,6 @@ namespace oblo::ui
     bool collapsing_header(context& ctx, layout_id id, hashed_string_view label, bool defaultOpen = false);
     bool selectable(context& ctx, layout_id id, hashed_string_view label, bool selected = false);
     void separator(context& ctx, f32 thickness = 1.f);
-    void draw_chevron(
-        context& ctx, vec2 center, f32 halfSize, bool down, color c, f32 thickness = 1.5f, const rect* clip = nullptr);
     void tooltip(context& ctx, layout_id targetId, hashed_string_view text);
 
     bool drag_float(context& ctx,
@@ -672,7 +704,7 @@ namespace oblo::ui
 
         ~combo_box_builder();
 
-        bool add_item(layout_id itemId, hashed_string_view text);
+        bool add_item(layout_id itemId, hashed_string_view text, bool selected = false);
 
     private:
         context* m_ctx{};

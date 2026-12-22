@@ -257,11 +257,10 @@ namespace oblo::editor
 
                     // Top-right viewport mode selector and settings button
                     const ui::layout_id modeBtnId = uiCtx.make_id("vp_mode_btn");
-                    const ui::layout_id modePopupId = uiCtx.make_id("vp_mode_popup");
                     const ui::layout_id settingsBtnId = uiCtx.make_id("vp_settings_btn");
                     const ui::layout_id settingsPopupId = uiCtx.make_id("vp_settings_popup");
                     const bool hovMode = uiCtx.is_hovered(modeBtnId);
-                    const bool openMode = uiCtx.is_popup_open(modePopupId);
+                    const bool openMode = uiCtx.is_popup_open(modeBtnId);
                     const bool hovSettings = uiCtx.is_hovered(settingsBtnId);
                     const bool openSettings = uiCtx.is_popup_open(settingsPopupId);
                     uiOverlayHovered = hovMode || openMode || hovSettings || openSettings;
@@ -281,28 +280,48 @@ namespace oblo::editor
                                                .build(uiCtx.get_layout());
 
                         {
-                            auto modeBox =
-                                ui::container_builder{}
-                                    .id(modeBtnId)
-                                    .direction(ui::layout_direction::left_to_right)
-                                    .width(ui::fixed_size(128.f))
-                                    .height(ui::fixed_size(24.f))
-                                    .background_color((hovMode || openMode) ? t.frameBgHovered
-                                                                            : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
-                                    .border_color(openMode ? t.accent : t.border)
-                                    .border_width(1.f)
-                                    .corner_radius(t.cornerRadius)
-                                    .padding({8.f, 22.f, 0.f, 0.f})
-                                    .align_y(ui::alignment_y::center)
-                                    .build(uiCtx.get_layout());
+                            const ui::color idleBg{0.11f, 0.12f, 0.15f, 0.88f};
+                            ui::combo_box_builder modeCombo{
+                                uiCtx,
+                                modeBtnId,
+                                hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}},
+                                {
+                                    .idleColor = openMode ? t.frameBgHovered : idleBg,
+                                    .hoverColor = t.frameBgHovered,
+                                    .activeColor = t.frameBgHovered,
+                                    .textColor = t.text,
+                                    .borderColor = t.border,
+                                    .openBorderColor = t.accent,
+                                    .chevronColor = t.textDisabled,
+                                    .chevronHoverColor = t.text,
+                                    .borderWidth = 1.f,
+                                    .popupColor = t.popupBg,
+                                    .popupHoverColor = t.frameBgHovered,
+                                    .popupBorderColor = t.border,
+                                    .popupTextColor = t.text,
+                                    .selectedItemColor = {t.accent.r, t.accent.g, t.accent.b, 0.30f},
+                                    .popupBorderWidth = 1.f,
+                                    .cornerRadius = t.cornerRadius,
+                                    .itemGap = 2.f,
+                                    .popupPadding = 4.f,
+                                    .padding = {8.f, 8.f, 4.f, 4.f},
+                                    .popupAnchorPoint = ui::alignment::bottom_right(),
+                                    .popupSelfPoint = ui::alignment::top_right(),
+                                    .popupOffset = {0.f, 2.f},
+                                    .width = ui::fixed_size(128.f),
+                                    .height = ui::fixed_size(24.f),
+                                },
+                            };
 
-                            ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
-
-                            ui::rect btnRect{};
-                            if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
+                            const ui::id_scope modeScope{uiCtx, "viewport_mode"};
+                            for (usize i = 0; i < m_viewportModes.size(); ++i)
                             {
-                                const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
-                                ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f);
+                                if (modeCombo.add_item(uiCtx.make_id(u32(i)),
+                                        hashed_string_view{string_view{m_viewportModes[i]}},
+                                        usize(v.mode) == i))
+                                {
+                                    v.mode = viewport_mode(i);
+                                }
                             }
                         }
 
@@ -330,18 +349,6 @@ namespace oblo::editor
                         }
                     }
 
-                    if (uiCtx.was_clicked(modeBtnId))
-                    {
-                        if (openMode)
-                        {
-                            ui::close_popup(uiCtx, modePopupId);
-                        }
-                        else
-                        {
-                            ui::open_popup(uiCtx, modePopupId);
-                        }
-                    }
-
                     if (uiCtx.was_clicked(settingsBtnId))
                     {
                         if (openSettings)
@@ -352,29 +359,6 @@ namespace oblo::editor
                         {
                             ui::open_popup(uiCtx, settingsPopupId);
                         }
-                    }
-
-                    if (ui::begin_popup_anchored(uiCtx,
-                            modePopupId,
-                            modeBtnId,
-                            ui::alignment::bottom_right(),
-                            ui::alignment::top_right(),
-                            {0.f, 2.f}))
-                    {
-                        const ui::id_scope modeScope{uiCtx, "viewport_mode"};
-                        for (usize i = 0; i < m_viewportModes.size(); ++i)
-                        {
-                            if (ui::selectable(uiCtx,
-                                    uiCtx.make_id(u32(i)),
-                                    hashed_string_view{string_view{m_viewportModes[i]}},
-                                    usize(v.mode) == i))
-                            {
-                                v.mode = viewport_mode(i);
-                                ui::close_popup(uiCtx, modePopupId);
-                            }
-                        }
-
-                        ui::end_popup(uiCtx);
                     }
 
                     if (ui::begin_popup_anchored(uiCtx,

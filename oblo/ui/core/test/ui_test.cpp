@@ -314,9 +314,9 @@ namespace oblo::ui
         EXPECT_GT(idxItem1, idxItem0);
         EXPECT_GT(idxItem2, idxItem1);
 
-        // The popup, its three entry buttons, and the three entry labels should all be lifted above
-        // the normal flow.
-        EXPECT_EQ(countFloating, 7);
+        // The popup, its three entry buttons, the three entry labels, plus the floating chevron
+        // container and icon should all be lifted above the normal flow.
+        EXPECT_EQ(countFloating, 9);
     }
 
     TEST(ui_game, combo_item_click)
@@ -932,5 +932,174 @@ namespace oblo::ui
         EXPECT_LT(idxWin0, idxLocal);
         EXPECT_LT(idxLocal, idxNested);
         EXPECT_LT(idxNested, idxWin1);
+    }
+
+    TEST(ui_game, layout_icon_and_drag_accent_use_current_frame_positions)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const layout_id treeId{101};
+        const layout_id dragId{102};
+        const color accent{1.f, 0.f, 0.f, 1.f};
+        f32 value = 1.5f;
+
+        auto drawFrame = [&](f32 topSpacerHeight)
+        {
+            ctx.begin_frame({}, time{}, {800.f, 600.f});
+            {
+                auto root = panel(ctx,
+                    {1},
+                    {
+                        .padding = {0.f, 0.f, 0.f, 0.f},
+                        .direction = layout_direction::top_to_bottom,
+                        .width = fixed_size(400.f),
+                        .height = fixed_size(400.f),
+                    });
+
+                if (topSpacerHeight > 0.f)
+                {
+                    auto spacer = container_builder{}
+                                      .width(fixed_size(100.f))
+                                      .height(fixed_size(topSpacerHeight))
+                                      .build(ctx.get_layout());
+                }
+
+                if (tree_node(ctx, treeId, "Root"_hsv))
+                {
+                    tree_pop(ctx);
+                }
+
+                drag_float(ctx, dragId, value, 0.1f, 0.f, 0.f, fixed_size(120.f), accent);
+            }
+            ctx.end_frame();
+        };
+
+        auto findAccentRect = [&]() -> const draw_command*
+        {
+            for (const draw_command& cmd : ctx.get_draw_commands())
+            {
+                if (cmd.kind == draw_command_kind::rect && cmd.fill.r == accent.r && cmd.fill.g == accent.g &&
+                    cmd.fill.b == accent.b && cmd.fill.a == accent.a)
+                {
+                    return &cmd;
+                }
+            }
+            return nullptr;
+        };
+
+        auto countChevronLinesNear = [&](const rect& rowRect) -> u32
+        {
+            u32 count = 0;
+            for (const draw_command& cmd : ctx.get_draw_commands())
+            {
+                if (cmd.kind == draw_command_kind::line && cmd.line.p0.y >= rowRect.y &&
+                    cmd.line.p0.y <= rowRect.max().y && cmd.line.p1.y >= rowRect.y &&
+                    cmd.line.p1.y <= rowRect.max().y && cmd.line.p0.x >= rowRect.x &&
+                    cmd.line.p0.x <= rowRect.x + 24.f)
+                {
+                    ++count;
+                }
+            }
+            return count;
+        };
+
+        // Frame 1: both chevron (icon layout element) and drag_float accent (floating child container)
+        // must draw at their current-frame positions even with no previous frame.
+        drawFrame(0.f);
+        const rect* treeRectPtr1 = rect_of(ctx, treeId);
+        const rect* dragRectPtr1 = rect_of(ctx, dragId);
+        ASSERT_NE(treeRectPtr1, nullptr);
+        ASSERT_NE(dragRectPtr1, nullptr);
+        const rect treeRect1 = *treeRectPtr1;
+        const rect dragRect1 = *dragRectPtr1;
+
+        const draw_command* accent1 = findAccentRect();
+        ASSERT_NE(accent1, nullptr);
+        const rect accentRect1 = accent1->rect.bounds;
+        EXPECT_FLOAT_EQ(accentRect1.width, 3.f);
+        EXPECT_GE(accentRect1.x, dragRect1.x);
+        EXPECT_LE(accentRect1.max().x, dragRect1.max().x);
+        EXPECT_GE(accentRect1.y, dragRect1.y);
+        EXPECT_LE(accentRect1.max().y, dragRect1.max().y);
+        EXPECT_EQ(countChevronLinesNear(treeRect1), 2u);
+
+        // Frame 2: shift both widgets down and verify both decorations move immediately with zero lag.
+        drawFrame(48.f);
+        const rect* treeRectPtr2 = rect_of(ctx, treeId);
+        const rect* dragRectPtr2 = rect_of(ctx, dragId);
+        ASSERT_NE(treeRectPtr2, nullptr);
+        ASSERT_NE(dragRectPtr2, nullptr);
+        const rect treeRect2 = *treeRectPtr2;
+        const rect dragRect2 = *dragRectPtr2;
+        ASSERT_GT(dragRect2.y, dragRect1.y);
+
+        const draw_command* accent2 = findAccentRect();
+        ASSERT_NE(accent2, nullptr);
+        const rect accentRect2 = accent2->rect.bounds;
+        EXPECT_FLOAT_EQ(accentRect2.y - accentRect1.y, dragRect2.y - dragRect1.y);
+        EXPECT_EQ(countChevronLinesNear(treeRect2), 2u);
+    }
+
+    TEST(ui_game, custom_registered_icon_draws_with_current_rect)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        u32 drawCount = 0;
+        auto drawCustom = [&](const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)
+        {
+            ++drawCount;
+            draw_command cmd{};
+            cmd.kind = draw_command_kind::rect;
+            cmd.fill = drawCtx.color;
+            cmd.rect = {.bounds = drawCtx.bounds};
+            out.push_back(cmd);
+        };
+        const icon_id customIcon = ctx.register_icon(drawCustom);
+
+        ASSERT_TRUE(customIcon);
+
+        const layout_id iconElemId{201};
+        const color tint{0.2f, 0.8f, 0.4f, 1.f};
+
+        ctx.begin_frame({}, time{}, {800.f, 600.f});
+        {
+            auto root = panel(ctx,
+                {1},
+                {
+                    .padding = {10.f, 10.f, 12.f, 12.f},
+                    .width = fixed_size(200.f),
+                    .height = fixed_size(200.f),
+                });
+
+            add_icon(ctx.get_layout(),
+                {
+                    .elementId = iconElemId,
+                    .icon = customIcon,
+                    .color = tint,
+                    .size = 16.f,
+                });
+        }
+        ctx.end_frame();
+
+        EXPECT_EQ(drawCount, 1u);
+        const rect* iconRect = rect_of(ctx, iconElemId);
+        ASSERT_NE(iconRect, nullptr);
+
+        bool found = false;
+        for (const draw_command& cmd : ctx.get_draw_commands())
+        {
+            if (cmd.kind == draw_command_kind::rect && cmd.fill.r == tint.r && cmd.fill.g == tint.g &&
+                cmd.fill.b == tint.b && cmd.fill.a == tint.a)
+            {
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.x, iconRect->x);
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.y, iconRect->y);
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.width, 16.f);
+                EXPECT_FLOAT_EQ(cmd.rect.bounds.height, 16.f);
+                found = true;
+            }
+        }
+        EXPECT_TRUE(found);
     }
 }
