@@ -1193,6 +1193,42 @@ namespace oblo::ui
         finalize_append_child(state, parentIndex, index);
     }
 
+    void add_icon(layout_state& state, const icon_descriptor& desc)
+    {
+        auto& elements = state.elements;
+
+        const u32 parentIndex =
+            state.openContainerIdxStack.empty() ? invalid_index : state.openContainerIdxStack.back();
+
+        const u32 index = elements.size32();
+
+        auto& element = elements.push_back_default();
+
+        element.kind = layout_element_kind::icon;
+        element.elementId = desc.elementId;
+        element.parentIndex = parentIndex;
+
+        if (parentIndex != invalid_index)
+        {
+            element.zOrder = elements[parentIndex].zOrder;
+        }
+
+        element.width = fixed_size(desc.size);
+        element.height = fixed_size(desc.size);
+
+        element.data.icon = {
+            .icon = desc.icon,
+            .color = desc.color,
+            .halfSize = desc.halfSize,
+            .thickness = desc.thickness,
+        };
+
+        element.contentSize = {desc.size, desc.size};
+        element.effectiveRect = {0.f, 0.f, desc.size, desc.size};
+
+        finalize_append_child(state, parentIndex, index);
+    }
+
     void add_rich_text(layout_state& state, const rich_text_descriptor& desc)
     {
         auto& elements = state.elements;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/span.hpp>
+#include <oblo/core/invoke/function_ref.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
@@ -125,6 +126,24 @@ namespace oblo::ui
 
     static_assert(std::is_trivially_copyable_v<draw_command>);
     static_assert(sizeof(draw_command) <= 72);
+
+    struct icon_draw_context
+    {
+        rect bounds;
+        color color;
+        f32 halfSize;
+        f32 thickness;
+    };
+
+    using icon_draw_fn = function_ref<void(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)>;
+
+    struct builtin_icons
+    {
+        icon_id chevronRight{};
+        icon_id chevronDown{};
+        icon_id checkmark{};
+        icon_id cross{};
+    };
 
     struct theme
     {
@@ -330,6 +349,10 @@ namespace oblo::ui
         void set_popup_open(layout_id id, bool state);
 
         void add_fallback_font(font_id primary, font_id fallback);
+
+        icon_id register_icon(icon_draw_fn fn);
+        void unregister_icon(icon_id id);
+        const builtin_icons& get_builtin_icons() const;
 
         span<const texture_command> get_texture_commands() const;
 

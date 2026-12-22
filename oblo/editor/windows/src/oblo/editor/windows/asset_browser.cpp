@@ -1060,6 +1060,8 @@ namespace oblo::editor
                         u32 segIdx = 0;
                         string_builder clickedPath;
 
+                        const h32 chevronRight = uiCtx.get_builtin_icons().chevronRight;
+
                         while (pos < fullPath.size())
                         {
                             while (pos < fullPath.size() && (fullPath[pos] == '/' || fullPath[pos] == '\\'))
@@ -1084,18 +1086,14 @@ namespace oblo::editor
 
                             if (segIdx > 0)
                             {
-                                const ui::layout_id sepId = uiCtx.make_id("sep");
-                                auto sep = ui::container_builder{}
-                                               .id(sepId)
-                                               .width(ui::fixed_size(12.f))
-                                               .height(ui::fixed_size(16.f))
-                                               .build(uiCtx.get_layout());
-                                ui::rect sepRect{};
-                                if (uiCtx.get_last_frame_rect(sepId, sepRect))
-                                {
-                                    const vec2 c{sepRect.x + sepRect.width * 0.5f, sepRect.y + sepRect.height * 0.5f};
-                                    ui::draw_chevron(uiCtx, c, 3.f, false, t.textDisabled, 1.3f);
-                                }
+                                ui::add_icon(uiCtx.get_layout(),
+                                    {
+                                        .icon = chevronRight,
+                                        .color = t.textDisabled,
+                                        .size = 12.f,
+                                        .halfSize = 3.f,
+                                        .thickness = 1.3f,
+                                    });
                             }
 
                             string_view displaySeg = seg;

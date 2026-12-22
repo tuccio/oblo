@@ -292,18 +292,27 @@ namespace oblo::editor
                                     .border_color(openMode ? t.accent : t.border)
                                     .border_width(1.f)
                                     .corner_radius(t.cornerRadius)
-                                    .padding({8.f, 22.f, 0.f, 0.f})
+                                    .padding({8.f, 8.f, 0.f, 0.f})
                                     .align_y(ui::alignment_y::center)
                                     .build(uiCtx.get_layout());
 
                             ui::label(uiCtx, {}, hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}});
 
-                            ui::rect btnRect{};
-                            if (uiCtx.get_last_frame_rect(modeBtnId, btnRect))
                             {
-                                const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
-                                ui::draw_chevron(uiCtx, center, 3.5f, true, hovMode ? t.text : t.textDisabled, 1.5f);
+                                auto spacer = ui::container_builder{}
+                                                  .width(ui::fill_size())
+                                                  .height(ui::fixed_size(0.f))
+                                                  .build(uiCtx.get_layout());
                             }
+
+                            ui::add_icon(uiCtx.get_layout(),
+                                {
+                                    .icon = uiCtx.get_builtin_icons().chevronDown,
+                                    .color = hovMode ? t.text : t.textDisabled,
+                                    .size = 10.f,
+                                    .halfSize = 3.5f,
+                                    .thickness = 1.5f,
+                                });
                         }
 
                         {

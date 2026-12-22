@@ -105,7 +105,7 @@ namespace oblo::editor
                                 .border_color(isOpen ? t.accent : t.border)
                                 .border_width(1.f)
                                 .corner_radius(t.cornerRadius)
-                                .padding({6.f, 22.f, 0.f, 0.f})
+                                .padding({6.f, 6.f, 0.f, 0.f})
                                 .align_y(ui::alignment_y::center)
                                 .clip_children(true)
                                 .build(ctx.get_layout());
@@ -116,15 +116,20 @@ namespace oblo::editor
                 {
                     .textColor = m_currentRef.is_nil() ? t.textDisabled : t.text,
                 });
-        }
 
-        {
-            ui::rect btnRect{};
-            if (ctx.get_last_frame_rect(btnId, btnRect))
             {
-                const vec2 center{btnRect.x + btnRect.width - 11.f, btnRect.y + btnRect.height * 0.5f};
-                ui::draw_chevron(ctx, center, 3.5f, true, hov ? t.text : t.textDisabled, 1.5f);
+                auto spacer =
+                    ui::container_builder{}.width(ui::fill_size()).height(ui::fixed_size(0.f)).build(ctx.get_layout());
             }
+
+            ui::add_icon(ctx.get_layout(),
+                {
+                    .icon = ctx.get_builtin_icons().chevronDown,
+                    .color = hov ? t.text : t.textDisabled,
+                    .size = 10.f,
+                    .halfSize = 3.5f,
+                    .thickness = 1.5f,
+                });
         }
 
         if (ctx.was_clicked(btnId))

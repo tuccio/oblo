@@ -139,6 +139,14 @@ namespace oblo::ui
         u16 fontSize;
     };
 
+    struct icon_layout_data
+    {
+        icon_id icon;
+        color color;
+        f32 halfSize;
+        f32 thickness;
+    };
+
     struct layout_element
     {
         layout_element_kind kind{layout_element_kind::container};
@@ -146,6 +154,7 @@ namespace oblo::ui
         union data {
             container_layout_data container;
             text_layout_data text;
+            icon_layout_data icon;
 
             data() : container{} {};
             data(const data&) = default;
