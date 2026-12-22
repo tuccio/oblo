@@ -2428,7 +2428,6 @@ namespace oblo
     }
 
     void pass_manager::collect_pipeline_executable_stats(
-        [[maybe_unused]] dynamic_array<gpu::pipeline_executable_info>& outScratch,
         function_ref<void(cstring_view, span<const gpu::pipeline_executable_info>)> visitor) const
     {
         for (const auto& pipeline : m_impl->computePipelines.values())

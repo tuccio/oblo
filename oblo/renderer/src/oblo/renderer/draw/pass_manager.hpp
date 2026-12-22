@@ -121,7 +121,6 @@ namespace oblo
         const string_interner& get_string_interner() const;
 
         void collect_pipeline_executable_stats(
-            dynamic_array<gpu::pipeline_executable_info>& outScratch,
             function_ref<void(cstring_view, span<const gpu::pipeline_executable_info>)> visitor) const;
 
     private:
