@@ -196,7 +196,7 @@ namespace oblo::editor
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("d_profiler"), "Frame Capture"_hsv))
                 {
-                    ctx.windowManager.create_child_window<profiler_window>(ctx.windowHandle,
+                    ctx.windowManager.create_child_window<frame_capture_window>(ctx.windowHandle,
                         window_flags::unique_sibling,
                         {});
                     ui::close_popup(uiCtx, devId);

@@ -102,7 +102,7 @@ namespace oblo::editor
         }
     }
 
-    struct profiler_window::impl
+    struct frame_capture_window::impl
     {
         oblo::renderer* renderer{};
         gpu::gpu_instance* gpu{};
@@ -593,10 +593,10 @@ namespace oblo::editor
         }
     };
 
-    profiler_window::profiler_window() = default;
-    profiler_window::~profiler_window() = default;
+    frame_capture_window::frame_capture_window() = default;
+    frame_capture_window::~frame_capture_window() = default;
 
-    bool profiler_window::init(const window_update_context& ctx)
+    bool frame_capture_window::init(const window_update_context& ctx)
     {
         m_impl = allocate_unique<impl>();
         m_impl->renderer = ctx.services.find<oblo::renderer>();
@@ -618,7 +618,7 @@ namespace oblo::editor
         return m_impl->gpu != nullptr;
     }
 
-    bool profiler_window::update(const window_update_context&)
+    bool frame_capture_window::update(const window_update_context&)
     {
         bool isOpen = true;
 

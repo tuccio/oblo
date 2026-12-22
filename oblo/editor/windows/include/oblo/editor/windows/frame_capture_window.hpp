@@ -6,13 +6,13 @@ namespace oblo::editor
 {
     struct window_update_context;
 
-    class profiler_window final
+    class frame_capture_window final
     {
     public:
-        profiler_window();
-        profiler_window(const profiler_window&) = delete;
-        profiler_window(profiler_window&&) = delete;
-        ~profiler_window();
+        frame_capture_window();
+        frame_capture_window(const frame_capture_window&) = delete;
+        frame_capture_window(frame_capture_window&&) = delete;
+        ~frame_capture_window();
 
         bool init(const window_update_context&);
         bool update(const window_update_context&);
