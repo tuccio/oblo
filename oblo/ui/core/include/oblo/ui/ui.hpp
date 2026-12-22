@@ -268,13 +268,24 @@ namespace oblo::ui
         color hoverColor{0.35f, 0.35f, 0.42f, 1.f};
         color activeColor{0.45f, 0.45f, 0.55f, 1.f};
         color textColor{1.f, 1.f, 1.f, 1.f};
+        color borderColor{};
+        color openBorderColor{};
+        color chevronColor{};
+        color chevronHoverColor{};
+        f32 borderWidth{0.f};
         color popupColor{0.18f, 0.18f, 0.22f, 1.f};
         color popupHoverColor{0.30f, 0.30f, 0.38f, 1.f};
+        color popupBorderColor{};
         color popupTextColor{1.f, 1.f, 1.f, 1.f};
+        color selectedItemColor{};
+        f32 popupBorderWidth{0.f};
         f32 cornerRadius{4.f};
         f32 itemGap{2.f};
         f32 popupPadding{4.f};
         padding padding{10.f, 10.f, 6.f, 6.f};
+        alignment popupAnchorPoint{alignment::bottom_left()};
+        alignment popupSelfPoint{alignment::top_left()};
+        vec2 popupOffset{0.f, 4.f};
 
         sizing width{fit_size()};
         sizing height{fit_size()};
@@ -695,7 +706,7 @@ namespace oblo::ui
 
         ~combo_box_builder();
 
-        bool add_item(layout_id itemId, hashed_string_view text);
+        bool add_item(layout_id itemId, hashed_string_view text, bool selected = false);
 
     private:
         context* m_ctx{};

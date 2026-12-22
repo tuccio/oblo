@@ -168,6 +168,11 @@ namespace oblo::ui
             return {alignment_x::left, alignment_y::center};
         }
 
+        static constexpr alignment center_right() noexcept
+        {
+            return {alignment_x::right, alignment_y::center};
+        }
+
         static constexpr alignment top_left() noexcept
         {
             return {alignment_x::left, alignment_y::top};

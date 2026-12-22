@@ -314,9 +314,9 @@ namespace oblo::ui
         EXPECT_GT(idxItem1, idxItem0);
         EXPECT_GT(idxItem2, idxItem1);
 
-        // The popup, its three entry buttons, and the three entry labels should all be lifted above
-        // the normal flow.
-        EXPECT_EQ(countFloating, 7);
+        // The popup, its three entry buttons, the three entry labels, plus the floating chevron
+        // container and icon should all be lifted above the normal flow.
+        EXPECT_EQ(countFloating, 9);
     }
 
     TEST(ui_game, combo_item_click)

@@ -2044,17 +2044,26 @@ namespace oblo::ui
                 });
 
             {
-                auto spacer = container_builder{}.width(fill_size()).height(fixed_size(0.f)).build(ctx.get_layout());
-            }
+                auto iconBox = container_builder{}
+                                   .width(fixed_size(checkSlot * 0.6f))
+                                   .height(fixed_size(checkSlot * 0.6f))
+                                   .align(alignment::center())
+                                   .floating({
+                                       .anchorPoint = alignment::center_right(),
+                                       .selfPoint = alignment::center_right(),
+                                       .offset = {-8.f, 0.f},
+                                   })
+                                   .build(ctx.get_layout());
 
-            add_icon(ctx.get_layout(),
-                {
-                    .icon = ctx.get_builtin_icons().chevronRight,
-                    .color = t.text,
-                    .size = checkSlot * 0.6f,
-                    .halfSize = checkSlot * 0.25f,
-                    .thickness = max(1.5f, checkSlot * 0.1f),
-                });
+                add_icon(ctx.get_layout(),
+                    {
+                        .icon = ctx.get_builtin_icons().chevronRight,
+                        .color = t.text,
+                        .size = checkSlot * 0.6f,
+                        .halfSize = checkSlot * 0.25f,
+                        .thickness = max(1.5f, checkSlot * 0.1f),
+                    });
+            }
 
             ui::end_container(ctx.get_layout());
 
@@ -3602,6 +3611,14 @@ namespace oblo::ui
         const bool headerActive = ctx.is_active(id);
         const bool headerHovered = ctx.is_hovered(id);
         const color hdrBg = headerActive ? style.activeColor : (headerHovered ? style.hoverColor : style.idleColor);
+        const color hdrBorder = (m_open && style.openBorderColor.a > 0.f) ? style.openBorderColor : style.borderColor;
+        const color baseChevron = style.chevronColor.a > 0.f ? style.chevronColor : style.textColor;
+        const color chevronCol =
+            ((headerHovered || m_open) && style.chevronHoverColor.a > 0.f) ? style.chevronHoverColor : baseChevron;
+
+        // Reserve space for the floating right-aligned chevron so header text never overlaps it.
+        padding hdrPadding = style.padding;
+        hdrPadding.right += 16.f;
 
         const container_descriptor desc{
             .elementId = id,
@@ -3610,8 +3627,10 @@ namespace oblo::ui
             .height = style.height,
             .backgroundColor = hdrBg,
             .cornerRadius = vec4::splat(style.cornerRadius),
-            .childGap = 8.f,
-            .padding = style.padding,
+            .borderColor = hdrBorder,
+            .borderWidth = style.borderWidth,
+            .childGap = 0.f,
+            .padding = hdrPadding,
             .alignment = alignment::center_left(),
         };
 
@@ -3628,17 +3647,26 @@ namespace oblo::ui
             });
 
         {
-            auto spacer = container_builder{}.width(fill_size()).height(fixed_size(0.f)).build(ctx.get_layout());
-        }
+            auto iconBox = container_builder{}
+                               .width(fixed_size(10.f))
+                               .height(fixed_size(10.f))
+                               .align(alignment::center())
+                               .floating({
+                                   .anchorPoint = alignment::center_right(),
+                                   .selfPoint = alignment::center_right(),
+                                   .offset = {-style.padding.right, 0.f},
+                               })
+                               .build(ctx.get_layout());
 
-        add_icon(ctx.get_layout(),
-            {
-                .icon = m_open ? ctx.get_builtin_icons().chevronDown : ctx.get_builtin_icons().chevronRight,
-                .color = style.textColor,
-                .size = 10.f,
-                .halfSize = 3.5f,
-                .thickness = 1.5f,
-            });
+            add_icon(ctx.get_layout(),
+                {
+                    .icon = ctx.get_builtin_icons().chevronDown,
+                    .color = chevronCol,
+                    .size = 10.f,
+                    .halfSize = 3.5f,
+                    .thickness = 1.5f,
+                });
+        }
 
         if (ctx.was_clicked(id))
         {
@@ -3649,18 +3677,25 @@ namespace oblo::ui
 
         if (m_popupOpen)
         {
-            // Make the popup at least as wide as the combo box itself when the width is fit-sized.
-            sizing popupWidth = style.width;
+            // Make the popup at least as wide as the combo box itself, while allowing it to grow
+            // to fit longer item labels without clipping.
+            f32 minPopupWidth = 0.f;
 
-            if (style.width.kind == sizing_kind::fit)
+            if (style.width.kind == sizing_kind::fixed)
+            {
+                minPopupWidth = style.width.sizing.fixed.size;
+            }
+            else
             {
                 rect hdrRect{};
 
                 if (ctx.get_last_frame_rect(id, hdrRect) && hdrRect.width > 0.f)
                 {
-                    popupWidth = fixed_size(hdrRect.width);
+                    minPopupWidth = hdrRect.width;
                 }
             }
+
+            const sizing popupWidth = fit_size(minPopupWidth, 0.f);
 
             const container_descriptor popupDesc{
                 .direction = layout_direction::top_to_bottom,
@@ -3668,14 +3703,16 @@ namespace oblo::ui
                 .height = fit_size(),
                 .backgroundColor = style.popupColor,
                 .cornerRadius = vec4::splat(style.cornerRadius),
+                .borderColor = style.popupBorderColor,
+                .borderWidth = style.popupBorderWidth,
                 .childGap = style.itemGap,
                 .padding = {style.popupPadding, style.popupPadding, style.popupPadding, style.popupPadding},
                 .floating =
                     floating_config{
                         .anchorId = id,
-                        .anchorPoint = alignment::bottom_left(),
-                        .selfPoint = alignment::top_left(),
-                        .offset = {0.f, 4.f},
+                        .anchorPoint = style.popupAnchorPoint,
+                        .selfPoint = style.popupSelfPoint,
+                        .offset = style.popupOffset,
                         .layer = draw_layer::popup,
                         .ignoreParentClip = true,
                     },
@@ -3686,20 +3723,22 @@ namespace oblo::ui
         }
     }
 
-    bool combo_box_builder::add_item(layout_id itemId, hashed_string_view text)
+    bool combo_box_builder::add_item(layout_id itemId, hashed_string_view text, bool selected)
     {
         bool clicked = false;
 
         if (m_popupOpen)
         {
+            const color selectedColor =
+                m_style.selectedItemColor.a > 0.f ? m_style.selectedItemColor : m_style.popupHoverColor;
             const button_style itemButtonStyle{
-                .idleColor = m_style.popupColor,
+                .idleColor = selected ? selectedColor : m_style.popupColor,
                 .hoverColor = m_style.popupHoverColor,
                 .activeColor = m_style.popupHoverColor,
                 .textColor = m_style.popupTextColor,
                 .cornerRadius = m_style.cornerRadius,
                 .padding = m_style.padding,
-                .width = percent_size(1.f),
+                .width = fill_size(),
                 .font = m_style.font,
                 .fontSize = m_style.fontSize,
             };
