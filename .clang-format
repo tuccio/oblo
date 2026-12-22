@@ -11,6 +11,7 @@ BinPackArguments: false
 BinPackParameters: false
 BraceWrapping:
     BeforeLambdaBody: true
+BreakAfterAttributes: Never
 BreakBeforeTernaryOperators: true
 BreakConstructorInitializers: AfterColon
 BreakInheritanceList: AfterColon

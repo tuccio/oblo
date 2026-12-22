@@ -26,6 +26,7 @@
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
 #include <oblo/renderer/nodes/shadows/shadow_output.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_debug.hpp>
+#include <oblo/renderer/nodes/surfels/surfel_gi.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_management.hpp>
 #include <oblo/renderer/nodes/utility/entity_picking.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_extra_buffers.hpp>
@@ -563,26 +564,27 @@ namespace oblo::main_view
                 surfelsTiling,
                 &surfel_tiling::inMeshDatabase);
 
-            graph.connect(surfelsTiling,
-                &surfel_tiling::inSurfelsGrid,
-                deferredLighting,
-                &deferred_lighting::inSurfelsGrid);
+            const auto surfelsGI = graph.add_node<surfel_gi>();
 
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, surfelsGI, &surfel_gi::inResolution);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, surfelsGI, &surfel_gi::inGBuffer0);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, surfelsGI, &surfel_gi::inGBuffer1);
+
+            graph.connect(surfelsTiling, &surfel_tiling::inSurfelsGrid, surfelsGI, &surfel_gi::inSurfelsGrid);
             graph.connect(surfelsTiling,
                 &surfel_tiling::inSurfelsGridHashMap,
-                deferredLighting,
-                &deferred_lighting::inSurfelsGridHashMap);
+                surfelsGI,
+                &surfel_gi::inSurfelsGridHashMap);
 
-            // Visibility lighting setup (we should get rid of)
-            graph.make_input(deferredLighting, &deferred_lighting::inSurfelsGrid, InUpdatedSurfelsGrid);
-            graph.make_input(deferredLighting, &deferred_lighting::inSurfelsGridData, InUpdatedSurfelsGridData);
-            graph.make_input(deferredLighting, &deferred_lighting::inSurfelsGridHashMap, InUpdatedSurfelsGridHashMap);
-            graph.make_input(deferredLighting, &deferred_lighting::inSurfelsData, InUpdatedSurfelsData);
-            graph.make_input(deferredLighting, &deferred_lighting::inSurfelsLightingData, InUpdatedSurfelsLightingData);
-            graph.make_input(deferredLighting,
-                &deferred_lighting::inSurfelsLightEstimatorData,
-                InUpdatedSurfelsLightEstimatorData);
-            graph.make_input(deferredLighting, &deferred_lighting::inOutSurfelsLastUsage, InSurfelsLastUsage);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsGrid, InUpdatedSurfelsGrid);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridData, InUpdatedSurfelsGridData);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridHashMap, InUpdatedSurfelsGridHashMap);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsData, InUpdatedSurfelsData);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsLightingData, InUpdatedSurfelsLightingData);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsLightEstimatorData, InUpdatedSurfelsLightEstimatorData);
+            graph.make_input(surfelsGI, &surfel_gi::inOutSurfelsLastUsage, InSurfelsLastUsage);
+
+            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, deferredLighting, &deferred_lighting::inSurfelGI);
 
             {
                 constexpr string_view outputs[] = {
@@ -657,13 +659,13 @@ namespace oblo::main_view
                         surfelsDebug,
                         &surfel_debug::inVisibilityBuffer);
 
-                    graph.connect(deferredLighting,
-                        &deferred_lighting::inSurfelsLightingData,
+                    graph.connect(surfelsGI,
+                        &surfel_gi::inSurfelsLightingData,
                         surfelsDebug,
                         &surfel_debug::inSurfelsLightingData);
 
-                    graph.connect(deferredLighting,
-                        &deferred_lighting::inSurfelsLightEstimatorData,
+                    graph.connect(surfelsGI,
+                        &surfel_gi::inSurfelsLightEstimatorData,
                         surfelsDebug,
                         &surfel_debug::inSurfelsLightEstimatorData);
 
@@ -1073,6 +1075,7 @@ namespace oblo
 
         // Surfels GI
         registry.register_node<surfel_initializer>();
+        registry.register_node<surfel_gi>();
         registry.register_node<surfel_tiling>();
         registry.register_node<surfel_spawner>();
         registry.register_node<surfel_update>();

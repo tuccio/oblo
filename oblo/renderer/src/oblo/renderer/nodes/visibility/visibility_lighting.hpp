@@ -56,22 +56,13 @@ namespace oblo
         pin::buffer inLightBuffer;
         pin::buffer inLightConfig;
 
-        pin::buffer inSurfelsGrid;
-        pin::buffer inSurfelsGridData;
-        pin::buffer inSurfelsGridHashMap;
-        pin::buffer inSurfelsData;
-        pin::buffer inSurfelsLightingData;
-        pin::buffer inOutSurfelsLastUsage;
-
-        // We might not use it for now, but we still forward it to debug views
-        pin::buffer inSurfelsLightEstimatorData;
-
         pin::texture inGBuffer0;
         pin::texture inGBuffer1;
         pin::texture inGBuffer2;
         pin::texture inGBuffer3;
 
         pin::texture inAmbientOcclusion;
+        pin::texture inSurfelGI;
         pin::texture outShadedImage;
 
         pin::buffer outShadowMaps;

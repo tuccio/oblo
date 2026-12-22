@@ -30,8 +30,7 @@ public bool surfel_find_grid_entry(
     return false;
 }
 
-public float3 surfel_calculate_contribution(
-    float3 position,
+public float3 surfel_calculate_contribution(float3 position,
     float3 normal,
     uint usagePenalty,
     StructuredBuffer<surfel_data> surfelsData,
@@ -62,41 +61,51 @@ public float3 surfel_calculate_contribution(
 
         const surfel_grid_cell gridCell = surfel_grid_cell_load(surfelsGrid, cellIndex);
 
-        for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
-             surfel_grid_cell_iterator_has_next(it);
-             surfel_grid_cell_iterator_advance(it))
+        const uint usageTimestamp =
+            header.currentTimestamp > usagePenalty ? header.currentTimestamp - usagePenalty : 0u;
+        const uint cellEnd = gridCell.surfelsBegin + gridCell.surfelsCount;
+
+        for (uint index = gridCell.surfelsBegin; index != cellEnd; ++index)
         {
-            const uint surfelId = surfelsGridData[surfel_grid_data_word(it.index)];
+            const uint surfelId = surfelsGridData[surfel_grid_data_word(index)];
             const surfel_data surfel = surfelsData[surfelId];
-            const surfel_lighting_data surfelLight = surfelsLighting[surfelId];
+
+            const float angleWeight = dot(surfel.normalWS, normal);
+            if (angleWeight <= 0.0f)
+            {
+                continue;
+            }
 
             const float3 pToS = surfel.positionWS - position;
             const float distance2 = dot(pToS, pToS);
             const float maxInfluenceDistance2 = max(1e-6f, SURFEL_SHARING_SCALE2 * surfel.radius * surfel.radius);
-
-            const float angleWeight = max(dot(surfel.normalWS, normal), 0.0f);
             const float distanceWeight = max(0.0f, 1.0f - distance2 / maxInfluenceDistance2);
-            const float samplesWeight = smoothstep(0.0f, 1.0f, min(float(surfelLight.numSamples) / 32.0f, 1.0f));
-            const float weight = angleWeight * distanceWeight * samplesWeight;
-
-            weightSum += weight;
-            irradiance += weight * surfelLight.irradiance;
-
-            const float fallbackWeight = angleWeight * samplesWeight;
-            allSum += fallbackWeight * surfelLight.irradiance;
-            allWeightSum += fallbackWeight;
 
             if (distanceWeight > 1e-5f && angleWeight > 1e-5f)
             {
-                const uint usageTimestamp = header.currentTimestamp > usagePenalty
-                    ? header.currentTimestamp - usagePenalty
-                    : 0u;
                 if (surfelsLastUsage[surfelId] < usageTimestamp)
                 {
                     uint unused;
                     InterlockedMax(surfelsLastUsage[surfelId], usageTimestamp, unused);
                 }
             }
+
+            const surfel_lighting_data surfelLight = surfelsLighting[surfelId];
+            if (surfelLight.numSamples == 0u)
+            {
+                continue;
+            }
+
+            const float s = saturate(float(surfelLight.numSamples) * (1.0f / 32.0f));
+            const float samplesWeight = s * s * (3.0f - 2.0f * s);
+            const float fallbackWeight = angleWeight * samplesWeight;
+            const float weight = fallbackWeight * distanceWeight;
+
+            weightSum += weight;
+            irradiance += weight * surfelLight.irradiance;
+
+            allSum += fallbackWeight * surfelLight.irradiance;
+            allWeightSum += fallbackWeight;
         }
 
         const float3 weightedAvg = weightSum < 1e-1f ? float3(0.0f) : irradiance / weightSum;
