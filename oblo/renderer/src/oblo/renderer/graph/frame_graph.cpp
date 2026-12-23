@@ -1500,12 +1500,14 @@ namespace oblo
                 {
                     const auto& outVertex = graph[out.vertex];
 
+#ifdef OBLO_WITH_ASSERTS
                     OBLO_ASSERT(outVertex.kind == frame_graph_vertex_kind::pin);
 
                     auto* const dstPin = pins.try_find(outVertex.pin);
                     const auto dstNode = dstPin->nodeHandle;
 
                     OBLO_ASSERT(graph[dstNode].kind == frame_graph_vertex_kind::node);
+#endif
 
                     if (outVertex.state == frame_graph_vertex_state::enabled)
                     {

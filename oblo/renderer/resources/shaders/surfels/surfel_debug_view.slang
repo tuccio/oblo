@@ -12,32 +12,48 @@ import renderer.meshes.mesh_indices;
 import renderer.meshes.mesh_table;
 import renderer.quad;
 import renderer.transform;
+import renderer.utility.hash_map;
 import surfels.contribution;
 import surfels.surfel_data;
 import tone_mapping.tonemap;
 import visibility.visibility_buffer;
 import visibility.visibility_utils;
 
-[[vk::binding(0, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> t_InImage;
-[[vk::binding(1, 0)]] StructuredBuffer<surfel_tile_data> b_InTileCoverage;
-[[vk::binding(11, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
-[[vk::binding(12, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> t_OutShadedImage;
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(0, 0), vk::image_format("rgba8")]]
+RWTexture2D<float4> t_InImage;
+[[vk::binding(1, 0)]]
+StructuredBuffer<surfel_tile_data> b_InTileCoverage;
+[[vk::binding(11, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
+[[vk::binding(12, 0), vk::image_format("rgba8")]]
+RWTexture2D<float4> t_OutShadedImage;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
 
-[[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
-[[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]] StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
-[[vk::binding(SURFEL_SPAWN_DATA_BINDING, 0)]] StructuredBuffer<surfel_spawn_data> b_SurfelsSpawnData;
-[[vk::binding(SURFEL_LIGHT_ESTIMATOR_DATA_BINDING, 0)]] StructuredBuffer<surfel_light_estimator_data> b_SurfelsLightEstimator;
+[[vk::binding(SURFEL_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]]
+StructuredBuffer<surfel_grid_cell> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HEADER_BINDING, 0)]]
+StructuredBuffer<surfel_grid_header> b_SurfelsGridHeader;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]]
+StructuredBuffer<hash_map_entry> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridData;
+[[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]]
+StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
+[[vk::binding(SURFEL_SPAWN_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_spawn_data> b_SurfelsSpawnData;
+[[vk::binding(SURFEL_LIGHT_ESTIMATOR_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_light_estimator_data> b_SurfelsLightEstimator;
 
 struct push_constants
 {
     uint tileSize;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
 enum surfel_debug_mode : uint
 {
@@ -99,28 +115,33 @@ void surfel_debug_dispatch<let Mode : surfel_debug_mode>(uint3 groupId, uint gro
     barycentric_coords bcDDY;
     float3 positionWS;
 
-    if (!visibility_calculate_position_and_barycentric_coords(
-            screenPos, resolution, b_CameraBuffer, triangleWS, positionWS, bc, bcDDX, bcDDY))
+    if (!visibility_calculate_position_and_barycentric_coords(screenPos,
+            resolution,
+            b_CameraBuffer,
+            triangleWS,
+            positionWS,
+            bc,
+            bcDDX,
+            bcDDY))
     {
         t_OutShadedImage[screenPos] = t_InImage[screenPos];
         return;
     }
 
-    const surfel_grid_header gridHeader = surfel_grid_header_load(b_SurfelsGrid);
-    const uint hashMask = b_SurfelsGridHashMap[0u];
+    const surfel_grid_header gridHeader = b_SurfelsGridHeader[0];
     uint minSurfelId = gridHeader.maxSurfels;
     const int3 cell = surfel_grid_find_cell(gridHeader, positionWS);
     uint cellIndex;
 
-    if (surfel_find_grid_entry(b_SurfelsGridHashMap, gridHeader, hashMask, cell, cellIndex))
+    if (surfel_find_grid_entry(b_SurfelsGridHashMap, gridHeader, cell, cellIndex))
     {
-        const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
+        const surfel_grid_cell gridCell = b_SurfelsGrid[cellIndex];
 
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
-             surfel_grid_cell_iterator_has_next(it);
-             surfel_grid_cell_iterator_advance(it))
+            surfel_grid_cell_iterator_has_next(it);
+            surfel_grid_cell_iterator_advance(it))
         {
-            const uint surfelId = b_SurfelsGridData[surfel_grid_data_word(it.index)];
+            const uint surfelId = b_SurfelsGridData[it.index];
             const surfel_data surfel = b_SurfelsData[surfelId];
             const float3 pToS = surfel.positionWS - positionWS;
 
@@ -141,7 +162,8 @@ void surfel_debug_dispatch<let Mode : surfel_debug_mode>(uint3 groupId, uint gro
             }
             else if (Mode == surfel_debug_mode.lighting)
             {
-                t_OutShadedImage[screenPos] = float4(tonemap_aces_approx(b_InSurfelsLighting[surfelId].irradiance), 1.0f);
+                t_OutShadedImage[screenPos] =
+                    float4(tonemap_aces_approx(b_InSurfelsLighting[surfelId].irradiance), 1.0f);
                 return;
             }
             else if (Mode == surfel_debug_mode.raycount)
@@ -161,7 +183,8 @@ void surfel_debug_dispatch<let Mode : surfel_debug_mode>(uint3 groupId, uint gro
             {
                 const float spawned = float(b_SurfelsSpawnData[surfelId].spawnTimestamp);
                 const float current = float(gridHeader.currentTimestamp);
-                t_OutShadedImage[screenPos] = float4(debug_color_map_jet(saturate((current - spawned) / 2048.0f)), 1.0f);
+                t_OutShadedImage[screenPos] =
+                    float4(debug_color_map_jet(saturate((current - spawned) / 2048.0f)), 1.0f);
                 return;
             }
         }
@@ -177,20 +200,44 @@ void surfel_debug_dispatch<let Mode : surfel_debug_mode>(uint3 groupId, uint gro
     }
 }
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void mode_grid_id(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { surfel_debug_dispatch<surfel_debug_mode.grid_id>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mode_grid_id(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    surfel_debug_dispatch<surfel_debug_mode.grid_id>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void mode_lighting(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { surfel_debug_dispatch<surfel_debug_mode.lighting>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mode_lighting(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    surfel_debug_dispatch<surfel_debug_mode.lighting>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void mode_raycount(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { surfel_debug_dispatch<surfel_debug_mode.raycount>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mode_raycount(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    surfel_debug_dispatch<surfel_debug_mode.raycount>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void mode_inconsistency(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { surfel_debug_dispatch<surfel_debug_mode.inconsistency>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mode_inconsistency(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    surfel_debug_dispatch<surfel_debug_mode.inconsistency>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void mode_lifetime(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { surfel_debug_dispatch<surfel_debug_mode.lifetime>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mode_lifetime(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    surfel_debug_dispatch<surfel_debug_mode.lifetime>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void mode_tile_coverage(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { surfel_debug_dispatch<surfel_debug_mode.tile_coverage>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void mode_tile_coverage(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    surfel_debug_dispatch<surfel_debug_mode.tile_coverage>(g, i);
+}

@@ -18,11 +18,12 @@ namespace oblo
         pin::acceleration_structure inSceneTlas;
 
         pin::texture inDepthBuffer;
+        pin::texture inNormalRoughness;
         pin::texture outShadow;
         pin::texture outPenumbra;
 
-        h32<raytracing_pass> shadowPass;
-        h32<raytracing_pass_instance> shadowPassInstance;
+        h32<compute_pass> shadowPass;
+        h32<compute_pass_instance> shadowPassInstance;
 
         u32 randomSeed;
 

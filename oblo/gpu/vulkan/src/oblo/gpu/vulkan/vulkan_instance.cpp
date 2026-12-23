@@ -4267,6 +4267,7 @@ namespace oblo::gpu::vk
 
         VkDescriptorBufferInfo bufferInfo[MaxWrites];
         VkDescriptorImageInfo imageInfo[MaxWrites];
+        VkAccelerationStructureKHR accelerationStructures[MaxWrites];
         VkWriteDescriptorSet descriptorSetWrites[MaxWrites];
         VkWriteDescriptorSetAccelerationStructureKHR asSetWrites[MaxWrites];
 
@@ -4283,12 +4284,12 @@ namespace oblo::gpu::vk
                 OBLO_ASSERT(accelerationStructuresCount < MaxWrites);
                 OBLO_ASSERT(writesCount < MaxWrites);
 
-                const VkAccelerationStructureKHR accelerationStructure = unwrap_acceleration_structure(as);
+                accelerationStructures[accelerationStructuresCount] = unwrap_acceleration_structure(as);
 
                 asSetWrites[accelerationStructuresCount] = {
                     .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
                     .accelerationStructureCount = 1,
-                    .pAccelerationStructures = &accelerationStructure,
+                    .pAccelerationStructures = &accelerationStructures[accelerationStructuresCount],
                 };
 
                 descriptorSetWrites[writesCount] = {

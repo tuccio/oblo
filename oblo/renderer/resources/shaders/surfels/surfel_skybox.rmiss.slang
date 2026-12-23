@@ -12,6 +12,8 @@ struct skybox_settings
 struct color_payload
 {
     float3 hitColor;
+    float coneWidth;
+    float coneSpreadAngle;
 };
 
 [shader("miss")]

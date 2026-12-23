@@ -1,6 +1,7 @@
 import pathtracing.pathtracing;
 import renderer.constants;
 import renderer.geometry.barycentric;
+import renderer.geometry.ray_cone;
 import renderer.instance_id;
 import renderer.instances;
 import renderer.lights;
@@ -78,7 +79,18 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
     const float3 positionWS = mul(ObjectToWorld3x4(), float4(position, 1.0f));
     const float3 normalWS = normalize(mul(normal, (float3x3)WorldToObject3x4()));
 
-    const pbr_material pbr = pbr_extract_parameters(material, uv0, float2(0.0f), float2(0.0f));
+    const float3 p0WS = mul(ObjectToWorld3x4(), float4(trianglePosition[0], 1.0f));
+    const float3 p1WS = mul(ObjectToWorld3x4(), float4(trianglePosition[1], 1.0f));
+    const float3 p2WS = mul(ObjectToWorld3x4(), float4(trianglePosition[2], 1.0f));
+
+    ray_cone cone;
+    cone.width = payload.coneWidth;
+    cone.spreadAngle = payload.coneSpreadAngle;
+    const ray_cone coneAtHit = ray_cone_propagate(cone, RayTCurrent());
+    const float lodBase = ray_cone_compute_lod_base(
+        coneAtHit, WorldRayDirection(), normalWS, p0WS, p1WS, p2WS, triangleUV0[0], triangleUV0[1], triangleUV0[2]);
+
+    const pbr_material pbr = pbr_extract_parameters_lod(material, uv0, lodBase);
 
     if (payload.depth == 0u)
     {
@@ -151,6 +163,11 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
         payload.done = true;
         return;
     }
+
+    const float diffuseBounceSpread = 0.25f;
+    const ray_cone nextCone = ray_cone_bounce(cone, RayTCurrent(), diffuseBounceSpread);
+    payload.coneWidth = nextCone.width;
+    payload.coneSpreadAngle = nextCone.spreadAngle;
 
     payload.throughput /= p;
     payload.direction = random_sample_cosine_hemisphere(normalWS, random_uniform_2d(payload.seed));

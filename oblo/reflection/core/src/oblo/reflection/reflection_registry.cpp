@@ -242,8 +242,8 @@ namespace oblo::reflection
         return m_impl->registry.has<fundamental_tag>(ecs::entity{typeId.value});
     }
 
-    template bool reflection_registry::has_tag<type_handle>(type_handle) const;
-    template bool reflection_registry::has_tag<function_handle>(function_handle) const;
+    template bool reflection_registry::has_tag<type_handle>(const type_id&, type_handle) const;
+    template bool reflection_registry::has_tag<function_handle>(const type_id&, function_handle) const;
 
     template void reflection_registry::find_by_tag<type_handle>(const type_id&, deque<type_handle>&) const;
     template void reflection_registry::find_by_tag<function_handle>(const type_id&, deque<function_handle>&) const;

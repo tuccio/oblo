@@ -68,6 +68,11 @@ namespace oblo
             g.connect(surfelsGIGlobal, surfels_gi::OutLastFrameGrid, mainView, main_view::InLastFrameSurfelsGrid);
 
             g.connect(surfelsGIGlobal,
+                surfels_gi::OutLastFrameGridHeader,
+                mainView,
+                main_view::InLastFrameSurfelsGridHeader);
+
+            g.connect(surfelsGIGlobal,
                 surfels_gi::OutLastFrameGridData,
                 mainView,
                 main_view::InLastFrameSurfelsGridData);
@@ -90,6 +95,11 @@ namespace oblo
                 main_view::InLastFrameSurfelsLightingData);
 
             g.connect(surfelsGIGlobal, surfels_gi::OutUpdatedSurfelGrid, mainView, main_view::InUpdatedSurfelsGrid);
+
+            g.connect(surfelsGIGlobal,
+                surfels_gi::OutUpdatedSurfelGridHeader,
+                mainView,
+                main_view::InUpdatedSurfelsGridHeader);
 
             g.connect(surfelsGIGlobal,
                 surfels_gi::OutUpdatedSurfelGridData,

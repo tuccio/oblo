@@ -18,12 +18,23 @@ import renderer.transform;
 import visibility.visibility_buffer;
 import visibility.visibility_utils;
 
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(11, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
-[[vk::binding(12, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutGBuffer0;
-[[vk::binding(13, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutGBuffer1;
-[[vk::binding(14, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutGBuffer2;
-[[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutGBuffer3;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(11, 0)]]
+[[vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
+[[vk::binding(12, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutGBuffer0;
+[[vk::binding(13, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutGBuffer1;
+[[vk::binding(14, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutGBuffer2;
+[[vk::binding(15, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutGBuffer3;
 
 void write_empty_pixel(uint2 screenPos)
 {
@@ -35,7 +46,7 @@ void write_empty_pixel(uint2 screenPos)
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
     const uint2 localGroupId = quad_remap_lane_8x8(groupIndex);
     const uint2 screenPos = groupId.xy * 8u + localGroupId;
@@ -66,14 +77,12 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
     geo_triangle triangleWS;
     float2 triangleUV0[3];
     float3 triangleNormal[3];
-    float3 triangleTangent[3];
-    float3 triangleBitangent[3];
 
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
-    const bool hasSkinningMeshAttributes = mesh_table_has_attributes(
-        meshTable, (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
+    const bool hasSkinningMeshAttributes = mesh_table_has_attributes(meshTable,
+        (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
     [unroll]
     for (uint i = 0u; i < 3u; ++i)
@@ -82,15 +91,13 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
         const float3 vertexPosition = mesh_get_position(meshTable, vertexId);
         triangleWS.v[i] = mul(xform.localToWorld, float4(vertexPosition, 1.0f)).xyz;
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
-        triangleTangent[i] = mesh_get_tangent(meshTable, vertexId);
-        triangleBitangent[i] = mesh_get_bitangent(meshTable, vertexId);
         triangleUV0[i] = mesh_get_uv0(meshTable, vertexId);
     }
 
     if (hasSkinningInstanceData && hasSkinningMeshAttributes)
     {
-        const skinning_joint_chunks chunks =
-            get_instance_data(vb.instanceTableId, JointSkinningChunks, vb.instanceId);
+
+        skinning_joint_chunks* chunks = get_instance_data_ptr(vb.instanceTableId, JointSkinningChunks, vb.instanceId);
 
         [unroll]
         for (uint i = 0u; i < 3u; ++i)
@@ -99,8 +106,7 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
             const float3 inPosition = mesh_get_position(meshTable, vertexId);
             const uint4 inJointIndices = mesh_get_joint_indices(meshTable, vertexId);
             const float4 inJointWeights = mesh_get_joint_weights(meshTable, vertexId);
-            const float4x4 skinningMatrix =
-                skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
+            const float4x4 skinningMatrix = skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
             triangleWS.v[i] = mul(skinningMatrix, float4(inPosition, 1.0f)).xyz;
         }
     }
@@ -110,8 +116,14 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
     barycentric_coords bcDDY;
     float3 positionWS;
 
-    if (!visibility_calculate_position_and_barycentric_coords(
-            screenPos, resolution, b_CameraBuffer, triangleWS, positionWS, bc, bcDDX, bcDDY))
+    if (!visibility_calculate_position_and_barycentric_coords(screenPos,
+            resolution,
+            b_CameraBuffer,
+            triangleWS,
+            positionWS,
+            bc,
+            bcDDX,
+            bcDDY))
     {
         write_empty_pixel(screenPos);
         return;
@@ -126,16 +138,27 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 
     if (material.normalMapTexture != 0u)
     {
+        float3 triangleTangent[3];
+        float3 triangleBitangent[3];
+
+        [unroll]
+        for (uint i = 0u; i < 3u; ++i)
+        {
+            const uint vertexId = vertexIndices[i];
+            triangleTangent[i] = mesh_get_tangent(meshTable, vertexId);
+            triangleBitangent[i] = mesh_get_bitangent(meshTable, vertexId);
+        }
+
         const float4 sampledNormal = normal_map_sample_grad(material.normalMapTexture, uv0, uv0DDX, uv0DDY);
         const float3 T = normalize(barycentric_interpolate(bc, triangleTangent));
         const float3 B = normalize(barycentric_interpolate(bc, triangleBitangent));
         const float3 N = normalize(barycentric_interpolate(bc, triangleNormal));
-        normalWS = normal_map_apply(sampledNormal, T, B, N, (float3x3)xform.normalMatrix);
+        normalWS = normal_map_apply(sampledNormal, T, B, N, (float3x3) xform.normalMatrix);
     }
     else
     {
         const float3 N = barycentric_interpolate(bc, triangleNormal);
-        normalWS = normalize(mul((float3x3)xform.normalMatrix, N));
+        normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
     }
 
     const pbr_material pbr = pbr_extract_parameters(material, uv0, uv0DDX, uv0DDY);

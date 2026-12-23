@@ -21,18 +21,18 @@ namespace oblo::ecs
         class chunk;
 
     public:
-        typed_range& with(const component_and_tag_sets& sets);
-        typed_range& exclude(const component_and_tag_sets& sets);
+        typed_range with(const component_and_tag_sets& sets) const;
+        typed_range exclude(const component_and_tag_sets& sets) const;
 
         template <typename... ComponentOrTags>
-        typed_range& with();
+        typed_range with() const;
 
         template <typename... ComponentOrTags>
-        typed_range& exclude();
+        typed_range exclude() const;
 
-        typed_range& notified();
+        typed_range notified() const;
 
-        typed_range& notified(u64 modificationId);
+        typed_range notified(u64 modificationId) const;
 
         template <typename F>
         void for_each_chunk(F&& f) const;
@@ -355,40 +355,44 @@ namespace oblo::ecs
     }
 
     template <bool IsConst, typename... Components>
-    entity_registry::typed_range<IsConst, Components...>& entity_registry::typed_range<IsConst, Components...>::with(
-        const component_and_tag_sets& includes)
+    entity_registry::typed_range<IsConst, Components...> entity_registry::typed_range<IsConst, Components...>::with(
+        const component_and_tag_sets& includes) const
     {
-        m_include.components.add(includes.components);
-        m_include.tags.add(includes.tags);
+        typed_range r = *this;
 
-        return *this;
+        r.m_include.components.add(includes.components);
+        r.m_include.tags.add(includes.tags);
+
+        return r;
     }
 
     template <bool IsConst, typename... Components>
-    entity_registry::typed_range<IsConst, Components...>& entity_registry::typed_range<IsConst, Components...>::exclude(
-        const component_and_tag_sets& excludes)
+    entity_registry::typed_range<IsConst, Components...> entity_registry::typed_range<IsConst, Components...>::exclude(
+        const component_and_tag_sets& excludes) const
     {
-        m_exclude.components.add(excludes.components);
-        m_exclude.tags.add(excludes.tags);
+        typed_range r = *this;
 
-        return *this;
+        r.m_exclude.components.add(excludes.components);
+        r.m_exclude.tags.add(excludes.tags);
+
+        return r;
     }
 
     template <bool IsConst, typename... Components>
     template <typename... ComponentOrTags>
-    entity_registry::typed_range<IsConst, Components...>& entity_registry::typed_range<IsConst, Components...>::with()
+    entity_registry::typed_range<IsConst, Components...> entity_registry::typed_range<IsConst, Components...>::with()
+        const
     {
         return with(make_type_sets<std::remove_const_t<ComponentOrTags>...>(*m_registry->m_typeRegistry));
     }
 
     template <bool IsConst, typename... Components>
     template <typename... ComponentOrTags>
-    entity_registry::typed_range<IsConst, Components...>& entity_registry::typed_range<IsConst,
-        Components...>::exclude()
+    entity_registry::typed_range<IsConst, Components...> entity_registry::typed_range<IsConst, Components...>::exclude()
+        const
     {
         return exclude(make_type_sets<std::remove_const_t<ComponentOrTags>...>(*m_registry->m_typeRegistry));
     }
-
     template <bool IsConst, typename... Components>
     template <typename F>
     void entity_registry::typed_range<IsConst, Components...>::for_each_chunk(F&& f) const
@@ -458,19 +462,20 @@ namespace oblo::ecs
     }
 
     template <bool IsConst, typename... Components>
-    entity_registry::typed_range<IsConst, Components...>& entity_registry::typed_range<IsConst,
-        Components...>::notified()
+    entity_registry::typed_range<IsConst, Components...> entity_registry::typed_range<IsConst,
+        Components...>::notified() const
     {
         return notified(m_registry->get_modification_id());
     }
 
     template <bool IsConst, typename... Components>
-    entity_registry::typed_range<IsConst, Components...>& entity_registry::typed_range<IsConst,
-        Components...>::notified(u64 modificationId)
+    entity_registry::typed_range<IsConst, Components...> entity_registry::typed_range<IsConst, Components...>::notified(
+        u64 modificationId) const
     {
-        m_onlyNotified = true;
-        m_modificationIdCheck = modificationId;
-        return *this;
+        typed_range r = *this;
+        r.m_onlyNotified = true;
+        r.m_modificationIdCheck = modificationId;
+        return r;
     }
 
     template <bool IsConst, typename... Components>

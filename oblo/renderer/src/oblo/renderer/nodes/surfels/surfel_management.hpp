@@ -15,10 +15,12 @@ namespace oblo
     struct surfel_initializer
     {
         pin::buffer outSurfelsStack;
+        pin::buffer outSurfelsStackCounter;
         pin::buffer outSurfelsSpawnData;
         pin::buffer outSurfelsData;
 
         pin::buffer outSurfelsGrid;
+        pin::buffer outSurfelsGridHeader;
         pin::buffer outSurfelsGridHashMap;
         pin::buffer outSurfelsGridData;
 
@@ -70,6 +72,7 @@ namespace oblo
         pin::buffer outFullTileCoverage;
 
         pin::buffer inSurfelsGrid;
+        pin::buffer inSurfelsGridHeader;
         pin::buffer inSurfelsGridHashMap;
         pin::buffer inSurfelsGridData;
         pin::buffer inSurfelsData;
@@ -106,6 +109,7 @@ namespace oblo
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
 
         pin::buffer inOutSurfelsStack;
+        pin::buffer inOutSurfelsStackCounter;
         pin::buffer inOutSurfelsSpawnData;
         pin::buffer inOutSurfelsData;
         pin::buffer inOutSurfelsLastUsage;
@@ -130,11 +134,14 @@ namespace oblo
 
         pin::buffer inOutSurfelsSpawnData;
         pin::buffer inOutSurfelsStack;
+        pin::buffer inOutSurfelsStackCounter;
         pin::buffer inOutSurfelsGrid;
+        pin::buffer inOutSurfelsGridHeader;
         pin::buffer inOutSurfelsGridHashMap;
         pin::buffer inOutSurfelsGridData;
         pin::buffer inOutSurfelsLastUsage;
         pin::buffer outGridFillBuffer;
+        pin::buffer outGridDataCounterBuffer;
 
         pin::buffer inOutSurfelsData;
         pin::buffer inSurfelsLightEstimatorData;
@@ -207,6 +214,7 @@ namespace oblo
         pin::buffer inSurfelsMetrics;
 
         pin::buffer inOutSurfelsGrid;
+        pin::buffer inOutSurfelsGridHeader;
         pin::buffer inOutSurfelsGridHashMap;
         pin::buffer inOutSurfelsData;
         pin::buffer inOutSurfelsGridData;
@@ -230,8 +238,20 @@ namespace oblo
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
         pin::acceleration_structure inSceneTlas;
 
+        h32<compute_pass> clearRayCounterPass;
+        h32<compute_pass> buildRayListPass;
         h32<raytracing_pass> rtPass;
+        h32<compute_pass> resolveLightingPass;
+
+        h32<compute_pass_instance> clearRayCounterPassInstance;
+        h32<compute_pass_instance> buildRayListPassInstance;
         h32<raytracing_pass_instance> rtPassInstance;
+        h32<compute_pass_instance> resolveLightingPassInstance;
+
+        pin::buffer rayCounterBuffer;
+        pin::buffer rayToSurfelBuffer;
+        pin::buffer surfelRayRangesBuffer;
+        pin::buffer rayResultsBuffer;
 
         u32 randomSeed;
 

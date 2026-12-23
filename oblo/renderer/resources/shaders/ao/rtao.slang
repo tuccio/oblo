@@ -1,0 +1,73 @@
+import deferred.gbuffer;
+import renderer.random.random;
+import renderer.random.sampling;
+
+[[vk::binding(8, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
+
+[[vk::binding(4, 0)]] [[vk::image_format("r8")]] RWTexture2D<float> t_InDisocclusionMask;
+[[vk::binding(5, 0)]] [[vk::image_format("rg16f")]] RWTexture2D<float2> t_InMotionVectors;
+
+[[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer0;
+[[vk::binding(11, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer1;
+
+[[vk::binding(12, 0)]] Texture2D<float> t_InHistory;
+[[vk::binding(13, 0)]] [[vk::image_format("r8")]] RWTexture2D<float> t_OutAO;
+[[vk::binding(14, 0)]] [[vk::image_format("r8ui")]] RWTexture2D<uint> t_InOutSamplesCount;
+
+struct push_constants
+{
+    uint randomSeed;
+    float aoBias;
+    float aoMaxDistance;
+    float aoMaxHistoryWeight;
+};
+
+[[vk::push_constant]] push_constants c_PushConstants;
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    const uint2 screenPos = dispatchThreadId.xy;
+
+    uint2 resolution;
+    t_InGBuffer0.GetDimensions(resolution.x, resolution.y);
+
+    if (screenPos.x >= resolution.x || screenPos.y >= resolution.y)
+    {
+        return;
+    }
+
+    gbuffer0 g0;
+    gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
+
+    if (g0.roughness < 0.0f)
+    {
+        t_OutAO[screenPos] = 1.0f;
+        return;
+    }
+
+    gbuffer1 g1;
+    gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
+
+    const float tMin = c_PushConstants.aoBias;
+    const float tMax = c_PushConstants.aoMaxDistance;
+
+    uint seed = random_seed(screenPos.y * resolution.x + screenPos.x, c_PushConstants.randomSeed);
+
+    const float3 normalWS = normalize(g1.normal);
+    const float3 direction = random_sample_cosine_hemisphere(normalWS, random_uniform_2d(seed));
+
+    RayDesc rayDesc;
+    rayDesc.Origin = g0.position;
+    rayDesc.TMin = tMin;
+    rayDesc.Direction = direction;
+    rayDesc.TMax = tMax;
+
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> query;
+    query.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, rayDesc);
+    query.Proceed();
+
+    const float hitDist = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? query.CommittedRayT() : tMax;
+    t_OutAO[screenPos] = clamp(hitDist / max(tMax, 1e-4f), 0.0f, 1.0f);
+}

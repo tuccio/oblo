@@ -96,7 +96,7 @@ namespace oblo
             return false;
         }
 
-        constexpr u32 bufferChunkSize{1u << 20};
+        constexpr u32 bufferChunkSize{4u << 20};
 
         struct buffer_pool_desc
         {

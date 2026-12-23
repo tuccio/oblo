@@ -11,6 +11,7 @@ BinPackArguments: false
 BinPackParameters: false
 BraceWrapping:
     BeforeLambdaBody: true
+BreakAfterAttributes: Never
 BreakBeforeTernaryOperators: true
 BreakConstructorInitializers: AfterColon
 BreakInheritanceList: AfterColon
@@ -18,7 +19,6 @@ CompactNamespaces: false
 Cpp11BracedListStyle: true
 IncludeBlocks: Preserve
 IndentPPDirectives: BeforeHash
-Language: Cpp
 SortIncludes: true
 SpaceAfterCStyleCast: true
 Standard: Cpp11

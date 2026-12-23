@@ -2,44 +2,25 @@ import renderer.config;
 import renderer.utility.hash_map;
 import surfels.surfel_data;
 
-[[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
-[[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsLastUsage;
-
-bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out uint outIndex)
-{
-    const uint hash = surfel_grid_cell_hash(header, cell);
-
-    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
-    {
-        const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
-        const hash_map_entry entry = surfel_hash_entry_load(b_SurfelsGridHashMap, cellIndex);
-
-        bool keepSearching;
-        if (hash_map_try_find(entry, hash, keepSearching))
-        {
-            outIndex = cellIndex;
-            return true;
-        }
-
-        if (!keepSearching)
-        {
-            break;
-        }
-    }
-
-    outIndex = 0u;
-    return false;
-}
+[[vk::binding(SURFEL_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]]
+StructuredBuffer<surfel_grid_cell> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HEADER_BINDING, 0)]]
+StructuredBuffer<surfel_grid_header> b_SurfelsGridHeader;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]]
+StructuredBuffer<hash_map_entry> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridData;
+[[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
+RWStructuredBuffer<uint> b_SurfelsLastUsage;
 
 [shader("compute")]
 [numthreads(oblo.subgroup_size, 1, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     const uint surfelId = dispatchThreadId.x;
-    const surfel_grid_header gridHeader = surfel_grid_header_load(b_SurfelsGrid);
+    const surfel_grid_header gridHeader = b_SurfelsGridHeader[0];
 
     if (surfelId >= gridHeader.maxSurfels)
     {
@@ -60,22 +41,21 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    const uint hashMask = b_SurfelsGridHashMap[0u];
     uint cellIndex;
 
-    if (!find_grid_entry(gridHeader, hashMask, cell, cellIndex))
+    if (!surfel_find_grid_entry(b_SurfelsGridHashMap, gridHeader, cell, cellIndex))
     {
         return;
     }
 
-    const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
+    const surfel_grid_cell gridCell = b_SurfelsGrid[cellIndex];
     const float radius2 = surfel.radius * surfel.radius;
 
     for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
-         surfel_grid_cell_iterator_has_next(it);
-         surfel_grid_cell_iterator_advance(it))
+        surfel_grid_cell_iterator_has_next(it);
+        surfel_grid_cell_iterator_advance(it))
     {
-        const uint otherSurfelId = b_SurfelsGridData[surfel_grid_data_word(it.index)];
+        const uint otherSurfelId = b_SurfelsGridData[it.index];
 
         if (otherSurfelId <= surfelId)
         {

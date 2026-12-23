@@ -22,22 +22,40 @@ struct push_constants
     uint randomSeed;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
-[[vk::binding(0, 0)]] RWStructuredBuffer<surfel_tile_data> b_OutTileCoverage;
-[[vk::binding(10, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
+[[vk::binding(0, 0)]]
+RWStructuredBuffer<surfel_tile_data> b_OutTileCoverage;
+[[vk::binding(10, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(SURFEL_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]]
+StructuredBuffer<surfel_grid_cell> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HEADER_BINDING, 0)]]
+StructuredBuffer<surfel_grid_header> b_SurfelsGridHeader;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]]
+StructuredBuffer<hash_map_entry> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridData;
 
-groupshared surfel_tile_data g_GroupCandidates[oblo.subgroup_size];
+static const uint TILE_STRIDE = 4u;
+static const uint THREADS_PER_AXIS = TILE_SIZE / TILE_STRIDE;
+static const uint INVALID_SCREEN_POS = 0xffffffffu;
 
-bool read_spawn_data(
-    uint2 screenPos, uint2 resolution, out surfel_spawn_data spawnData, out float3 positionWS, out float3 normalWS)
+struct tile_candidate
 {
-    spawnData = surfel_spawn_data_invalid();
+    float worstPixelCoverage;
+    uint packedScreenPos;
+};
+
+groupshared tile_candidate g_GroupCandidates[oblo.subgroup_size];
+
+bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out float3 normalWS)
+{
     positionWS = float3(0.0f);
     normalWS = float3(0.0f);
 
@@ -79,7 +97,49 @@ bool read_spawn_data(
     barycentric_calculate(bc, triangleWS.v, positionWS);
 
     const float3 N = barycentric_interpolate(bc, triangleNormal);
-    normalWS = normalize(mul((float3x3)xform.normalMatrix, N));
+    normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
+
+    return all(bc.lambda >= float3(0.0f));
+}
+
+bool read_spawn_data(uint2 screenPos, uint2 resolution, out surfel_spawn_data spawnData)
+{
+    spawnData = surfel_spawn_data_invalid();
+
+    const uint2 visBufferData = t_InVisibilityBuffer[screenPos];
+    visibility_buffer_data vb;
+
+    if (!visibility_buffer_parse(visBufferData, vb))
+    {
+        return false;
+    }
+
+    const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
+    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    const mesh_table meshTable = mesh_table_fetch(mesh);
+    const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
+
+    geo_triangle triangleWS;
+
+    [unroll]
+    for (uint i = 0u; i < 3u; ++i)
+    {
+        const uint vertexId = vertexIndices[i];
+        triangleWS.v[i] = mul(xform.localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
+    }
+
+    const float2 ndc = screen_to_ndc(screenPos, resolution);
+    const ray cameraRay = visibility_calculate_camera_ray(b_CameraBuffer, ndc);
+
+    float intersectionDistance;
+    if (!distance_from_triangle_plane(cameraRay, triangleWS, intersectionDistance))
+    {
+        return false;
+    }
+
+    const float3 positionWS = ray_point_at(cameraRay, intersectionDistance);
+    barycentric_coords bc;
+    barycentric_calculate(bc, triangleWS.v, positionWS);
 
     spawnData.entity = get_instance_data(vb.instanceTableId, EntityIds, vb.instanceId);
     spawnData.packedMeshletAndTriangleId = visBufferData.y - 1u;
@@ -90,55 +150,28 @@ bool read_spawn_data(
     return all(bc.lambda >= float3(0.0f));
 }
 
-bool find_grid_entry(surfel_grid_header header, uint hashMask, int3 cell, out uint outIndex)
-{
-    const uint hash = surfel_grid_cell_hash(header, cell);
-
-    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
-    {
-        const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
-        const hash_map_entry entry = surfel_hash_entry_load(b_SurfelsGridHashMap, cellIndex);
-
-        bool keepSearching;
-        if (hash_map_try_find(entry, hash, keepSearching))
-        {
-            outIndex = cellIndex;
-            return true;
-        }
-
-        if (!keepSearching)
-        {
-            break;
-        }
-    }
-
-    outIndex = 0u;
-    return false;
-}
-
 float calculate_weight_contribution(float3 position, float3 normal)
 {
     float weightSum = 0.0f;
-    const surfel_grid_header header = surfel_grid_header_load(b_SurfelsGrid);
+    const surfel_grid_header header = b_SurfelsGridHeader[0];
     const int3 cell = surfel_grid_find_cell(header, position);
 
     if (surfel_grid_has_cell(header, cell))
     {
-        const uint hashMask = b_SurfelsGridHashMap[0u];
         uint cellIndex;
 
-        if (!find_grid_entry(header, hashMask, cell, cellIndex))
+        if (!surfel_find_grid_entry(b_SurfelsGridHashMap, header, cell, cellIndex))
         {
             return weightSum;
         }
 
-        const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
+        const surfel_grid_cell gridCell = b_SurfelsGrid[cellIndex];
 
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
-             surfel_grid_cell_iterator_has_next(it);
-             surfel_grid_cell_iterator_advance(it))
+            surfel_grid_cell_iterator_has_next(it);
+            surfel_grid_cell_iterator_advance(it))
         {
-            const uint surfelId = b_SurfelsGridData[surfel_grid_data_word(it.index)];
+            const uint surfelId = b_SurfelsGridData[it.index];
             const surfel_data surfel = b_SurfelsData[surfelId];
             const float3 pToS = surfel.positionWS - position;
             const float distance2 = dot(pToS, pToS);
@@ -157,43 +190,38 @@ float calculate_weight_contribution(float3 position, float3 normal)
 }
 
 [shader("compute")]
-[numthreads(TILE_SIZE, TILE_SIZE, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint localIndex : SV_GroupIndex)
+[numthreads(THREADS_PER_AXIS, THREADS_PER_AXIS, 1)]
+void main(uint3 groupThreadId: SV_GroupThreadID, uint3 groupId: SV_GroupID, uint localIndex: SV_GroupIndex)
 {
     uint2 resolution;
     t_InVisibilityBuffer.GetDimensions(resolution.x, resolution.y);
 
-    const uint2 screenPos = dispatchThreadId.xy;
+    uint workgroupSeed = random_seed(c_PushConstants.randomSeed, groupId.y * uint(TILE_SIZE) + groupId.x);
+    const uint jitter = hash_pcg(workgroupSeed) % (TILE_STRIDE * TILE_STRIDE);
+    const uint2 jitterOffset = uint2(jitter % TILE_STRIDE, jitter / TILE_STRIDE);
+
+    const uint2 screenPos = groupId.xy * uint(TILE_SIZE) + groupThreadId.xy * TILE_STRIDE + jitterOffset;
     const bool withinScreenBounds = screenPos.x < resolution.x && screenPos.y < resolution.y;
 
     float3 positionWS;
     float3 normalWS;
-    surfel_spawn_data spawnData;
 
-    const bool hasGeometry =
-        withinScreenBounds && read_spawn_data(screenPos, resolution, spawnData, positionWS, normalWS);
-
-    float weightSum = hasGeometry ? calculate_weight_contribution(positionWS, normalWS) : NO_SURFELS_NEEDED;
-
-    if (!hasGeometry)
-    {
-        spawnData = surfel_spawn_data_invalid();
-    }
+    const bool hasGeometry = withinScreenBounds && read_geometry(screenPos, resolution, positionWS, normalWS);
+    const float weightSum = hasGeometry ? calculate_weight_contribution(positionWS, normalWS) : NO_SURFELS_NEEDED;
 
     const uint subgroupId = localIndex / WaveGetLaneCount();
     const uint lane = WaveGetLaneIndex();
 
     if (localIndex < oblo.subgroup_size)
     {
-        surfel_tile_data empty;
+        tile_candidate empty;
         empty.worstPixelCoverage = NO_SURFELS_NEEDED;
-        empty.spawnData = surfel_spawn_data_invalid();
+        empty.packedScreenPos = INVALID_SCREEN_POS;
         g_GroupCandidates[localIndex] = empty;
     }
 
     GroupMemoryBarrierWithGroupSync();
 
-    uint workgroupSeed = random_seed(c_PushConstants.randomSeed, groupId.y * uint(TILE_SIZE) + groupId.x);
     uint subgroupSeed = random_seed(workgroupSeed, subgroupId);
 
     {
@@ -202,10 +230,11 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
 
         if (bestCandidateIdx == lane)
         {
-            surfel_tile_data tileData;
-            tileData.worstPixelCoverage = weightSum;
-            tileData.spawnData = spawnData;
-            g_GroupCandidates[subgroupOutIndex] = tileData;
+            tile_candidate candidate;
+            candidate.worstPixelCoverage = weightSum;
+            candidate.packedScreenPos =
+                hasGeometry ? ((screenPos.y << 16u) | (screenPos.x & 0xffffu)) : INVALID_SCREEN_POS;
+            g_GroupCandidates[subgroupOutIndex] = candidate;
         }
     }
 
@@ -213,12 +242,26 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_Group
 
     if (subgroupId == 0u)
     {
-        const surfel_tile_data candidate = g_GroupCandidates[lane];
+        const tile_candidate candidate = g_GroupCandidates[lane];
         const uint bestCandidateIdx = find_lowest_within_subgroup(candidate.worstPixelCoverage);
-        const surfel_tile_data result = g_GroupCandidates[bestCandidateIdx];
+        const tile_candidate best = g_GroupCandidates[bestCandidateIdx];
 
         if (WaveIsFirstLane())
         {
+            surfel_tile_data result;
+            result.worstPixelCoverage = best.worstPixelCoverage;
+            result.spawnData = surfel_spawn_data_invalid();
+
+            if (best.packedScreenPos != INVALID_SCREEN_POS && best.worstPixelCoverage < NO_SURFELS_NEEDED)
+            {
+                const uint2 winnerPos = uint2(best.packedScreenPos & 0xffffu, best.packedScreenPos >> 16u);
+                surfel_spawn_data spawnData;
+                if (read_spawn_data(winnerPos, resolution, spawnData))
+                {
+                    result.spawnData = spawnData;
+                }
+            }
+
             const uint3 numWorkGroups = get_num_workgroups();
             const uint globalIndex = groupId.y * numWorkGroups.x + groupId.x;
             b_OutTileCoverage[globalIndex] = result;

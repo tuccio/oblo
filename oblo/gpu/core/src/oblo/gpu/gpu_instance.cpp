@@ -330,6 +330,8 @@ namespace oblo::gpu
 
     void gpu_instance::destroy_tracked_queue_resources_until(u64 lastCompletedSubmit)
     {
+        OBLO_PROFILE_SCOPE()
+
         while (!m_objectsToDispose.empty())
         {
             const auto& o = m_objectsToDispose.front();

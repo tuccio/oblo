@@ -8,24 +8,16 @@
 #include <oblo/renderer/data/draw_buffer_data.hpp>
 #include <oblo/renderer/data/picking_configuration.hpp>
 #include <oblo/renderer/draw/binding_table.hpp>
-#include <oblo/renderer/draw/raytracing_pass_initializer.hpp>
+#include <oblo/renderer/draw/compute_pass_initializer.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
 
 namespace oblo
 {
     void raytraced_shadows::init(const frame_graph_init_context& ctx)
     {
-        shadowPass = ctx.register_raytracing_pass({
+        shadowPass = ctx.register_compute_pass({
             .name = "Ray-Traced Shadows",
-            .generation = "./vulkan/shaders/shadows/rtshadows.rgen.slang",
-            .miss = {"./vulkan/shaders/shadows/rtshadows.rmiss.slang"},
-            .hitGroups =
-                {
-                    {
-                        .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/shadows/rtshadows.rchit.slang"},
-                    },
-                },
+            .shaderSourcePath = "./vulkan/shaders/shadows/rtshadows.slang",
         });
     }
 
@@ -41,7 +33,7 @@ namespace oblo
 
         const hashed_string_view defines[] = {shadowType.as<hashed_string_view>(), shadowHard.as<hashed_string_view>()};
 
-        shadowPassInstance = ctx.raytracing_pass(shadowPass, {.defines = defines});
+        shadowPassInstance = ctx.compute_pass(shadowPass, {.defines = defines});
 
         const auto resolution = ctx.access(inResolution);
 
@@ -62,6 +54,7 @@ namespace oblo
             texture_usage::storage_write);
 
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
@@ -80,6 +73,7 @@ namespace oblo
 
         bindingTable.bind_textures({
             {"t_InDepthBuffer", inDepthBuffer},
+            {"t_InNormalRoughness", inNormalRoughness},
             {"t_OutShadow", outShadow},
             {"t_OutPenumbra", outPenumbra},
         });
@@ -106,9 +100,9 @@ namespace oblo
 
             ctx.bind_descriptor_sets(bindingTable);
 
-            ctx.push_constants(gpu::shader_stage::raygen, 0, as_bytes(span{&constants, 1}));
+            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
 
-            ctx.trace_rays(resolution.x, resolution.y, 1);
+            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
 
             ctx.end_pass();
         }

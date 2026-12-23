@@ -356,7 +356,7 @@ namespace oblo
                 const auto h = hash_all<hash>(node.name, node.artifactType, i);
                 config.id = uuidGenerator.generate(as_bytes(span{&h, 1}));
 
-                const auto [artifactIt, artifactInserted] = m_artifacts.emplace(config.id,
+                [[maybe_unused]] const auto [artifactIt, artifactInserted] = m_artifacts.emplace(config.id,
                     artifact_meta{
                         .artifactId = config.id,
                         .type = node.artifactType,

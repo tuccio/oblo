@@ -138,21 +138,27 @@ namespace oblo
 
     TEST(span, span_make_initializer)
     {
-        const auto s = make_span_initializer<i32>({1, 2, 3, 4});
+        const auto check = [](span<const i32> s)
+        {
+            ASSERT_EQ(s.size(), 4);
+            ASSERT_EQ(s[0], 1);
+            ASSERT_EQ(s[1], 2);
+            ASSERT_EQ(s[2], 3);
+            ASSERT_EQ(s[3], 4);
+        };
 
-        ASSERT_EQ(s.size(), 4);
-        ASSERT_EQ(s[0], 1);
-        ASSERT_EQ(s[1], 2);
-        ASSERT_EQ(s[2], 3);
-        ASSERT_EQ(s[3], 4);
+        check(make_span_initializer<i32>({1, 2, 3, 4}));
     }
 
     TEST(span, span_make_initializer_empty)
     {
-        const auto s = make_span_initializer<i32>({});
+        const auto check = [](span<const i32> s)
+        {
+            ASSERT_EQ(s.size(), 0);
+            ASSERT_TRUE(s.empty());
+        };
 
-        ASSERT_EQ(s.size(), 0);
-        ASSERT_TRUE(s.empty());
+        check(make_span_initializer<i32>({}));
     }
 
     TEST(span, span_array)

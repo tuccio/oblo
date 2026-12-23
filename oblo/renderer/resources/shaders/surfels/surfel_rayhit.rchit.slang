@@ -1,4 +1,5 @@
 import renderer.geometry.barycentric;
+import renderer.geometry.ray_cone;
 import renderer.instance_id;
 import renderer.instances;
 import renderer.lights;
@@ -9,27 +10,42 @@ import renderer.meshes.mesh_indices_rt;
 import renderer.meshes.mesh_table;
 import renderer.shading.pbr;
 import renderer.shading.pbr_utility;
+import renderer.utility.hash_map;
 import surfels.contribution;
 import surfels.surfel_data;
 
-[[vk::binding(0, 0)]] ConstantBuffer<light_config> b_LightConfig;
-[[vk::binding(1, 0)]] StructuredBuffer<light_data> b_LightData;
-[[vk::binding(11, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
+[[vk::binding(0, 0)]]
+ConstantBuffer<light_config> b_LightConfig;
+[[vk::binding(1, 0)]]
+StructuredBuffer<light_data> b_LightData;
+[[vk::binding(11, 0)]]
+RaytracingAccelerationStructure u_SceneTLAS;
 
-[[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
-[[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]] StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
-[[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]] RWStructuredBuffer<uint> b_SurfelsLastUsage;
+[[vk::binding(SURFEL_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]]
+StructuredBuffer<surfel_grid_cell> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HEADER_BINDING, 0)]]
+StructuredBuffer<surfel_grid_header> b_SurfelsGridHeader;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]]
+StructuredBuffer<hash_map_entry> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridData;
+[[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]]
+StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
+[[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
+RWStructuredBuffer<uint> b_SurfelsLastUsage;
 
 #ifdef SURFEL_METRICS_ENABLED
-[[vk::binding(SURFEL_METRICS_BINDING, 0)]] RWStructuredBuffer<surfel_metrics> b_SurfelsMetrics;
+[[vk::binding(SURFEL_METRICS_BINDING, 0)]]
+RWStructuredBuffer<surfel_metrics> b_SurfelsMetrics;
 #endif
 
 struct color_payload
 {
     float3 hitColor;
+    float coneWidth;
+    float coneSpreadAngle;
 };
 
 struct shadow_payload
@@ -48,9 +64,8 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
     const gpu_material material = get_instance_data(instanceTableId, Materials, instanceId);
 
     barycentric_coords bc;
-    bc.lambda = float3(1.0f - attribs.barycentrics.x - attribs.barycentrics.y,
-        attribs.barycentrics.x,
-        attribs.barycentrics.y);
+    bc.lambda =
+        float3(1.0f - attribs.barycentrics.x - attribs.barycentrics.y, attribs.barycentrics.x, attribs.barycentrics.y);
 
     float2 triangleUV0[3];
     float3 trianglePosition[3];
@@ -73,9 +88,27 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
     const float2 uv0 = barycentric_interpolate(bc, triangleUV0);
 
     const float3 positionWS = mul(ObjectToWorld3x4(), float4(position, 1.0f));
-    const float3 normalWS = normalize(mul(normal, (float3x3)WorldToObject3x4()));
+    const float3 normalWS = normalize(mul(normal, (float3x3) WorldToObject3x4()));
 
-    const pbr_material pbr = pbr_extract_parameters(material, uv0, float2(0.0f), float2(0.0f));
+    const float3 p0WS = mul(ObjectToWorld3x4(), float4(trianglePosition[0], 1.0f));
+    const float3 p1WS = mul(ObjectToWorld3x4(), float4(trianglePosition[1], 1.0f));
+    const float3 p2WS = mul(ObjectToWorld3x4(), float4(trianglePosition[2], 1.0f));
+
+    ray_cone cone;
+    cone.width = payload.coneWidth;
+    cone.spreadAngle = payload.coneSpreadAngle;
+    const ray_cone coneAtHit = ray_cone_propagate(cone, RayTCurrent());
+    const float lodBase = ray_cone_compute_lod_base(coneAtHit,
+        WorldRayDirection(),
+        normalWS,
+        p0WS,
+        p1WS,
+        p2WS,
+        triangleUV0[0],
+        triangleUV0[1],
+        triangleUV0[2]);
+
+    const pbr_material pbr = pbr_extract_parameters_lod(material, uv0, lodBase);
     const float3 viewWS = -WorldRayDirection();
     float3 reflected = float3(0.0f);
 
@@ -104,12 +137,12 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         reflected += (shadow.isShadowed ? 0.0f : 1.0f) * contribution * brdf;
     }
 
-    const float3 giContribution = surfel_calculate_contribution(
-        positionWS,
+    const float3 giContribution = surfel_calculate_contribution(positionWS,
         normalWS,
         SURFEL_SECONDARY_USAGE_PRIORITY_PENALTY,
         b_SurfelsData,
         b_SurfelsGrid,
+        b_SurfelsGridHeader,
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,

@@ -12,6 +12,11 @@ public float4 nrd_pack_normal_and_roughness(float3 normalWS, float roughness, ui
     return NRD_FrontEnd_PackNormalAndRoughness(normalWS, roughness, materialId);
 }
 
+public float4 nrd_unpack_normal_and_roughness(float4 packed)
+{
+    return NRD_FrontEnd_UnpackNormalAndRoughness(packed);
+}
+
 public float nrd_pack_penumbra(float hitDist, float tanAngularRadius)
 {
     return SIGMA_FrontEnd_PackPenumbra(hitDist, tanAngularRadius);

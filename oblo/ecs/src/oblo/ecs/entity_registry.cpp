@@ -626,7 +626,6 @@ namespace oblo::ecs
         OBLO_ASSERT(typeIds.size() == outComponents.size());
 
         const entity_data* entityData = m_entities.try_find(e);
-        auto* const archetype = entityData->archetype;
 
         if (!entityData)
         {
@@ -637,6 +636,8 @@ namespace oblo::ecs
 
             return;
         }
+
+        auto* const archetype = entityData->archetype;
 
         for (usize i = 0; i < typeIds.size(); ++i)
         {
@@ -774,10 +775,10 @@ namespace oblo::ecs
         {
             auto* dst = get_component_pointer(newChunk->data, newArchetype, newComponentIndex, newChunkOffset);
 
-            const bool isSameComponent = oldComponentIndex <= oldArchetype.numComponents &&
+            const bool isSameComponent = oldComponentIndex < oldArchetype.numComponents &&
                 oldArchetype.components[oldComponentIndex] == newArchetype.components[newComponentIndex];
 
-            const bool isRemovedComponent = oldComponentIndex <= oldArchetype.numComponents &&
+            const bool isRemovedComponent = oldComponentIndex < oldArchetype.numComponents &&
                 oldArchetype.components[oldComponentIndex] < newArchetype.components[newComponentIndex];
 
             // If we have the old component, we can move it, otherwise we default construct a new one

@@ -120,7 +120,7 @@ namespace oblo
 
     void deferred_lighting::build(const frame_graph_build_context& ctx)
     {
-        const bool withGI = ctx.has_source(inSurfelsGrid);
+        const bool withGI = ctx.has_source(inSurfelGI);
 
         lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {});
 
@@ -141,13 +141,7 @@ namespace oblo
 
         if (withGI)
         {
-            ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
-
+            ctx.acquire(inSurfelGI, texture_usage::shader_read);
             ctx.acquire(inAmbientOcclusion, texture_usage::shader_read);
         }
 
@@ -195,18 +189,10 @@ namespace oblo
             {"t_OutShadedImage"_hsv, outShadedImage},
         });
 
-        if (ctx.has_source(inSurfelsGrid))
+        if (ctx.has_source(inSurfelGI))
         {
-            bindingTable.bind_buffers({
-                {"b_SurfelsGrid"_hsv, inSurfelsGrid},
-                {"b_SurfelsGridData"_hsv, inSurfelsGridData},
-                {"b_SurfelsGridHashMap"_hsv, inSurfelsGridHashMap},
-                {"b_SurfelsData"_hsv, inSurfelsData},
-                {"b_InSurfelsLighting"_hsv, inSurfelsLightingData},
-                {"b_SurfelsLastUsage"_hsv, inOutSurfelsLastUsage},
-            });
-
             bindingTable.bind_textures({
+                {"t_InSurfelGI"_hsv, inSurfelGI},
                 {"t_InAmbientOcclusion"_hsv, inAmbientOcclusion},
             });
         }

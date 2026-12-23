@@ -72,7 +72,7 @@ namespace oblo::ecs
             }
             else
             {
-                return std::forward<Tuple>(t);
+                return std::remove_cvref_t<Tuple>{std::move(t)};
             }
         }
 

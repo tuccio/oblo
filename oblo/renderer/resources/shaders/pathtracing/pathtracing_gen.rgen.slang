@@ -1,5 +1,6 @@
 import pathtracing.pathtracing;
 import renderer.camera;
+import renderer.geometry.ray_cone;
 import renderer.nrd.nrd;
 import renderer.random.random;
 
@@ -52,8 +53,11 @@ void main()
         payload.primaryNormalWS = float3(0.0f);
         payload.primaryRoughness = 1.0f;
         payload.primaryHit = false;
+        const ray_cone primaryCone = ray_cone_primary(b_CameraBuffer, launchSize);
         payload.origin = b_CameraBuffer.position;
         payload.direction = camera_ray_direction(b_CameraBuffer, positionNDC);
+        payload.coneWidth = primaryCone.width;
+        payload.coneSpreadAngle = primaryCone.spreadAngle;
         payload.hitDistance = g_HitDistNormRange;
         payload.done = false;
 
