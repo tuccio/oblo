@@ -272,6 +272,7 @@ namespace oblo
                         .lightDirection = -lightData[shadow.lightIndex].direction,
                         .shadowPunctualRadius = shadow.light->shadowPunctualRadius,
                         .maxDistance = rtShadowsConfig.maxDistance,
+                        .maxStabilizedFrameNum = rtShadowsConfig.maxStabilizedFrameNum,
                         .hardShadows = shadow.light->hardShadows,
                         .halfRes = rtShadowsConfig.halfRes,
                     };

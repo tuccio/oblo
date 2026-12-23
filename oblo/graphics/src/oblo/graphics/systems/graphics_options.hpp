@@ -263,16 +263,34 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.shadows.maxStabilizedFrameNum">
+    {
+        using type = u32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::u32,
+            .id = "b8c4e1f2-3d7a-4e90-9a1b-5c2d8f0e4a61"_uuid,
+            .name = "Max Stabilized Frames",
+            .category = "Graphics/Shadows",
+            .defaultValue = property_value_wrapper{7u},
+            .minValue = property_value_wrapper{0u},
+            .maxValue = property_value_wrapper{7u},
+        };
+    };
+
     struct rtshadows_options
     {
         option_proxy<"r.shadows.halfRes"> halfRes;
         option_proxy<"r.shadows.maxDistance"> maxDistance;
+        option_proxy<"r.shadows.maxStabilizedFrameNum"> maxStabilizedFrameNum;
     };
 
     struct rtshadows_config
     {
         bool halfRes;
         f32 maxDistance;
+        u32 maxStabilizedFrameNum;
     };
 
     template <>

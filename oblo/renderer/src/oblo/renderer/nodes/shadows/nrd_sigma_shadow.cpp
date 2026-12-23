@@ -1,5 +1,6 @@
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 
+#include <oblo/renderer/data/light_data.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
 
 namespace oblo
@@ -74,10 +75,14 @@ namespace oblo
 
             runner.set_common_settings(common);
 
+            const bool isDirectional = shadowCfg.type == gpu_light_type::directional;
+            const vec3 lightDir = isDirectional ? shadowCfg.lightDirection : vec3{};
+
             const nrd::SigmaSettings sigma{
-                .lightDirection = {shadowCfg.lightDirection.x, shadowCfg.lightDirection.y, shadowCfg.lightDirection.z},
+                .lightDirection = {lightDir.x, lightDir.y, lightDir.z},
                 .planeDistanceSensitivity = cfg.planeDistanceSensitivity,
-                .maxStabilizedFrameNum = cfg.maxStabilizedFrameNum,
+                .maxStabilizedFrameNum = shadowCfg.maxStabilizedFrameNum,
+                .checkerboardMode = shadowCfg.halfRes ? nrd::CheckerboardMode::BLACK : nrd::CheckerboardMode::OFF,
             };
 
             runner.set_denoiser_settings(kSigmaShadowId, &sigma);

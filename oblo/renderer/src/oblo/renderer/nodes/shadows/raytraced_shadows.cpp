@@ -114,7 +114,7 @@ namespace oblo
             ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
 
             const vec2u dispatchRes =
-                cfg.halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
+                cfg.halfRes ? vec2u{round_up_div(resolution.x, 2u), resolution.y} : resolution;
 
             ctx.dispatch_compute(round_up_div(dispatchRes.x, 8u), round_up_div(dispatchRes.y, 8u), 1);
 

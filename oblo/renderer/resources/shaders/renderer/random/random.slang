@@ -47,3 +47,19 @@ public float2 random_uniform_2d(inout uint seed)
     r.y = random_uniform_1d(seed);
     return r;
 }
+
+/// Interleaved Gradient Noise (Jimenez, 2014). Returns a value in [0, 1).
+public float random_ign(uint2 pixel, uint frameIndex)
+{
+    const float2 p = float2(pixel) + 5.588238f * float(frameIndex & 63u);
+    return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
+}
+
+/// R2 low-discrepancy 2D sequence with per-pixel IGN Cranley-Patterson rotation. Returns values in [0, 1).
+public float2 random_r2_2d(uint2 pixel, uint frameIndex)
+{
+    // Plastic constant phi_2 ~= 1.324717957244746
+    const float2 a = float2(0.75487766624669276f, 0.56984029099805327f);
+    const float2 spatialOffset = float2(random_ign(pixel, 0u), random_ign(pixel.yx + uint2(17u, 59u), 0u));
+    return frac(spatialOffset + float(frameIndex & 255u) * a);
+}

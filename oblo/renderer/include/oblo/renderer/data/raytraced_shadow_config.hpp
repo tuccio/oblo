@@ -13,8 +13,9 @@ namespace oblo
         gpu_light_type type;
         vec3 lightDirection;
         f32 shadowPunctualRadius;
-        f32 maxDistance{0.f};
+        f32 maxDistance;
+        u32 maxStabilizedFrameNum;
         bool hardShadows;
-        bool halfRes{false};
+        bool halfRes;
     };
 }

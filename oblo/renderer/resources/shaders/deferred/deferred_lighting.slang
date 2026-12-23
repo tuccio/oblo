@@ -2,6 +2,7 @@ import deferred.gbuffer;
 import renderer.camera;
 import renderer.geometry.ray;
 import renderer.lights;
+import renderer.nrd.nrd;
 import renderer.quad;
 import renderer.shading.pbr;
 import renderer.textures;
@@ -99,7 +100,8 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 
         if (visibilityMap != 0u)
         {
-            visibility = texture_sample_2d_lod(visibilityMap, sampler_id.nearest, screenUV, 0.0f).r;
+            visibility =
+                nrd_sigma_unpack_shadow(texture_sample_2d_lod(visibilityMap, sampler_id.nearest, screenUV, 0.0f).r);
         }
 
         float3 L;

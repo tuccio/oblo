@@ -40,7 +40,7 @@ push_constants c_PushConstants;
 void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light,
     float3 origin,
     float punctualLightRadius,
-    inout uint seed,
+    float2 rand,
     out float3 direction,
     out float tMax,
     out float tanAngularRadius)
@@ -58,9 +58,8 @@ void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light
         }
         else
         {
-            const float2 rand = random_uniform_2d(seed);
-            const float3 target = random_sample_uniform_disk(punctualLightRadius, L, rand) + L * farAway;
-            direction = normalize(target - origin);
+            const float3 diskOffset = random_sample_uniform_disk(punctualLightRadius, L, rand);
+            direction = normalize(L * farAway + diskOffset);
             tanAngularRadius = punctualLightRadius / farAway;
         }
     }
@@ -74,7 +73,6 @@ void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light
         }
         else
         {
-            const float2 rand = random_uniform_2d(seed);
             target = random_sample_uniform_disk(punctualLightRadius, light.direction, rand) + light.position;
         }
 
@@ -85,30 +83,10 @@ void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light
     }
 }
 
-void write_shadow_output(uint2 blockOrigin, uint2 launchSize, float visibility, float penumbra)
+void write_shadow_output(uint2 outputCoord, float visibility, float penumbra)
 {
-    if (HALF_RES != 0)
-    {
-        [unroll]
-        for (uint dy = 0u; dy < 2u; ++dy)
-        {
-            [unroll]
-            for (uint dx = 0u; dx < 2u; ++dx)
-            {
-                const uint2 p = blockOrigin + uint2(dx, dy);
-                if (p.x < launchSize.x && p.y < launchSize.y)
-                {
-                    t_OutShadow[p] = visibility;
-                    t_OutPenumbra[p] = penumbra;
-                }
-            }
-        }
-    }
-    else
-    {
-        t_OutShadow[blockOrigin] = visibility;
-        t_OutPenumbra[blockOrigin] = penumbra;
-    }
+    t_OutShadow[outputCoord] = visibility;
+    t_OutPenumbra[outputCoord] = penumbra;
 }
 
 [shader("compute")]
@@ -120,22 +98,23 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     uint2 launchSize;
     t_InDepthBuffer.GetDimensions(launchSize.x, launchSize.y);
 
-    const uint2 blockOrigin = (HALF_RES != 0) ? threadCoord * 2u : threadCoord;
+    const uint2 outputSize = (HALF_RES != 0) ? uint2((launchSize.x + 1u) >> 1u, launchSize.y) : launchSize;
 
-    if (blockOrigin.x >= launchSize.x || blockOrigin.y >= launchSize.y)
+    if (threadCoord.x >= outputSize.x || threadCoord.y >= outputSize.y)
     {
         return;
     }
 
-    const uint2 jitterOffset = (HALF_RES != 0)
-        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
-        : uint2(0u, 0u);
-    const uint2 launchId = min(blockOrigin + jitterOffset, launchSize - 1u);
+    const uint2 outputCoord = threadCoord;
+    const uint2 launchId = (HALF_RES != 0)
+        ? uint2(min(threadCoord.x * 2u + ((threadCoord.y + c_PushConstants.frameIndex) & 1u), launchSize.x - 1u),
+              threadCoord.y)
+        : threadCoord;
 
     float3 positionWS;
     if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, launchId, launchSize, positionWS))
     {
-        write_shadow_output(blockOrigin, launchSize, 1.0f, nrd_pack_penumbra(NRD_FP16_MAX_VALUE, 0.0f));
+        write_shadow_output(outputCoord, 1.0f, nrd_pack_penumbra(NRD_FP16_MAX_VALUE, 0.0f));
         return;
     }
 
@@ -148,11 +127,11 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     if (dot(normalWS, toLight) <= 0.0f)
     {
-        write_shadow_output(blockOrigin, launchSize, 0.0f, nrd_pack_penumbra(0.0f, 0.0f));
+        write_shadow_output(outputCoord, 0.0f, nrd_pack_penumbra(0.0f, 0.0f));
         return;
     }
 
-    uint seed = random_seed(launchId.y * launchSize.x + launchId.x, c_PushConstants.randomSeed);
+    const float2 rand = random_r2_2d(launchId, c_PushConstants.frameIndex);
 
     const float tMin = light.shadowBias;
 
@@ -163,7 +142,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     compute_shadow_ray<light_type(SHADOW_TYPE), (SHADOW_HARD != 0)>(light,
         origin,
         c_PushConstants.punctualLightRadius,
-        seed,
+        rand,
         direction,
         tMax,
         tanAngularRadius);
@@ -184,7 +163,16 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const bool isHit = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     const float visibility = isHit ? 0.0f : 1.0f;
     const float hitDistance = isHit ? query.CommittedRayT() : NRD_FP16_MAX_VALUE;
-    const float penumbra = nrd_pack_penumbra(hitDistance, tanAngularRadius);
+    float penumbra;
+    if (light_type(SHADOW_TYPE) == light_type.directional)
+    {
+        penumbra = nrd_pack_penumbra(hitDistance, tanAngularRadius);
+    }
+    else
+    {
+        const float lightSize = (SHADOW_HARD != 0) ? 0.0f : (c_PushConstants.punctualLightRadius * 2.0f);
+        penumbra = nrd_pack_penumbra_local(hitDistance, tMax, lightSize);
+    }
 
-    write_shadow_output(blockOrigin, launchSize, visibility, penumbra);
+    write_shadow_output(outputCoord, visibility, penumbra);
 }
