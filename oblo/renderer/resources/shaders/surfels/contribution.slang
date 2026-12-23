@@ -79,8 +79,11 @@ public float3 surfel_calculate_contribution(float3 position,
             weightSum += weight;
             irradiance += weight * surfelLight.irradiance;
 
-            allSum += fallbackWeight * surfelLight.irradiance;
-            allWeightSum += fallbackWeight;
+            if (weightSum < 1.0f)
+            {
+                allSum += fallbackWeight * surfelLight.irradiance;
+                allWeightSum += fallbackWeight;
+            }
         }
 
         const float3 weightedAvg = weightSum < 1e-1f ? float3(0.0f) : irradiance / weightSum;
