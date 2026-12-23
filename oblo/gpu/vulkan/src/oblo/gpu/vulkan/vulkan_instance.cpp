@@ -4369,6 +4369,33 @@ namespace oblo::gpu::vk
                     .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                     .dstSet = descriptorSet,
                     .dstBinding = bindingData.binding,
+                    .dstArrayElement = bindingData.arrayElement,
+                    .descriptorCount = 1,
+                    .descriptorType = convert_enum(bindingData.bindingKind),
+                    .pImageInfo = imageInfo + imagesCount,
+                };
+
+                ++imagesCount;
+                ++writesCount;
+            }
+            break;
+
+            case bindable_resource_kind::sampler: {
+                const bindable_sampler samplerHandle = bindingData.object.sampler;
+
+                OBLO_ASSERT(imagesCount < MaxWrites);
+                OBLO_ASSERT(writesCount < MaxWrites);
+                OBLO_ASSERT(samplerHandle);
+
+                imageInfo[imagesCount] = {
+                    .sampler = m_samplers.at(samplerHandle).vkSampler,
+                };
+
+                descriptorSetWrites[writesCount] = {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = descriptorSet,
+                    .dstBinding = bindingData.binding,
+                    .dstArrayElement = bindingData.arrayElement,
                     .descriptorCount = 1,
                     .descriptorType = convert_enum(bindingData.bindingKind),
                     .pImageInfo = imageInfo + imagesCount,

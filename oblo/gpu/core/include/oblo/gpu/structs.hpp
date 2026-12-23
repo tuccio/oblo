@@ -414,6 +414,7 @@ namespace oblo::gpu
 
     using bindable_acceleration_structure = h32<acceleration_structure>;
     using bindable_buffer = buffer_range;
+    using bindable_sampler = h32<sampler>;
 
     struct bindable_image
     {
@@ -429,6 +430,7 @@ namespace oblo::gpu
             bindable_buffer buffer;
             bindable_image image;
             bindable_acceleration_structure accelerationStructure;
+            bindable_sampler sampler;
         };
     };
 
@@ -437,6 +439,7 @@ namespace oblo::gpu
         u32 binding;
         resource_binding_kind bindingKind;
         bindable_object object;
+        u32 arrayElement{0};
     };
 
     constexpr bindable_object make_bindable_object(const bindable_acceleration_structure& as)
@@ -452,6 +455,11 @@ namespace oblo::gpu
     constexpr bindable_object make_bindable_object(const bindable_image& image)
     {
         return {.kind = bindable_resource_kind::image, .image = image};
+    }
+
+    constexpr bindable_object make_bindable_object(const bindable_sampler& s)
+    {
+        return {.kind = bindable_resource_kind::sampler, .sampler = s};
     }
 
     struct acceleration_structure_descriptor

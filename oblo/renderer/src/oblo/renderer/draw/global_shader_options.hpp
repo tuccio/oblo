@@ -90,6 +90,22 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.textures.filtering">
+    {
+        using type = u32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::u32,
+            .id = "3c9f2a41-7b8e-4d15-92a6-5e0c8d1f4b73"_uuid,
+            .name = "Filtering (0=Trilinear, 1=2x, 2=4x, 3=8x, 4=16x)",
+            .category = "Graphics/Textures",
+            .defaultValue = property_value_wrapper{2u},
+            .minValue = property_value_wrapper{0u},
+            .maxValue = property_value_wrapper{4u},
+        };
+    };
+
     struct global_shader_options_proxy
     {
         option_proxy<"r.shaders.preferGlslang"> preferGlslang;
@@ -98,6 +114,7 @@ namespace oblo
         option_proxy<"r.shaders.enablePrintf"> enablePrintf;
         option_proxy<"r.shaders.enableSpirvCache"> enableSpirvCache;
         option_proxy<"r.shaders.emitLineDirectives"> emitLineDirectives;
+        option_proxy<"r.textures.filtering"> textureFiltering;
     };
 
     struct global_shader_options
@@ -108,5 +125,6 @@ namespace oblo
         bool enablePrintf;
         bool enableSpirvCache;
         bool emitLineDirectives;
+        u32 textureFiltering;
     };
 }
