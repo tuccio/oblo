@@ -238,8 +238,20 @@ namespace oblo
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
         pin::acceleration_structure inSceneTlas;
 
+        h32<compute_pass> clearRayCounterPass;
+        h32<compute_pass> buildRayListPass;
         h32<raytracing_pass> rtPass;
+        h32<compute_pass> resolveLightingPass;
+
+        h32<compute_pass_instance> clearRayCounterPassInstance;
+        h32<compute_pass_instance> buildRayListPassInstance;
         h32<raytracing_pass_instance> rtPassInstance;
+        h32<compute_pass_instance> resolveLightingPassInstance;
+
+        pin::buffer rayCounterBuffer;
+        pin::buffer rayToSurfelBuffer;
+        pin::buffer surfelRayRangesBuffer;
+        pin::buffer rayResultsBuffer;
 
         u32 randomSeed;
 

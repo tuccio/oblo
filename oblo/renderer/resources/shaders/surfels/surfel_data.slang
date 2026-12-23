@@ -18,6 +18,10 @@ public static const uint SURFEL_GRID_HASH_BINDING = 60u;
 public static const uint SURFEL_GRID_HEADER_BINDING = 61u;
 public static const uint SURFEL_GRID_DATA_COUNTER_BINDING = 62u;
 public static const uint SURFEL_STACK_COUNTER_BINDING = 63u;
+public static const uint SURFEL_RAY_COUNTER_BINDING = 64u;
+public static const uint SURFEL_RAY_TO_SURFEL_BINDING = 65u;
+public static const uint SURFEL_RAY_RANGES_BINDING = 66u;
+public static const uint SURFEL_RAY_RESULTS_BINDING = 67u;
 
 public static const float NO_SURFELS_NEEDED = 1e6f;
 public static const uint SURFEL_MAX_RAYS_PER_SURFEL = 128u;

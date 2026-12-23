@@ -98,8 +98,15 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
     cone.width = payload.coneWidth;
     cone.spreadAngle = payload.coneSpreadAngle;
     const ray_cone coneAtHit = ray_cone_propagate(cone, RayTCurrent());
-    const float lodBase = ray_cone_compute_lod_base(
-        coneAtHit, WorldRayDirection(), normalWS, p0WS, p1WS, p2WS, triangleUV0[0], triangleUV0[1], triangleUV0[2]);
+    const float lodBase = ray_cone_compute_lod_base(coneAtHit,
+        WorldRayDirection(),
+        normalWS,
+        p0WS,
+        p1WS,
+        p2WS,
+        triangleUV0[0],
+        triangleUV0[1],
+        triangleUV0[2]);
 
     const pbr_material pbr = pbr_extract_parameters_lod(material, uv0, lodBase);
     const float3 viewWS = -WorldRayDirection();

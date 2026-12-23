@@ -923,6 +923,16 @@ namespace oblo
 
     void surfel_raytracing::init(const frame_graph_init_context& ctx)
     {
+        clearRayCounterPass = ctx.register_compute_pass({
+            .name = "Surfel Clear Ray Counter",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_clear_ray_counter.slang",
+        });
+
+        buildRayListPass = ctx.register_compute_pass({
+            .name = "Surfel Build Ray List",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_build_ray_list.slang",
+        });
+
         rtPass = ctx.register_raytracing_pass({
             .name = "Surfel Ray-Tracing",
             .generation = "./vulkan/shaders/surfels/surfel_raygen.rgen.slang",
@@ -939,6 +949,11 @@ namespace oblo
                     },
                 },
         });
+
+        resolveLightingPass = ctx.register_compute_pass({
+            .name = "Surfel Resolve Lighting",
+            .shaderSourcePath = "./vulkan/shaders/surfels/surfel_ray_resolve.slang",
+        });
     }
 
     void surfel_raytracing::build(const frame_graph_build_context& ctx)
@@ -952,6 +967,44 @@ namespace oblo
             defines.emplace_back("SURFEL_METRICS_ENABLED"_hsv);
         }
 
+        const u32 maxSurfels = ctx.access(inMaxSurfels);
+        const u32 maxRayPaths = ctx.access(inMaxRayPaths);
+
+        // Pass 1: Clear ray counter
+        clearRayCounterPassInstance = ctx.compute_pass(clearRayCounterPass, {});
+        rayCounterBuffer = ctx.create_dynamic_buffer(
+            {
+                .size = u32(sizeof(u32)),
+            },
+            buffer_usage::storage_write);
+
+        // Pass 2: Build compact flat ray list (1 ray entry per emitted ray)
+        buildRayListPassInstance = ctx.compute_pass(buildRayListPass,
+            {
+                .defines = defines,
+            });
+        ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        ctx.acquire(ctx.access(inTotalRayCount), buffer_usage::storage_read);
+        ctx.acquire(rayCounterBuffer, buffer_usage::storage_write);
+        ctx.create(rayToSurfelBuffer,
+            buffer_resource_initializer{
+                .size = sizeof(u32) * max(1u, maxRayPaths),
+                .isStable = true,
+            },
+            buffer_usage::storage_write);
+        ctx.create(surfelRayRangesBuffer,
+            buffer_resource_initializer{
+                .size = sizeof(u32) * 2u * max(1u, maxSurfels),
+                .isStable = true,
+            },
+            buffer_usage::storage_write);
+
+        if (withMetrics)
+        {
+            ctx.acquire(inSurfelsMetrics, buffer_usage::storage_write);
+        }
+
+        // Pass 3: Trace 1 ray per thread
         rtPassInstance = ctx.raytracing_pass(rtPass,
             {
                 .maxPipelineRayRecursionDepth = 2u,
@@ -963,10 +1016,16 @@ namespace oblo
         ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
         ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
-
         ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsLightingData, buffer_usage::storage_write);
-        ctx.acquire(inOutSurfelsLightEstimatorData, buffer_usage::storage_write);
+        ctx.acquire(rayCounterBuffer, buffer_usage::storage_read);
+        ctx.acquire(rayToSurfelBuffer, buffer_usage::storage_read);
+        ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
+        ctx.create(rayResultsBuffer,
+            buffer_resource_initializer{
+                .size = u32(sizeof(f32) * 4u * max(1u, maxRayPaths)),
+                .isStable = true,
+            },
+            buffer_usage::storage_write);
 
         ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
 
@@ -977,21 +1036,77 @@ namespace oblo
 
         ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        // Maybe it should be a uniform, but currently we don't have a storage that supports both
-        ctx.acquire(ctx.access(inTotalRayCount), buffer_usage::storage_read);
-
         acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
-
-        randomSeed = ctx.get_random_generator().generate();
 
         if (withMetrics)
         {
             ctx.acquire(inSurfelsMetrics, buffer_usage::storage_write);
         }
+
+        // Pass 4: Resolve per-surfel lighting and run multiscale mean estimator
+        resolveLightingPassInstance = ctx.compute_pass(resolveLightingPass, {});
+        ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
+        ctx.acquire(rayResultsBuffer, buffer_usage::storage_read);
+        ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsLightingData, buffer_usage::storage_write);
+        ctx.acquire(inOutSurfelsLightEstimatorData, buffer_usage::storage_write);
+
+        randomSeed = ctx.get_random_generator().generate();
     }
 
     void surfel_raytracing::execute(const frame_graph_execute_context& ctx)
     {
+        const u32 maxSurfels = ctx.access(inMaxSurfels);
+        const u32 maxRayPaths = ctx.access(inMaxRayPaths);
+        const auto gpuInfo = ctx.get_gpu_info();
+
+        if (ctx.begin_pass(clearRayCounterPassInstance))
+        {
+            binding_table bindingTable;
+            bindingTable.bind_buffers({
+                {"b_RayCounter"_hsv, rayCounterBuffer},
+            });
+            ctx.bind_descriptor_sets(bindingTable);
+            ctx.dispatch_compute(1, 1, 1);
+            ctx.end_pass();
+        }
+
+        if (ctx.begin_pass(buildRayListPassInstance))
+        {
+            binding_table bindingTable;
+            bindingTable.bind_buffers({
+                {"b_TotalRayCount"_hsv, ctx.access(inTotalRayCount)},
+                {"b_SurfelsData"_hsv, inOutSurfelsData},
+                {"b_RayCounter"_hsv, rayCounterBuffer},
+                {"b_RayToSurfel"_hsv, rayToSurfelBuffer},
+                {"b_SurfelRayRanges"_hsv, surfelRayRangesBuffer},
+            });
+
+            if (ctx.is_recording_metrics())
+            {
+                bindingTable.bind("b_SurfelsMetrics", inSurfelsMetrics);
+            }
+
+            const struct push_constants
+            {
+                u32 maxSurfels;
+                u32 maxRayPaths;
+                u32 randomSeed;
+            } constants{
+                .maxSurfels = maxSurfels,
+                .maxRayPaths = maxRayPaths,
+                .randomSeed = randomSeed,
+            };
+
+            ctx.bind_descriptor_sets(bindingTable);
+            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
+
+            const vec3u groups = calculate_group_size_1d(gpuInfo, maxSurfels);
+            ctx.dispatch_compute(groups.x, groups.y, groups.z);
+            ctx.end_pass();
+        }
+
         if (ctx.begin_pass(rtPassInstance))
         {
             binding_table bindingTable;
@@ -1008,10 +1123,11 @@ namespace oblo
                 {"b_SurfelsGridData"_hsv, inOutSurfelsGridData},
                 {"b_SurfelsData"_hsv, inOutSurfelsData},
                 {"b_InSurfelsLighting"_hsv, inLastFrameSurfelsLightingData},
-                {"b_OutSurfelsLighting"_hsv, inOutSurfelsLightingData},
-                {"b_OutSurfelsLightEstimator"_hsv, inOutSurfelsLightEstimatorData},
                 {"b_SurfelsLastUsage"_hsv, inOutSurfelsLastUsage},
-                {"b_TotalRayCount"_hsv, ctx.access(inTotalRayCount)},
+                {"b_RayCounter"_hsv, rayCounterBuffer},
+                {"b_RayToSurfel"_hsv, rayToSurfelBuffer},
+                {"b_SurfelRayRanges"_hsv, surfelRayRangesBuffer},
+                {"b_RayResults"_hsv, rayResultsBuffer},
             });
 
             bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
@@ -1021,15 +1137,11 @@ namespace oblo
                 bindingTable.bind("b_SurfelsMetrics", inSurfelsMetrics);
             }
 
-            const auto maxSurfels = ctx.access(inMaxSurfels);
-
             const struct push_constants
             {
-                u32 maxRayPaths;
                 u32 randomSeed;
                 f32 giMultiplier;
             } constants{
-                .maxRayPaths = ctx.access(inMaxRayPaths),
                 .randomSeed = randomSeed,
                 .giMultiplier = ctx.access(inGIMultiplier),
             };
@@ -1037,8 +1149,35 @@ namespace oblo
             ctx.bind_descriptor_sets(bindingTable);
             ctx.push_constants(gpu::shader_stage::raygen, 0, as_bytes(span{&constants, 1}));
 
-            ctx.trace_rays(maxSurfels, 1, 1);
+            ctx.trace_rays(maxRayPaths, 1, 1);
 
+            ctx.end_pass();
+        }
+
+        if (ctx.begin_pass(resolveLightingPassInstance))
+        {
+            binding_table bindingTable;
+            bindingTable.bind_buffers({
+                {"b_SurfelsData"_hsv, inOutSurfelsData},
+                {"b_InSurfelsLighting"_hsv, inLastFrameSurfelsLightingData},
+                {"b_OutSurfelsLighting"_hsv, inOutSurfelsLightingData},
+                {"b_OutSurfelsLightEstimator"_hsv, inOutSurfelsLightEstimatorData},
+                {"b_SurfelRayRanges"_hsv, surfelRayRangesBuffer},
+                {"b_RayResults"_hsv, rayResultsBuffer},
+            });
+
+            const struct push_constants
+            {
+                u32 maxSurfels;
+            } constants{
+                .maxSurfels = maxSurfels,
+            };
+
+            ctx.bind_descriptor_sets(bindingTable);
+            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
+
+            const vec3u groups = calculate_group_size_1d(gpuInfo, maxSurfels);
+            ctx.dispatch_compute(groups.x, groups.y, groups.z);
             ctx.end_pass();
         }
     }
