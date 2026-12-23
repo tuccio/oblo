@@ -132,16 +132,12 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         : uint2(0u, 0u);
     const uint2 launchId = min(blockOrigin + jitterOffset, launchSize - 1u);
 
-    const float depth = t_InDepthBuffer.Load(int3(launchId, 0));
-
-    if (camera_depth_no_hit(depth))
+    float3 positionWS;
+    if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, launchId, launchSize, positionWS))
     {
         write_shadow_output(blockOrigin, launchSize, 1.0f, nrd_pack_penumbra(NRD_FP16_MAX_VALUE, 0.0f));
         return;
     }
-
-    const float2 positionNDC = screen_to_ndc(launchId, launchSize);
-    const float3 positionWS = camera_unproject_world_space(b_CameraBuffer, positionNDC, depth);
 
     const light_data light = b_LightData[c_PushConstants.lightIndex];
     const float3 origin = positionWS;

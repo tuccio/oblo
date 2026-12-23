@@ -28,11 +28,11 @@ namespace oblo
 
         prepPassInstance = ctx.compute_pass(prepPass, {.defines = defines});
 
-        ctx.acquire(inGBuffer0, texture_usage::storage_read);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
 
-        const auto gbufferDesc = ctx.get_current_initializer(inGBuffer0);
+        const auto gbufferDesc = ctx.get_current_initializer(inDepthBuffer);
         gbufferDesc.assert_value();
 
         ctx.create(outViewZ,
@@ -80,7 +80,7 @@ namespace oblo
     {
         if (const auto pass = ctx.begin_pass(prepPassInstance))
         {
-            const vec2u resolution = ctx.get_resolution(inGBuffer0);
+            const vec2u resolution = ctx.get_resolution(inDepthBuffer);
             const bool halfRes = ctx.access(inHalfRes);
 
             binding_table bindingTable;
@@ -90,7 +90,7 @@ namespace oblo
             });
 
             bindingTable.bind_textures({
-                {"t_InGBuffer0"_hsv, inGBuffer0},
+                {"t_InDepthBuffer"_hsv, inDepthBuffer},
                 {"t_InGBuffer1"_hsv, inGBuffer1},
                 {"t_OutViewZ"_hsv, outViewZ},
                 {"t_OutNormalRoughness"_hsv, outNormalRoughness},

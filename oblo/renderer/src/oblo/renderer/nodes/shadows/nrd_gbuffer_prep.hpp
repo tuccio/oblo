@@ -9,7 +9,7 @@ namespace oblo
 {
     struct nrd_gbuffer_prep
     {
-        pin::texture inGBuffer0;
+        pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
         pin::buffer inCameraBuffer;
         pin::data<bool> inHalfRes;

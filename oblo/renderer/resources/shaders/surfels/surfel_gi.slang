@@ -1,12 +1,15 @@
 import deferred.gbuffer;
+import renderer.camera;
 import renderer.quad;
 import renderer.utility.hash_map;
 import surfels.contribution;
 import surfels.surfel_data;
 
-[[vk::binding(12, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_InGBuffer0;
-[[vk::binding(13, 0), vk::image_format("rgba16f")]]
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(12, 0)]]
+Texture2D<float> t_InDepthBuffer;
+[[vk::binding(13, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
 [[vk::binding(10, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutSurfelGI;
@@ -42,44 +45,44 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     }
 
     uint2 fullResolution;
-    t_InGBuffer0.GetDimensions(fullResolution.x, fullResolution.y);
+    t_InDepthBuffer.GetDimensions(fullResolution.x, fullResolution.y);
 
     uint2 screenPos = min(giPos * 2u, fullResolution - 1u);
 
-    gbuffer0 g0;
-    gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
+    float depth = t_InDepthBuffer.Load(int3(screenPos, 0));
 
     // If the top-left pixel of the 2x2 block is sky, try the other 3 pixels to avoid dark silhouettes.
-    if (g0.roughness < 0.0f)
+    if (camera_depth_no_hit(depth))
     {
         static const uint2 offsets[3] = { uint2(1u, 0u), uint2(0u, 1u), uint2(1u, 1u) };
         [unroll]
         for (uint i = 0u; i < 3u; ++i)
         {
             const uint2 candidatePos = min(giPos * 2u + offsets[i], fullResolution - 1u);
-            gbuffer0 candidate;
-            gbuffer_unpack(candidate, t_InGBuffer0[candidatePos]);
-            if (candidate.roughness >= 0.0f)
+            const float candidateDepth = t_InDepthBuffer.Load(int3(candidatePos, 0));
+            if (!camera_depth_no_hit(candidateDepth))
             {
                 screenPos = candidatePos;
-                g0 = candidate;
+                depth = candidateDepth;
                 break;
             }
         }
     }
 
-    if (g0.roughness < 0.0f)
+    if (camera_depth_no_hit(depth))
     {
         t_OutSurfelGI[giPos] = float4(0.0f, 0.0f, 0.0f, 0.0f);
         return;
     }
+
+    const float3 positionWS = camera_unproject_world_space(b_CameraBuffer, screenPos, fullResolution, depth);
 
     gbuffer1 g1;
     gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
 
     const bool updateUsage = ((giPos.x | giPos.y) & 1u) == 0u;
 
-    const float3 giContribution = surfel_calculate_contribution(g0.position,
+    const float3 giContribution = surfel_calculate_contribution(positionWS,
         g1.normal,
         0u,
         b_SurfelsData,

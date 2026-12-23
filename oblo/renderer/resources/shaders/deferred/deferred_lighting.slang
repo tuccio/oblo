@@ -25,14 +25,14 @@ ConstantBuffer<skybox_settings> b_SkyboxSettings;
 [[vk::binding(16, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
 
-[[vk::binding(12, 0), vk::image_format("rgba16f")]]
+[[vk::binding(12, 0), vk::image_format("rgba8")]]
 RWTexture2D<float4> t_InGBuffer0;
-[[vk::binding(13, 0), vk::image_format("rgba16f")]]
+[[vk::binding(13, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
 [[vk::binding(14, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_InGBuffer2;
-[[vk::binding(15, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_InGBuffer3;
+[[vk::binding(15, 0)]]
+Texture2D<float> t_InDepthBuffer;
 
 [[vk::binding(10, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutShadedImage;
@@ -55,10 +55,8 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         return;
     }
 
-    gbuffer0 g0;
-    gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
-
-    if (g0.roughness < 0.0f)
+    float3 positionWS;
+    if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))
     {
         const float2 ndc = screen_to_ndc(screenPos, resolution);
         ray cameraRay;
@@ -75,23 +73,23 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         return;
     }
 
+    gbuffer0 g0;
     gbuffer1 g1;
     gbuffer2 g2;
-    gbuffer3 g3;
 
+    gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
     gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
     gbuffer_unpack(g2, t_InGBuffer2[screenPos]);
-    gbuffer_unpack(g3, t_InGBuffer3[screenPos]);
 
     pbr_material pbr;
-    pbr.albedo = g2.albedo;
-    pbr.metalness = g2.metalness;
-    pbr.roughness = g0.roughness;
-    pbr.ior = g3.ior;
-    pbr.emissive = g3.emissive;
+    pbr.albedo = g0.albedo;
+    pbr.metalness = g0.metalness;
+    pbr.roughness = g1.roughness;
+    pbr.ior = g2.ior;
+    pbr.emissive = g2.emissive;
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
-    const float3 viewWS = normalize(b_CameraBuffer.position - g0.position);
+    const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
     const float2 screenUV = (float2(screenPos) + 0.5f) / float2(resolution);
 
     for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
@@ -105,7 +103,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         }
 
         float3 L;
-        const float3 contribution = light_contribution(b_LightData[lightIndex], g0.position, L);
+        const float3 contribution = light_contribution(b_LightData[lightIndex], positionWS, L);
         const float3 brdf = pbr_brdf(g1.normal, viewWS, L, pbr);
 
         reflected += visibility * contribution * brdf;

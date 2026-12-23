@@ -28,10 +28,11 @@ namespace oblo
 
         rtPassInstance = ctx.compute_pass(rtPass, {.defines = defines});
 
-        ctx.acquire(inGBuffer0, texture_usage::storage_read);
+        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
 
-        const auto gbufferInit = ctx.get_current_initializer(inGBuffer0).value_or({});
+        const auto gbufferInit = ctx.get_current_initializer(inDepthBuffer).value_or({});
         const vec2u outRes = halfRes ? vec2u{round_up_div(gbufferInit.width, 2u), round_up_div(gbufferInit.height, 2u)}
                                      : vec2u{gbufferInit.width, gbufferInit.height};
 
@@ -71,8 +72,12 @@ namespace oblo
     {
         binding_table bindingTable;
 
+        bindingTable.bind_buffers({
+            {"b_CameraBuffer"_hsv, inCameraBuffer},
+        });
+
         bindingTable.bind_textures({
-            {"t_InGBuffer0"_hsv, inGBuffer0},
+            {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_OutAO"_hsv, outRTAmbientOcclusion},
             {"t_InHistory"_hsv, inOutHistory},

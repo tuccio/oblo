@@ -22,7 +22,8 @@ namespace oblo
         const auto resolution = ctx.access(inResolution);
         const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
 
-        ctx.acquire(inGBuffer0, texture_usage::storage_read);
+        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
 
         ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
@@ -48,6 +49,7 @@ namespace oblo
         binding_table bindingTable;
 
         bindingTable.bind_buffers({
+            {"b_CameraBuffer"_hsv, inCameraBuffer},
             {"b_SurfelsGrid"_hsv, inSurfelsGrid},
             {"b_SurfelsGridHeader"_hsv, inSurfelsGridHeader},
             {"b_SurfelsGridData"_hsv, inSurfelsGridData},
@@ -58,7 +60,7 @@ namespace oblo
         });
 
         bindingTable.bind_textures({
-            {"t_InGBuffer0"_hsv, inGBuffer0},
+            {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_OutSurfelGI"_hsv, outSurfelGI},
         });

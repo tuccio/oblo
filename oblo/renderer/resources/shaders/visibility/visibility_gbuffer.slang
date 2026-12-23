@@ -20,28 +20,18 @@ import visibility.visibility_utils;
 
 [[vk::binding(16, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(11, 0)]]
-[[vk::image_format("rg32ui")]]
+[[vk::binding(11, 0), vk::image_format("rg32ui")]]
 RWTexture2D<uint2> t_InVisibilityBuffer;
-[[vk::binding(12, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(12, 0), vk::image_format("rgba8")]]
 RWTexture2D<float4> t_OutGBuffer0;
-[[vk::binding(13, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(13, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_OutGBuffer1;
-[[vk::binding(14, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(14, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutGBuffer2;
-[[vk::binding(15, 0)]]
-[[vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_OutGBuffer3;
 
 void write_empty_pixel(uint2 screenPos)
 {
-    gbuffer0 g0;
-    g0.position = float3(0.0f);
-    g0.roughness = -1.0f;
-    t_OutGBuffer0[screenPos] = gbuffer_pack(g0);
+    t_OutGBuffer1[screenPos] = float4(0.0f);
 }
 
 [shader("compute")]
@@ -84,17 +74,22 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const bool hasSkinningMeshAttributes = mesh_table_has_attributes(meshTable,
         (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
+    const bool isSkinned = hasSkinningInstanceData && hasSkinningMeshAttributes;
+
     [unroll]
     for (uint i = 0u; i < 3u; ++i)
     {
         const uint vertexId = vertexIndices[i];
-        const float3 vertexPosition = mesh_get_position(meshTable, vertexId);
-        triangleWS.v[i] = mul(xform.localToWorld, float4(vertexPosition, 1.0f)).xyz;
+        if (!isSkinned)
+        {
+            const float3 vertexPosition = mesh_get_position(meshTable, vertexId);
+            triangleWS.v[i] = mul(xform.localToWorld, float4(vertexPosition, 1.0f)).xyz;
+        }
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
         triangleUV0[i] = mesh_get_uv0(meshTable, vertexId);
     }
 
-    if (hasSkinningInstanceData && hasSkinningMeshAttributes)
+    if (isSkinned)
     {
 
         skinning_joint_chunks* chunks = get_instance_data_ptr(vb.instanceTableId, JointSkinningChunks, vb.instanceId);
@@ -164,22 +159,18 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const pbr_material pbr = pbr_extract_parameters(material, uv0, uv0DDX, uv0DDY);
 
     gbuffer0 g0;
-    g0.position = positionWS;
-    g0.roughness = pbr.roughness;
+    g0.albedo = pbr.albedo;
+    g0.metalness = pbr.metalness;
 
     gbuffer1 g1;
     g1.normal = normalWS;
+    g1.roughness = pbr.roughness;
 
     gbuffer2 g2;
-    g2.albedo = pbr.albedo;
-    g2.metalness = pbr.metalness;
-
-    gbuffer3 g3;
-    g3.emissive = pbr.emissive;
-    g3.ior = pbr.ior;
+    g2.emissive = pbr.emissive;
+    g2.ior = pbr.ior;
 
     t_OutGBuffer0[screenPos] = gbuffer_pack(g0);
     t_OutGBuffer1[screenPos] = gbuffer_pack(g1);
     t_OutGBuffer2[screenPos] = gbuffer_pack(g2);
-    t_OutGBuffer3[screenPos] = gbuffer_pack(g3);
 }

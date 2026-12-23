@@ -10,7 +10,8 @@ namespace oblo
     {
         pin::data<vec2u> inResolution;
 
-        pin::texture inGBuffer0;
+        pin::buffer inCameraBuffer;
+        pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
 
         pin::buffer inSurfelsGrid;

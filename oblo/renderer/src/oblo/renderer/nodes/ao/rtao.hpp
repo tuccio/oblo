@@ -7,7 +7,8 @@ namespace oblo
 {
     struct rtao
     {
-        pin::texture inGBuffer0;
+        pin::buffer inCameraBuffer;
+        pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
         pin::texture inOutHistory;
         pin::texture inOutHistorySamplesCount;

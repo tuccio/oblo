@@ -1,4 +1,5 @@
 import deferred.gbuffer;
+import renderer.camera;
 import renderer.quad;
 import renderer.random.random;
 import renderer.random.sampling;
@@ -6,14 +7,17 @@ import renderer.random.sampling;
 [[vk::binding(8, 0)]]
 RaytracingAccelerationStructure u_SceneTLAS;
 
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+
 [[vk::binding(4, 0), vk::image_format("r8")]]
 RWTexture2D<float> t_InDisocclusionMask;
 [[vk::binding(5, 0), vk::image_format("rg16f")]]
 RWTexture2D<float2> t_InMotionVectors;
 
-[[vk::binding(10, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_InGBuffer0;
-[[vk::binding(11, 0), vk::image_format("rgba16f")]]
+[[vk::binding(10, 0)]]
+Texture2D<float> t_InDepthBuffer;
+[[vk::binding(11, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
 
 [[vk::binding(12, 0)]]
@@ -47,7 +51,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const uint2 threadCoord = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 resolution;
-    t_InGBuffer0.GetDimensions(resolution.x, resolution.y);
+    t_InDepthBuffer.GetDimensions(resolution.x, resolution.y);
 
     const uint2 blockOrigin = (HALF_RES != 0) ? threadCoord * 2u : threadCoord;
 
@@ -62,10 +66,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const uint2 screenPos = min(blockOrigin + jitterOffset, resolution - 1u);
     const uint2 outputCoord = (HALF_RES != 0) ? threadCoord : blockOrigin;
 
-    gbuffer0 g0;
-    gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
-
-    if (g0.roughness < 0.0f)
+    float3 positionWS;
+    if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))
     {
         write_ao_output(outputCoord, 1.0f);
         return;
@@ -83,7 +85,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float3 direction = random_sample_cosine_hemisphere(normalWS, random_uniform_2d(seed));
 
     RayDesc rayDesc;
-    rayDesc.Origin = g0.position;
+    rayDesc.Origin = positionWS;
     rayDesc.TMin = tMin;
     rayDesc.Direction = direction;
     rayDesc.TMax = tMax;

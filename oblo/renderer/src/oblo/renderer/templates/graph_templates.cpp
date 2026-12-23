@@ -82,10 +82,10 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
 
-        graph.connect(visibilityGBuffer,
-            &visibility_gbuffer::outGBuffer0,
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
             nrdGBufferPrep,
-            &nrd_gbuffer_prep::inGBuffer0);
+            &nrd_gbuffer_prep::inDepthBuffer);
         graph.connect(visibilityGBuffer,
             &visibility_gbuffer::outGBuffer1,
             nrdGBufferPrep,
@@ -212,10 +212,10 @@ namespace oblo::main_view
             deferredLighting,
             &deferred_lighting::inGBuffer2);
 
-        graph.connect(visibilityGBuffer,
-            &visibility_gbuffer::outGBuffer3,
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
             deferredLighting,
-            &deferred_lighting::inGBuffer3);
+            &deferred_lighting::inDepthBuffer);
 
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
@@ -466,7 +466,15 @@ namespace oblo::main_view
                 entityPicking,
                 &entity_picking::inInstanceBuffers);
 
-            graph.connect(pickingGBuffer, &visibility_gbuffer::outGBuffer0, entityPicking, &entity_picking::inGBuffer0);
+            graph.connect(viewBuffers,
+                &view_buffers_node::outCameraBuffer,
+                entityPicking,
+                &entity_picking::inCameraBuffer);
+
+            graph.connect(pickingVisibilityPass,
+                &visibility_pass::outDepthBuffer,
+                entityPicking,
+                &entity_picking::inDepthBuffer);
 
             graph.connect(pickingGBuffer, &visibility_gbuffer::outGBuffer1, entityPicking, &entity_picking::inGBuffer1);
 
@@ -490,7 +498,8 @@ namespace oblo::main_view
             graph.make_input(rtaoNode, &rtao::inHalfRes, InRTAOHalfRes);
             graph.make_output(rtaoNode, &rtao::outRTAmbientOcclusion, OutRTAmbientOcclusion);
 
-            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, rtaoNode, &rtao::inGBuffer0);
+            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, rtaoNode, &rtao::inCameraBuffer);
+            graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, rtaoNode, &rtao::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, rtaoNode, &rtao::inGBuffer1);
 
             graph.connect(extraBuffersNode,
@@ -585,7 +594,8 @@ namespace oblo::main_view
             const auto surfelsGI = graph.add_node<surfel_gi>();
 
             graph.connect(viewBuffers, &view_buffers_node::inResolution, surfelsGI, &surfel_gi::inResolution);
-            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, surfelsGI, &surfel_gi::inGBuffer0);
+            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, surfelsGI, &surfel_gi::inCameraBuffer);
+            graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, surfelsGI, &surfel_gi::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, surfelsGI, &surfel_gi::inGBuffer1);
 
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGrid, InUpdatedSurfelsGrid);

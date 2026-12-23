@@ -33,7 +33,7 @@ namespace oblo
             {
                 .width = resolution.x,
                 .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
+                .format = gpu::image_format::r8g8b8a8_unorm,
                 .debugLabel = "GBuffer 0",
             },
             texture_usage::storage_write);
@@ -42,7 +42,7 @@ namespace oblo
             {
                 .width = resolution.x,
                 .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
+                .format = gpu::image_format::a2b10g10r10_unorm_pack32,
                 .debugLabel = "GBuffer 1",
             },
             texture_usage::storage_write);
@@ -53,15 +53,6 @@ namespace oblo
                 .height = resolution.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "GBuffer 2",
-            },
-            texture_usage::storage_write);
-
-        ctx.create(outGBuffer3,
-            {
-                .width = resolution.x,
-                .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
-                .debugLabel = "GBuffer 3",
             },
             texture_usage::storage_write);
 
@@ -88,7 +79,6 @@ namespace oblo
             {"t_OutGBuffer0"_hsv, outGBuffer0},
             {"t_OutGBuffer1"_hsv, outGBuffer1},
             {"t_OutGBuffer2"_hsv, outGBuffer2},
-            {"t_OutGBuffer3"_hsv, outGBuffer3},
         });
 
         if (const auto pass = ctx.begin_pass(gbufferPassInstance))
@@ -166,7 +156,7 @@ namespace oblo
         ctx.acquire(inGBuffer0, texture_usage::storage_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inGBuffer2, texture_usage::storage_read);
-        ctx.acquire(inGBuffer3, texture_usage::storage_read);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
     }
 
     void deferred_lighting::execute(const frame_graph_execute_context& ctx)
@@ -185,7 +175,7 @@ namespace oblo
             {"t_InGBuffer0"_hsv, inGBuffer0},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_InGBuffer2"_hsv, inGBuffer2},
-            {"t_InGBuffer3"_hsv, inGBuffer3},
+            {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_OutShadedImage"_hsv, outShadedImage},
         });
 
