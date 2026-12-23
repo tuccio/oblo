@@ -571,12 +571,6 @@ namespace oblo::main_view
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, surfelsGI, &surfel_gi::inGBuffer0);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, surfelsGI, &surfel_gi::inGBuffer1);
 
-            graph.connect(surfelsTiling, &surfel_tiling::inSurfelsGrid, surfelsGI, &surfel_gi::inSurfelsGrid);
-            graph.connect(surfelsTiling,
-                &surfel_tiling::inSurfelsGridHashMap,
-                surfelsGI,
-                &surfel_gi::inSurfelsGridHashMap);
-
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGrid, InUpdatedSurfelsGrid);
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridHeader, InUpdatedSurfelsGridHeader);
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridData, InUpdatedSurfelsGridData);

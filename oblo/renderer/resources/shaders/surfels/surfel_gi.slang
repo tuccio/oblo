@@ -4,14 +4,11 @@ import renderer.utility.hash_map;
 import surfels.contribution;
 import surfels.surfel_data;
 
-[[vk::binding(12, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(12, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_InGBuffer0;
-[[vk::binding(13, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(13, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_InGBuffer1;
-[[vk::binding(10, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(10, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutSurfelGI;
 
 [[vk::binding(SURFEL_DATA_BINDING, 0)]]

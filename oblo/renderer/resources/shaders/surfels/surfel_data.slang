@@ -5,10 +5,6 @@ import renderer.constants;
 import renderer.utility.hash_map;
 
 public static const uint SURFEL_GRID_BINDING = 50u;
-public static const uint SURFEL_GRID_HASH_BINDING = 60u;
-public static const uint SURFEL_GRID_HEADER_BINDING = 61u;
-public static const uint SURFEL_GRID_DATA_COUNTER_BINDING = 62u;
-public static const uint SURFEL_STACK_COUNTER_BINDING = 63u;
 public static const uint SURFEL_GRID_DATA_BINDING = 51u;
 public static const uint SURFEL_STACK_BINDING = 52u;
 public static const uint SURFEL_SPAWN_DATA_BINDING = 53u;
@@ -18,6 +14,10 @@ public static const uint SURFEL_LIGHTING_DATA_OUT_BINDING = 56u;
 public static const uint SURFEL_LIGHT_ESTIMATOR_DATA_BINDING = 57u;
 public static const uint SURFEL_METRICS_BINDING = 58u;
 public static const uint SURFEL_LAST_USAGE_BINDING = 59u;
+public static const uint SURFEL_GRID_HASH_BINDING = 60u;
+public static const uint SURFEL_GRID_HEADER_BINDING = 61u;
+public static const uint SURFEL_GRID_DATA_COUNTER_BINDING = 62u;
+public static const uint SURFEL_STACK_COUNTER_BINDING = 63u;
 
 public static const float NO_SURFELS_NEEDED = 1e6f;
 public static const uint SURFEL_MAX_RAYS_PER_SURFEL = 128u;
@@ -141,6 +141,33 @@ public int3 surfel_grid_find_cell(surfel_grid_header h, float3 positionWS)
 public bool surfel_grid_has_cell(surfel_grid_header h, int3 cell)
 {
     return all(cell >= int3(0)) && all(cell < h.cellsCount);
+}
+
+public bool surfel_find_grid_entry(
+    StructuredBuffer<hash_map_entry> surfelsGridHashMap, surfel_grid_header header, int3 cell, out uint outIndex)
+{
+    const uint hash = surfel_grid_cell_hash(header, cell);
+
+    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
+    {
+        const uint cellIndex = hash_map_index_probe(hash, i, header.hashMask);
+        const hash_map_entry entry = surfelsGridHashMap[cellIndex];
+
+        bool keepSearching;
+        if (hash_map_try_find(entry, hash, keepSearching))
+        {
+            outIndex = cellIndex;
+            return true;
+        }
+
+        if (!keepSearching)
+        {
+            break;
+        }
+    }
+
+    outIndex = 0u;
+    return false;
 }
 
 public bool surfel_spawn_data_is_alive(surfel_spawn_data spawnData)

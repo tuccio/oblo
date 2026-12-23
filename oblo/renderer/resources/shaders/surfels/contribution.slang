@@ -3,33 +3,6 @@ module contribution;
 import renderer.utility.hash_map;
 import surfels.surfel_data;
 
-public bool surfel_find_grid_entry(
-    StructuredBuffer<hash_map_entry> surfelsGridHashMap, surfel_grid_header header, int3 cell, out uint outIndex)
-{
-    const uint hash = surfel_grid_cell_hash(header, cell);
-
-    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
-    {
-        const uint cellIndex = hash_map_index_probe(hash, i, header.hashMask);
-        const hash_map_entry entry = surfelsGridHashMap[cellIndex];
-
-        bool keepSearching;
-        if (hash_map_try_find(entry, hash, keepSearching))
-        {
-            outIndex = cellIndex;
-            return true;
-        }
-
-        if (!keepSearching)
-        {
-            break;
-        }
-    }
-
-    outIndex = 0u;
-    return false;
-}
-
 public float3 surfel_calculate_contribution(float3 position,
     float3 normal,
     uint usagePenalty,

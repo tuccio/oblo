@@ -15,32 +15,6 @@ StructuredBuffer<uint> b_SurfelsGridData;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
 RWStructuredBuffer<uint> b_SurfelsLastUsage;
 
-bool find_grid_entry(surfel_grid_header header, int3 cell, out uint outIndex)
-{
-    const uint hash = surfel_grid_cell_hash(header, cell);
-
-    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
-    {
-        const uint cellIndex = hash_map_index_probe(hash, i, header.hashMask);
-        const hash_map_entry entry = b_SurfelsGridHashMap[cellIndex];
-
-        bool keepSearching;
-        if (hash_map_try_find(entry, hash, keepSearching))
-        {
-            outIndex = cellIndex;
-            return true;
-        }
-
-        if (!keepSearching)
-        {
-            break;
-        }
-    }
-
-    outIndex = 0u;
-    return false;
-}
-
 [shader("compute")]
 [numthreads(oblo.subgroup_size, 1, 1)]
 void main(uint3 dispatchThreadId: SV_DispatchThreadID)
@@ -69,7 +43,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 
     uint cellIndex;
 
-    if (!find_grid_entry(gridHeader, cell, cellIndex))
+    if (!surfel_find_grid_entry(b_SurfelsGridHashMap, gridHeader, cell, cellIndex))
     {
         return;
     }

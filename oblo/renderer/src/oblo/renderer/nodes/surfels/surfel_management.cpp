@@ -60,6 +60,8 @@ namespace oblo
             u32 pad2;
         };
 
+        static_assert(sizeof(surfel_grid_header) == 64);
+
         struct surfel_grid_cell
         {
             u32 surfelsCount;

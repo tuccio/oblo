@@ -100,32 +100,6 @@ bool read_spawn_data(
     return all(bc.lambda >= float3(0.0f));
 }
 
-bool find_grid_entry(surfel_grid_header header, int3 cell, out uint outIndex)
-{
-    const uint hash = surfel_grid_cell_hash(header, cell);
-
-    for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
-    {
-        const uint cellIndex = hash_map_index_probe(hash, i, header.hashMask);
-        const hash_map_entry entry = b_SurfelsGridHashMap[cellIndex];
-
-        bool keepSearching;
-        if (hash_map_try_find(entry, hash, keepSearching))
-        {
-            outIndex = cellIndex;
-            return true;
-        }
-
-        if (!keepSearching)
-        {
-            break;
-        }
-    }
-
-    outIndex = 0u;
-    return false;
-}
-
 float calculate_weight_contribution(float3 position, float3 normal)
 {
     float weightSum = 0.0f;
@@ -136,7 +110,7 @@ float calculate_weight_contribution(float3 position, float3 normal)
     {
         uint cellIndex;
 
-        if (!find_grid_entry(header, cell, cellIndex))
+        if (!surfel_find_grid_entry(b_SurfelsGridHashMap, header, cell, cellIndex))
         {
             return weightSum;
         }
