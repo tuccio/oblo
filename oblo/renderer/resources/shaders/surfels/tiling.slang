@@ -22,15 +22,23 @@ struct push_constants
     uint randomSeed;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
-[[vk::binding(0, 0)]] RWStructuredBuffer<surfel_tile_data> b_OutTileCoverage;
-[[vk::binding(10, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(SURFEL_DATA_BINDING, 0)]] StructuredBuffer<surfel_data> b_SurfelsData;
-[[vk::binding(SURFEL_GRID_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGrid;
-[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridHashMap;
-[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]] StructuredBuffer<uint> b_SurfelsGridData;
+[[vk::binding(0, 0)]]
+RWStructuredBuffer<surfel_tile_data> b_OutTileCoverage;
+[[vk::binding(10, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(SURFEL_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridData;
 
 groupshared surfel_tile_data g_GroupCandidates[oblo.subgroup_size];
 
@@ -79,7 +87,7 @@ bool read_spawn_data(
     barycentric_calculate(bc, triangleWS.v, positionWS);
 
     const float3 N = barycentric_interpolate(bc, triangleNormal);
-    normalWS = normalize(mul((float3x3)xform.normalMatrix, N));
+    normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
 
     spawnData.entity = get_instance_data(vb.instanceTableId, EntityIds, vb.instanceId);
     spawnData.packedMeshletAndTriangleId = visBufferData.y - 1u;
@@ -135,8 +143,8 @@ float calculate_weight_contribution(float3 position, float3 normal)
         const surfel_grid_cell gridCell = surfel_grid_cell_load(b_SurfelsGrid, cellIndex);
 
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
-             surfel_grid_cell_iterator_has_next(it);
-             surfel_grid_cell_iterator_advance(it))
+            surfel_grid_cell_iterator_has_next(it);
+            surfel_grid_cell_iterator_advance(it))
         {
             const uint surfelId = b_SurfelsGridData[surfel_grid_data_word(it.index)];
             const surfel_data surfel = b_SurfelsData[surfelId];
@@ -158,7 +166,7 @@ float calculate_weight_contribution(float3 position, float3 normal)
 
 [shader("compute")]
 [numthreads(TILE_SIZE, TILE_SIZE, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint localIndex : SV_GroupIndex)
+void main(uint3 dispatchThreadId: SV_DispatchThreadID, uint3 groupId: SV_GroupID, uint localIndex: SV_GroupIndex)
 {
     uint2 resolution;
     t_InVisibilityBuffer.GetDimensions(resolution.x, resolution.y);

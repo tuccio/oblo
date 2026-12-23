@@ -60,15 +60,16 @@ public float3 surfel_calculate_contribution(float3 position,
         float3 allSum = float3(0.0f);
         float allWeightSum = 0.0f;
 
-        const surfel_grid_cell gridCell = surfel_grid_cell_load(surfelsGrid, cellIndex);
-
         const uint usageTimestamp =
             header.currentTimestamp > usagePenalty ? header.currentTimestamp - usagePenalty : 0u;
-        const uint cellEnd = gridCell.surfelsBegin + gridCell.surfelsCount;
 
-        for (uint index = gridCell.surfelsBegin; index != cellEnd; ++index)
+        const surfel_grid_cell gridCell = surfel_grid_cell_load(surfelsGrid, cellIndex);
+
+        for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
+            surfel_grid_cell_iterator_has_next(it);
+            surfel_grid_cell_iterator_advance(it))
         {
-            const uint surfelId = surfelsGridData[surfel_grid_data_word(index)];
+            const uint surfelId = surfelsGridData[surfel_grid_data_word(it.index)];
             const surfel_data surfel = surfelsData[surfelId];
 
             const float angleWeight = dot(surfel.normalWS, normal);
