@@ -44,6 +44,7 @@ namespace oblo
         ecs::entity_map<shadow_directional> m_shadows;
         option_proxy_struct<surfels_gi_options> m_giOptions;
         option_proxy_struct<rtao_options> m_rtaoOptions;
+        option_proxy_struct<rtshadows_options> m_rtShadowsOptions;
         option_proxy_struct<nrd_options> m_nrdOptions;
     };
 };

@@ -1,6 +1,7 @@
 #include <oblo/renderer/nodes/ao/rtao.hpp>
 
 #include <oblo/core/random_generator.hpp>
+#include <oblo/core/string/string_builder.hpp>
 #include <oblo/math/vec2u.hpp>
 #include <oblo/renderer/draw/binding_table.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
@@ -18,7 +19,14 @@ namespace oblo
 
     void rtao::build(const frame_graph_build_context& ctx)
     {
-        rtPassInstance = ctx.compute_pass(rtPass, {});
+        const bool halfRes = ctx.access(inHalfRes);
+
+        string_builder halfResDefine;
+        halfResDefine.format("HALF_RES {}", u32{halfRes});
+
+        const hashed_string_view defines[] = {halfResDefine.as<hashed_string_view>()};
+
+        rtPassInstance = ctx.compute_pass(rtPass, {.defines = defines});
 
         ctx.acquire(inGBuffer0, texture_usage::storage_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
@@ -83,20 +91,27 @@ namespace oblo
                 f32 aoBias;
                 f32 aoMaxDistance;
                 f32 aoMaxHistoryWeight;
+                u32 frameIndex;
             };
+
+            const bool halfRes = ctx.access(inHalfRes);
 
             const push_constants constants{
                 .randomSeed = randomSeed,
                 .aoBias = ctx.access(inBias),
                 .aoMaxDistance = ctx.access(inMaxDistance),
                 .aoMaxHistoryWeight = ctx.access(inMaxHistoryWeight),
+                .frameIndex = ctx.get_current_frames_count(),
             };
 
             ctx.bind_descriptor_sets(bindingTable);
 
             ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
 
-            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
+            const vec2u dispatchRes =
+                halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
+
+            ctx.dispatch_compute(round_up_div(dispatchRes.x, 8u), round_up_div(dispatchRes.y, 8u), 1);
 
             ctx.end_pass();
         }

@@ -35,31 +35,63 @@ struct push_constants
     float aoBias;
     float aoMaxDistance;
     float aoMaxHistoryWeight;
+    uint frameIndex;
 };
 
 [[vk::push_constant]]
 push_constants c_PushConstants;
 
+void write_ao_output(uint2 blockOrigin, uint2 resolution, float value)
+{
+    if (HALF_RES != 0)
+    {
+        [unroll]
+        for (uint dy = 0u; dy < 2u; ++dy)
+        {
+            [unroll]
+            for (uint dx = 0u; dx < 2u; ++dx)
+            {
+                const uint2 p = blockOrigin + uint2(dx, dy);
+                if (p.x < resolution.x && p.y < resolution.y)
+                {
+                    t_OutAO[p] = value;
+                }
+            }
+        }
+    }
+    else
+    {
+        t_OutAO[blockOrigin] = value;
+    }
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    const uint2 screenPos = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
+    const uint2 threadCoord = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 resolution;
     t_InGBuffer0.GetDimensions(resolution.x, resolution.y);
 
-    if (screenPos.x >= resolution.x || screenPos.y >= resolution.y)
+    const uint2 blockOrigin = (HALF_RES != 0) ? threadCoord * 2u : threadCoord;
+
+    if (blockOrigin.x >= resolution.x || blockOrigin.y >= resolution.y)
     {
         return;
     }
+
+    const uint2 jitterOffset = (HALF_RES != 0)
+        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
+        : uint2(0u, 0u);
+    const uint2 screenPos = min(blockOrigin + jitterOffset, resolution - 1u);
 
     gbuffer0 g0;
     gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
 
     if (g0.roughness < 0.0f)
     {
-        t_OutAO[screenPos] = 1.0f;
+        write_ao_output(blockOrigin, resolution, 1.0f);
         return;
     }
 
@@ -85,5 +117,5 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     query.Proceed();
 
     const float hitDist = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? query.CommittedRayT() : tMax;
-    t_OutAO[screenPos] = clamp(hitDist / max(tMax, 1e-4f), 0.0f, 1.0f);
+    write_ao_output(blockOrigin, resolution, clamp(hitDist / max(tMax, 1e-4f), 0.0f, 1.0f));
 }

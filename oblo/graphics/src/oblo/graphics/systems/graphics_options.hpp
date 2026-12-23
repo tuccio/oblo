@@ -203,11 +203,26 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.rtao.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "6b50c4e8-3c8a-4e2f-9a1d-7f2e5d4c8b01"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/RTAO",
+            .defaultValue = property_value_wrapper{false},
+        };
+    };
+
     struct rtao_options
     {
         option_proxy<"r.rtao.bias"> bias;
         option_proxy<"r.rtao.maxDistance"> maxDistance;
         option_proxy<"r.rtao.maxHistoryWeight"> maxHistoryWeight;
+        option_proxy<"r.rtao.halfRes"> halfRes;
     };
 
     struct rtao_config
@@ -215,6 +230,49 @@ namespace oblo
         f32 bias;
         f32 maxDistance;
         f32 maxHistoryWeight;
+        bool halfRes;
+    };
+
+    template <>
+    struct option_traits<"r.shadows.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "a4d91f20-8e3b-4c7a-b512-0d6e9f3a2c44"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/Shadows",
+            .defaultValue = property_value_wrapper{false},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.shadows.maxDistance">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "c7e2b5a1-4f9d-4832-a610-3b8c7d1e5f92"_uuid,
+            .name = "Max Distance (0 = Unlimited)",
+            .category = "Graphics/Shadows",
+            .defaultValue = property_value_wrapper{0.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{10000.f},
+        };
+    };
+
+    struct rtshadows_options
+    {
+        option_proxy<"r.shadows.halfRes"> halfRes;
+        option_proxy<"r.shadows.maxDistance"> maxDistance;
+    };
+
+    struct rtshadows_config
+    {
+        bool halfRes;
+        f32 maxDistance;
     };
 
     template <>

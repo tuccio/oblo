@@ -485,6 +485,8 @@ namespace oblo::main_view
             graph.make_input(rtaoNode, &rtao::inBias, InRTAOBias);
             graph.make_input(rtaoNode, &rtao::inMaxDistance, InRTAOMaxDistance);
             graph.make_input(rtaoNode, &rtao::inMaxHistoryWeight, InRTAOMaxHistoryWeight);
+            graph.bind(rtaoNode, &rtao::inHalfRes, false);
+            graph.make_input(rtaoNode, &rtao::inHalfRes, InRTAOHalfRes);
             graph.make_output(rtaoNode, &rtao::outRTAmbientOcclusion, OutRTAmbientOcclusion);
 
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, rtaoNode, &rtao::inGBuffer0);

@@ -30,6 +30,8 @@ struct push_constants
     uint randomSeed;
     uint lightIndex;
     float punctualLightRadius;
+    float maxDistance;
+    uint frameIndex;
 };
 
 [[vk::push_constant]]
@@ -47,7 +49,7 @@ void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light
     {
         const float farAway = 10000.0f;
         const float3 L = -light.direction;
-        tMax = 1e6f;
+        tMax = c_PushConstants.maxDistance > 0.0f ? c_PushConstants.maxDistance : 1e6f;
 
         if (Hard)
         {
@@ -83,26 +85,58 @@ void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light
     }
 }
 
+void write_shadow_output(uint2 blockOrigin, uint2 launchSize, float visibility, float penumbra)
+{
+    if (HALF_RES != 0)
+    {
+        [unroll]
+        for (uint dy = 0u; dy < 2u; ++dy)
+        {
+            [unroll]
+            for (uint dx = 0u; dx < 2u; ++dx)
+            {
+                const uint2 p = blockOrigin + uint2(dx, dy);
+                if (p.x < launchSize.x && p.y < launchSize.y)
+                {
+                    t_OutShadow[p] = visibility;
+                    t_OutPenumbra[p] = penumbra;
+                }
+            }
+        }
+    }
+    else
+    {
+        t_OutShadow[blockOrigin] = visibility;
+        t_OutPenumbra[blockOrigin] = penumbra;
+    }
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    const uint2 launchId = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
+    const uint2 threadCoord = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 launchSize;
     t_InDepthBuffer.GetDimensions(launchSize.x, launchSize.y);
 
-    if (launchId.x >= launchSize.x || launchId.y >= launchSize.y)
+    const uint2 blockOrigin = (HALF_RES != 0) ? threadCoord * 2u : threadCoord;
+
+    if (blockOrigin.x >= launchSize.x || blockOrigin.y >= launchSize.y)
     {
         return;
     }
+
+    const uint2 jitterOffset = (HALF_RES != 0)
+        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
+        : uint2(0u, 0u);
+    const uint2 launchId = min(blockOrigin + jitterOffset, launchSize - 1u);
 
     const float depth = t_InDepthBuffer.Load(int3(launchId, 0));
 
     if (camera_depth_no_hit(depth))
     {
-        t_OutShadow[launchId] = 1.0f;
-        t_OutPenumbra[launchId] = nrd_pack_penumbra(NRD_FP16_MAX_VALUE, 0.0f);
+        write_shadow_output(blockOrigin, launchSize, 1.0f, nrd_pack_penumbra(NRD_FP16_MAX_VALUE, 0.0f));
         return;
     }
 
@@ -118,8 +152,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     if (dot(normalWS, toLight) <= 0.0f)
     {
-        t_OutShadow[launchId] = 0.0f;
-        t_OutPenumbra[launchId] = nrd_pack_penumbra(0.0f, 0.0f);
+        write_shadow_output(blockOrigin, launchSize, 0.0f, nrd_pack_penumbra(0.0f, 0.0f));
         return;
     }
 
@@ -157,6 +190,5 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float hitDistance = isHit ? query.CommittedRayT() : NRD_FP16_MAX_VALUE;
     const float penumbra = nrd_pack_penumbra(hitDistance, tanAngularRadius);
 
-    t_OutShadow[launchId] = visibility;
-    t_OutPenumbra[launchId] = penumbra;
+    write_shadow_output(blockOrigin, launchSize, visibility, penumbra);
 }

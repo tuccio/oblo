@@ -24,6 +24,7 @@ namespace oblo
         pin::data<f32> inBias;
         pin::data<f32> inMaxDistance;
         pin::data<f32> inMaxHistoryWeight;
+        pin::data<bool> inHalfRes;
 
         u32 randomSeed;
 
