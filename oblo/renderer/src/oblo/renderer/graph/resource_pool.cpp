@@ -155,8 +155,6 @@ namespace oblo
 
         m_textureResources.clear();
 
-        OBLO_ASSERT(!m_currentFramePool);
-
         for (auto& pool : m_bufferPools)
         {
             pool.buffer.restore_all();
@@ -172,9 +170,6 @@ namespace oblo
 
         free_stable_textures(gpu, FramesBeforeDeletingStableResources);
         free_stable_buffers(gpu, FramesBeforeDeletingStableResources);
-
-        // Destroy the temporary pool next frame. Really we should reuse it instead, if possible.
-        destroy_pool_next_frame(gpu);
     }
 
     h32<transient_texture_resource> resource_pool::add_transient_texture(
@@ -352,6 +347,8 @@ namespace oblo
             // TODO: Next frame is incorrect, rather we should when the previous frame is done
             ctx.destroy_next_frame(m_currentFramePool);
             m_currentFramePool = {};
+            m_currentFramePoolDescriptors.clear();
+            m_currentFramePoolImages.clear();
         }
     }
 
@@ -380,21 +377,47 @@ namespace oblo
 
         if (descriptors.empty())
         {
+            destroy_pool_next_frame(gpu);
             return;
         }
 
-        dynamic_array<h32<gpu::image>> images;
-        images.resize_default(descriptors.size());
+        // If nothing changed, reuse the images from last frame
+        bool canReusePool = m_currentFramePool && descriptors.size() == m_currentFramePoolDescriptors.size();
 
-        const expected pool = gpu.create_image_pool(descriptors, images);
-
-        if (!pool)
+        if (canReusePool)
         {
-            OBLO_ASSERT(pool);
-            return;
+            for (usize i = 0; i < descriptors.size(); ++i)
+            {
+                if (!struct_compare<equal_to>(descriptors[i], m_currentFramePoolDescriptors[i]))
+                {
+                    canReusePool = false;
+                    break;
+                }
+            }
         }
 
-        for (usize imageIdx = 0, textureIdx = 0; imageIdx < images.size() && textureIdx < m_textureResources.size();
+        if (!canReusePool)
+        {
+            destroy_pool_next_frame(gpu);
+
+            dynamic_array<h32<gpu::image>> images;
+            images.resize_default(descriptors.size());
+
+            const expected pool = gpu.create_image_pool(descriptors, images);
+
+            if (!pool)
+            {
+                OBLO_ASSERT(pool);
+                return;
+            }
+
+            m_currentFramePool = *pool;
+            m_currentFramePoolDescriptors = std::move(descriptors);
+            m_currentFramePoolImages = std::move(images);
+        }
+
+        for (usize imageIdx = 0, textureIdx = 0;
+            imageIdx < m_currentFramePoolImages.size() && textureIdx < m_textureResources.size();
             ++textureIdx)
         {
             auto& textureResource = m_textureResources[textureIdx];
@@ -405,13 +428,11 @@ namespace oblo
                 continue;
             }
 
-            textureResource.handle = images[imageIdx];
+            textureResource.handle = m_currentFramePoolImages[imageIdx];
             ++imageIdx;
 
             OBLO_ASSERT(textureResource.handle);
         }
-
-        m_currentFramePool = *pool;
     }
 
     void resource_pool::create_buffers(gpu::gpu_instance& ctx)

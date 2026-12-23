@@ -13,6 +13,7 @@ target_link_libraries(
     oblo::gpu::core
     Vulkan::Headers
     PRIVATE
+    oblo::log
     Vulkan::Loader
     GPUOpen::VulkanMemoryAllocator
 )
