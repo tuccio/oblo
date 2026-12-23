@@ -26,6 +26,7 @@ namespace oblo
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
 
         ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
+        ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
         ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
         ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
         ctx.acquire(inSurfelsData, buffer_usage::storage_read);
@@ -48,6 +49,7 @@ namespace oblo
 
         bindingTable.bind_buffers({
             {"b_SurfelsGrid"_hsv, inSurfelsGrid},
+            {"b_SurfelsGridHeader"_hsv, inSurfelsGridHeader},
             {"b_SurfelsGridData"_hsv, inSurfelsGridData},
             {"b_SurfelsGridHashMap"_hsv, inSurfelsGridHashMap},
             {"b_SurfelsData"_hsv, inSurfelsData},

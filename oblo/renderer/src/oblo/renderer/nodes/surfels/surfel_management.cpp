@@ -54,17 +54,16 @@ namespace oblo
             u32 cellsCountY;
             u32 cellsCountZ;
             u32 currentTimestamp;
+            u32 hashMask;
+            u32 pad0;
+            u32 pad1;
+            u32 pad2;
         };
 
         struct surfel_grid_cell
         {
             u32 surfelsCount;
             u32 surfelDataBegin;
-        };
-
-        struct surfel_stack_header
-        {
-            u32 available;
         };
 
         struct surfel_tile_data
@@ -141,20 +140,27 @@ namespace oblo
         ctx.access(outCellsCount) = cellsCount;
 
         const u32 surfelsHashMapEntries = ctx.access(inGridHashMapEntries);
-        const u64 surfelsStackSize = sizeof(u32) * (maxSurfels + 1);
+        const u64 surfelsStackSize = sizeof(u32) * maxSurfels;
         const u64 SurfelsSpawnDataSize = sizeof(surfel_spawn_data) * maxSurfels;
         const u64 surfelsDataSize = sizeof(surfel_dynamic_data) * maxSurfels;
         const u64 surfelsLightingDataSize = sizeof(surfel_lighting_data) * maxSurfels;
         const u64 surfelsLightEstimatorgDataSize = sizeof(surfel_light_estimator_data) * maxSurfels;
-        const u64 surfelsGridSize = sizeof(surfel_grid_header) + sizeof(surfel_grid_cell) * surfelsHashMapEntries;
-        const u64 surfelsGridHashMapSize = sizeof(surfel_grid_header) + sizeof(hash_map_entry) * surfelsHashMapEntries;
-        const u64 surfelsGridDataSize = (1 + g_ExpectedSurfelMultiplicity * maxSurfels) * sizeof(u32);
+        const u64 surfelsGridSize = sizeof(surfel_grid_cell) * surfelsHashMapEntries;
+        const u64 surfelsGridHashMapSize = sizeof(hash_map_entry) * surfelsHashMapEntries;
+        const u64 surfelsGridDataSize = g_ExpectedSurfelMultiplicity * maxSurfels * sizeof(u32);
         const u64 surfelsLastUsageBufferSize = (maxSurfels) * sizeof(u32);
 
         // TODO: After creation and initialization happened, the usage could be none to avoid any useless memory barrier
         ctx.create(outSurfelsStack,
             buffer_resource_initializer{
                 .size = surfelsStackSize,
+                .isStable = true,
+            },
+            buffer_usage::storage_write);
+
+        ctx.create(outSurfelsStackCounter,
+            buffer_resource_initializer{
+                .size = sizeof(i32),
                 .isStable = true,
             },
             buffer_usage::storage_write);
@@ -210,6 +216,13 @@ namespace oblo
             },
             buffer_usage::storage_write);
 
+        ctx.create(outSurfelsGridHeader,
+            buffer_resource_initializer{
+                .size = sizeof(surfel_grid_header),
+                .isStable = true,
+            },
+            buffer_usage::storage_write);
+
         ctx.create(outSurfelsGridData,
             buffer_resource_initializer{
                 .size = surfelsGridDataSize,
@@ -254,8 +267,9 @@ namespace oblo
     void surfel_initializer::execute(const frame_graph_execute_context& ctx)
     {
         const bool mustReinitialize = ctx.has_event<gi_reset_event>() ||
-            ctx.get_frames_alive_count(outSurfelsStack) == 0 || ctx.get_frames_alive_count(outSurfelsSpawnData) == 0 ||
-            ctx.get_frames_alive_count(outSurfelsData) == 0 ||
+            ctx.get_frames_alive_count(outSurfelsStack) == 0 ||
+            ctx.get_frames_alive_count(outSurfelsStackCounter) == 0 ||
+            ctx.get_frames_alive_count(outSurfelsSpawnData) == 0 || ctx.get_frames_alive_count(outSurfelsData) == 0 ||
             ctx.get_frames_alive_count(outSurfelsLightingData0) == 0 ||
             ctx.get_frames_alive_count(outSurfelsLightingData1) == 0;
 
@@ -274,6 +288,7 @@ namespace oblo
 
         bindings.bind_buffers({
             {"b_SurfelsStack"_hsv, outSurfelsStack},
+            {"b_SurfelsStackCounter"_hsv, outSurfelsStackCounter},
             {"b_SurfelsSpawnData"_hsv, outSurfelsSpawnData},
             {"b_SurfelsData"_hsv, outSurfelsData},
             {"b_InSurfelsLighting"_hsv, outSurfelsLightingData0},
@@ -341,6 +356,7 @@ namespace oblo
         if (ctx.has_source(inSurfelsGrid))
         {
             ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
+            ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
             ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
             ctx.acquire(inSurfelsData, buffer_usage::storage_read);
             ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
@@ -373,6 +389,7 @@ namespace oblo
                 {"b_MeshTables"_hsv, inMeshDatabase},
                 {"b_CameraBuffer"_hsv, inCameraBuffer},
                 {"b_SurfelsGrid"_hsv, inSurfelsGrid},
+                {"b_SurfelsGridHeader"_hsv, inSurfelsGridHeader},
                 {"b_SurfelsGridHashMap"_hsv, inSurfelsGridHashMap},
                 {"b_SurfelsGridData"_hsv, inSurfelsGridData},
                 {"b_SurfelsData"_hsv, inSurfelsData},
@@ -423,6 +440,7 @@ namespace oblo
         ctx.acquire(inOutSurfelsSpawnData, buffer_usage::storage_write);
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_write);
         ctx.acquire(inOutSurfelsStack, buffer_usage::storage_write);
+        ctx.acquire(inOutSurfelsStackCounter, buffer_usage::storage_write);
         ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
         ctx.acquire(inOutLastFrameSurfelsLightingData, buffer_usage::storage_write);
 
@@ -452,6 +470,7 @@ namespace oblo
             {"b_SurfelsSpawnData"_hsv, inOutSurfelsSpawnData},
             {"b_SurfelsData"_hsv, inOutSurfelsData},
             {"b_SurfelsStack"_hsv, inOutSurfelsStack},
+            {"b_SurfelsStackCounter"_hsv, inOutSurfelsStackCounter},
             {"b_SurfelsLastUsage"_hsv, inOutSurfelsLastUsage},
             {"b_InSurfelsLighting"_hsv, inOutLastFrameSurfelsLightingData},
         });
@@ -554,6 +573,7 @@ namespace oblo
         {
             overcoverageFgPass = ctx.compute_pass(overcoveragePass, {});
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
@@ -563,8 +583,8 @@ namespace oblo
         {
             clearFgPass = ctx.compute_pass(clearPass, {});
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
+            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
 
             // TODO (#71) Support for filling buffers on initialization
             const u32 surfelsHashMapEntries = ctx.access(inGridHashMapEntries);
@@ -576,6 +596,12 @@ namespace oblo
                                       // monotonic allocator
                 },
                 buffer_usage::storage_write);
+
+            ctx.create(outGridDataCounterBuffer,
+                buffer_resource_initializer{
+                    .size = sizeof(u32),
+                },
+                buffer_usage::storage_write);
         }
 
         {
@@ -585,11 +611,13 @@ namespace oblo
                 });
 
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
+            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsSpawnData, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsData, buffer_usage::storage_write);
             ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsStack, buffer_usage::storage_write);
+            ctx.acquire(inOutSurfelsStackCounter, buffer_usage::storage_write);
             ctx.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
 
             ctx.acquire(inEntitySetBuffer, buffer_usage::storage_read);
@@ -607,8 +635,8 @@ namespace oblo
             allocateFgPass = ctx.compute_pass(withMetrics ? allocateMetricsPass : allocatePass, {.defines = defines});
 
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+            ctx.acquire(outGridDataCounterBuffer, buffer_usage::storage_write);
 
             if (withMetrics)
             {
@@ -621,6 +649,7 @@ namespace oblo
 
             ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
             ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
             ctx.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
@@ -634,7 +663,9 @@ namespace oblo
 
         bindingTable.bind_buffers({
             {"b_SurfelsGrid"_hsv, inOutSurfelsGrid},
+            {"b_SurfelsGridHeader"_hsv, inOutSurfelsGridHeader},
             {"b_SurfelsGridData"_hsv, inOutSurfelsGridData},
+            {"b_SurfelsGridDataCounter"_hsv, outGridDataCounterBuffer},
             {"b_SurfelsGridHashMap"_hsv, inOutSurfelsGridHashMap},
             {"b_SurfelsGridFill"_hsv, outGridFillBuffer},
             {"b_SurfelsSpawnData"_hsv, inOutSurfelsSpawnData},
@@ -642,6 +673,7 @@ namespace oblo
             {"b_SurfelsLastUsage"_hsv, inOutSurfelsLastUsage},
             {"b_SurfelsLightEstimator"_hsv, inSurfelsLightEstimatorData},
             {"b_SurfelsStack"_hsv, inOutSurfelsStack},
+            {"b_SurfelsStackCounter"_hsv, inOutSurfelsStackCounter},
             {"b_InstanceTables"_hsv, inInstanceTables},
             {"b_MeshTables"_hsv, inMeshDatabase},
             {"b_EcsEntitySet"_hsv, inEntitySetBuffer},
@@ -680,28 +712,21 @@ namespace oblo
             const auto gridCellSize = ctx.access(inGridCellSize);
             const auto cellsCount = ctx.access(inCellsCount);
 
-            const struct push_constants
-            {
-                surfel_grid_header header;
-                u32 gridMask;
-            } constants{
-                .header =
-                    {
-                        .boundsMin = gridBounds.min + centroid,
-                        .cellSize = gridCellSize,
-                        .boundsMax = gridBounds.max + centroid,
-                        .maxSurfels = maxSurfels,
-                        .cellsCountX = cellsCount.x,
-                        .cellsCountY = cellsCount.y,
-                        .cellsCountZ = cellsCount.z,
-                        .currentTimestamp = ctx.get_current_frames_count(),
-                    },
-                .gridMask = surfelsHashMapEntries - 1,
+            const surfel_grid_header header{
+                .boundsMin = gridBounds.min + centroid,
+                .cellSize = gridCellSize,
+                .boundsMax = gridBounds.max + centroid,
+                .maxSurfels = maxSurfels,
+                .cellsCountX = cellsCount.x,
+                .cellsCountY = cellsCount.y,
+                .cellsCountZ = cellsCount.z,
+                .currentTimestamp = ctx.get_current_frames_count(),
+                .hashMask = surfelsHashMapEntries - 1,
             };
 
             const vec3u groups = calculate_group_size_1d(gpuInfo, surfelsHashMapEntries);
 
-            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span(&constants, 1)));
+            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span(&header, 1)));
             ctx.dispatch_compute(groups.x, groups.y, groups.z);
 
             ctx.end_pass();
@@ -932,6 +957,7 @@ namespace oblo
             });
 
         ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
         ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
         ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
@@ -975,6 +1001,7 @@ namespace oblo
                 {"b_LightData"_hsv, inLightBuffer},
                 {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
                 {"b_SurfelsGrid"_hsv, inOutSurfelsGrid},
+                {"b_SurfelsGridHeader"_hsv, inOutSurfelsGridHeader},
                 {"b_SurfelsGridHashMap"_hsv, inOutSurfelsGridHashMap},
                 {"b_SurfelsGridData"_hsv, inOutSurfelsGridData},
                 {"b_SurfelsData"_hsv, inOutSurfelsData},

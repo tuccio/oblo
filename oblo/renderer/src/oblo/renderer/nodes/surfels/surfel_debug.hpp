@@ -32,6 +32,7 @@ namespace oblo
         pin::buffer inSurfelsData;
         pin::buffer inSurfelsSpawnData;
         pin::buffer inSurfelsGrid;
+        pin::buffer inSurfelsGridHeader;
         pin::buffer inSurfelsGridHashMap;
         pin::buffer inSurfelsGridData;
         pin::buffer inSurfelsLightingData;

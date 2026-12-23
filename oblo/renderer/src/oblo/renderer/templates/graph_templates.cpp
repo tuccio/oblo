@@ -530,6 +530,7 @@ namespace oblo::main_view
             const auto surfelsTiling = graph.add_node<surfel_tiling>();
 
             graph.make_input(surfelsTiling, &surfel_tiling::inSurfelsGrid, InLastFrameSurfelsGrid);
+            graph.make_input(surfelsTiling, &surfel_tiling::inSurfelsGridHeader, InLastFrameSurfelsGridHeader);
             graph.make_input(surfelsTiling, &surfel_tiling::inSurfelsGridHashMap, InLastFrameSurfelsGridHashMap);
             graph.make_input(surfelsTiling, &surfel_tiling::inSurfelsGridData, InLastFrameSurfelsGridData);
             graph.make_input(surfelsTiling, &surfel_tiling::inSurfelsData, InLastFrameSurfelData);
@@ -577,6 +578,7 @@ namespace oblo::main_view
                 &surfel_gi::inSurfelsGridHashMap);
 
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGrid, InUpdatedSurfelsGrid);
+            graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridHeader, InUpdatedSurfelsGridHeader);
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridData, InUpdatedSurfelsGridData);
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGridHashMap, InUpdatedSurfelsGridHashMap);
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsData, InUpdatedSurfelsData);
@@ -608,6 +610,11 @@ namespace oblo::main_view
                         &surfel_tiling::inSurfelsGrid,
                         surfelsDebug,
                         &surfel_debug::inSurfelsGrid);
+
+                    graph.connect(surfelsTiling,
+                        &surfel_tiling::inSurfelsGridHeader,
+                        surfelsDebug,
+                        &surfel_debug::inSurfelsGridHeader);
 
                     graph.connect(surfelsTiling,
                         &surfel_tiling::inSurfelsSpawnData,
@@ -891,6 +898,7 @@ namespace oblo::surfels_gi
 
         // We output the surfels from last frame, then each view will contribute potentially spawning surfels
         graph.make_output(initializer, &surfel_initializer::outSurfelsGrid, OutLastFrameGrid);
+        graph.make_output(initializer, &surfel_initializer::outSurfelsGridHeader, OutLastFrameGridHeader);
         graph.make_output(initializer, &surfel_initializer::outSurfelsGridData, OutLastFrameGridData);
         graph.make_output(initializer, &surfel_initializer::outSurfelsGridHashMap, OutLastFrameGridHashMap);
         graph.make_output(initializer, &surfel_initializer::outSurfelsData, OutLastFrameSurfelData);
@@ -907,6 +915,10 @@ namespace oblo::surfels_gi
             &surfel_spawner::inOutSurfelsSpawnData);
         graph.connect(initializer, &surfel_initializer::outSurfelsData, spawner, &surfel_spawner::inOutSurfelsData);
         graph.connect(initializer, &surfel_initializer::outSurfelsStack, spawner, &surfel_spawner::inOutSurfelsStack);
+        graph.connect(initializer,
+            &surfel_initializer::outSurfelsStackCounter,
+            spawner,
+            &surfel_spawner::inOutSurfelsStackCounter);
         graph.connect(initializer,
             &surfel_initializer::outSurfelsLastUsage,
             spawner,
@@ -934,8 +946,16 @@ namespace oblo::surfels_gi
             &surfel_update::inGridHashMapEntries);
         graph.connect(spawner, &surfel_spawner::inOutSurfelsData, update, &surfel_update::inOutSurfelsData);
         graph.connect(spawner, &surfel_spawner::inOutSurfelsStack, update, &surfel_update::inOutSurfelsStack);
+        graph.connect(spawner,
+            &surfel_spawner::inOutSurfelsStackCounter,
+            update,
+            &surfel_update::inOutSurfelsStackCounter);
         graph.connect(spawner, &surfel_spawner::inOutSurfelsSpawnData, update, &surfel_update::inOutSurfelsSpawnData);
         graph.connect(initializer, &surfel_initializer::outSurfelsGrid, update, &surfel_update::inOutSurfelsGrid);
+        graph.connect(initializer,
+            &surfel_initializer::outSurfelsGridHeader,
+            update,
+            &surfel_update::inOutSurfelsGridHeader);
         graph.connect(initializer,
             &surfel_initializer::outSurfelsGridHashMap,
             update,
@@ -952,6 +972,7 @@ namespace oblo::surfels_gi
 
         graph.make_output(update, &surfel_update::inOutSurfelsData, OutUpdatedSurfelData);
         graph.make_output(update, &surfel_update::inOutSurfelsGrid, OutUpdatedSurfelGrid);
+        graph.make_output(update, &surfel_update::inOutSurfelsGridHeader, OutUpdatedSurfelGridHeader);
         graph.make_output(update, &surfel_update::inOutSurfelsGridData, OutUpdatedSurfelGridData);
         graph.make_output(update, &surfel_update::inOutSurfelsGridHashMap, OutUpdatedSurfelGridHashMap);
 
@@ -982,6 +1003,10 @@ namespace oblo::surfels_gi
         graph.bind(rayTracing, &surfel_raytracing::inGIMultiplier, 1.f);
 
         graph.connect(update, &surfel_update::inOutSurfelsGrid, rayTracing, &surfel_raytracing::inOutSurfelsGrid);
+        graph.connect(update,
+            &surfel_update::inOutSurfelsGridHeader,
+            rayTracing,
+            &surfel_raytracing::inOutSurfelsGridHeader);
         graph.connect(update,
             &surfel_update::inOutSurfelsGridHashMap,
             rayTracing,

@@ -14,6 +14,7 @@ namespace oblo
         pin::texture inGBuffer1;
 
         pin::buffer inSurfelsGrid;
+        pin::buffer inSurfelsGridHeader;
         pin::buffer inSurfelsGridData;
         pin::buffer inSurfelsGridHashMap;
         pin::buffer inSurfelsData;

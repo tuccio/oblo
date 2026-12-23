@@ -4,14 +4,14 @@ import renderer.utility.hash_map;
 import surfels.surfel_data;
 
 public bool surfel_find_grid_entry(
-    StructuredBuffer<uint> surfelsGridHashMap, surfel_grid_header header, uint hashMask, int3 cell, out uint outIndex)
+    StructuredBuffer<hash_map_entry> surfelsGridHashMap, surfel_grid_header header, int3 cell, out uint outIndex)
 {
     const uint hash = surfel_grid_cell_hash(header, cell);
 
     for (uint i = 0u; i < SURFEL_HASH_MAX_PROBES; ++i)
     {
-        const uint cellIndex = hash_map_index_probe(hash, i, hashMask);
-        const hash_map_entry entry = surfel_hash_entry_load(surfelsGridHashMap, cellIndex);
+        const uint cellIndex = hash_map_index_probe(hash, i, header.hashMask);
+        const hash_map_entry entry = surfelsGridHashMap[cellIndex];
 
         bool keepSearching;
         if (hash_map_try_find(entry, hash, keepSearching))
@@ -34,8 +34,9 @@ public float3 surfel_calculate_contribution(float3 position,
     float3 normal,
     uint usagePenalty,
     StructuredBuffer<surfel_data> surfelsData,
-    StructuredBuffer<uint> surfelsGrid,
-    StructuredBuffer<uint> surfelsGridHashMap,
+    StructuredBuffer<surfel_grid_cell> surfelsGrid,
+    StructuredBuffer<surfel_grid_header> surfelsGridHeader,
+    StructuredBuffer<hash_map_entry> surfelsGridHashMap,
     StructuredBuffer<uint> surfelsGridData,
     StructuredBuffer<surfel_lighting_data> surfelsLighting,
     RWStructuredBuffer<uint> surfelsLastUsage,
@@ -44,15 +45,14 @@ public float3 surfel_calculate_contribution(float3 position,
     float3 irradiance = float3(0.0f);
     float weightSum = 0.0f;
 
-    const surfel_grid_header header = surfel_grid_header_load(surfelsGrid);
+    const surfel_grid_header header = surfelsGridHeader[0];
     const int3 cell = surfel_grid_find_cell(header, position);
 
     if (surfel_grid_has_cell(header, cell))
     {
-        const uint hashMask = surfelsGridHashMap[0u];
         uint cellIndex;
 
-        if (!surfel_find_grid_entry(surfelsGridHashMap, header, hashMask, cell, cellIndex))
+        if (!surfel_find_grid_entry(surfelsGridHashMap, header, cell, cellIndex))
         {
             return irradiance;
         }
@@ -63,13 +63,13 @@ public float3 surfel_calculate_contribution(float3 position,
         const uint usageTimestamp =
             header.currentTimestamp > usagePenalty ? header.currentTimestamp - usagePenalty : 0u;
 
-        const surfel_grid_cell gridCell = surfel_grid_cell_load(surfelsGrid, cellIndex);
+        const surfel_grid_cell gridCell = surfelsGrid[cellIndex];
 
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
             surfel_grid_cell_iterator_has_next(it);
             surfel_grid_cell_iterator_advance(it))
         {
-            const uint surfelId = surfelsGridData[surfel_grid_data_word(it.index)];
+            const uint surfelId = surfelsGridData[it.index];
             const surfel_data surfel = surfelsData[surfelId];
 
             const float angleWeight = dot(surfel.normalWS, normal);
