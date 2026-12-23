@@ -1274,13 +1274,23 @@ namespace oblo
         const frame_graph_texture_impl& src = access_storage_resource(m_frameGraph, srcTexture);
         const frame_graph_texture_impl& dst = access_storage_resource(m_frameGraph, dstTexture);
 
+        const auto profile = m_state.gpu->cmd_profile_begin(m_state.commandBuffer, "Blit Color");
         m_state.gpu->cmd_blit(m_state.commandBuffer, src.handle, dst.handle, gpu::sampler_filter::linear);
+        if (profile)
+        {
+            m_state.gpu->cmd_profile_end(m_state.commandBuffer, *profile);
+        }
     }
 
     void frame_graph_execute_context::clear_color_image(pin::texture dst, const gpu::clear_color_value& color) const
     {
         const frame_graph_texture_impl& image = access_storage_resource(m_frameGraph, dst);
+        const auto profile = m_state.gpu->cmd_profile_begin(m_state.commandBuffer, "Clear Color Image");
         m_state.gpu->cmd_clear_color_image(m_state.commandBuffer, image.handle, color);
+        if (profile)
+        {
+            m_state.gpu->cmd_profile_end(m_state.commandBuffer, *profile);
+        }
     }
 
     vec2u frame_graph_execute_context::get_resolution(pin::texture h) const

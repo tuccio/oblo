@@ -637,6 +637,8 @@ namespace oblo
             return -1;
         };
 
+        const auto nrdProfile = m_gpu->cmd_profile_begin(cmd, "NRD Execute");
+
         dynamic_array<gpu::image_state_transition> transitions;
         dynamic_array<gpu::bind_group_data> bindData;
         u64 lastCbOffset = 0;
@@ -814,6 +816,11 @@ namespace oblo
         if (!transitions.empty())
         {
             m_gpu->cmd_apply_barriers(cmd, {.images = transitions});
+        }
+
+        if (nrdProfile)
+        {
+            m_gpu->cmd_profile_end(cmd, *nrdProfile);
         }
     }
 }
