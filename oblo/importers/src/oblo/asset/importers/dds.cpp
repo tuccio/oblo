@@ -333,11 +333,7 @@ namespace oblo::importers
             }
         }
 
-        if (!process_texture(out,
-                {
-                    .usage = parse_texture_usage(ctx.get_settings()),
-                    .target = ctx.get_target(),
-                }))
+        if (!process_texture(out, parse_texture_processing_options(ctx.get_settings(), ctx.get_target())))
         {
             return false;
         }

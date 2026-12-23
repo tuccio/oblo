@@ -111,7 +111,87 @@ namespace oblo
             return load_asset_meta(meta, cstring_view{path.string().c_str()});
         }
 
-        bool save_asset_meta(const asset_meta& meta, cstring_view destination)
+        void copy_data_node(const data_document& src, u32 srcNode, data_document& dst, u32 dstNode)
+        {
+            const auto& nodes = src.get_nodes();
+            const auto& srcData = nodes[srcNode];
+
+            switch (srcData.kind)
+            {
+            case data_node_kind::object:
+                dst.make_object(dstNode);
+
+                for (const u32 child : src.children(srcNode))
+                {
+                    const auto childName = src.get_node_name(child);
+                    const auto& childData = nodes[child];
+
+                    switch (childData.kind)
+                    {
+                    case data_node_kind::object:
+                        copy_data_node(src, child, dst, dst.child_object(dstNode, childName));
+                        break;
+
+                    case data_node_kind::array:
+                        copy_data_node(src, child, dst, dst.child_array(dstNode, childName));
+                        break;
+
+                    case data_node_kind::value:
+                        if (const auto value = src.read_value(child))
+                        {
+                            dst.child_value(dstNode, childName, childData.valueKind, *value);
+                        }
+                        break;
+
+                    case data_node_kind::none:
+                        break;
+                    }
+                }
+                break;
+
+            case data_node_kind::array:
+                dst.make_array(dstNode);
+
+                for (const u32 child : src.children(srcNode))
+                {
+                    copy_data_node(src, child, dst, dst.array_push_back(dstNode));
+                }
+                break;
+
+            case data_node_kind::value:
+                if (const auto value = src.read_value(srcNode))
+                {
+                    dst.make_value(dstNode, srcData.valueKind, *value);
+                }
+                break;
+
+            case data_node_kind::none:
+                break;
+            }
+        }
+
+        bool load_asset_import_settings(data_document& outSettings, cstring_view path)
+        {
+            data_document doc;
+
+            if (!json::read(doc, path))
+            {
+                return false;
+            }
+
+            const auto settingsNode = doc.find_child(doc.get_root(), "settings"_hsv);
+
+            if (settingsNode == data_node::Invalid || !doc.is_object(settingsNode))
+            {
+                return false;
+            }
+
+            outSettings.init();
+            copy_data_node(doc, settingsNode, outSettings, outSettings.get_root());
+            return true;
+        }
+
+        bool save_asset_meta(const asset_meta& meta, const data_document* optSettings, cstring_view destination)
         {
             data_document doc;
             doc.init();
@@ -123,6 +203,18 @@ namespace oblo
             if (!meta.nativeAssetType.is_nil())
             {
                 doc.child_value(root, "nativeAssetType"_hsv, property_value_wrapper{meta.nativeAssetType});
+            }
+
+            if (optSettings && optSettings->is_initialized())
+            {
+                const u32 settingsRoot = optSettings->get_root();
+
+                if (settingsRoot != data_node::Invalid && optSettings->is_object(settingsRoot) &&
+                    optSettings->children_count(settingsRoot) > 0)
+                {
+                    const u32 dstSettings = doc.child_object(root, "settings"_hsv);
+                    copy_data_node(*optSettings, settingsRoot, doc, dstSettings);
+                }
             }
 
             return json::write(doc, destination).has_value();
@@ -595,12 +687,17 @@ namespace oblo
             return "Asset operation failed"_err;
         }
 
-        // TODO: Read previous settings
         data_document settings;
 
         if (optSettings)
         {
             settings = std::move(*optSettings);
+        }
+        else
+        {
+            string_builder metaPath = it->second.path;
+            metaPath.append(AssetMetaExtension);
+            load_asset_import_settings(settings, metaPath);
         }
 
         m_impl->push_import_process(&it->second, std::move(importer), std::move(settings), {}, it->second.assetSource);
@@ -1429,7 +1526,10 @@ namespace oblo
                     destination = importProcess.destination.as<cstring_view>();
                 }
 
-                const auto result = importProcess.importer.finalize(*m_impl, destination, importProcess.assetSource);
+                const auto result = importProcess.importer.finalize(*m_impl,
+                    destination,
+                    importProcess.assetSource,
+                    &importProcess.settings);
 
                 if (!result)
                 {
@@ -1757,7 +1857,8 @@ namespace oblo
         const asset_meta& meta,
         const uuid& processId,
         const deque<uuid>& artifacts,
-        write_policy policy)
+        write_policy policy,
+        const data_document* optSettings)
     {
 
         string_builder fullPath;
@@ -1799,7 +1900,7 @@ namespace oblo
             return false;
         }
 
-        if (!save_asset_meta(meta, fullPath))
+        if (!save_asset_meta(meta, optSettings, fullPath))
         {
             return false;
         }
