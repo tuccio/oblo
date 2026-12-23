@@ -208,6 +208,9 @@ namespace oblo::gpu::vk
             u32 height,
             u32 depth) override;
 
+        void cmd_trace_rays_indirect(
+            hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPass, h32<buffer> buffer, u64 offset) override;
+
         void cmd_build_acceleration_structures(hptr<command_buffer> cmd,
             span<const acceleration_structure_build_descriptor> builds) override;
 

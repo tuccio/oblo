@@ -2402,6 +2402,12 @@ namespace oblo
         m_impl->gpu->cmd_trace_rays(ctx.commandBuffer, ctx.internalPipeline->pipeline, width, height, depth);
     }
 
+    void pass_manager::trace_rays_indirect(
+        const raytracing_pass_context& ctx, h32<gpu::buffer> buffer, u64 offset) const
+    {
+        m_impl->gpu->cmd_trace_rays_indirect(ctx.commandBuffer, ctx.internalPipeline->pipeline, buffer, offset);
+    }
+
     const base_pipeline* pass_manager::get_base_pipeline(const compute_pipeline* pipeline) const
     {
         return pipeline;

@@ -20,6 +20,7 @@ struct push_constants
 {
     uint randomSeed;
     float giMultiplier;
+    uint maxRayPaths;
 };
 
 [[vk::push_constant]]
@@ -37,7 +38,7 @@ void main()
 {
     const uint rayId = DispatchRaysIndex().x;
 
-    if (rayId >= b_RayCounter[0])
+    if (rayId >= c_PushConstants.maxRayPaths || rayId >= b_RayCounter[0])
     {
         return;
     }

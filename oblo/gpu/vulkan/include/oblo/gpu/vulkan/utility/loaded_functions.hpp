@@ -18,6 +18,7 @@ namespace oblo::gpu::vk
         PFN_vkCreateRayTracingPipelinesKHR vkCreateRayTracingPipelinesKHR;
         PFN_vkGetRayTracingShaderGroupHandlesKHR vkGetRayTracingShaderGroupHandlesKHR;
         PFN_vkCmdTraceRaysKHR vkCmdTraceRaysKHR;
+        PFN_vkCmdTraceRaysIndirectKHR vkCmdTraceRaysIndirectKHR;
 
 #ifdef VK_KHR_pipeline_executable_properties
         PFN_vkGetPipelineExecutablePropertiesKHR vkGetPipelineExecutablePropertiesKHR;

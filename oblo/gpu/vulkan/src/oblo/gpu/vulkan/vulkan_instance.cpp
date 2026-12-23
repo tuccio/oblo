@@ -395,6 +395,7 @@ namespace oblo::gpu::vk
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCreateRayTracingPipelinesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetRayTracingShaderGroupHandlesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCmdTraceRaysKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCmdTraceRaysIndirectKHR);
 #ifdef VK_KHR_pipeline_executable_properties
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutablePropertiesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutableStatisticsKHR);
@@ -3151,7 +3152,6 @@ namespace oblo::gpu::vk
     void vulkan_instance::cmd_trace_rays(
         hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPass, u32 width, u32 height, u32 depth)
     {
-        // Not ideal we could probably considering using the TLS or allocate this stuff into an arena
         const h32<raytracing_pipeline> h{u32(currentPass.value)};
 
         const auto& pipeline = m_raytracingPipelines.at(h);
@@ -3164,6 +3164,23 @@ namespace oblo::gpu::vk
             width,
             height,
             depth);
+    }
+
+    void vulkan_instance::cmd_trace_rays_indirect(
+        hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPass, h32<buffer> buffer, u64 offset)
+    {
+        const h32<raytracing_pipeline> h{u32(currentPass.value)};
+
+        const auto& pipeline = m_raytracingPipelines.at(h);
+
+        const h64 deviceAddress = offset_device_address(get_device_address(buffer), offset);
+
+        m_loadedFunctions.vkCmdTraceRaysIndirectKHR(unwrap_handle<VkCommandBuffer>(cmd),
+            &pipeline.rayGen,
+            &pipeline.miss,
+            &pipeline.hit,
+            &pipeline.callable,
+            deviceAddress.value);
     }
 
     void vulkan_instance::cmd_build_acceleration_structures(hptr<command_buffer> cmd,

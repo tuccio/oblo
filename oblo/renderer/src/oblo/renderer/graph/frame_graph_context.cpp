@@ -1235,6 +1235,14 @@ namespace oblo
         pm.trace_rays(m_state.rtCtx, x, y, z);
     }
 
+    void frame_graph_execute_context::trace_rays_indirect(pin::buffer indirectBuffer, u64 offset) const
+    {
+        OBLO_ASSERT(m_state.passKind == pass_kind::raytracing);
+        const frame_graph_buffer_impl& buf = access_storage_resource(m_frameGraph, indirectBuffer);
+        auto& pm = m_args.rendererPlatform.passManager;
+        pm.trace_rays_indirect(m_state.rtCtx, buf.handle, buf.offset + offset);
+    }
+
     void frame_graph_execute_context::draw(
         u32 vertexCount, u32 instanceCount, u32 vertexOffset, u32 firstInstance) const
     {

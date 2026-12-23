@@ -974,7 +974,7 @@ namespace oblo
         clearRayCounterPassInstance = ctx.compute_pass(clearRayCounterPass, {});
         rayCounterBuffer = ctx.create_dynamic_buffer(
             {
-                .size = u32(sizeof(u32)),
+                .size = u32(sizeof(u32) * 3u),
             },
             buffer_usage::storage_write);
 
@@ -1018,6 +1018,7 @@ namespace oblo
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
         ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
         ctx.acquire(rayCounterBuffer, buffer_usage::storage_read);
+        ctx.acquire(rayCounterBuffer, buffer_usage::indirect);
         ctx.acquire(rayToSurfelBuffer, buffer_usage::storage_read);
         ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
         ctx.create(rayResultsBuffer,
@@ -1141,15 +1142,17 @@ namespace oblo
             {
                 u32 randomSeed;
                 f32 giMultiplier;
+                u32 maxRayPaths;
             } constants{
                 .randomSeed = randomSeed,
                 .giMultiplier = ctx.access(inGIMultiplier),
+                .maxRayPaths = maxRayPaths,
             };
 
             ctx.bind_descriptor_sets(bindingTable);
             ctx.push_constants(gpu::shader_stage::raygen, 0, as_bytes(span{&constants, 1}));
 
-            ctx.trace_rays(maxRayPaths, 1, 1);
+            ctx.trace_rays_indirect(rayCounterBuffer, 0);
 
             ctx.end_pass();
         }

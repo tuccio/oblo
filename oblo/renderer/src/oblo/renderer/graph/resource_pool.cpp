@@ -118,7 +118,7 @@ namespace oblo
             },
             {
                 .flags = gpu::buffer_usage::transfer_source | gpu::buffer_usage::transfer_destination |
-                    gpu::buffer_usage::storage | gpu::buffer_usage::indirect,
+                    gpu::buffer_usage::storage | gpu::buffer_usage::indirect | gpu::buffer_usage::device_address,
                 .alignment =
                     narrow_cast<u16>(info.minStorageBufferOffsetAlignment), // TODO: Is there a min indirect alignment?
             },
