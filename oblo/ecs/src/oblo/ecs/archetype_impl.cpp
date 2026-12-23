@@ -30,7 +30,7 @@ namespace oblo::ecs
                     continue;
                 }
 
-                u32 nextId = u32(i * 32);
+                u32 nextId = u32(i * type_set::BitsPerBlock);
 
                 // TODO: Could use bitscan reverse instead
                 for (u64 mask = 1; mask != 0; mask <<= 1)
