@@ -38,7 +38,8 @@ public float3 surfel_calculate_contribution(float3 position,
     StructuredBuffer<uint> surfelsGridHashMap,
     StructuredBuffer<uint> surfelsGridData,
     StructuredBuffer<surfel_lighting_data> surfelsLighting,
-    RWStructuredBuffer<uint> surfelsLastUsage)
+    RWStructuredBuffer<uint> surfelsLastUsage,
+    bool updateUsage = true)
 {
     float3 irradiance = float3(0.0f);
     float weightSum = 0.0f;
@@ -79,9 +80,9 @@ public float3 surfel_calculate_contribution(float3 position,
             const float3 pToS = surfel.positionWS - position;
             const float distance2 = dot(pToS, pToS);
             const float maxInfluenceDistance2 = max(1e-6f, SURFEL_SHARING_SCALE2 * surfel.radius * surfel.radius);
-            const float distanceWeight = max(0.0f, 1.0f - distance2 / maxInfluenceDistance2);
+            const float distanceWeight = max(0.0f, 1.0f - distance2 * rcp(maxInfluenceDistance2));
 
-            if (distanceWeight > 1e-5f && angleWeight > 1e-5f)
+            if (updateUsage && distanceWeight > 1e-5f && angleWeight > 1e-5f)
             {
                 if (surfelsLastUsage[surfelId] < usageTimestamp)
                 {

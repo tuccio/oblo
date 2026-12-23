@@ -65,6 +65,8 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
     gbuffer1 g1;
     gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
 
+    const bool updateUsage = ((giPos.x | giPos.y) & 1u) == 0u;
+
     const float3 giContribution = surfel_calculate_contribution(
         g0.position,
         g1.normal,
@@ -74,7 +76,8 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
+        b_SurfelsLastUsage,
+        updateUsage);
 
     t_OutSurfelGI[giPos] = float4(giContribution, 1.0f);
 }
