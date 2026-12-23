@@ -369,11 +369,7 @@ namespace oblo::importers
             return false;
         }
 
-        if (!process_texture(t,
-                {
-                    .usage = parse_texture_usage(settings),
-                    .target = ctx.get_target(),
-                }))
+        if (!process_texture(t, parse_texture_processing_options(settings, ctx.get_target())))
         {
             return false;
         }

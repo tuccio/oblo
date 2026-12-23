@@ -96,7 +96,8 @@ namespace oblo
             const asset_meta& meta,
             const uuid& processId,
             const deque<uuid>& artifacts,
-            write_policy policy);
+            write_policy policy,
+            const data_document* optSettings = nullptr);
 
         [[nodiscard]] unique_ptr<file_importer> create_file_importer(string_view sourceFile) const;
 

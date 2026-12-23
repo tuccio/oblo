@@ -50,7 +50,10 @@ namespace oblo
         void set_asset_name(string_view assetName);
 
         bool execute(const data_document& importSettings);
-        bool finalize(asset_registry_impl& registry, cstring_view destination, h32<asset_repository> assetSource);
+        bool finalize(asset_registry_impl& registry,
+            cstring_view destination,
+            h32<asset_repository> assetSource,
+            const data_document* optSettings = nullptr);
 
         bool is_valid() const noexcept;
         bool is_reimport() const noexcept;

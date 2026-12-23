@@ -206,7 +206,10 @@ namespace oblo
         return true;
     }
 
-    bool importer::finalize(asset_registry_impl& registry, cstring_view destination, h32<asset_repository> assetSource)
+    bool importer::finalize(asset_registry_impl& registry,
+        cstring_view destination,
+        h32<asset_repository> assetSource,
+        const data_document* optSettings)
     {
         using write_policy = asset_registry_impl::write_policy;
 
@@ -324,7 +327,8 @@ namespace oblo
             std::move(assetMeta),
             processId,
             importedArtifacts,
-            writePolicy);
+            writePolicy,
+            optSettings);
 
         allSucceeded &= write_source_files(registry, sourceFiles, assetSource);
 

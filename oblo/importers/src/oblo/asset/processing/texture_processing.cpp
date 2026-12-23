@@ -744,6 +744,11 @@ namespace oblo::importers
 
     texture_usage parse_texture_usage(const data_document& settings)
     {
+        if (!settings.is_initialized())
+        {
+            return texture_usage::generic;
+        }
+
         if (const auto usageNode = settings.find_child(settings.get_root(), "usage"); usageNode != data_node::Invalid)
         {
             if (const auto usageStr = settings.read_string(usageNode); usageStr && usageStr->str() == "normal_map")
@@ -753,6 +758,29 @@ namespace oblo::importers
         }
 
         return texture_usage::generic;
+    }
+
+    texture_processing_options parse_texture_processing_options(const data_document& settings, artifact_target target)
+    {
+        texture_processing_options options{
+            .usage = parse_texture_usage(settings),
+            .target = target,
+        };
+
+        if (settings.is_initialized())
+        {
+            if (const auto compressionNode = settings.find_child(settings.get_root(), "compression");
+                compressionNode != data_node::Invalid)
+            {
+                if (const auto compressionStr = settings.read_string(compressionNode);
+                    compressionStr && compressionStr->str() == "none")
+                {
+                    options.target.textureCompression = texture_compression_target::none;
+                }
+            }
+        }
+
+        return options;
     }
 
     void set_texture_usage(data_document& settings, texture_usage usage)
