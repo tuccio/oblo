@@ -681,7 +681,7 @@ namespace oblo
 
     void asset_registry_impl::on_artifact_added(artifact_meta meta, const uuid& processId)
     {
-        const auto [it, inserted] = artifactsMap.emplace(meta.artifactId,
+        [[maybe_unused]] const auto [it, inserted] = artifactsMap.emplace(meta.artifactId,
             artifact_entry{
                 .meta = meta,
                 .processId = processId,
