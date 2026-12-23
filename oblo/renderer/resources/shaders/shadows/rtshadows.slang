@@ -2,18 +2,28 @@ import renderer.camera;
 import renderer.lights;
 import renderer.math;
 import renderer.nrd.nrd;
+import renderer.quad;
 import renderer.random.random;
 import renderer.random.sampling;
 
-[[vk::binding(11, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
+[[vk::binding(11, 0)]]
+RaytracingAccelerationStructure u_SceneTLAS;
 
-[[vk::binding(12, 0)]] Texture2D<float> t_InDepthBuffer;
-[[vk::binding(13, 0)]] [[vk::image_format("r8")]] RWTexture2D<float> t_OutShadow;
-[[vk::binding(14, 0)]] [[vk::image_format("r16f")]] RWTexture2D<float> t_OutPenumbra;
+[[vk::binding(12, 0)]]
+Texture2D<float> t_InDepthBuffer;
+[[vk::binding(13, 0)]]
+[[vk::image_format("r8")]]
+RWTexture2D<float> t_OutShadow;
+[[vk::binding(14, 0)]]
+[[vk::image_format("r16f")]]
+RWTexture2D<float> t_OutPenumbra;
 
-[[vk::binding(15, 0)]] StructuredBuffer<light_data> b_LightData;
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(17, 0)]] Texture2D<float4> t_InNormalRoughness;
+[[vk::binding(15, 0)]]
+StructuredBuffer<light_data> b_LightData;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(17, 0)]]
+Texture2D<float4> t_InNormalRoughness;
 
 struct push_constants
 {
@@ -22,10 +32,10 @@ struct push_constants
     float punctualLightRadius;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
-void compute_shadow_ray<let Type : light_type, let Hard : bool>(
-    light_data light,
+void compute_shadow_ray<let Type : light_type, let Hard : bool>(light_data light,
     float3 origin,
     float punctualLightRadius,
     inout uint seed,
@@ -75,9 +85,9 @@ void compute_shadow_ray<let Type : light_type, let Hard : bool>(
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    const uint2 launchId = dispatchThreadId.xy;
+    const uint2 launchId = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 launchSize;
     t_InDepthBuffer.GetDimensions(launchSize.x, launchSize.y);
@@ -103,9 +113,8 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     const float3 origin = positionWS;
 
     const float3 normalWS = nrd_unpack_normal_and_roughness(t_InNormalRoughness.Load(int3(launchId, 0))).xyz;
-    const float3 toLight = light_type(SHADOW_TYPE) == light_type.directional
-        ? -light.direction
-        : (light.position - origin);
+    const float3 toLight =
+        light_type(SHADOW_TYPE) == light_type.directional ? -light.direction : (light.position - origin);
 
     if (dot(normalWS, toLight) <= 0.0f)
     {
@@ -122,8 +131,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     float tMax;
     float tanAngularRadius;
 
-    compute_shadow_ray<light_type(SHADOW_TYPE), (SHADOW_HARD != 0)>(
-        light,
+    compute_shadow_ray<light_type(SHADOW_TYPE), (SHADOW_HARD != 0)>(light,
         origin,
         c_PushConstants.punctualLightRadius,
         seed,

@@ -1,18 +1,33 @@
 import deferred.gbuffer;
+import renderer.quad;
 import renderer.random.random;
 import renderer.random.sampling;
 
-[[vk::binding(8, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
+[[vk::binding(8, 0)]]
+RaytracingAccelerationStructure u_SceneTLAS;
 
-[[vk::binding(4, 0)]] [[vk::image_format("r8")]] RWTexture2D<float> t_InDisocclusionMask;
-[[vk::binding(5, 0)]] [[vk::image_format("rg16f")]] RWTexture2D<float2> t_InMotionVectors;
+[[vk::binding(4, 0)]]
+[[vk::image_format("r8")]]
+RWTexture2D<float> t_InDisocclusionMask;
+[[vk::binding(5, 0)]]
+[[vk::image_format("rg16f")]]
+RWTexture2D<float2> t_InMotionVectors;
 
-[[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer0;
-[[vk::binding(11, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_InGBuffer1;
+[[vk::binding(10, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_InGBuffer0;
+[[vk::binding(11, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_InGBuffer1;
 
-[[vk::binding(12, 0)]] Texture2D<float> t_InHistory;
-[[vk::binding(13, 0)]] [[vk::image_format("r8")]] RWTexture2D<float> t_OutAO;
-[[vk::binding(14, 0)]] [[vk::image_format("r8ui")]] RWTexture2D<uint> t_InOutSamplesCount;
+[[vk::binding(12, 0)]]
+Texture2D<float> t_InHistory;
+[[vk::binding(13, 0)]]
+[[vk::image_format("r8")]]
+RWTexture2D<float> t_OutAO;
+[[vk::binding(14, 0)]]
+[[vk::image_format("r8ui")]]
+RWTexture2D<uint> t_InOutSamplesCount;
 
 struct push_constants
 {
@@ -22,13 +37,14 @@ struct push_constants
     float aoMaxHistoryWeight;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    const uint2 screenPos = dispatchThreadId.xy;
+    const uint2 screenPos = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 resolution;
     t_InGBuffer0.GetDimensions(resolution.x, resolution.y);
