@@ -117,6 +117,12 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         const light_data light = b_LightData[lightIndex];
         float3 L;
         const float3 contribution = light_contribution(light, positionWS, L);
+
+        if (dot(normalWS, L) <= 0.0f || max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
+        {
+            continue;
+        }
+
         const float3 brdf = pbr_brdf_diffuse(normalWS, viewWS, L, pbr);
 
         RayDesc ray;
@@ -128,7 +134,14 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         shadow_payload shadow;
         shadow.isShadowed = true;
 
-        TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER, 0xff, 0, 0, 1, ray, shadow);
+        TraceRay(u_SceneTLAS,
+            RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+            0xff,
+            0,
+            0,
+            1,
+            ray,
+            shadow);
 
 #ifdef SURFEL_METRICS_ENABLED
         InterlockedAdd(b_SurfelsMetrics[0].shadowRayCasts, 1u);
