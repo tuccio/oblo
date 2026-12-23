@@ -17,7 +17,6 @@
 #include <oblo/gpu/vulkan/utility/image_utils.hpp>
 #include <oblo/gpu/vulkan/utility/pipeline_barrier.hpp>
 #include <oblo/gpu/vulkan/utility/vk_type_conversions.hpp>
-#include <oblo/log/log.hpp>
 
 #ifdef TRACY_ENABLE
     #include <tracy/TracyVulkan.hpp>
@@ -1682,8 +1681,6 @@ namespace oblo::gpu::vk
     void vulkan_instance::destroy(h32<image> imageHandle)
     {
         const auto& image = m_images.at(imageHandle);
-
-        log::debug("Destroying image {}", image.descriptor.debugLabel.get());
 
         if (image.view)
         {
