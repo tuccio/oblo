@@ -939,7 +939,6 @@ namespace oblo
             .miss =
                 {
                     "./vulkan/shaders/surfels/surfel_skybox.rmiss.slang",
-                    "./vulkan/shaders/surfels/surfel_shadow.rmiss.slang",
                 },
             .hitGroups =
                 {
@@ -1007,7 +1006,7 @@ namespace oblo
         // Pass 3: Trace 1 ray per thread
         rtPassInstance = ctx.raytracing_pass(rtPass,
             {
-                .maxPipelineRayRecursionDepth = 2u,
+                .maxPipelineRayRecursionDepth = 1u,
                 .defines = defines,
             });
 
