@@ -77,15 +77,12 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     geo_triangle triangleWS;
     float2 triangleUV0[3];
     float3 triangleNormal[3];
-    float3 triangleTangent[3];
-    float3 triangleBitangent[3];
 
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
     const bool hasSkinningMeshAttributes = mesh_table_has_attributes(meshTable,
-                                                                     (1u << uint(vertex_attribute.joint_indices)) |
-                                                                         (1u << uint(vertex_attribute.joint_weights)));
+        (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
     [unroll]
     for (uint i = 0u; i < 3u; ++i)
@@ -94,8 +91,6 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         const float3 vertexPosition = mesh_get_position(meshTable, vertexId);
         triangleWS.v[i] = mul(xform.localToWorld, float4(vertexPosition, 1.0f)).xyz;
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
-        triangleTangent[i] = mesh_get_tangent(meshTable, vertexId);
-        triangleBitangent[i] = mesh_get_bitangent(meshTable, vertexId);
         triangleUV0[i] = mesh_get_uv0(meshTable, vertexId);
     }
 
@@ -122,13 +117,13 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     float3 positionWS;
 
     if (!visibility_calculate_position_and_barycentric_coords(screenPos,
-                                                              resolution,
-                                                              b_CameraBuffer,
-                                                              triangleWS,
-                                                              positionWS,
-                                                              bc,
-                                                              bcDDX,
-                                                              bcDDY))
+            resolution,
+            b_CameraBuffer,
+            triangleWS,
+            positionWS,
+            bc,
+            bcDDX,
+            bcDDY))
     {
         write_empty_pixel(screenPos);
         return;
@@ -143,6 +138,17 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     if (material.normalMapTexture != 0u)
     {
+        float3 triangleTangent[3];
+        float3 triangleBitangent[3];
+
+        [unroll]
+        for (uint i = 0u; i < 3u; ++i)
+        {
+            const uint vertexId = vertexIndices[i];
+            triangleTangent[i] = mesh_get_tangent(meshTable, vertexId);
+            triangleBitangent[i] = mesh_get_bitangent(meshTable, vertexId);
+        }
+
         const float4 sampledNormal = normal_map_sample_grad(material.normalMapTexture, uv0, uv0DDX, uv0DDY);
         const float3 T = normalize(barycentric_interpolate(bc, triangleTangent));
         const float3 B = normalize(barycentric_interpolate(bc, triangleBitangent));
