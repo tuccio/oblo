@@ -233,13 +233,18 @@ namespace oblo
                 prevProjection = cam.projection;
             }
 
-            const nrd::CommonSettings common = make_nrd_common_settings(halfRes,
+            nrd::CommonSettings common = make_nrd_common_settings(halfRes,
                 cam.view,
                 cam.projection,
                 prevView,
                 prevProjection,
                 ctx.get_current_frames_count(),
                 !hasPrevCamera);
+
+            {
+                // This is a hack to work around #104
+                common.accumulationMode = nrd::AccumulationMode::RESTART;
+            }
 
             runner.set_common_settings(common);
 
