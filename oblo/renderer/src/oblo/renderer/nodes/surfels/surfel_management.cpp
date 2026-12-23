@@ -1046,6 +1046,10 @@ namespace oblo
         // Pass 4: Resolve per-surfel lighting and run multiscale mean estimator
         resolveLightingPassInstance = ctx.compute_pass(resolveLightingPass, {});
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
         ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
         ctx.acquire(rayResultsBuffer, buffer_usage::storage_read);
         ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
@@ -1161,6 +1165,10 @@ namespace oblo
             binding_table bindingTable;
             bindingTable.bind_buffers({
                 {"b_SurfelsData"_hsv, inOutSurfelsData},
+                {"b_SurfelsGrid"_hsv, inOutSurfelsGrid},
+                {"b_SurfelsGridHeader"_hsv, inOutSurfelsGridHeader},
+                {"b_SurfelsGridHashMap"_hsv, inOutSurfelsGridHashMap},
+                {"b_SurfelsGridData"_hsv, inOutSurfelsGridData},
                 {"b_InSurfelsLighting"_hsv, inLastFrameSurfelsLightingData},
                 {"b_OutSurfelsLighting"_hsv, inOutSurfelsLightingData},
                 {"b_OutSurfelsLightEstimator"_hsv, inOutSurfelsLightEstimatorData},

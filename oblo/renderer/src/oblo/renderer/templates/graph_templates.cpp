@@ -608,6 +608,7 @@ namespace oblo::main_view
             graph.make_input(surfelsGI, &surfel_gi::inOutSurfelsLastUsage, InSurfelsLastUsage);
 
             graph.connect(surfelsGI, &surfel_gi::outSurfelGI, deferredLighting, &deferred_lighting::inSurfelGI);
+            graph.make_output(surfelsGI, &surfel_gi::outSurfelGI, OutGiSurfelsLitImage);
 
             {
                 constexpr string_view outputs[] = {

@@ -337,6 +337,9 @@ namespace oblo
             case viewport_mode::gi_surfels_lighting:
                 break;
 
+            case viewport_mode::gi_surfels_lit:
+                break;
+
             case viewport_mode::gi_surfels_raycount:
                 break;
 
@@ -404,6 +407,9 @@ namespace oblo
 
         case viewport_mode::gi_surfels_lighting:
             return main_view::OutGiSurfelsLightingImage;
+
+        case viewport_mode::gi_surfels_lit:
+            return main_view::OutGiSurfelsLitImage;
 
         case viewport_mode::gi_surfels_raycount:
             return main_view::OutGiSurfelsRayCount;

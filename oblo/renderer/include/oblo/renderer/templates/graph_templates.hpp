@@ -55,7 +55,8 @@ namespace oblo::main_view
     constexpr string_view OutLitImage{"LitOutput"};
     constexpr string_view OutDebugImage{"DebugOutput"};
     constexpr string_view OutGISurfelsImage{"DebugGISurfelsOutput"};
-    constexpr string_view OutGiSurfelsLightingImage{"DebugGITileCoverageOutput"};
+    constexpr string_view OutGiSurfelsLightingImage{"DebugGILightingOutput"};
+    constexpr string_view OutGiSurfelsLitImage{"DebugGILitOutput"};
     constexpr string_view OutGiSurfelsRayCount{"DebugtGiSurfelsRayCount"};
     constexpr string_view OutGiSurfelsInconsistency{"DebugtGiSurfelsInconsistency"};
     constexpr string_view OutGiSurfelsLifetime{"DebugtGiSurfelsLifetime"};
