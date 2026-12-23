@@ -1,4 +1,5 @@
 import renderer.camera;
+import renderer.geometry.ray_cone;
 
 [[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
 [[vk::binding(11, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
@@ -7,6 +8,8 @@ import renderer.camera;
 struct color_payload
 {
     float3 hitColor;
+    float coneWidth;
+    float coneSpreadAngle;
 };
 
 [shader("raygeneration")]
@@ -22,8 +25,11 @@ void main()
     ray.TMin = 1e-2f;
     ray.TMax = 1e6f;
 
+    const ray_cone primaryCone = ray_cone_primary(b_CameraBuffer, launchSize);
     color_payload payload;
     payload.hitColor = float3(0.0f);
+    payload.coneWidth = primaryCone.width;
+    payload.coneSpreadAngle = primaryCone.spreadAngle;
 
     TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
 

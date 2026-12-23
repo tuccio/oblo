@@ -16,6 +16,8 @@ public struct pathtracing_payload
     public float3 direction;
 
     public float hitDistance;
+    public float coneWidth;
+    public float coneSpreadAngle;
     public uint depth;
     public uint seed;
 

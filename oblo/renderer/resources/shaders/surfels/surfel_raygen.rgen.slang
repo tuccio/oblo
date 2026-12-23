@@ -1,3 +1,4 @@
+import renderer.constants;
 import renderer.random.random;
 import renderer.random.sampling;
 import surfels.surfel_data;
@@ -25,6 +26,8 @@ struct push_constants
 struct color_payload
 {
     float3 hitColor;
+    float coneWidth;
+    float coneSpreadAngle;
 };
 
 float3 multiscale_mean_estimator(float3 y, float3 mean, inout surfel_light_estimator_data data, float shortWindowBlend)
@@ -103,6 +106,8 @@ void main()
 
     float3 irradianceSum = float3(0.0f);
 
+    const float surfelConeSpread = clamp(sqrt(2.0f * FLOAT_PI / max(float(numRays), 1.0f)), 0.15f, 0.75f);
+
     for (uint i = 0u; i < numRays; ++i)
     {
         RayDesc ray;
@@ -113,6 +118,8 @@ void main()
 
         color_payload payload;
         payload.hitColor = float3(0.0f);
+        payload.coneWidth = 0.0f;
+        payload.coneSpreadAngle = surfelConeSpread;
 
         TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
         irradianceSum += c_PushConstants.giMultiplier * payload.hitColor;

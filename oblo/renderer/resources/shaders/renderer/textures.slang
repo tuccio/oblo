@@ -41,3 +41,12 @@ public float4 texture_sample_2d_grad(uint textureId, sampler_id samplerId, float
     const uint textureIndex = NonUniformResourceIndex(texture_get_index(textureId));
     return g_Textures2D[textureIndex].SampleGrad(g_Samplers[uint(samplerId)], uv, uvDDX, uvDDY);
 }
+
+public uint2 texture_get_dimensions_2d(uint textureId)
+{
+    const uint textureIndex = NonUniformResourceIndex(texture_get_index(textureId));
+    uint width;
+    uint height;
+    g_Textures2D[textureIndex].GetDimensions(width, height);
+    return uint2(width, height);
+}
