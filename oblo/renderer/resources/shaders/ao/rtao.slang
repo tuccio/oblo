@@ -6,27 +6,21 @@ import renderer.random.sampling;
 [[vk::binding(8, 0)]]
 RaytracingAccelerationStructure u_SceneTLAS;
 
-[[vk::binding(4, 0)]]
-[[vk::image_format("r8")]]
+[[vk::binding(4, 0), vk::image_format("r8")]]
 RWTexture2D<float> t_InDisocclusionMask;
-[[vk::binding(5, 0)]]
-[[vk::image_format("rg16f")]]
+[[vk::binding(5, 0), vk::image_format("rg16f")]]
 RWTexture2D<float2> t_InMotionVectors;
 
-[[vk::binding(10, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(10, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_InGBuffer0;
-[[vk::binding(11, 0)]]
-[[vk::image_format("rgba16f")]]
+[[vk::binding(11, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_InGBuffer1;
 
 [[vk::binding(12, 0)]]
 Texture2D<float> t_InHistory;
-[[vk::binding(13, 0)]]
-[[vk::image_format("r8")]]
+[[vk::binding(13, 0), vk::image_format("r8")]]
 RWTexture2D<float> t_OutAO;
-[[vk::binding(14, 0)]]
-[[vk::image_format("r8ui")]]
+[[vk::binding(14, 0), vk::image_format("r8ui")]]
 RWTexture2D<uint> t_InOutSamplesCount;
 
 struct push_constants
@@ -41,28 +35,9 @@ struct push_constants
 [[vk::push_constant]]
 push_constants c_PushConstants;
 
-void write_ao_output(uint2 blockOrigin, uint2 resolution, float value)
+void write_ao_output(uint2 outputCoord, float value)
 {
-    if (HALF_RES != 0)
-    {
-        [unroll]
-        for (uint dy = 0u; dy < 2u; ++dy)
-        {
-            [unroll]
-            for (uint dx = 0u; dx < 2u; ++dx)
-            {
-                const uint2 p = blockOrigin + uint2(dx, dy);
-                if (p.x < resolution.x && p.y < resolution.y)
-                {
-                    t_OutAO[p] = value;
-                }
-            }
-        }
-    }
-    else
-    {
-        t_OutAO[blockOrigin] = value;
-    }
+    t_OutAO[outputCoord] = value;
 }
 
 [shader("compute")]
@@ -85,13 +60,14 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
         : uint2(0u, 0u);
     const uint2 screenPos = min(blockOrigin + jitterOffset, resolution - 1u);
+    const uint2 outputCoord = (HALF_RES != 0) ? threadCoord : blockOrigin;
 
     gbuffer0 g0;
     gbuffer_unpack(g0, t_InGBuffer0[screenPos]);
 
     if (g0.roughness < 0.0f)
     {
-        write_ao_output(blockOrigin, resolution, 1.0f);
+        write_ao_output(outputCoord, 1.0f);
         return;
     }
 
@@ -117,5 +93,5 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     query.Proceed();
 
     const float hitDist = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? query.CommittedRayT() : tMax;
-    write_ao_output(blockOrigin, resolution, clamp(hitDist / max(tMax, 1e-4f), 0.0f, 1.0f));
+    write_ao_output(outputCoord, clamp(hitDist / max(tMax, 1e-4f), 0.0f, 1.0f));
 }

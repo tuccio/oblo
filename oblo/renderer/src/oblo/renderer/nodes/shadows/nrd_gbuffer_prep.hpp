@@ -12,9 +12,12 @@ namespace oblo
         pin::texture inGBuffer0;
         pin::texture inGBuffer1;
         pin::buffer inCameraBuffer;
+        pin::data<bool> inHalfRes;
 
         pin::texture outViewZ;
         pin::texture outNormalRoughness;
+        pin::texture outHalfViewZ;
+        pin::texture outHalfNormalRoughness;
 
         h32<compute_pass> prepPass;
         h32<compute_pass_instance> prepPassInstance;
