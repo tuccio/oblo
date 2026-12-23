@@ -109,7 +109,7 @@ namespace oblo
             .id = "df8172b3-c63f-488e-af11-d411551e16f1"_uuid,
             .name = "Grid Hash Map Exponent",
             .category = "Graphics/GI",
-            .defaultValue = property_value_wrapper{23u},
+            .defaultValue = property_value_wrapper{20u},
             .minValue = property_value_wrapper{10u},
             .maxValue = property_value_wrapper{30u},
         };
