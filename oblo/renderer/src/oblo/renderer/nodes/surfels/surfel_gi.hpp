@@ -1,8 +1,11 @@
 #pragma once
 
+#include <oblo/math/mat4.hpp>
 #include <oblo/math/vec2u.hpp>
+#include <oblo/renderer/data/camera_buffer.hpp>
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
+#include <oblo/renderer/nrd/nrd_runner.hpp>
 
 namespace oblo
 {
@@ -34,6 +37,41 @@ namespace oblo
 
         void build(const frame_graph_build_context& ctx);
 
+        void execute(const frame_graph_execute_context& ctx);
+    };
+
+    struct nrd_reblur_surfels
+    {
+        pin::data<vec2u> inResolution;
+        pin::data<camera_buffer> inCamera;
+        pin::data<bool> inEnabled;
+
+        pin::texture inSurfelGI;
+        pin::texture inViewZ;
+        pin::texture inNormalRoughness;
+        pin::texture inMotionVectors;
+
+        pin::texture packedRadianceHitDist;
+        pin::texture halfViewZ;
+        pin::texture halfNormalRoughness;
+        pin::texture halfMotionVectors;
+        pin::texture denoisedRadiance;
+
+        pin::texture outSurfelGI;
+
+        h32<compute_pass> packPass;
+        h32<compute_pass> unpackPass;
+        h32<compute_pass_instance> packPassInstance;
+        h32<empty_pass_instance> denoisePassInstance;
+        h32<compute_pass_instance> unpackPassInstance;
+
+        nrd_runner runner;
+        mat4 prevView{};
+        mat4 prevProjection{};
+        bool hasPrevCamera{};
+
+        void init(const frame_graph_init_context& ctx);
+        void build(const frame_graph_build_context& ctx);
         void execute(const frame_graph_execute_context& ctx);
     };
 }

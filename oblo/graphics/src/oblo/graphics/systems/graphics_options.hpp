@@ -131,6 +131,20 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.gi.denoise">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "9d4e2a71-6b83-4c1f-a5e0-3f7c8b2d1a94"_uuid,
+            .name = "NRD Denoise",
+            .category = "Graphics/GI",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
     struct surfels_gi_options
     {
         option_proxy<"r.gi.maxSurfels"> maxSurfels;
@@ -141,6 +155,7 @@ namespace oblo
         option_proxy<"r.gi.gridSizeZ"> gridSizeZ;
         option_proxy<"r.gi.gridHashMapExponent"> gridHashMapExponent;
         option_proxy<"r.gi.multiplier"> giMultiplier;
+        option_proxy<"r.gi.denoise"> denoise;
     };
 
     struct surfels_gi_config
@@ -153,6 +168,7 @@ namespace oblo
         f32 gridSizeZ;
         u32 gridHashMapExponent;
         f32 multiplier;
+        bool denoise;
     };
 
     template <>

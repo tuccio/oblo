@@ -607,8 +607,27 @@ namespace oblo::main_view
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsLightEstimatorData, InUpdatedSurfelsLightEstimatorData);
             graph.make_input(surfelsGI, &surfel_gi::inOutSurfelsLastUsage, InSurfelsLastUsage);
 
-            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, deferredLighting, &deferred_lighting::inSurfelGI);
-            graph.make_output(surfelsGI, &surfel_gi::outSurfelGI, OutGiSurfelsLitImage);
+            const auto reblurSurfels = graph.add_node<nrd_reblur_surfels>();
+
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurSurfels, &nrd_reblur_surfels::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
+            graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
+            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, reblurSurfels, &nrd_reblur_surfels::inSurfelGI);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outNormalRoughness,
+                reblurSurfels,
+                &nrd_reblur_surfels::inNormalRoughness);
+            graph.connect(extraBuffersNode,
+                &visibility_extra_buffers::outMotionVectors,
+                reblurSurfels,
+                &nrd_reblur_surfels::inMotionVectors);
+
+            graph.connect(reblurSurfels,
+                &nrd_reblur_surfels::outSurfelGI,
+                deferredLighting,
+                &deferred_lighting::inSurfelGI);
+            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
 
             {
                 constexpr string_view outputs[] = {
@@ -1124,6 +1143,7 @@ namespace oblo
         // Surfels GI
         registry.register_node<surfel_initializer>();
         registry.register_node<surfel_gi>();
+        registry.register_node<nrd_reblur_surfels>();
         registry.register_node<surfel_tiling>();
         registry.register_node<surfel_spawner>();
         registry.register_node<surfel_update>();

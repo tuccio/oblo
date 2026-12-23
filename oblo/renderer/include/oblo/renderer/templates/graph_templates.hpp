@@ -41,6 +41,7 @@ namespace oblo::main_view
     constexpr string_view InRTAOMaxDistance{"RTAOMaxDistance"};
     constexpr string_view InRTAOMaxHistoryWeight{"RTAOMaxHistoryWeight"};
     constexpr string_view InRTAOHalfRes{"RTAOHalfRes"};
+    constexpr string_view InGIDenoise{"GIDenoise"};
     constexpr string_view InNrdSplitScreen{"NRDSplitScreen"};
 
     constexpr string_view InDebugMode{"Debug Mode"};

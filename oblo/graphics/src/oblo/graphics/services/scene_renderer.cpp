@@ -227,6 +227,11 @@ namespace oblo
             .assert_value();
         m_frameGraph.set_input(m_surfelsGI, surfels_gi::InGridBounds, gridBounds).assert_value();
         m_frameGraph.set_input(m_surfelsGI, surfels_gi::InGIMultiplier, giConfig.multiplier).assert_value();
+
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InGIDenoise, giConfig.denoise).assert_value();
+        }
     }
 
     void scene_renderer::setup_rtao(const rtao_config& rtaoConfig)
