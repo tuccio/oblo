@@ -52,11 +52,11 @@ function(oblo_init_build_configurations)
             )
         else()
             list(APPEND _oblo_cxx_compile_options
-                $<$<CONFIG:Debug>:/Zi>
+                /Zi
             )
 
             list(APPEND _oblo_cxx_link_options
-                $<$<CONFIG:Debug>:/DEBUG>
+                /DEBUG # We need /DEBUG even in release to get PDBs
             )
         endif()
     elseif(_is_clang)
