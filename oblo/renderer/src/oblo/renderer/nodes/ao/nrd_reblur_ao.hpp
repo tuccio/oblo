@@ -9,22 +9,6 @@
 
 namespace oblo
 {
-    struct nrd_reblur_ao_downsample
-    {
-        pin::data<vec2u> inResolution;
-        pin::data<bool> inHalfRes;
-
-        pin::texture inMotionVectors;
-        pin::texture outMotionVectors;
-
-        h32<compute_pass> downsamplePass;
-        h32<compute_pass_instance> downsamplePassInstance;
-
-        void init(const frame_graph_init_context& ctx);
-        void build(const frame_graph_build_context& ctx);
-        void execute(const frame_graph_execute_context& ctx);
-    };
-
     struct nrd_reblur_ao
     {
         pin::data<vec2u> inResolution;

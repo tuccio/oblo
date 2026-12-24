@@ -53,18 +53,18 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     uint2 resolution;
     t_InDepthBuffer.GetDimensions(resolution.x, resolution.y);
 
-    const uint2 blockOrigin = (HALF_RES != 0) ? threadCoord * 2u : threadCoord;
+    const uint2 outputSize = (HALF_RES != 0) ? uint2((resolution.x + 1u) >> 1u, resolution.y) : resolution;
 
-    if (blockOrigin.x >= resolution.x || blockOrigin.y >= resolution.y)
+    if (threadCoord.x >= outputSize.x || threadCoord.y >= outputSize.y)
     {
         return;
     }
 
-    const uint2 jitterOffset = (HALF_RES != 0)
-        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
-        : uint2(0u, 0u);
-    const uint2 screenPos = min(blockOrigin + jitterOffset, resolution - 1u);
-    const uint2 outputCoord = (HALF_RES != 0) ? threadCoord : blockOrigin;
+    const uint2 outputCoord = threadCoord;
+    const uint2 screenPos = (HALF_RES != 0)
+        ? uint2(min(threadCoord.x * 2u + ((threadCoord.y + c_PushConstants.frameIndex) & 1u), resolution.x - 1u),
+              threadCoord.y)
+        : threadCoord;
 
     float3 positionWS;
     if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))

@@ -69,8 +69,10 @@ namespace oblo
         {
             const auto resolution = ctx.access(inResolution);
             const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
+            const u32 frameIndex = ctx.get_current_frames_count();
 
             ctx.bind_descriptor_sets(bindingTable);
+            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&frameIndex, 1}));
 
             ctx.dispatch_compute(round_up_div(halfRes.x, 8u), round_up_div(halfRes.y, 8u), 1);
 
@@ -125,9 +127,6 @@ namespace oblo
 
         packPassInstance = ctx.compute_pass(packPass, {});
         ctx.acquire(inSurfelGI, texture_usage::storage_read);
-        ctx.acquire(inViewZ, texture_usage::shader_read);
-        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-        ctx.acquire(inMotionVectors, texture_usage::shader_read);
 
         ctx.create(packedRadianceHitDist,
             {
@@ -138,35 +137,11 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.create(halfViewZ,
-            {
-                .width = halfRes.x,
-                .height = halfRes.y,
-                .format = gpu::image_format::r32_sfloat,
-            },
-            texture_usage::storage_write);
-
-        ctx.create(halfNormalRoughness,
-            {
-                .width = halfRes.x,
-                .height = halfRes.y,
-                .format = gpu::image_format::a2b10g10r10_unorm_pack32,
-            },
-            texture_usage::storage_write);
-
-        ctx.create(halfMotionVectors,
-            {
-                .width = halfRes.x,
-                .height = halfRes.y,
-                .format = gpu::image_format::r16g16_sfloat,
-            },
-            texture_usage::storage_write);
-
         denoisePassInstance = ctx.empty_pass();
         ctx.acquire(packedRadianceHitDist, texture_usage::shader_read);
-        ctx.acquire(halfViewZ, texture_usage::shader_read);
-        ctx.acquire(halfNormalRoughness, texture_usage::shader_read);
-        ctx.acquire(halfMotionVectors, texture_usage::shader_read);
+        ctx.acquire(inViewZ, texture_usage::shader_read);
+        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
+        ctx.acquire(inMotionVectors, texture_usage::shader_read);
 
         ctx.create(denoisedRadiance,
             {
@@ -217,13 +192,7 @@ namespace oblo
             binding_table bindingTable;
             bindingTable.bind_textures({
                 {"t_InSurfelGI"_hsv, inSurfelGI},
-                {"t_InViewZ"_hsv, inViewZ},
-                {"t_InNormalRoughness"_hsv, inNormalRoughness},
-                {"t_InMotionVectors"_hsv, inMotionVectors},
                 {"t_OutRadianceHitDist"_hsv, packedRadianceHitDist},
-                {"t_OutHalfViewZ"_hsv, halfViewZ},
-                {"t_OutHalfNormalRoughness"_hsv, halfNormalRoughness},
-                {"t_OutHalfMotionVectors"_hsv, halfMotionVectors},
             });
 
             ctx.bind_descriptor_sets(bindingTable);
@@ -279,17 +248,17 @@ namespace oblo
                 },
                 {
                     nrd::ResourceType::IN_VIEWZ,
-                    ctx.access(halfViewZ),
+                    ctx.access(inViewZ),
                     texture_usage::shader_read,
                 },
                 {
                     nrd::ResourceType::IN_NORMAL_ROUGHNESS,
-                    ctx.access(halfNormalRoughness),
+                    ctx.access(inNormalRoughness),
                     texture_usage::shader_read,
                 },
                 {
                     nrd::ResourceType::IN_MV,
-                    ctx.access(halfMotionVectors),
+                    ctx.access(inMotionVectors),
                     texture_usage::shader_read,
                 },
                 {

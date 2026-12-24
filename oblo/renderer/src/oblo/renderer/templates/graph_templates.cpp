@@ -90,12 +90,15 @@ namespace oblo::main_view
             &visibility_gbuffer::outGBuffer1,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inGBuffer1);
+        graph.connect(extraBuffersNode,
+            &visibility_extra_buffers::outMotionVectors,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inMotionVectors);
         graph.connect(viewBuffers,
             &view_buffers_node::outCameraBuffer,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inCameraBuffer);
 
-        graph.bind(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, false);
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
 
@@ -514,20 +517,7 @@ namespace oblo::main_view
 
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
 
-            const auto reblurAoDownsample = graph.add_node<nrd_reblur_ao_downsample>();
             const auto reblurAo = graph.add_node<nrd_reblur_ao>();
-
-            graph.connect(rtaoNode, &rtao::inHalfRes, nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes);
-
-            graph.connect(viewBuffers,
-                &view_buffers_node::inResolution,
-                reblurAoDownsample,
-                &nrd_reblur_ao_downsample::inResolution);
-            graph.connect(rtaoNode, &rtao::inHalfRes, reblurAoDownsample, &nrd_reblur_ao_downsample::inHalfRes);
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outMotionVectors,
-                reblurAoDownsample,
-                &nrd_reblur_ao_downsample::inMotionVectors);
 
             graph.make_output(reblurAo, &nrd_reblur_ao::outAO, OutAmbientOcclusion);
 
@@ -536,13 +526,13 @@ namespace oblo::main_view
             graph.connect(rtaoNode, &rtao::inMaxDistance, reblurAo, &nrd_reblur_ao::inMaxDistance);
             graph.connect(rtaoNode, &rtao::inHalfRes, reblurAo, &nrd_reblur_ao::inHalfRes);
             graph.connect(rtaoNode, &rtao::outRTAmbientOcclusion, reblurAo, &nrd_reblur_ao::inHitDist);
-            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurAo, &nrd_reblur_ao::inViewZ);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, reblurAo, &nrd_reblur_ao::inViewZ);
             graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outHalfNormalRoughness,
+                &nrd_gbuffer_prep::outNormalRoughness,
                 reblurAo,
                 &nrd_reblur_ao::inNormalRoughness);
-            graph.connect(reblurAoDownsample,
-                &nrd_reblur_ao_downsample::outMotionVectors,
+            graph.connect(extraBuffersNode,
+                &visibility_extra_buffers::outMotionVectors,
                 reblurAo,
                 &nrd_reblur_ao::inMotionVectors);
 
@@ -613,13 +603,13 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
             graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
             graph.connect(surfelsGI, &surfel_gi::outSurfelGI, reblurSurfels, &nrd_reblur_surfels::inSurfelGI);
-            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
             graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outNormalRoughness,
+                &nrd_gbuffer_prep::outHalfNormalRoughness,
                 reblurSurfels,
                 &nrd_reblur_surfels::inNormalRoughness);
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outMotionVectors,
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfMotionVectors,
                 reblurSurfels,
                 &nrd_reblur_surfels::inMotionVectors);
 
@@ -1120,7 +1110,6 @@ namespace oblo
         registry.register_node<raytracing_debug>();
         registry.register_node<tone_mapping_node>();
         registry.register_node<visibility_extra_buffers>();
-        registry.register_node<nrd_reblur_ao_downsample>();
         registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
 

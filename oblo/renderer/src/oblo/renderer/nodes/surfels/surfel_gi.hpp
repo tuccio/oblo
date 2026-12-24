@@ -52,9 +52,6 @@ namespace oblo
         pin::texture inMotionVectors;
 
         pin::texture packedRadianceHitDist;
-        pin::texture halfViewZ;
-        pin::texture halfNormalRoughness;
-        pin::texture halfMotionVectors;
         pin::texture denoisedRadiance;
 
         pin::texture outSurfelGI;

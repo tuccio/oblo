@@ -1,25 +1,50 @@
 import renderer.camera;
 import renderer.nrd.nrd;
 
+#define NEED_VIEWZ (OUT_VIEWZ || OUT_HALF_VIEWZ)
+#define NEED_NORMAL_ROUGHNESS (OUT_NORMAL_ROUGHNESS || OUT_HALF_NORMAL_ROUGHNESS)
+#define NEED_HALF (OUT_HALF_VIEWZ || OUT_HALF_NORMAL_ROUGHNESS || OUT_HALF_MV)
+
+#if NEED_VIEWZ
 [[vk::binding(0, 0)]]
 Texture2D<float> t_InDepthBuffer;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+#endif
+
+#if NEED_NORMAL_ROUGHNESS
 [[vk::binding(1, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
+#endif
+
+#if OUT_VIEWZ
 [[vk::binding(2, 0), vk::image_format("r32f")]]
 RWTexture2D<float> t_OutViewZ;
+#endif
+
+#if OUT_NORMAL_ROUGHNESS
 [[vk::binding(3, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_OutNormalRoughness;
+#endif
 
-#if HALF_RES != 0
+#if OUT_HALF_VIEWZ
 [[vk::binding(4, 0), vk::image_format("r32f")]]
 RWTexture2D<float> t_OutHalfViewZ;
+#endif
+
+#if OUT_HALF_NORMAL_ROUGHNESS
 [[vk::binding(5, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_OutHalfNormalRoughness;
 #endif
 
-[[vk::binding(16, 0)]]
-ConstantBuffer<camera_buffer> b_CameraBuffer;
+#if OUT_HALF_MV
+[[vk::binding(6, 0)]]
+Texture2D<float2> t_InMotionVectors;
+[[vk::binding(7, 0), vk::image_format("rg16f")]]
+RWTexture2D<float2> t_OutHalfMotionVectors;
+#endif
 
+#if NEED_HALF
 struct push_constants
 {
     uint frameIndex;
@@ -27,30 +52,20 @@ struct push_constants
 
 [[vk::push_constant]]
 push_constants c_PushConstants;
-
-void write_outputs(uint2 screenPos, uint2 resolution, float viewZ, float4 normalAndRoughness)
-{
-    t_OutViewZ[screenPos] = viewZ;
-    t_OutNormalRoughness[screenPos] = normalAndRoughness;
-
-#if HALF_RES != 0
-    const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
-    const uint2 halfPos = screenPos >> 1u;
-    const uint2 targetPos = min(halfPos * 2u + jitterOffset, resolution - 1u);
-    if (all(screenPos == targetPos))
-    {
-        t_OutHalfViewZ[halfPos] = viewZ;
-        t_OutHalfNormalRoughness[halfPos] = normalAndRoughness;
-    }
 #endif
-}
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     uint2 resolution;
+#if NEED_VIEWZ
     t_InDepthBuffer.GetDimensions(resolution.x, resolution.y);
+#elif NEED_NORMAL_ROUGHNESS
+    t_InGBuffer1.GetDimensions(resolution.x, resolution.y);
+#else
+    t_InMotionVectors.GetDimensions(resolution.x, resolution.y);
+#endif
 
     const uint2 screenPos = dispatchThreadId.xy;
 
@@ -59,16 +74,61 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
         return;
     }
 
+#if NEED_HALF
+    const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
+    const uint2 halfPos = screenPos >> 1u;
+    const uint2 targetPos = min(halfPos * 2u + jitterOffset, resolution - 1u);
+    const bool isHalfSample = all(screenPos == targetPos);
+#endif
+
+#if NEED_VIEWZ
+    float viewZ = -NRD_FP16_MAX_VALUE;
+    bool hit = false;
     float3 positionWS;
-    if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))
+    if (camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))
     {
-        write_outputs(screenPos, resolution, -NRD_FP16_MAX_VALUE, float4(0.0f, 0.0f, 0.0f, 0.0f));
-        return;
+        const float4 positionVS = mul(b_CameraBuffer.view, float4(positionWS, 1.0f));
+        viewZ = positionVS.z;
+        hit = true;
     }
-    const float4 positionVS = mul(b_CameraBuffer.view, float4(positionWS, 1.0f));
-    const float viewZ = positionVS.z;
 
-    const float4 normalAndRoughness = t_InGBuffer1[screenPos];
+#if OUT_VIEWZ
+    t_OutViewZ[screenPos] = viewZ;
+#endif
+#if OUT_HALF_VIEWZ
+    if (isHalfSample)
+    {
+        t_OutHalfViewZ[halfPos] = viewZ;
+    }
+#endif
+#endif
 
-    write_outputs(screenPos, resolution, viewZ, normalAndRoughness);
+#if NEED_NORMAL_ROUGHNESS
+    float4 normalAndRoughness = float4(0.0f, 0.0f, 0.0f, 0.0f);
+#if NEED_VIEWZ
+    if (hit)
+    {
+        normalAndRoughness = t_InGBuffer1[screenPos];
+    }
+#else
+    normalAndRoughness = t_InGBuffer1[screenPos];
+#endif
+
+#if OUT_NORMAL_ROUGHNESS
+    t_OutNormalRoughness[screenPos] = normalAndRoughness;
+#endif
+#if OUT_HALF_NORMAL_ROUGHNESS
+    if (isHalfSample)
+    {
+        t_OutHalfNormalRoughness[halfPos] = normalAndRoughness;
+    }
+#endif
+#endif
+
+#if OUT_HALF_MV
+    if (isHalfSample)
+    {
+        t_OutHalfMotionVectors[halfPos] = t_InMotionVectors.Load(int3(screenPos, 0));
+    }
+#endif
 }

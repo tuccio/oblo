@@ -29,6 +29,14 @@ StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
 RWStructuredBuffer<uint> b_SurfelsLastUsage;
 
+struct push_constants
+{
+    uint frameIndex;
+};
+
+[[vk::push_constant]]
+push_constants c_PushConstants;
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
@@ -47,7 +55,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     uint2 fullResolution;
     t_InDepthBuffer.GetDimensions(fullResolution.x, fullResolution.y);
 
-    uint2 screenPos = min(giPos * 2u, fullResolution - 1u);
+    const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
+    uint2 screenPos = min(giPos * 2u + jitterOffset, fullResolution - 1u);
 
     float depth = t_InDepthBuffer.Load(int3(screenPos, 0));
 

@@ -19,95 +19,208 @@ namespace oblo
 
     void nrd_gbuffer_prep::build(const frame_graph_build_context& ctx)
     {
-        const bool halfRes = ctx.access(inHalfRes);
+        writeViewZ = ctx.is_active_output(outViewZ);
+        writeNormalRoughness = ctx.is_active_output(outNormalRoughness);
+        writeHalfViewZ = ctx.is_active_output(outHalfViewZ);
+        writeHalfNormalRoughness = ctx.is_active_output(outHalfNormalRoughness);
+        writeHalfMotionVectors = ctx.is_active_output(outHalfMotionVectors);
 
-        string_builder halfResDefine;
-        halfResDefine.format("HALF_RES {}", u32{halfRes});
+        const bool needViewZ = writeViewZ || writeHalfViewZ;
+        const bool needNormalRoughness = writeNormalRoughness || writeHalfNormalRoughness;
+        const bool needHalf = writeHalfViewZ || writeHalfNormalRoughness || writeHalfMotionVectors;
 
-        const hashed_string_view defines[] = {halfResDefine.as<hashed_string_view>()};
+        if (!needViewZ && !needNormalRoughness && !writeHalfMotionVectors)
+        {
+            prepPassInstance = {};
+            return;
+        }
+
+        string_builder outViewZDefine;
+        string_builder outNormalRoughnessDefine;
+        string_builder outHalfViewZDefine;
+        string_builder outHalfNormalRoughnessDefine;
+        string_builder outHalfMvDefine;
+
+        outViewZDefine.format("OUT_VIEWZ {}", u32{writeViewZ});
+        outNormalRoughnessDefine.format("OUT_NORMAL_ROUGHNESS {}", u32{writeNormalRoughness});
+        outHalfViewZDefine.format("OUT_HALF_VIEWZ {}", u32{writeHalfViewZ});
+        outHalfNormalRoughnessDefine.format("OUT_HALF_NORMAL_ROUGHNESS {}", u32{writeHalfNormalRoughness});
+        outHalfMvDefine.format("OUT_HALF_MV {}", u32{writeHalfMotionVectors});
+
+        const hashed_string_view defines[] = {
+            outViewZDefine.as<hashed_string_view>(),
+            outNormalRoughnessDefine.as<hashed_string_view>(),
+            outHalfViewZDefine.as<hashed_string_view>(),
+            outHalfNormalRoughnessDefine.as<hashed_string_view>(),
+            outHalfMvDefine.as<hashed_string_view>(),
+        };
 
         prepPassInstance = ctx.compute_pass(prepPass, {.defines = defines});
 
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inGBuffer1, texture_usage::storage_read);
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-
-        const auto gbufferDesc = ctx.get_current_initializer(inDepthBuffer);
-        gbufferDesc.assert_value();
-
-        ctx.create(outViewZ,
-            {
-                .width = gbufferDesc->width,
-                .height = gbufferDesc->height,
-                .format = gpu::image_format::r32_sfloat,
-            },
-            texture_usage::storage_write);
-
-        ctx.create(outNormalRoughness,
-            {
-                .width = gbufferDesc->width,
-                .height = gbufferDesc->height,
-                .format = gpu::image_format::a2b10g10r10_unorm_pack32,
-            },
-            texture_usage::storage_write);
-
-        if (halfRes)
+        if (needViewZ)
         {
-            ctx.create(outHalfViewZ,
+            ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+            ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        }
+
+        if (needNormalRoughness)
+        {
+            ctx.acquire(inGBuffer1, texture_usage::storage_read);
+        }
+
+        if (writeHalfMotionVectors)
+        {
+            ctx.acquire(inMotionVectors, texture_usage::shader_read);
+        }
+
+        const auto refInitializer = ctx.get_current_initializer(
+            needViewZ ? inDepthBuffer : (needNormalRoughness ? inGBuffer1 : inMotionVectors));
+        refInitializer.assert_value();
+
+        const u32 width = refInitializer->width;
+        const u32 height = refInitializer->height;
+
+        if (writeViewZ)
+        {
+            ctx.create(outViewZ,
                 {
-                    .width = round_up_div(gbufferDesc->width, 2u),
-                    .height = round_up_div(gbufferDesc->height, 2u),
+                    .width = width,
+                    .height = height,
                     .format = gpu::image_format::r32_sfloat,
                 },
                 texture_usage::storage_write);
+        }
 
-            ctx.create(outHalfNormalRoughness,
+        if (writeNormalRoughness)
+        {
+            ctx.create(outNormalRoughness,
                 {
-                    .width = round_up_div(gbufferDesc->width, 2u),
-                    .height = round_up_div(gbufferDesc->height, 2u),
+                    .width = width,
+                    .height = height,
                     .format = gpu::image_format::a2b10g10r10_unorm_pack32,
                 },
                 texture_usage::storage_write);
         }
-        else
+
+        if (needHalf)
         {
-            ctx.reroute(outViewZ, outHalfViewZ);
-            ctx.reroute(outNormalRoughness, outHalfNormalRoughness);
+            const u32 halfWidth = round_up_div(width, 2u);
+            const u32 halfHeight = round_up_div(height, 2u);
+
+            if (writeHalfViewZ)
+            {
+                ctx.create(outHalfViewZ,
+                    {
+                        .width = halfWidth,
+                        .height = halfHeight,
+                        .format = gpu::image_format::r32_sfloat,
+                    },
+                    texture_usage::storage_write);
+            }
+
+            if (writeHalfNormalRoughness)
+            {
+                ctx.create(outHalfNormalRoughness,
+                    {
+                        .width = halfWidth,
+                        .height = halfHeight,
+                        .format = gpu::image_format::a2b10g10r10_unorm_pack32,
+                    },
+                    texture_usage::storage_write);
+            }
+
+            if (writeHalfMotionVectors)
+            {
+                ctx.create(outHalfMotionVectors,
+                    {
+                        .width = halfWidth,
+                        .height = halfHeight,
+                        .format = gpu::image_format::r16g16_sfloat,
+                    },
+                    texture_usage::storage_write);
+            }
         }
     }
 
     void nrd_gbuffer_prep::execute(const frame_graph_execute_context& ctx)
     {
+        if (!prepPassInstance)
+        {
+            return;
+        }
+
         if (const auto pass = ctx.begin_pass(prepPassInstance))
         {
-            const vec2u resolution = ctx.get_resolution(inDepthBuffer);
-            const bool halfRes = ctx.access(inHalfRes);
+            const bool needViewZ = writeViewZ || writeHalfViewZ;
+            const bool needNormalRoughness = writeNormalRoughness || writeHalfNormalRoughness;
+            const bool needHalf = writeHalfViewZ || writeHalfNormalRoughness || writeHalfMotionVectors;
+
+            const vec2u resolution =
+                ctx.get_resolution(needViewZ ? inDepthBuffer : (needNormalRoughness ? inGBuffer1 : inMotionVectors));
 
             binding_table bindingTable;
 
-            bindingTable.bind_buffers({
-                {"b_CameraBuffer"_hsv, inCameraBuffer},
-            });
+            if (needViewZ)
+            {
+                bindingTable.bind_buffers({
+                    {"b_CameraBuffer"_hsv, inCameraBuffer},
+                });
 
-            bindingTable.bind_textures({
-                {"t_InDepthBuffer"_hsv, inDepthBuffer},
-                {"t_InGBuffer1"_hsv, inGBuffer1},
-                {"t_OutViewZ"_hsv, outViewZ},
-                {"t_OutNormalRoughness"_hsv, outNormalRoughness},
-            });
+                bindingTable.bind_textures({
+                    {"t_InDepthBuffer"_hsv, inDepthBuffer},
+                });
+            }
 
-            if (halfRes)
+            if (needNormalRoughness)
+            {
+                bindingTable.bind_textures({
+                    {"t_InGBuffer1"_hsv, inGBuffer1},
+                });
+            }
+
+            if (writeViewZ)
+            {
+                bindingTable.bind_textures({
+                    {"t_OutViewZ"_hsv, outViewZ},
+                });
+            }
+
+            if (writeNormalRoughness)
+            {
+                bindingTable.bind_textures({
+                    {"t_OutNormalRoughness"_hsv, outNormalRoughness},
+                });
+            }
+
+            if (writeHalfViewZ)
             {
                 bindingTable.bind_textures({
                     {"t_OutHalfViewZ"_hsv, outHalfViewZ},
+                });
+            }
+
+            if (writeHalfNormalRoughness)
+            {
+                bindingTable.bind_textures({
                     {"t_OutHalfNormalRoughness"_hsv, outHalfNormalRoughness},
                 });
             }
 
-            const u32 frameIndex = ctx.get_current_frames_count();
+            if (writeHalfMotionVectors)
+            {
+                bindingTable.bind_textures({
+                    {"t_InMotionVectors"_hsv, inMotionVectors},
+                    {"t_OutHalfMotionVectors"_hsv, outHalfMotionVectors},
+                });
+            }
 
             ctx.bind_descriptor_sets(bindingTable);
-            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&frameIndex, 1}));
+
+            if (needHalf)
+            {
+                const u32 frameIndex = ctx.get_current_frames_count();
+                ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&frameIndex, 1}));
+            }
 
             ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
 
