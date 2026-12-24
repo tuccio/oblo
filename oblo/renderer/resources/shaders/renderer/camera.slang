@@ -54,7 +54,7 @@ public bool camera_reconstruct_world_position(
 
 public float2 screen_to_ndc(uint2 screenPos, uint2 resolution)
 {
-    return (2.0f * float2(screenPos) + 0.5f) / float2(resolution) - 1.0f;
+    return 2.0f * (float2(screenPos) + 0.5f) / float2(resolution) - 1.0f;
 }
 
 public float3 camera_ray_direction(camera_buffer camera, float2 positionNDC)

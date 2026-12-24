@@ -139,7 +139,7 @@ namespace oblo
         f32 splitScreen)
     {
         nrd::CommonSettings common{
-            .motionVectorScale = {0.0f, 0.0f, 0.0f},
+            .motionVectorScale = {-0.5f, -0.5f, 0.0f},
             .resourceSize = {u16(resolution.x), u16(resolution.y)},
             .resourceSizePrev = {u16(resolution.x), u16(resolution.y)},
             .rectSize = {u16(resolution.x), u16(resolution.y)},
@@ -150,7 +150,7 @@ namespace oblo
             .frameIndex = frameIndex,
             .accumulationMode =
                 resetHistory ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE,
-            .isMotionVectorInWorldSpace = true,
+            .isMotionVectorInWorldSpace = false,
         };
 
         mat4 nrdProj = projection;

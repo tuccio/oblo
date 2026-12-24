@@ -19,6 +19,12 @@ public void barycentric_calculate(out barycentric_coords coords, float3 tri[3], 
 
     const float denom = d00 * d11 - d01 * d01;
 
+    if (denom <= 1e-12f)
+    {
+        coords.lambda = float3(1.0f, 0.0f, 0.0f);
+        return;
+    }
+
     const float v = (d11 * d20 - d01 * d21) / denom;
     const float w = (d00 * d21 - d01 * d20) / denom;
     const float u = 1.0f - v - w;

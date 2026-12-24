@@ -52,15 +52,21 @@ extra_buffers_output calculate_outputs<let OutDisocclusion : bool>(
     const ray cameraRay = visibility_calculate_camera_ray(b_CameraBuffer, ndc);
 
     float intersectionDistance;
-    distance_from_triangle_plane(cameraRay, triangleWS, intersectionDistance);
+    if (!distance_from_triangle_plane(cameraRay, triangleWS, intersectionDistance))
+    {
+        return r;
+    }
+
     const float3 positionWS = ray_point_at(cameraRay, intersectionDistance);
 
     barycentric_coords bc;
     barycentric_calculate(bc, triangleWS.v, positionWS);
 
+    const float3 curPositionWS = barycentric_interpolate(bc, triangleWS.v);
     const float3 prevPositionWS = barycentric_interpolate(bc, prevTriangleWS.v);
+    const float2 curNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.viewProjection, curPositionWS);
     const float2 prevNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.lastFrameViewProjection, prevPositionWS);
-    r.motionVectors = ndc - prevNDC;
+    r.motionVectors = curNDC - prevNDC;
 
     if (OutDisocclusion)
     {
