@@ -183,7 +183,18 @@ float calculate_weight_contribution(float3 position, float3 normal)
                 const float distanceWeight = max(1.0f - (distance2 / threshold), 0.0f);
                 const float planeDistance = abs(dot(pToS, normal));
                 const float planeWeight = saturate(1.0f - planeDistance / max(1e-4f, surfel.radius * 0.5f));
-                weightSum += angleWeight * distanceWeight * planeWeight;
+                float weight = angleWeight * distanceWeight * planeWeight;
+
+                // This has to stay consistent with overcoverage to avoid killing surfels we just spawned
+                const bool wouldBeCulled = dot(surfel.normalWS, normal) >= SURFEL_COVERAGE_MIN_COS_ANGLE &&
+                    distance2 * SURFEL_COVERAGE_DISTANCE2_SCALE < threshold;
+
+                if (wouldBeCulled)
+                {
+                    weight = max(weight, 1.0f);
+                }
+
+                weightSum += weight;
             }
         }
     }

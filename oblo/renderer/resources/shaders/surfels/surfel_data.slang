@@ -34,6 +34,9 @@ public static const uint SURFEL_INACTIVE_KILL_THRESHOLD_MAX = 200u;
 public static const uint SURFEL_INACTIVE_KILL_THRESHOLD_MIN = 10u;
 public static const uint SURFEL_SECONDARY_USAGE_PRIORITY_PENALTY = 150u;
 
+public static const float SURFEL_COVERAGE_MIN_COS_ANGLE = .75f;
+public static const float SURFEL_COVERAGE_DISTANCE2_SCALE = 1.5f;
+
 public struct surfel_spawn_data
 {
     public ecs_entity entity;

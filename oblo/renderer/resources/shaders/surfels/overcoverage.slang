@@ -64,7 +64,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 
         const surfel_data other = b_SurfelsData[otherSurfelId];
 
-        if (dot(surfel.normalWS, other.normalWS) < 0.75f)
+        if (dot(surfel.normalWS, other.normalWS) < SURFEL_COVERAGE_MIN_COS_ANGLE)
         {
             continue;
         }
@@ -73,7 +73,8 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
         const float distance2 = dot(pToS, pToS);
         const float otherRadius2 = other.radius * other.radius;
 
-        if (distance2 * 1.5f < SURFEL_SHARING_SPAWN_SCALE * min(radius2, otherRadius2))
+        // This has to stay consistent with tiling to avoid killing surfels we just spawned
+        if (distance2 * SURFEL_COVERAGE_DISTANCE2_SCALE < SURFEL_SHARING_SPAWN_SCALE * min(radius2, otherRadius2))
         {
             b_SurfelsLastUsage[surfelId] = 0u;
             return;
