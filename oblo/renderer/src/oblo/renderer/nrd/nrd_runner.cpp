@@ -591,7 +591,8 @@ namespace oblo
 
     void nrd_runner::execute(hptr<gpu::command_buffer> cmd,
         span<const nrd::Identifier> identifiers,
-        span<const nrd_resource_binding> externalResources)
+        span<const nrd_resource_binding> externalResources,
+        const char* profileName)
     {
         if (!m_instance || !m_gpu || m_resolution.x == 0 || m_resolution.y == 0)
         {
@@ -637,7 +638,7 @@ namespace oblo
             return -1;
         };
 
-        const auto nrdProfile = m_gpu->cmd_profile_begin(cmd, "NRD Execute");
+        const auto nrdProfile = m_gpu->cmd_profile_begin(cmd, profileName);
 
         dynamic_array<gpu::image_state_transition> transitions;
         dynamic_array<gpu::bind_group_data> bindData;

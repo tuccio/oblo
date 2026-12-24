@@ -19,11 +19,30 @@ namespace oblo
 
     void nrd_gbuffer_prep::build(const frame_graph_build_context& ctx)
     {
-        writeViewZ = ctx.is_active_output(outViewZ);
-        writeNormalRoughness = ctx.is_active_output(outNormalRoughness);
-        writeHalfViewZ = ctx.is_active_output(outHalfViewZ);
-        writeHalfNormalRoughness = ctx.is_active_output(outHalfNormalRoughness);
-        writeHalfMotionVectors = ctx.is_active_output(outHalfMotionVectors);
+        const bool halfRes = ctx.access(inHalfRes);
+
+        const bool wantViewZ = ctx.is_active_output(outViewZ);
+        const bool wantNormalRoughness = ctx.is_active_output(outNormalRoughness);
+        const bool wantHalfViewZ = ctx.is_active_output(outHalfViewZ);
+        const bool wantHalfNormalRoughness = ctx.is_active_output(outHalfNormalRoughness);
+        const bool wantHalfMotionVectors = ctx.is_active_output(outHalfMotionVectors);
+
+        if (halfRes)
+        {
+            writeViewZ = wantViewZ;
+            writeNormalRoughness = wantNormalRoughness;
+            writeHalfViewZ = wantHalfViewZ;
+            writeHalfNormalRoughness = wantHalfNormalRoughness;
+            writeHalfMotionVectors = wantHalfMotionVectors;
+        }
+        else
+        {
+            writeViewZ = wantViewZ || wantHalfViewZ;
+            writeNormalRoughness = wantNormalRoughness || wantHalfNormalRoughness;
+            writeHalfViewZ = false;
+            writeHalfNormalRoughness = false;
+            writeHalfMotionVectors = false;
+        }
 
         const bool needViewZ = writeViewZ || writeHalfViewZ;
         const bool needNormalRoughness = writeNormalRoughness || writeHalfNormalRoughness;
@@ -32,6 +51,12 @@ namespace oblo
         if (!needViewZ && !needNormalRoughness && !writeHalfMotionVectors)
         {
             prepPassInstance = {};
+
+            if (!halfRes && wantHalfMotionVectors)
+            {
+                ctx.reroute(inMotionVectors, outHalfMotionVectors);
+            }
+
             return;
         }
 
@@ -138,6 +163,23 @@ namespace oblo
                         .format = gpu::image_format::r16g16_sfloat,
                     },
                     texture_usage::storage_write);
+            }
+        }
+        else if (!halfRes)
+        {
+            if (wantHalfViewZ)
+            {
+                ctx.reroute(outViewZ, outHalfViewZ);
+            }
+
+            if (wantHalfNormalRoughness)
+            {
+                ctx.reroute(outNormalRoughness, outHalfNormalRoughness);
+            }
+
+            if (wantHalfMotionVectors)
+            {
+                ctx.reroute(inMotionVectors, outHalfMotionVectors);
             }
         }
     }

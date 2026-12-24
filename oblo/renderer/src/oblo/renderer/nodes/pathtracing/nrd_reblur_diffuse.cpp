@@ -117,7 +117,7 @@ namespace oblo
                 };
 
                 const nrd::Identifier ids[] = {kReblurDiffuseId};
-                runner.execute(ctx.get_command_buffer(), ids, bindings);
+                runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Reblur Diffuse");
 
                 prevView = cam.view;
                 prevProjection = cam.projection;

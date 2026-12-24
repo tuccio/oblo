@@ -1,5 +1,6 @@
 #include <oblo/renderer/nodes/surfels/surfel_gi.hpp>
 
+#include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/utility.hpp>
 #include <oblo/renderer/draw/binding_table.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
@@ -17,10 +18,18 @@ namespace oblo
 
     void surfel_gi::build(const frame_graph_build_context& ctx)
     {
-        giPassInstance = ctx.compute_pass(giPass, {});
+        const bool halfRes = ctx.access(inHalfRes);
+
+        string_builder halfResDefine;
+        halfResDefine.format("HALF_RES {}", u32{halfRes});
+
+        const hashed_string_view defines[] = {halfResDefine.as<hashed_string_view>()};
+
+        giPassInstance = ctx.compute_pass(giPass, {.defines = defines});
 
         const auto resolution = ctx.access(inResolution);
-        const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
+        const vec2u outRes =
+            halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
@@ -36,8 +45,8 @@ namespace oblo
 
         ctx.create(outSurfelGI,
             {
-                .width = halfRes.x,
-                .height = halfRes.y,
+                .width = outRes.x,
+                .height = outRes.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "Surfels GI",
             },
@@ -67,14 +76,16 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(giPassInstance))
         {
+            const bool halfRes = ctx.access(inHalfRes);
             const auto resolution = ctx.access(inResolution);
-            const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
+            const vec2u dispatchRes = halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)}
+                                              : vec2u{round_up_div(resolution.x, 2u), resolution.y};
             const u32 frameIndex = ctx.get_current_frames_count();
 
             ctx.bind_descriptor_sets(bindingTable);
             ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&frameIndex, 1}));
 
-            ctx.dispatch_compute(round_up_div(halfRes.x, 8u), round_up_div(halfRes.y, 8u), 1);
+            ctx.dispatch_compute(round_up_div(dispatchRes.x, 8u), round_up_div(dispatchRes.y, 8u), 1);
 
             ctx.end_pass();
         }
@@ -122,16 +133,23 @@ namespace oblo
             return;
         }
 
-        const vec2u resolution = ctx.access(inResolution);
-        const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
+        const bool halfRes = ctx.access(inHalfRes);
+        const vec2u fullRes = ctx.access(inResolution);
+        const vec2u resolution =
+            halfRes ? vec2u{round_up_div(fullRes.x, 2u), round_up_div(fullRes.y, 2u)} : fullRes;
 
-        packPassInstance = ctx.compute_pass(packPass, {});
+        string_builder halfResDefine;
+        halfResDefine.format("HALF_RES {}", u32{halfRes});
+
+        const hashed_string_view packDefines[] = {halfResDefine.as<hashed_string_view>()};
+
+        packPassInstance = ctx.compute_pass(packPass, {.defines = packDefines});
         ctx.acquire(inSurfelGI, texture_usage::storage_read);
 
         ctx.create(packedRadianceHitDist,
             {
-                .width = halfRes.x,
-                .height = halfRes.y,
+                .width = resolution.x,
+                .height = resolution.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "Surfels GI NRD Packed",
             },
@@ -145,8 +163,8 @@ namespace oblo
 
         ctx.create(denoisedRadiance,
             {
-                .width = halfRes.x,
-                .height = halfRes.y,
+                .width = resolution.x,
+                .height = resolution.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "Surfels GI NRD Denoised",
             },
@@ -154,21 +172,20 @@ namespace oblo
 
         ctx.create(outValidation,
             {
-                .width = halfRes.x,
-                .height = halfRes.y,
+                .width = resolution.x,
+                .height = resolution.y,
                 .format = gpu::image_format::r8g8b8a8_unorm,
                 .debugLabel = "Surfels GI NRD Validation",
             },
             texture_usage::storage_write);
 
         unpackPassInstance = ctx.compute_pass(unpackPass, {});
-        ctx.acquire(inSurfelGI, texture_usage::storage_read);
         ctx.acquire(denoisedRadiance, texture_usage::storage_read);
 
         ctx.create(outSurfelGI,
             {
-                .width = halfRes.x,
-                .height = halfRes.y,
+                .width = resolution.x,
+                .height = resolution.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "Surfels GI",
             },
@@ -182,10 +199,15 @@ namespace oblo
             return;
         }
 
-        const vec2u resolution = ctx.access(inResolution);
-        const vec2u halfRes{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)};
-        const u32 groupsX = round_up_div(halfRes.x, 8u);
-        const u32 groupsY = round_up_div(halfRes.y, 8u);
+        const bool halfRes = ctx.access(inHalfRes);
+        const vec2u fullRes = ctx.access(inResolution);
+        const vec2u resolution =
+            halfRes ? vec2u{round_up_div(fullRes.x, 2u), round_up_div(fullRes.y, 2u)} : fullRes;
+        const vec2u packedRes = halfRes ? resolution : vec2u{round_up_div(resolution.x, 2u), resolution.y};
+        const u32 packGroupsX = round_up_div(packedRes.x, 8u);
+        const u32 packGroupsY = round_up_div(packedRes.y, 8u);
+        const u32 groupsX = round_up_div(resolution.x, 8u);
+        const u32 groupsY = round_up_div(resolution.y, 8u);
 
         if (const auto pass = ctx.begin_pass(packPassInstance))
         {
@@ -196,7 +218,7 @@ namespace oblo
             });
 
             ctx.bind_descriptor_sets(bindingTable);
-            ctx.dispatch_compute(groupsX, groupsY, 1);
+            ctx.dispatch_compute(packGroupsX, packGroupsY, 1);
             ctx.end_pass();
         }
 
@@ -204,7 +226,7 @@ namespace oblo
         {
             const camera_buffer& cam = ctx.access(inCamera);
 
-            runner.resize(halfRes);
+            runner.resize(resolution);
 
             if (!hasPrevCamera)
             {
@@ -212,7 +234,7 @@ namespace oblo
                 prevProjection = cam.projection;
             }
 
-            nrd::CommonSettings common = make_nrd_common_settings(halfRes,
+            nrd::CommonSettings common = make_nrd_common_settings(resolution,
                 cam.view,
                 cam.projection,
                 prevView,
@@ -223,7 +245,7 @@ namespace oblo
             {
                 // This is a hack to work around #104
                 // common.accumulationMode = nrd::AccumulationMode::RESTART;
-                common.enableValidation = true;
+                common.enableValidation = false;
             }
 
             runner.set_common_settings(common);
@@ -235,6 +257,7 @@ namespace oblo
                         .B = 0.f,
                         .C = 1.f,
                     },
+                .checkerboardMode = halfRes ? nrd::CheckerboardMode::OFF : nrd::CheckerboardMode::BLACK,
                 .enableAntiFirefly = false,
             };
 
@@ -274,7 +297,7 @@ namespace oblo
             };
 
             const nrd::Identifier ids[] = {kReblurSurfelsId};
-            runner.execute(ctx.get_command_buffer(), ids, bindings);
+            runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Reblur Surfels GI");
 
             prevView = cam.view;
             prevProjection = cam.projection;
@@ -287,7 +310,6 @@ namespace oblo
         {
             binding_table bindingTable;
             bindingTable.bind_textures({
-                {"t_InRawSurfelGI"_hsv, inSurfelGI},
                 {"t_InDenoisedRadiance"_hsv, denoisedRadiance},
                 {"t_OutSurfelGI"_hsv, outSurfelGI},
             });

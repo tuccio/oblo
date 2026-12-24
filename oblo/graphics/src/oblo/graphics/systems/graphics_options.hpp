@@ -145,6 +145,20 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.gi.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "3c7b9f12-4a8e-4d21-b605-8e1f2c9a4d73"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/GI",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
     struct surfels_gi_options
     {
         option_proxy<"r.gi.maxSurfels"> maxSurfels;
@@ -156,6 +170,7 @@ namespace oblo
         option_proxy<"r.gi.gridHashMapExponent"> gridHashMapExponent;
         option_proxy<"r.gi.multiplier"> giMultiplier;
         option_proxy<"r.gi.denoise"> denoise;
+        option_proxy<"r.gi.halfRes"> halfRes;
     };
 
     struct surfels_gi_config
@@ -169,6 +184,7 @@ namespace oblo
         u32 gridHashMapExponent;
         f32 multiplier;
         bool denoise;
+        bool halfRes;
     };
 
     template <>

@@ -98,6 +98,7 @@ namespace oblo::main_view
             &view_buffers_node::outCameraBuffer,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inCameraBuffer);
+        graph.bind(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, false);
 
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
@@ -584,6 +585,9 @@ namespace oblo::main_view
             const auto surfelsGI = graph.add_node<surfel_gi>();
 
             graph.connect(viewBuffers, &view_buffers_node::inResolution, surfelsGI, &surfel_gi::inResolution);
+            graph.bind(surfelsGI, &surfel_gi::inHalfRes, true);
+            graph.make_input(surfelsGI, &surfel_gi::inHalfRes, InGIHalfRes);
+            graph.connect(surfelsGI, &surfel_gi::inHalfRes, nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes);
             graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, surfelsGI, &surfel_gi::inCameraBuffer);
             graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, surfelsGI, &surfel_gi::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, surfelsGI, &surfel_gi::inGBuffer1);
@@ -602,6 +606,7 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurSurfels, &nrd_reblur_surfels::inResolution);
             graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
             graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
+            graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurSurfels, &nrd_reblur_surfels::inHalfRes);
             graph.connect(surfelsGI, &surfel_gi::outSurfelGI, reblurSurfels, &nrd_reblur_surfels::inSurfelGI);
             graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
             graph.connect(nrdGBufferPrep,

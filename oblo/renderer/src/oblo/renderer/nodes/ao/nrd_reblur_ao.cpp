@@ -99,7 +99,7 @@ namespace oblo
             };
 
             const nrd::Identifier ids[] = {kReblurAoId};
-            runner.execute(ctx.get_command_buffer(), ids, bindings);
+            runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Reblur AO");
 
             prevView = cam.view;
             prevProjection = cam.projection;

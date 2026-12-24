@@ -44,39 +44,32 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const uint2 localGroupId = quad_remap_lane_8x8(groupIndex);
     const uint2 giPos = groupId.xy * 8u + localGroupId;
 
-    uint2 giResolution;
-    t_OutSurfelGI.GetDimensions(giResolution.x, giResolution.y);
+    uint2 fullResolution;
+    t_InDepthBuffer.GetDimensions(fullResolution.x, fullResolution.y);
 
-    if (giPos.x >= giResolution.x || giPos.y >= giResolution.y)
+#if HALF_RES != 0
+    const uint2 outputSize = uint2((fullResolution.x + 1u) >> 1u, (fullResolution.y + 1u) >> 1u);
+
+    if (giPos.x >= outputSize.x || giPos.y >= outputSize.y)
     {
         return;
     }
 
-    uint2 fullResolution;
-    t_InDepthBuffer.GetDimensions(fullResolution.x, fullResolution.y);
-
     const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
-    uint2 screenPos = min(giPos * 2u + jitterOffset, fullResolution - 1u);
+    const uint2 screenPos = min(giPos * 2u + jitterOffset, fullResolution - 1u);
+#else
+    const uint2 outputSize = uint2((fullResolution.x + 1u) >> 1u, fullResolution.y);
 
-    float depth = t_InDepthBuffer.Load(int3(screenPos, 0));
-
-    // If the top-left pixel of the 2x2 block is sky, try the other 3 pixels to avoid dark silhouettes.
-    if (camera_depth_no_hit(depth))
+    if (giPos.x >= outputSize.x || giPos.y >= outputSize.y)
     {
-        static const uint2 offsets[3] = { uint2(1u, 0u), uint2(0u, 1u), uint2(1u, 1u) };
-        [unroll]
-        for (uint i = 0u; i < 3u; ++i)
-        {
-            const uint2 candidatePos = min(giPos * 2u + offsets[i], fullResolution - 1u);
-            const float candidateDepth = t_InDepthBuffer.Load(int3(candidatePos, 0));
-            if (!camera_depth_no_hit(candidateDepth))
-            {
-                screenPos = candidatePos;
-                depth = candidateDepth;
-                break;
-            }
-        }
+        return;
     }
+
+    const uint2 screenPos =
+        uint2(min(giPos.x * 2u + ((giPos.y + c_PushConstants.frameIndex) & 1u), fullResolution.x - 1u), giPos.y);
+#endif
+
+    const float depth = t_InDepthBuffer.Load(int3(screenPos, 0));
 
     if (camera_depth_no_hit(depth))
     {

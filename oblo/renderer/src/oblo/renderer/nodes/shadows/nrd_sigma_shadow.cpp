@@ -96,7 +96,7 @@ namespace oblo
             };
 
             const nrd::Identifier ids[] = {kSigmaShadowId};
-            runner.execute(ctx.get_command_buffer(), ids, bindings);
+            runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Sigma Shadow");
 
             prevView = cam.view;
             prevProjection = cam.projection;

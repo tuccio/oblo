@@ -13,6 +13,7 @@ namespace oblo
         pin::texture inGBuffer1;
         pin::texture inMotionVectors;
         pin::buffer inCameraBuffer;
+        pin::data<bool> inHalfRes;
 
         pin::texture outViewZ;
         pin::texture outNormalRoughness;

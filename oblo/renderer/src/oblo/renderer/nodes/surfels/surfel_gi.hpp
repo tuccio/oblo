@@ -12,6 +12,7 @@ namespace oblo
     struct surfel_gi
     {
         pin::data<vec2u> inResolution;
+        pin::data<bool> inHalfRes;
 
         pin::buffer inCameraBuffer;
         pin::texture inDepthBuffer;
@@ -45,6 +46,7 @@ namespace oblo
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
         pin::data<bool> inEnabled;
+        pin::data<bool> inHalfRes;
 
         pin::texture inSurfelGI;
         pin::texture inViewZ;
