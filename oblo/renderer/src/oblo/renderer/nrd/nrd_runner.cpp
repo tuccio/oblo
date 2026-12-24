@@ -499,8 +499,8 @@ namespace oblo
 
             for (u32 i = 0; i < count; ++i)
             {
-                const u32 w = max(1u, resolution.x / descs[i].downsampleFactor);
-                const u32 h = max(1u, resolution.y / descs[i].downsampleFactor);
+                const u32 w = max(1u, round_up_div(resolution.x, u32(descs[i].downsampleFactor)));
+                const u32 h = max(1u, round_up_div(resolution.y, u32(descs[i].downsampleFactor)));
 
                 auto imgRes = m_gpu->create_image({
                     .format = convert_nrd_format(descs[i].format),
