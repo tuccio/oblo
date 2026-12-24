@@ -116,6 +116,7 @@ namespace oblo
             unpackPassInstance = {};
             hasPrevCamera = false;
             ctx.reroute(inSurfelGI, outSurfelGI);
+            ctx.reroute(inSurfelGI, outValidation);
             return;
         }
 
@@ -173,6 +174,15 @@ namespace oblo
                 .height = halfRes.y,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
                 .debugLabel = "Surfels GI NRD Denoised",
+            },
+            texture_usage::storage_write);
+
+        ctx.create(outValidation,
+            {
+                .width = halfRes.x,
+                .height = halfRes.y,
+                .format = gpu::image_format::r8g8b8a8_unorm,
+                .debugLabel = "Surfels GI NRD Validation",
             },
             texture_usage::storage_write);
 
@@ -243,7 +253,8 @@ namespace oblo
 
             {
                 // This is a hack to work around #104
-                common.accumulationMode = nrd::AccumulationMode::RESTART;
+                // common.accumulationMode = nrd::AccumulationMode::RESTART;
+                common.enableValidation = true;
             }
 
             runner.set_common_settings(common);
@@ -261,15 +272,36 @@ namespace oblo
             runner.set_denoiser_settings(kReblurSurfelsId, &reblur);
 
             const nrd_resource_binding bindings[] = {
-                {nrd::ResourceType::IN_DIFF_RADIANCE_HITDIST,
+                {
+                    nrd::ResourceType::IN_DIFF_RADIANCE_HITDIST,
                     ctx.access(packedRadianceHitDist),
-                    texture_usage::shader_read},
-                {nrd::ResourceType::IN_VIEWZ, ctx.access(halfViewZ), texture_usage::shader_read},
-                {nrd::ResourceType::IN_NORMAL_ROUGHNESS, ctx.access(halfNormalRoughness), texture_usage::shader_read},
-                {nrd::ResourceType::IN_MV, ctx.access(halfMotionVectors), texture_usage::shader_read},
-                {nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST,
+                    texture_usage::shader_read,
+                },
+                {
+                    nrd::ResourceType::IN_VIEWZ,
+                    ctx.access(halfViewZ),
+                    texture_usage::shader_read,
+                },
+                {
+                    nrd::ResourceType::IN_NORMAL_ROUGHNESS,
+                    ctx.access(halfNormalRoughness),
+                    texture_usage::shader_read,
+                },
+                {
+                    nrd::ResourceType::IN_MV,
+                    ctx.access(halfMotionVectors),
+                    texture_usage::shader_read,
+                },
+                {
+                    nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST,
                     ctx.access(denoisedRadiance),
-                    texture_usage::storage_write},
+                    texture_usage::storage_write,
+                },
+                {
+                    nrd::ResourceType::OUT_VALIDATION,
+                    ctx.access(outValidation),
+                    texture_usage::storage_write,
+                },
             };
 
             const nrd::Identifier ids[] = {kReblurSurfelsId};

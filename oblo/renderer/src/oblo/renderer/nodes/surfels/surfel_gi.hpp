@@ -58,6 +58,7 @@ namespace oblo
         pin::texture denoisedRadiance;
 
         pin::texture outSurfelGI;
+        pin::texture outValidation;
 
         h32<compute_pass> packPass;
         h32<compute_pass> unpackPass;

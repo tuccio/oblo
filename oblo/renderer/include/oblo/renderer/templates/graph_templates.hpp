@@ -68,6 +68,7 @@ namespace oblo::main_view
     constexpr string_view OutMotionVectors{"MotionVectors"};
     constexpr string_view OutNrdViewZ{"NRDViewZ"};
     constexpr string_view OutNrdNormalRoughness{"NRDNormalRoughness"};
+    constexpr string_view OutNrdGIValidation{"NRDGIValidation"};
     constexpr string_view OutRTAmbientOcclusion{"RT AmbientOcclusion"};
     constexpr string_view OutAmbientOcclusion{"AmbientOcclusion"};
     constexpr string_view OutPathTracingImage{"Path-Tracing Output"};

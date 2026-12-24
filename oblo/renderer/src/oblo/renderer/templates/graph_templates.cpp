@@ -628,6 +628,7 @@ namespace oblo::main_view
                 deferredLighting,
                 &deferred_lighting::inSurfelGI);
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
+            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
 
             {
                 constexpr string_view outputs[] = {
