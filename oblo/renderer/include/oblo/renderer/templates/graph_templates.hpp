@@ -40,6 +40,10 @@ namespace oblo::main_view
     constexpr string_view InRTAOBias{"RTAOBias"};
     constexpr string_view InRTAOMaxDistance{"RTAOMaxDistance"};
     constexpr string_view InRTAOMaxHistoryWeight{"RTAOMaxHistoryWeight"};
+    constexpr string_view InRTAOHalfRes{"RTAOHalfRes"};
+    constexpr string_view InGIDenoise{"GIDenoise"};
+    constexpr string_view InGIHalfRes{"GIHalfRes"};
+    constexpr string_view InNrdHalfRes{"NRDHalfRes"};
     constexpr string_view InNrdSplitScreen{"NRDSplitScreen"};
 
     constexpr string_view InDebugMode{"Debug Mode"};
@@ -54,7 +58,8 @@ namespace oblo::main_view
     constexpr string_view OutLitImage{"LitOutput"};
     constexpr string_view OutDebugImage{"DebugOutput"};
     constexpr string_view OutGISurfelsImage{"DebugGISurfelsOutput"};
-    constexpr string_view OutGiSurfelsLightingImage{"DebugGITileCoverageOutput"};
+    constexpr string_view OutGiSurfelsLightingImage{"DebugGILightingOutput"};
+    constexpr string_view OutGiSurfelsLitImage{"DebugGILitOutput"};
     constexpr string_view OutGiSurfelsRayCount{"DebugtGiSurfelsRayCount"};
     constexpr string_view OutGiSurfelsInconsistency{"DebugtGiSurfelsInconsistency"};
     constexpr string_view OutGiSurfelsLifetime{"DebugtGiSurfelsLifetime"};
@@ -65,6 +70,10 @@ namespace oblo::main_view
     constexpr string_view OutMotionVectors{"MotionVectors"};
     constexpr string_view OutNrdViewZ{"NRDViewZ"};
     constexpr string_view OutNrdNormalRoughness{"NRDNormalRoughness"};
+    constexpr string_view OutNrdHalfViewZ{"NRDHalfViewZ"};
+    constexpr string_view OutNrdHalfNormalRoughness{"NRDHalfNormalRoughness"};
+    constexpr string_view OutNrdHalfMotionVectors{"NRDHalfMotionVectors"};
+    constexpr string_view OutNrdGIValidation{"NRDGIValidation"};
     constexpr string_view OutRTAmbientOcclusion{"RT AmbientOcclusion"};
     constexpr string_view OutAmbientOcclusion{"AmbientOcclusion"};
     constexpr string_view OutPathTracingImage{"Path-Tracing Output"};
@@ -130,6 +139,9 @@ namespace oblo::raytraced_shadow_view
     constexpr string_view InMotionVectors{"MotionVectors"};
     constexpr string_view InViewZ{"ViewZ"};
     constexpr string_view InNormalRoughness{"NormalRoughness"};
+    constexpr string_view InHalfMotionVectors{"HalfMotionVectors"};
+    constexpr string_view InHalfViewZ{"HalfViewZ"};
+    constexpr string_view InHalfNormalRoughness{"HalfNormalRoughness"};
 
     constexpr string_view OutShadow{"Shadow"};
     constexpr string_view OutShadowSink{"ShadowSink"};

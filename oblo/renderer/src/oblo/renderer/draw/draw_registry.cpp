@@ -1054,7 +1054,12 @@ namespace oblo
             }
 
             m_ctx->cmd_label_begin(commandBufferHandle, "Build BLAS");
+            const auto blasProfile = m_ctx->cmd_profile_begin(commandBufferHandle, "Build BLAS");
             m_ctx->cmd_build_acceleration_structures(commandBufferHandle, buildDescriptors);
+            if (blasProfile)
+            {
+                m_ctx->cmd_profile_end(commandBufferHandle, *blasProfile);
+            }
             m_ctx->cmd_label_end(commandBufferHandle);
 
             // Add a barrier between BLAS and TLAS construction
@@ -1150,7 +1155,12 @@ namespace oblo
         };
 
         m_ctx->cmd_label_begin(commandBufferHandle, "Build TLAS");
+        const auto tlasProfile = m_ctx->cmd_profile_begin(commandBufferHandle, "Build TLAS");
         m_ctx->cmd_build_acceleration_structures(commandBufferHandle, {&tlasBuild, 1});
+        if (tlasProfile)
+        {
+            m_ctx->cmd_profile_end(commandBufferHandle, *tlasProfile);
+        }
         m_ctx->cmd_label_end(commandBufferHandle);
 
         {

@@ -22,6 +22,16 @@ public float nrd_pack_penumbra(float hitDist, float tanAngularRadius)
     return SIGMA_FrontEnd_PackPenumbra(hitDist, tanAngularRadius);
 }
 
+public float nrd_pack_penumbra_local(float hitDist, float distanceToLight, float lightSize)
+{
+    return SIGMA_FrontEnd_PackPenumbra(hitDist, distanceToLight, lightSize);
+}
+
+public float nrd_sigma_unpack_shadow(float shadow)
+{
+    return SIGMA_BackEnd_UnpackShadow(shadow);
+}
+
 public float4 nrd_reblur_unpack_radiance_and_norm_hit_dist(float4 packed)
 {
     return REBLUR_BackEnd_UnpackRadianceAndNormHitDist(packed);

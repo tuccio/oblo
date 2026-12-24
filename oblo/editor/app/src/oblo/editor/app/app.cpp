@@ -6,6 +6,7 @@
 #include <oblo/asset/importers/importers_module.hpp>
 #include <oblo/asset/providers/native_asset_provider.hpp>
 #include <oblo/asset/utility/registration.hpp>
+#include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
 #include <oblo/core/platform/core.hpp>
 #include <oblo/core/service_registry.hpp>
@@ -94,7 +95,7 @@ namespace oblo::editor
             time m_baseTime{};
         };
 
-        log_queue* init_log(time bootTime)
+        log_queue* init_log(time bootTime, string_view workDir)
         {
             auto& mm = module_manager::get();
 
@@ -119,6 +120,24 @@ namespace oblo::editor
                 logModule->add_sink(std::move(linuxSink));
             }
 #endif
+
+            {
+                string_builder logPath;
+                logPath.assign(workDir);
+                logPath.append_path("logs");
+
+                (void) filesystem::create_directories(logPath.view());
+
+                logPath.append_path("oblo.editor.log");
+                filesystem::file_ptr file{filesystem::open_file(logPath, "w")};
+
+                if (file)
+                {
+                    auto fileSink = allocate_unique<log::file_sink>(std::move(file));
+                    fileSink->set_base_time(bootTime);
+                    logModule->add_sink(std::move(fileSink));
+                }
+            }
 
             auto logSink = allocate_unique<editor_log_sink>();
             logSink->set_base_time(bootTime);
@@ -899,7 +918,7 @@ namespace oblo::editor
         m_runConfig = cfg;
         m_jobManager.init();
 
-        m_logQueue = init_log(bootTime);
+        m_logQueue = init_log(bootTime, cfg.appDir);
 
         log::info("Starting up oblo");
         log::info("Application data is in {}", cfg.appDir);

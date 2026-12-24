@@ -91,7 +91,12 @@ namespace oblo
         if (cmd && m_usedBytes > 0)
         {
             const gpu::buffer_copy_descriptor region{.size = m_usedBytes};
+            const auto profile = gpu.cmd_profile_begin(cmd, "Copy Dynamic Buffer");
             gpu.cmd_copy_buffer(cmd, oldBuffer, *newBuffer, {&region, 1});
+            if (profile)
+            {
+                gpu.cmd_profile_end(cmd, *profile);
+            }
         }
 
         if (oldBuffer)

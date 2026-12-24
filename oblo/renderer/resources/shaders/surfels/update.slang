@@ -181,10 +181,29 @@ void update_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
         const float translationFactor = min(1.0f, sqrt(dot(dx, dx)));
         const uint numRaysTranslation = uint(translationFactor * float(maxRays));
 
-        const float inconsistencyFactor = max(0.0f, b_SurfelsLightEstimator[surfelId].inconsistency - 0.15f);
+        const surfel_light_estimator_data estimator = b_SurfelsLightEstimator[surfelId];
+        const float inconsistencyFactor = max(0.0f, estimator.inconsistency - 0.15f);
         const uint numRaysInconsistency = uint(inconsistencyFactor * float(maxRays));
 
-        numRequestedRays = min(maxRays, max(1u, numRaysOrientation + numRaysTranslation + numRaysInconsistency));
+        // High-variance surfels have low relativeDiff/inconsistency because dev is large;
+        // redistribute extra rays toward them using coefficient of variation (dev / shortTermMean).
+        const float3 luma = float3(0.299f, 0.587f, 0.114f);
+        const float lumDev = dot(luma, sqrt(max(float3(0.0f), estimator.variance)));
+        const float lumMean = max(0.05f, dot(luma, estimator.shortTermMean));
+        const float cv = saturate((lumDev / lumMean - 0.25f) * 0.5f);
+        const uint numRaysVariance = uint(cv * float(maxRays) * 0.25f);
+
+        // Give newly spawned surfels extra rays across their first 6 frames instead of dropping straight to 1 on frame 1.
+        const uint ageWindow = 6u;
+        uint numRaysAge = 0u;
+        if (framesAlive < ageWindow)
+        {
+            const float t = 1.0f - float(framesAlive) / float(ageWindow);
+            numRaysAge = uint(t * t * float(maxRays));
+        }
+
+        numRequestedRays = min(maxRays,
+            max(max(1u, numRaysAge), numRaysOrientation + numRaysTranslation + numRaysInconsistency + numRaysVariance));
     }
 
     surfel_data updated;

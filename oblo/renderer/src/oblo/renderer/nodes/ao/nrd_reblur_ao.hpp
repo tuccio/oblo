@@ -14,11 +14,15 @@ namespace oblo
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
         pin::data<f32> inMaxDistance;
+        pin::data<bool> inHalfRes;
 
         pin::texture inHitDist;
         pin::texture inViewZ;
         pin::texture inNormalRoughness;
         pin::texture inMotionVectors;
+        pin::texture inHalfViewZ;
+        pin::texture inHalfNormalRoughness;
+        pin::texture inHalfMotionVectors;
 
         pin::texture outAO;
 

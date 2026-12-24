@@ -42,7 +42,7 @@ StructuredBuffer<hash_map_entry> b_SurfelsGridHashMap;
 [[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
 StructuredBuffer<uint> b_SurfelsGridData;
 
-static const uint TILE_STRIDE = 4u;
+static const uint TILE_STRIDE = 2u;
 static const uint THREADS_PER_AXIS = TILE_SIZE / TILE_STRIDE;
 static const uint INVALID_SCREEN_POS = 0xffffffffu;
 
@@ -180,8 +180,21 @@ float calculate_weight_contribution(float3 position, float3 normal)
             if (distance2 <= threshold)
             {
                 const float angleWeight = max(dot(surfel.normalWS, normal), 0.0f);
-                const float distanceWeight = max(1.0f - (distance2 / threshold) * 4.0f, 1.0f);
-                weightSum += angleWeight * distanceWeight;
+                const float distanceWeight = max(1.0f - (distance2 / threshold), 0.0f);
+                const float planeDistance = abs(dot(pToS, normal));
+                const float planeWeight = saturate(1.0f - planeDistance / max(1e-4f, surfel.radius * 0.5f));
+                float weight = angleWeight * distanceWeight * planeWeight;
+
+                // This has to stay consistent with overcoverage to avoid killing surfels we just spawned
+                const bool wouldBeCulled = dot(surfel.normalWS, normal) >= SURFEL_COVERAGE_MIN_COS_ANGLE &&
+                    distance2 * SURFEL_COVERAGE_DISTANCE2_SCALE < threshold;
+
+                if (wouldBeCulled)
+                {
+                    weight = max(weight, 1.0f);
+                }
+
+                weightSum += weight;
             }
         }
     }

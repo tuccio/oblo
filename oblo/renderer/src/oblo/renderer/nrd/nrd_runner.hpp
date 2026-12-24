@@ -48,7 +48,8 @@ namespace oblo
 
         void execute(hptr<gpu::command_buffer> cmd,
             span<const nrd::Identifier> identifiers,
-            span<const nrd_resource_binding> externalResources);
+            span<const nrd_resource_binding> externalResources,
+            const char* profileName);
 
         bool is_initialized() const
         {

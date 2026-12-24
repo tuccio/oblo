@@ -9,15 +9,26 @@ namespace oblo
 {
     struct nrd_gbuffer_prep
     {
-        pin::texture inGBuffer0;
+        pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
+        pin::texture inMotionVectors;
         pin::buffer inCameraBuffer;
+        pin::data<bool> inHalfRes;
 
         pin::texture outViewZ;
         pin::texture outNormalRoughness;
+        pin::texture outHalfViewZ;
+        pin::texture outHalfNormalRoughness;
+        pin::texture outHalfMotionVectors;
 
         h32<compute_pass> prepPass;
         h32<compute_pass_instance> prepPassInstance;
+
+        bool writeViewZ{};
+        bool writeNormalRoughness{};
+        bool writeHalfViewZ{};
+        bool writeHalfNormalRoughness{};
+        bool writeHalfMotionVectors{};
 
         void init(const frame_graph_init_context& ctx);
         void build(const frame_graph_build_context& ctx);

@@ -107,6 +107,7 @@ namespace oblo::gpu::vk
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR,
             .pNext = &g_rtRayQueryFeatures,
             .rayTracingPipeline = true,
+            .rayTracingPipelineTraceRaysIndirect = true,
         };
 
         [[nodiscard]] VkResult create_surface(hptr<native_window> wh,
@@ -395,6 +396,7 @@ namespace oblo::gpu::vk
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCreateRayTracingPipelinesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetRayTracingShaderGroupHandlesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCmdTraceRaysKHR);
+        OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkCmdTraceRaysIndirectKHR);
 #ifdef VK_KHR_pipeline_executable_properties
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutablePropertiesKHR);
         OBLO_VK_LOAD_FN_ASSIGN(m_loadedFunctions, vkGetPipelineExecutableStatisticsKHR);
@@ -1091,17 +1093,16 @@ namespace oblo::gpu::vk
         bindings.reserve(descriptor.bindings.size());
 
         buffered_array<VkSampler, 32> samplers;
-
         flags<resource_binding_kind> bindingKinds{};
 
         for (const auto& binding : descriptor.bindings)
         {
             const bool hasSamplers = !binding.immutableSamplers.empty();
+            const usize samplerOffset = samplers.size();
 
             if (hasSamplers)
             {
                 const usize samplersCount = binding.immutableSamplers.size();
-                samplers.reserve(samplersCount);
 
                 for (usize i = 0; i < samplersCount; ++i)
                 {
@@ -1118,7 +1119,7 @@ namespace oblo::gpu::vk
                 .descriptorType = convert_enum(binding.bindingKind),
                 .descriptorCount = binding.count,
                 .stageFlags = convert_enum_flags(binding.shaderStages),
-                .pImmutableSamplers = hasSamplers ? samplers.data() : nullptr,
+                .pImmutableSamplers = hasSamplers ? (samplers.data() + samplerOffset) : nullptr,
             });
 
             bindingKinds |= binding.bindingKind;
@@ -3151,7 +3152,6 @@ namespace oblo::gpu::vk
     void vulkan_instance::cmd_trace_rays(
         hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPass, u32 width, u32 height, u32 depth)
     {
-        // Not ideal we could probably considering using the TLS or allocate this stuff into an arena
         const h32<raytracing_pipeline> h{u32(currentPass.value)};
 
         const auto& pipeline = m_raytracingPipelines.at(h);
@@ -3164,6 +3164,23 @@ namespace oblo::gpu::vk
             width,
             height,
             depth);
+    }
+
+    void vulkan_instance::cmd_trace_rays_indirect(
+        hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPass, h32<buffer> buffer, u64 offset)
+    {
+        const h32<raytracing_pipeline> h{u32(currentPass.value)};
+
+        const auto& pipeline = m_raytracingPipelines.at(h);
+
+        const h64 deviceAddress = offset_device_address(get_device_address(buffer), offset);
+
+        m_loadedFunctions.vkCmdTraceRaysIndirectKHR(unwrap_handle<VkCommandBuffer>(cmd),
+            &pipeline.rayGen,
+            &pipeline.miss,
+            &pipeline.hit,
+            &pipeline.callable,
+            deviceAddress.value);
     }
 
     void vulkan_instance::cmd_build_acceleration_structures(hptr<command_buffer> cmd,
@@ -4352,6 +4369,33 @@ namespace oblo::gpu::vk
                     .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                     .dstSet = descriptorSet,
                     .dstBinding = bindingData.binding,
+                    .dstArrayElement = bindingData.arrayElement,
+                    .descriptorCount = 1,
+                    .descriptorType = convert_enum(bindingData.bindingKind),
+                    .pImageInfo = imageInfo + imagesCount,
+                };
+
+                ++imagesCount;
+                ++writesCount;
+            }
+            break;
+
+            case bindable_resource_kind::sampler: {
+                const bindable_sampler samplerHandle = bindingData.object.sampler;
+
+                OBLO_ASSERT(imagesCount < MaxWrites);
+                OBLO_ASSERT(writesCount < MaxWrites);
+                OBLO_ASSERT(samplerHandle);
+
+                imageInfo[imagesCount] = {
+                    .sampler = m_samplers.at(samplerHandle).vkSampler,
+                };
+
+                descriptorSetWrites[writesCount] = {
+                    .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet = descriptorSet,
+                    .dstBinding = bindingData.binding,
+                    .dstArrayElement = bindingData.arrayElement,
                     .descriptorCount = 1,
                     .descriptorType = convert_enum(bindingData.bindingKind),
                     .pImageInfo = imageInfo + imagesCount,

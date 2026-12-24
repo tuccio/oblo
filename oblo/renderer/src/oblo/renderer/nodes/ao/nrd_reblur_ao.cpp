@@ -1,5 +1,6 @@
 #include <oblo/renderer/nodes/ao/nrd_reblur_ao.hpp>
 
+#include <oblo/core/utility.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
 
 namespace oblo
@@ -7,6 +8,11 @@ namespace oblo
     namespace
     {
         constexpr nrd::Identifier kReblurAoId = 0;
+
+        vec2u get_ao_resolution(vec2u fullRes, bool halfRes)
+        {
+            return halfRes ? vec2u{round_up_div(fullRes.x, 2u), round_up_div(fullRes.y, 2u)} : fullRes;
+        }
     }
 
     void nrd_reblur_ao::init(const frame_graph_init_context& ctx)
@@ -25,12 +31,23 @@ namespace oblo
     {
         passInstance = ctx.empty_pass();
 
-        const vec2u resolution = ctx.access(inResolution);
+        const bool halfRes = ctx.access(inHalfRes);
+        const vec2u resolution = get_ao_resolution(ctx.access(inResolution), halfRes);
 
         ctx.acquire(inHitDist, texture_usage::shader_read);
-        ctx.acquire(inViewZ, texture_usage::shader_read);
-        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-        ctx.acquire(inMotionVectors, texture_usage::shader_read);
+
+        if (halfRes)
+        {
+            ctx.acquire(inHalfViewZ, texture_usage::shader_read);
+            ctx.acquire(inHalfNormalRoughness, texture_usage::shader_read);
+            ctx.acquire(inHalfMotionVectors, texture_usage::shader_read);
+        }
+        else
+        {
+            ctx.acquire(inViewZ, texture_usage::shader_read);
+            ctx.acquire(inNormalRoughness, texture_usage::shader_read);
+            ctx.acquire(inMotionVectors, texture_usage::shader_read);
+        }
 
         ctx.create(outAO,
             {
@@ -50,7 +67,8 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(passInstance))
         {
-            const vec2u resolution = ctx.access(inResolution);
+            const bool halfRes = ctx.access(inHalfRes);
+            const vec2u resolution = get_ao_resolution(ctx.access(inResolution), halfRes);
             const camera_buffer& cam = ctx.access(inCamera);
             const f32 maxDistance = ctx.access(inMaxDistance);
 
@@ -79,20 +97,31 @@ namespace oblo
                         .B = 0.f,
                         .C = 1.f,
                     },
+                .maxStabilizedFrameNum = 0,
+                .fastHistoryClampingSigmaScale = 1.1f,
+                .diffusePrepassBlurRadius = 0.f,
+                .checkerboardMode = nrd::CheckerboardMode::OFF,
+                .enableAntiFirefly = false,
             };
 
             runner.set_denoiser_settings(kReblurAoId, &reblur);
 
             const nrd_resource_binding bindings[] = {
                 {nrd::ResourceType::IN_DIFF_HITDIST, ctx.access(inHitDist), texture_usage::shader_read},
-                {nrd::ResourceType::IN_VIEWZ, ctx.access(inViewZ), texture_usage::shader_read},
-                {nrd::ResourceType::IN_NORMAL_ROUGHNESS, ctx.access(inNormalRoughness), texture_usage::shader_read},
-                {nrd::ResourceType::IN_MV, ctx.access(inMotionVectors), texture_usage::shader_read},
+                {nrd::ResourceType::IN_VIEWZ,
+                    ctx.access(halfRes ? inHalfViewZ : inViewZ),
+                    texture_usage::shader_read},
+                {nrd::ResourceType::IN_NORMAL_ROUGHNESS,
+                    ctx.access(halfRes ? inHalfNormalRoughness : inNormalRoughness),
+                    texture_usage::shader_read},
+                {nrd::ResourceType::IN_MV,
+                    ctx.access(halfRes ? inHalfMotionVectors : inMotionVectors),
+                    texture_usage::shader_read},
                 {nrd::ResourceType::OUT_DIFF_HITDIST, ctx.access(outAO), texture_usage::storage_write},
             };
 
             const nrd::Identifier ids[] = {kReblurAoId};
-            runner.execute(ctx.get_command_buffer(), ids, bindings);
+            runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Reblur AO");
 
             prevView = cam.view;
             prevProjection = cam.projection;

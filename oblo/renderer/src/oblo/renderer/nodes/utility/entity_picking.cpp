@@ -24,7 +24,8 @@ namespace oblo
         pickingPassInstance = ctx.compute_pass(pickingPass, {});
         ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
-        ctx.acquire(inGBuffer0, texture_usage::storage_read);
+        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
 
         ctx.create(outPickingId,
@@ -46,13 +47,14 @@ namespace oblo
         binding_table bindingTable;
 
         bindingTable.bind_buffers({
+            {"b_CameraBuffer"_hsv, inCameraBuffer},
             {"b_InstanceTables"_hsv, inInstanceTables},
             {"b_OutPickingResult"_hsv, outPickingId},
         });
 
         bindingTable.bind_textures({
             {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
-            {"t_InGBuffer0"_hsv, inGBuffer0},
+            {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_InGBuffer1"_hsv, inGBuffer1},
         });
 

@@ -20,6 +20,7 @@ struct push_constants
 {
     uint randomSeed;
     float giMultiplier;
+    uint maxRayPaths;
 };
 
 [[vk::push_constant]]
@@ -37,7 +38,7 @@ void main()
 {
     const uint rayId = DispatchRaysIndex().x;
 
-    if (rayId >= b_RayCounter[0])
+    if (rayId >= c_PushConstants.maxRayPaths || rayId >= b_RayCounter[0])
     {
         return;
     }
@@ -62,5 +63,6 @@ void main()
 
     TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
 
-    b_RayResults[rayId] = float4(c_PushConstants.giMultiplier * payload.hitColor, 0.0f);
+    // Cosine-weighted hemisphere sampling has pdf = cos(theta) / pi, so multiply by pi to store true irradiance E.
+    b_RayResults[rayId] = float4(c_PushConstants.giMultiplier * FLOAT_PI * payload.hitColor, 0.0f);
 }

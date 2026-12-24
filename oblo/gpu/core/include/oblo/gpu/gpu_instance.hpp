@@ -237,6 +237,9 @@ namespace oblo::gpu
         virtual void cmd_trace_rays(
             hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPipeline, u32 width, u32 height, u32 depth) = 0;
 
+        virtual void cmd_trace_rays_indirect(
+            hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPipeline, h32<buffer> buffer, u64 offset) = 0;
+
         virtual void cmd_build_acceleration_structures(hptr<command_buffer> cmd,
             span<const acceleration_structure_build_descriptor> builds) = 0;
 

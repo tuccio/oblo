@@ -939,7 +939,6 @@ namespace oblo
             .miss =
                 {
                     "./vulkan/shaders/surfels/surfel_skybox.rmiss.slang",
-                    "./vulkan/shaders/surfels/surfel_shadow.rmiss.slang",
                 },
             .hitGroups =
                 {
@@ -974,7 +973,7 @@ namespace oblo
         clearRayCounterPassInstance = ctx.compute_pass(clearRayCounterPass, {});
         rayCounterBuffer = ctx.create_dynamic_buffer(
             {
-                .size = u32(sizeof(u32)),
+                .size = u32(sizeof(u32) * 3u),
             },
             buffer_usage::storage_write);
 
@@ -1007,7 +1006,7 @@ namespace oblo
         // Pass 3: Trace 1 ray per thread
         rtPassInstance = ctx.raytracing_pass(rtPass,
             {
-                .maxPipelineRayRecursionDepth = 2u,
+                .maxPipelineRayRecursionDepth = 1u,
                 .defines = defines,
             });
 
@@ -1018,6 +1017,7 @@ namespace oblo
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
         ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
         ctx.acquire(rayCounterBuffer, buffer_usage::storage_read);
+        ctx.acquire(rayCounterBuffer, buffer_usage::indirect);
         ctx.acquire(rayToSurfelBuffer, buffer_usage::storage_read);
         ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
         ctx.create(rayResultsBuffer,
@@ -1046,6 +1046,10 @@ namespace oblo
         // Pass 4: Resolve per-surfel lighting and run multiscale mean estimator
         resolveLightingPassInstance = ctx.compute_pass(resolveLightingPass, {});
         ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
         ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
         ctx.acquire(rayResultsBuffer, buffer_usage::storage_read);
         ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
@@ -1141,15 +1145,17 @@ namespace oblo
             {
                 u32 randomSeed;
                 f32 giMultiplier;
+                u32 maxRayPaths;
             } constants{
                 .randomSeed = randomSeed,
                 .giMultiplier = ctx.access(inGIMultiplier),
+                .maxRayPaths = maxRayPaths,
             };
 
             ctx.bind_descriptor_sets(bindingTable);
             ctx.push_constants(gpu::shader_stage::raygen, 0, as_bytes(span{&constants, 1}));
 
-            ctx.trace_rays(maxRayPaths, 1, 1);
+            ctx.trace_rays_indirect(rayCounterBuffer, 0);
 
             ctx.end_pass();
         }
@@ -1159,6 +1165,10 @@ namespace oblo
             binding_table bindingTable;
             bindingTable.bind_buffers({
                 {"b_SurfelsData"_hsv, inOutSurfelsData},
+                {"b_SurfelsGrid"_hsv, inOutSurfelsGrid},
+                {"b_SurfelsGridHeader"_hsv, inOutSurfelsGridHeader},
+                {"b_SurfelsGridHashMap"_hsv, inOutSurfelsGridHashMap},
+                {"b_SurfelsGridData"_hsv, inOutSurfelsGridData},
                 {"b_InSurfelsLighting"_hsv, inLastFrameSurfelsLightingData},
                 {"b_OutSurfelsLighting"_hsv, inOutSurfelsLightingData},
                 {"b_OutSurfelsLightEstimator"_hsv, inOutSurfelsLightEstimatorData},

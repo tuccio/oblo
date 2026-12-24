@@ -111,6 +111,7 @@ namespace oblo
         void bind_descriptor_sets(const raytracing_pass_context& ctx, locate_binding_fn locateBinding) const;
 
         void trace_rays(const raytracing_pass_context& ctx, u32 width, u32 height, u32 depth) const;
+        void trace_rays_indirect(const raytracing_pass_context& ctx, h32<gpu::buffer> buffer, u64 offset) const;
 
         const base_pipeline* get_base_pipeline(const compute_pipeline* pipeline) const;
         const base_pipeline* get_base_pipeline(const render_pipeline* pipeline) const;

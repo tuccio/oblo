@@ -64,6 +64,7 @@ namespace oblo
 
         m_giOptions.init(*m_optionsManager);
         m_rtaoOptions.init(*m_optionsManager);
+        m_rtShadowsOptions.init(*m_optionsManager);
         m_nrdOptions.init(*m_optionsManager);
 
         m_sceneRenderer->ensure_setup(*ctx.entities);
@@ -83,9 +84,13 @@ namespace oblo
         m_rtaoOptions.read(*m_optionsManager, rtaoConfig);
         m_sceneRenderer->setup_rtao(rtaoConfig);
 
+        rtshadows_config rtShadowsConfig;
+        m_rtShadowsOptions.read(*m_optionsManager, rtShadowsConfig);
+
         nrd_config nrdConfig;
         m_nrdOptions.read(*m_optionsManager, nrdConfig);
         m_sceneRenderer->setup_nrd(nrdConfig);
+        m_sceneRenderer->set_nrd_half_res(giConfig.halfRes || rtaoConfig.halfRes || rtShadowsConfig.halfRes);
 
         const auto lightsRange = ctx.entities->range<light_component, global_transform_component>();
 
@@ -242,6 +247,21 @@ namespace oblo
                             shadowMappingGraph,
                             raytraced_shadow_view::InMotionVectors);
 
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdHalfViewZ,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InHalfViewZ);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdHalfNormalRoughness,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InHalfNormalRoughness);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdHalfMotionVectors,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InHalfMotionVectors);
+
                         frameGraph.connect(shadowMappingGraph,
                             raytraced_shadow_view::OutShadowSink,
                             sceneView,
@@ -267,7 +287,10 @@ namespace oblo
                         .type = gpu_light_type(shadow.light->type),
                         .lightDirection = -lightData[shadow.lightIndex].direction,
                         .shadowPunctualRadius = shadow.light->shadowPunctualRadius,
+                        .maxDistance = rtShadowsConfig.maxDistance,
+                        .maxStabilizedFrameNum = rtShadowsConfig.maxStabilizedFrameNum,
                         .hardShadows = shadow.light->hardShadows,
+                        .halfRes = rtShadowsConfig.halfRes,
                     };
 
                     frameGraph.set_input(*v, raytraced_shadow_view::InConfig, cfg).assert_value();

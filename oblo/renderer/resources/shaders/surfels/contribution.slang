@@ -45,8 +45,8 @@ public float3 surfel_calculate_contribution(float3 position,
             const uint surfelId = surfelsGridData[it.index];
             const surfel_data surfel = surfelsData[surfelId];
 
-            const float angleWeight = dot(surfel.normalWS, normal);
-            if (angleWeight <= 0.0f)
+            const float cosAngle = dot(surfel.normalWS, normal);
+            if (cosAngle <= 0.0f)
             {
                 continue;
             }
@@ -54,9 +54,18 @@ public float3 surfel_calculate_contribution(float3 position,
             const float3 pToS = surfel.positionWS - position;
             const float distance2 = dot(pToS, pToS);
             const float maxInfluenceDistance2 = max(1e-6f, SURFEL_SHARING_SCALE2 * surfel.radius * surfel.radius);
-            const float distanceWeight = max(0.0f, 1.0f - distance2 * rcp(maxInfluenceDistance2));
+            const float normDist = saturate(sqrt(distance2 * rcp(maxInfluenceDistance2)));
+            const float invDist = 1.0f - normDist;
+            const float distanceWeight = invDist * invDist;
 
-            if (updateUsage && distanceWeight > 1e-5f && angleWeight > 1e-5f)
+            // Reject surfels lying off the receiving surface plane (e.g. recessed window frames/sills)
+            // while keeping a gentler hemisphere fallback so normal-mapped grooves never turn pure black.
+            const float planeDistance = abs(dot(pToS, normal));
+            const float maxPlaneDistance = max(1e-4f, surfel.radius * 0.5f);
+            const float p = saturate(1.0f - planeDistance * rcp(maxPlaneDistance));
+            const float planeWeight = p * p * (3.0f - 2.0f * p);
+
+            if (updateUsage && distanceWeight > 1e-5f && planeWeight > 1e-5f && cosAngle > 1e-5f)
             {
                 if (surfelsLastUsage[surfelId] < usageTimestamp)
                 {
@@ -71,10 +80,10 @@ public float3 surfel_calculate_contribution(float3 position,
                 continue;
             }
 
-            const float s = saturate(float(surfelLight.numSamples) * (1.0f / 32.0f));
+            const float s = saturate(float(surfelLight.numSamples) * (1.0f / 256.0f));
             const float samplesWeight = s * s * (3.0f - 2.0f * s);
-            const float fallbackWeight = angleWeight * samplesWeight;
-            const float weight = fallbackWeight * distanceWeight;
+            const float fallbackWeight = cosAngle * samplesWeight;
+            const float weight = fallbackWeight * planeWeight * distanceWeight;
 
             weightSum += weight;
             irradiance += weight * surfelLight.irradiance;
@@ -83,17 +92,12 @@ public float3 surfel_calculate_contribution(float3 position,
             allWeightSum += fallbackWeight;
         }
 
-        const float3 weightedAvg = weightSum < 1e-1f ? float3(0.0f) : irradiance / weightSum;
+        const float3 weightedAvg = weightSum < 1e-5f ? float3(0.0f) : irradiance / weightSum;
+        const float3 gridAvg = allWeightSum <= 1e-5f ? float3(0.0f) : allSum / allWeightSum;
 
-        if (weightSum < 1.0f)
-        {
-            const float3 gridAvg = allWeightSum <= 0.0f ? float3(0.0f) : allSum / allWeightSum;
-            irradiance = lerp(gridAvg, weightedAvg, weightSum);
-        }
-        else
-        {
-            irradiance = weightedAvg;
-        }
+        // Only fall back to the broader cell average when no good coplanar surfel is available.
+        const float blend = saturate(weightSum * 50.0f);
+        irradiance = lerp(gridAvg, weightedAvg, blend);
     }
 
     return irradiance;

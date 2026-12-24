@@ -47,6 +47,7 @@ namespace oblo
         constexpr u32 Textures2DDescriptorSet{2};
         constexpr u32 TexturesSamplerBinding{32};
         constexpr u32 Textures2DBinding{33};
+        constexpr u32 UserSamplerBinding{34};
 
         // Push constants with this names are detected through reflection to be set at each draw
         constexpr auto InstanceTableIdPushConstant = "instanceTableId";
@@ -180,7 +181,10 @@ namespace oblo
             linear_clamp_black,
             linear_clamp_white,
             nearest,
-            anisotropic,
+            anisotropic_2x,
+            anisotropic_4x,
+            anisotropic_8x,
+            anisotropic_16x,
             enum_max
         };
 
@@ -486,6 +490,7 @@ namespace oblo
         bool enableProfilingThisFrame{false};
         bool globallyEnablePrintf{false};
         bool isRayTracingEnabled{true};
+        u32 textureFiltering{4u};
 
         std::unordered_map<string, watching_passes, transparent_string_hash, std::equal_to<>> fileToPassList;
 
@@ -1357,6 +1362,19 @@ namespace oblo
             m_impl->samplers[u32(sampler::nearest)] = gpu.create_sampler(samplerInfo).value_or({});
         }
 
+        const struct
+        {
+            sampler slot;
+            f32 maxAnisotropy;
+            cstring_view label;
+        } anisoSamplers[] = {
+            {sampler::anisotropic_2x, 2.0f, "sampler::anisotropic_2x"},
+            {sampler::anisotropic_4x, 4.0f, "sampler::anisotropic_4x"},
+            {sampler::anisotropic_8x, 8.0f, "sampler::anisotropic_8x"},
+            {sampler::anisotropic_16x, 16.0f, "sampler::anisotropic_16x"},
+        };
+
+        for (const auto& entry : anisoSamplers)
         {
             const gpu::sampler_descriptor samplerInfo{
                 .magFilter = gpu::sampler_filter::linear,
@@ -1367,25 +1385,33 @@ namespace oblo
                 .addressModeW = gpu::sampler_address_mode::repeat,
                 .mipLodBias = 0.0f,
                 .anisotropyEnable = true,
-                .maxAnisotropy = 16.0f,
+                .maxAnisotropy = entry.maxAnisotropy,
                 .compareEnable = false,
                 .compareOp = gpu::compare_op::always,
                 .minLod = 0.0f,
                 .maxLod = gpu::sampler_descriptor::lod_clamp_none,
-                .debugLabel = "sampler::anisotropic",
+                .debugLabel = entry.label,
             };
 
-            m_impl->samplers[u32(sampler::anisotropic)] = gpu.create_sampler(samplerInfo).value_or({});
+            m_impl->samplers[u32(entry.slot)] = gpu.create_sampler(samplerInfo).value_or({});
         }
 
         const expected samplersSetLayout = gpu.create_bind_group_layout({
-            .bindings = make_span_initializer<gpu::bind_group_binding>({{
-                .binding = TexturesSamplerBinding,
-                .count = array_size32(m_impl->samplers),
-                .bindingKind = gpu::resource_binding_kind::sampler,
-                .shaderStages = flags<gpu::shader_stage>::all(),
-                .immutableSamplers = m_impl->samplers,
-            }}),
+            .bindings = make_span_initializer<gpu::bind_group_binding>({
+                {
+                    .binding = TexturesSamplerBinding,
+                    .count = array_size32(m_impl->samplers),
+                    .bindingKind = gpu::resource_binding_kind::sampler,
+                    .shaderStages = flags<gpu::shader_stage>::all(),
+                    .immutableSamplers = m_impl->samplers,
+                },
+                {
+                    .binding = UserSamplerBinding,
+                    .count = 1u,
+                    .bindingKind = gpu::resource_binding_kind::sampler,
+                    .shaderStages = flags<gpu::shader_stage>::all(),
+                },
+            }),
             .debugLabel = "bind_group::samplers",
         });
 
@@ -2127,6 +2153,7 @@ namespace oblo
                 m_impl->invalidate_all_passes();
             }
 
+            m_impl->textureFiltering = shaderCompilerConfig.textureFiltering;
             m_impl->shaderCache.set_cache_enabled(shaderCompilerConfig.enableSpirvCache);
         }
 
@@ -2163,8 +2190,26 @@ namespace oblo
             m_impl->currentTextures2DDescriptor = {};
         }
 
-        // Sampler descriptors are immutable and require no update
-        const expected samplers = m_impl->gpu->acquire_transient_bind_group(m_impl->samplersSetLayout, {});
+        static constexpr sampler kFilteringToSampler[] = {
+            sampler::linear_repeat,
+            sampler::anisotropic_2x,
+            sampler::anisotropic_4x,
+            sampler::anisotropic_8x,
+            sampler::anisotropic_16x,
+        };
+
+        const u32 filtering = m_impl->textureFiltering <= 4u ? m_impl->textureFiltering : 4u;
+        const h32<gpu::sampler> activeUserSampler = m_impl->samplers[u32(kFilteringToSampler[filtering])];
+
+        const gpu::bind_group_data samplerBindings[] = {
+            {
+                UserSamplerBinding,
+                gpu::resource_binding_kind::sampler,
+                gpu::make_bindable_object(activeUserSampler),
+            },
+        };
+
+        const expected samplers = m_impl->gpu->acquire_transient_bind_group(m_impl->samplersSetLayout, samplerBindings);
         m_impl->currentSamplersDescriptor = samplers.assert_value_or({});
     }
 
@@ -2400,6 +2445,12 @@ namespace oblo
     void pass_manager::trace_rays(const raytracing_pass_context& ctx, u32 width, u32 height, u32 depth) const
     {
         m_impl->gpu->cmd_trace_rays(ctx.commandBuffer, ctx.internalPipeline->pipeline, width, height, depth);
+    }
+
+    void pass_manager::trace_rays_indirect(
+        const raytracing_pass_context& ctx, h32<gpu::buffer> buffer, u64 offset) const
+    {
+        m_impl->gpu->cmd_trace_rays_indirect(ctx.commandBuffer, ctx.internalPipeline->pipeline, buffer, offset);
     }
 
     const base_pipeline* pass_manager::get_base_pipeline(const compute_pipeline* pipeline) const

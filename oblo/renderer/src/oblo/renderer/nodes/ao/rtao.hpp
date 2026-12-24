@@ -7,7 +7,8 @@ namespace oblo
 {
     struct rtao
     {
-        pin::texture inGBuffer0;
+        pin::buffer inCameraBuffer;
+        pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
         pin::texture inOutHistory;
         pin::texture inOutHistorySamplesCount;
@@ -24,6 +25,7 @@ namespace oblo
         pin::data<f32> inBias;
         pin::data<f32> inMaxDistance;
         pin::data<f32> inMaxHistoryWeight;
+        pin::data<bool> inHalfRes;
 
         u32 randomSeed;
 

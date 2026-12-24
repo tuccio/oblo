@@ -521,6 +521,7 @@ namespace oblo::gpu
         acceleration_structure,
         buffer,
         image,
+        sampler,
     };
 
     enum class sampler_address_mode : u8

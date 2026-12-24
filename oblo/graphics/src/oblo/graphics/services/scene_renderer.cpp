@@ -227,6 +227,12 @@ namespace oblo
             .assert_value();
         m_frameGraph.set_input(m_surfelsGI, surfels_gi::InGridBounds, gridBounds).assert_value();
         m_frameGraph.set_input(m_surfelsGI, surfels_gi::InGIMultiplier, giConfig.multiplier).assert_value();
+
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InGIDenoise, giConfig.denoise).assert_value();
+            m_frameGraph.set_input(view, main_view::InGIHalfRes, giConfig.halfRes).assert_value();
+        }
     }
 
     void scene_renderer::setup_rtao(const rtao_config& rtaoConfig)
@@ -236,6 +242,7 @@ namespace oblo
             m_frameGraph.set_input(view, main_view::InRTAOBias, rtaoConfig.bias).assert_value();
             m_frameGraph.set_input(view, main_view::InRTAOMaxDistance, rtaoConfig.maxDistance).assert_value();
             m_frameGraph.set_input(view, main_view::InRTAOMaxHistoryWeight, rtaoConfig.maxHistoryWeight).assert_value();
+            m_frameGraph.set_input(view, main_view::InRTAOHalfRes, rtaoConfig.halfRes).assert_value();
         }
     }
 
@@ -244,6 +251,14 @@ namespace oblo
         for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
         {
             m_frameGraph.set_input(view, main_view::InNrdSplitScreen, nrdConfig.splitScreen).assert_value();
+        }
+    }
+
+    void scene_renderer::set_nrd_half_res(bool halfRes)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InNrdHalfRes, halfRes).assert_value();
         }
     }
 

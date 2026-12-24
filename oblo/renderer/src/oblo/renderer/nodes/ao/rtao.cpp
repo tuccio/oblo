@@ -1,6 +1,7 @@
 #include <oblo/renderer/nodes/ao/rtao.hpp>
 
 #include <oblo/core/random_generator.hpp>
+#include <oblo/core/string/string_builder.hpp>
 #include <oblo/math/vec2u.hpp>
 #include <oblo/renderer/draw/binding_table.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
@@ -18,17 +19,27 @@ namespace oblo
 
     void rtao::build(const frame_graph_build_context& ctx)
     {
-        rtPassInstance = ctx.compute_pass(rtPass, {});
+        const bool halfRes = ctx.access(inHalfRes);
 
-        ctx.acquire(inGBuffer0, texture_usage::storage_read);
+        string_builder halfResDefine;
+        halfResDefine.format("HALF_RES {}", u32{halfRes});
+
+        const hashed_string_view defines[] = {halfResDefine.as<hashed_string_view>()};
+
+        rtPassInstance = ctx.compute_pass(rtPass, {.defines = defines});
+
+        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
 
-        const auto gbufferInit = ctx.get_current_initializer(inGBuffer0).value_or({});
+        const auto gbufferInit = ctx.get_current_initializer(inDepthBuffer).value_or({});
+        const vec2u outRes = halfRes ? vec2u{round_up_div(gbufferInit.width, 2u), round_up_div(gbufferInit.height, 2u)}
+                                     : vec2u{gbufferInit.width, gbufferInit.height};
 
         ctx.create(outRTAmbientOcclusion,
             {
-                .width = gbufferInit.width,
-                .height = gbufferInit.height,
+                .width = outRes.x,
+                .height = outRes.y,
                 .format = gpu::image_format::r8_unorm,
             },
             texture_usage::storage_write);
@@ -61,8 +72,12 @@ namespace oblo
     {
         binding_table bindingTable;
 
+        bindingTable.bind_buffers({
+            {"b_CameraBuffer"_hsv, inCameraBuffer},
+        });
+
         bindingTable.bind_textures({
-            {"t_InGBuffer0"_hsv, inGBuffer0},
+            {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_OutAO"_hsv, outRTAmbientOcclusion},
             {"t_InHistory"_hsv, inOutHistory},
@@ -75,7 +90,7 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(rtPassInstance))
         {
-            const auto resolution = ctx.get_resolution(outRTAmbientOcclusion);
+            const vec2u resolution = ctx.get_resolution(outRTAmbientOcclusion);
 
             struct push_constants
             {
@@ -83,6 +98,7 @@ namespace oblo
                 f32 aoBias;
                 f32 aoMaxDistance;
                 f32 aoMaxHistoryWeight;
+                u32 frameIndex;
             };
 
             const push_constants constants{
@@ -90,6 +106,7 @@ namespace oblo
                 .aoBias = ctx.access(inBias),
                 .aoMaxDistance = ctx.access(inMaxDistance),
                 .aoMaxHistoryWeight = ctx.access(inMaxHistoryWeight),
+                .frameIndex = ctx.get_current_frames_count(),
             };
 
             ctx.bind_descriptor_sets(bindingTable);

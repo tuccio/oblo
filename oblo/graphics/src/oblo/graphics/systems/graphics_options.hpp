@@ -109,7 +109,7 @@ namespace oblo
             .id = "df8172b3-c63f-488e-af11-d411551e16f1"_uuid,
             .name = "Grid Hash Map Exponent",
             .category = "Graphics/GI",
-            .defaultValue = property_value_wrapper{23u},
+            .defaultValue = property_value_wrapper{20u},
             .minValue = property_value_wrapper{10u},
             .maxValue = property_value_wrapper{30u},
         };
@@ -131,6 +131,34 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.gi.denoise">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "9d4e2a71-6b83-4c1f-a5e0-3f7c8b2d1a94"_uuid,
+            .name = "NRD Denoise",
+            .category = "Graphics/GI",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.gi.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "3c7b9f12-4a8e-4d21-b605-8e1f2c9a4d73"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/GI",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
     struct surfels_gi_options
     {
         option_proxy<"r.gi.maxSurfels"> maxSurfels;
@@ -141,6 +169,8 @@ namespace oblo
         option_proxy<"r.gi.gridSizeZ"> gridSizeZ;
         option_proxy<"r.gi.gridHashMapExponent"> gridHashMapExponent;
         option_proxy<"r.gi.multiplier"> giMultiplier;
+        option_proxy<"r.gi.denoise"> denoise;
+        option_proxy<"r.gi.halfRes"> halfRes;
     };
 
     struct surfels_gi_config
@@ -153,6 +183,8 @@ namespace oblo
         f32 gridSizeZ;
         u32 gridHashMapExponent;
         f32 multiplier;
+        bool denoise;
+        bool halfRes;
     };
 
     template <>
@@ -203,11 +235,26 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.rtao.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "6b50c4e8-3c8a-4e2f-9a1d-7f2e5d4c8b01"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/RTAO",
+            .defaultValue = property_value_wrapper{false},
+        };
+    };
+
     struct rtao_options
     {
         option_proxy<"r.rtao.bias"> bias;
         option_proxy<"r.rtao.maxDistance"> maxDistance;
         option_proxy<"r.rtao.maxHistoryWeight"> maxHistoryWeight;
+        option_proxy<"r.rtao.halfRes"> halfRes;
     };
 
     struct rtao_config
@@ -215,6 +262,67 @@ namespace oblo
         f32 bias;
         f32 maxDistance;
         f32 maxHistoryWeight;
+        bool halfRes;
+    };
+
+    template <>
+    struct option_traits<"r.shadows.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "a4d91f20-8e3b-4c7a-b512-0d6e9f3a2c44"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/Shadows",
+            .defaultValue = property_value_wrapper{false},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.shadows.maxDistance">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "c7e2b5a1-4f9d-4832-a610-3b8c7d1e5f92"_uuid,
+            .name = "Max Distance (0 = Unlimited)",
+            .category = "Graphics/Shadows",
+            .defaultValue = property_value_wrapper{0.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{10000.f},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.shadows.maxStabilizedFrameNum">
+    {
+        using type = u32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::u32,
+            .id = "b8c4e1f2-3d7a-4e90-9a1b-5c2d8f0e4a61"_uuid,
+            .name = "Max Stabilized Frames",
+            .category = "Graphics/Shadows",
+            .defaultValue = property_value_wrapper{7u},
+            .minValue = property_value_wrapper{0u},
+            .maxValue = property_value_wrapper{7u},
+        };
+    };
+
+    struct rtshadows_options
+    {
+        option_proxy<"r.shadows.halfRes"> halfRes;
+        option_proxy<"r.shadows.maxDistance"> maxDistance;
+        option_proxy<"r.shadows.maxStabilizedFrameNum"> maxStabilizedFrameNum;
+    };
+
+    struct rtshadows_config
+    {
+        bool halfRes;
+        f32 maxDistance;
+        u32 maxStabilizedFrameNum;
     };
 
     template <>

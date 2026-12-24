@@ -7,15 +7,9 @@
 
 namespace oblo::log
 {
-    file_sink::file_sink(filesystem::file_ptr ptr) : m_file{ptr.release()}, m_isOwned{true}
-    {
-        OBLO_ASSERT(ptr);
-    }
+    file_sink::file_sink(filesystem::file_ptr ptr) : m_file{ptr.release()}, m_isOwned{true} {}
 
-    file_sink::file_sink(FILE* ptr) : m_file{ptr}, m_isOwned{false}
-    {
-        OBLO_ASSERT(ptr);
-    }
+    file_sink::file_sink(FILE* ptr) : m_file{ptr}, m_isOwned{false} {}
 
     file_sink::~file_sink()
     {

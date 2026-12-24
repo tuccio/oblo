@@ -48,11 +48,6 @@ struct color_payload
     float coneSpreadAngle;
 };
 
-struct shadow_payload
-{
-    bool isShadowed;
-};
-
 [shader("closesthit")]
 void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes attribs)
 {
@@ -117,6 +112,12 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         const light_data light = b_LightData[lightIndex];
         float3 L;
         const float3 contribution = light_contribution(light, positionWS, L);
+
+        if (dot(normalWS, L) <= 0.0f || max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
+        {
+            continue;
+        }
+
         const float3 brdf = pbr_brdf_diffuse(normalWS, viewWS, L, pbr);
 
         RayDesc ray;
@@ -125,16 +126,18 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         ray.TMin = 1e-2f;
         ray.TMax = light.type != uint(light_type.directional) ? length(light.position - positionWS) : 1e6f;
 
-        shadow_payload shadow;
-        shadow.isShadowed = true;
+        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
+            query;
+        query.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, ray);
+        query.Proceed();
 
-        TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER, 0xff, 0, 0, 1, ray, shadow);
+        const bool isShadowed = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 
 #ifdef SURFEL_METRICS_ENABLED
         InterlockedAdd(b_SurfelsMetrics[0].shadowRayCasts, 1u);
 #endif
 
-        reflected += (shadow.isShadowed ? 0.0f : 1.0f) * contribution * brdf;
+        reflected += (isShadowed ? 0.0f : 1.0f) * contribution * brdf;
     }
 
     const float3 giContribution = surfel_calculate_contribution(positionWS,

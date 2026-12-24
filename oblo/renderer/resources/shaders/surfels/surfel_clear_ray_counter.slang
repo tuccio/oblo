@@ -8,4 +8,6 @@ RWStructuredBuffer<uint> b_RayCounter;
 void main()
 {
     b_RayCounter[0] = 0u;
+    b_RayCounter[1] = 1u;
+    b_RayCounter[2] = 1u;
 }

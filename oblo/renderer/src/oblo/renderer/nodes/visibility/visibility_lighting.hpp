@@ -30,7 +30,6 @@ namespace oblo
         pin::texture outGBuffer0;
         pin::texture outGBuffer1;
         pin::texture outGBuffer2;
-        pin::texture outGBuffer3;
 
         h32<compute_pass> gbufferPass;
         h32<compute_pass_instance> gbufferPassInstance;
@@ -59,7 +58,7 @@ namespace oblo
         pin::texture inGBuffer0;
         pin::texture inGBuffer1;
         pin::texture inGBuffer2;
-        pin::texture inGBuffer3;
+        pin::texture inDepthBuffer;
 
         pin::texture inAmbientOcclusion;
         pin::texture inSurfelGI;

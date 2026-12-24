@@ -142,6 +142,8 @@ namespace oblo
         u64 m_bufferChunkSize{};
 
         h32<gpu::image_pool> m_currentFramePool{};
+        dynamic_array<gpu::image_descriptor> m_currentFramePoolDescriptors;
+        dynamic_array<h32<gpu::image>> m_currentFramePoolImages;
 
         u32 m_frame{};
     };

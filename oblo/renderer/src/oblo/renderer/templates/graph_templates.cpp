@@ -82,21 +82,30 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
 
-        graph.connect(visibilityGBuffer,
-            &visibility_gbuffer::outGBuffer0,
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
             nrdGBufferPrep,
-            &nrd_gbuffer_prep::inGBuffer0);
+            &nrd_gbuffer_prep::inDepthBuffer);
         graph.connect(visibilityGBuffer,
             &visibility_gbuffer::outGBuffer1,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inGBuffer1);
+        graph.connect(extraBuffersNode,
+            &visibility_extra_buffers::outMotionVectors,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inMotionVectors);
         graph.connect(viewBuffers,
             &view_buffers_node::outCameraBuffer,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inCameraBuffer);
+        graph.bind(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, true);
+        graph.make_input(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, InNrdHalfRes);
 
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, OutNrdHalfViewZ);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfNormalRoughness, OutNrdHalfNormalRoughness);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfMotionVectors, OutNrdHalfMotionVectors);
 
         // Visibility shading inputs
         graph.make_input(deferredLighting, &deferred_lighting::inShadowSink, InShadowSink);
@@ -211,10 +220,10 @@ namespace oblo::main_view
             deferredLighting,
             &deferred_lighting::inGBuffer2);
 
-        graph.connect(visibilityGBuffer,
-            &visibility_gbuffer::outGBuffer3,
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
             deferredLighting,
-            &deferred_lighting::inGBuffer3);
+            &deferred_lighting::inDepthBuffer);
 
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
@@ -465,7 +474,15 @@ namespace oblo::main_view
                 entityPicking,
                 &entity_picking::inInstanceBuffers);
 
-            graph.connect(pickingGBuffer, &visibility_gbuffer::outGBuffer0, entityPicking, &entity_picking::inGBuffer0);
+            graph.connect(viewBuffers,
+                &view_buffers_node::outCameraBuffer,
+                entityPicking,
+                &entity_picking::inCameraBuffer);
+
+            graph.connect(pickingVisibilityPass,
+                &visibility_pass::outDepthBuffer,
+                entityPicking,
+                &entity_picking::inDepthBuffer);
 
             graph.connect(pickingGBuffer, &visibility_gbuffer::outGBuffer1, entityPicking, &entity_picking::inGBuffer1);
 
@@ -485,9 +502,12 @@ namespace oblo::main_view
             graph.make_input(rtaoNode, &rtao::inBias, InRTAOBias);
             graph.make_input(rtaoNode, &rtao::inMaxDistance, InRTAOMaxDistance);
             graph.make_input(rtaoNode, &rtao::inMaxHistoryWeight, InRTAOMaxHistoryWeight);
+            graph.bind(rtaoNode, &rtao::inHalfRes, false);
+            graph.make_input(rtaoNode, &rtao::inHalfRes, InRTAOHalfRes);
             graph.make_output(rtaoNode, &rtao::outRTAmbientOcclusion, OutRTAmbientOcclusion);
 
-            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, rtaoNode, &rtao::inGBuffer0);
+            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, rtaoNode, &rtao::inCameraBuffer);
+            graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, rtaoNode, &rtao::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, rtaoNode, &rtao::inGBuffer1);
 
             graph.connect(extraBuffersNode,
@@ -509,6 +529,7 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurAo, &nrd_reblur_ao::inResolution);
             graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurAo, &nrd_reblur_ao::inCamera);
             graph.connect(rtaoNode, &rtao::inMaxDistance, reblurAo, &nrd_reblur_ao::inMaxDistance);
+            graph.connect(rtaoNode, &rtao::inHalfRes, reblurAo, &nrd_reblur_ao::inHalfRes);
             graph.connect(rtaoNode, &rtao::outRTAmbientOcclusion, reblurAo, &nrd_reblur_ao::inHitDist);
             graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, reblurAo, &nrd_reblur_ao::inViewZ);
             graph.connect(nrdGBufferPrep,
@@ -519,6 +540,15 @@ namespace oblo::main_view
                 &visibility_extra_buffers::outMotionVectors,
                 reblurAo,
                 &nrd_reblur_ao::inMotionVectors);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurAo, &nrd_reblur_ao::inHalfViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfNormalRoughness,
+                reblurAo,
+                &nrd_reblur_ao::inHalfNormalRoughness);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfMotionVectors,
+                reblurAo,
+                &nrd_reblur_ao::inHalfMotionVectors);
 
             graph.connect(reblurAo, &nrd_reblur_ao::outAO, deferredLighting, &deferred_lighting::inAmbientOcclusion);
         }
@@ -568,7 +598,10 @@ namespace oblo::main_view
             const auto surfelsGI = graph.add_node<surfel_gi>();
 
             graph.connect(viewBuffers, &view_buffers_node::inResolution, surfelsGI, &surfel_gi::inResolution);
-            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, surfelsGI, &surfel_gi::inGBuffer0);
+            graph.bind(surfelsGI, &surfel_gi::inHalfRes, true);
+            graph.make_input(surfelsGI, &surfel_gi::inHalfRes, InGIHalfRes);
+            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, surfelsGI, &surfel_gi::inCameraBuffer);
+            graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, surfelsGI, &surfel_gi::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, surfelsGI, &surfel_gi::inGBuffer1);
 
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsGrid, InUpdatedSurfelsGrid);
@@ -580,7 +613,29 @@ namespace oblo::main_view
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsLightEstimatorData, InUpdatedSurfelsLightEstimatorData);
             graph.make_input(surfelsGI, &surfel_gi::inOutSurfelsLastUsage, InSurfelsLastUsage);
 
-            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, deferredLighting, &deferred_lighting::inSurfelGI);
+            const auto reblurSurfels = graph.add_node<nrd_reblur_surfels>();
+
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurSurfels, &nrd_reblur_surfels::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
+            graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
+            graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurSurfels, &nrd_reblur_surfels::inHalfRes);
+            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, reblurSurfels, &nrd_reblur_surfels::inSurfelGI);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfNormalRoughness,
+                reblurSurfels,
+                &nrd_reblur_surfels::inNormalRoughness);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfMotionVectors,
+                reblurSurfels,
+                &nrd_reblur_surfels::inMotionVectors);
+
+            graph.connect(reblurSurfels,
+                &nrd_reblur_surfels::outSurfelGI,
+                deferredLighting,
+                &deferred_lighting::inSurfelGI);
+            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
+            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
 
             {
                 constexpr string_view outputs[] = {
@@ -753,6 +808,7 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(shadows, &raytraced_shadows::inConfig, InConfig);
         graph.make_input(shadows, &raytraced_shadows::inDepthBuffer, InDepthBuffer);
         graph.make_input(shadows, &raytraced_shadows::inNormalRoughness, InNormalRoughness);
+        graph.make_input(shadows, &raytraced_shadows::inHalfNormalRoughness, InHalfNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
 
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
@@ -761,6 +817,12 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(sigma, &nrd_sigma_shadow::inMotionVectors, InMotionVectors);
         graph.make_input(sigma, &nrd_sigma_shadow::inViewZ, InViewZ);
         graph.connect(shadows, &raytraced_shadows::inNormalRoughness, sigma, &nrd_sigma_shadow::inNormalRoughness);
+        graph.make_input(sigma, &nrd_sigma_shadow::inHalfMotionVectors, InHalfMotionVectors);
+        graph.make_input(sigma, &nrd_sigma_shadow::inHalfViewZ, InHalfViewZ);
+        graph.connect(shadows,
+            &raytraced_shadows::inHalfNormalRoughness,
+            sigma,
+            &nrd_sigma_shadow::inHalfNormalRoughness);
         graph.connect(shadows, &raytraced_shadows::outPenumbra, sigma, &nrd_sigma_shadow::inPenumbra);
 
         graph.connect(shadows, &raytraced_shadows::inConfig, output, &shadow_output::inConfig);
@@ -1095,6 +1157,7 @@ namespace oblo
         // Surfels GI
         registry.register_node<surfel_initializer>();
         registry.register_node<surfel_gi>();
+        registry.register_node<nrd_reblur_surfels>();
         registry.register_node<surfel_tiling>();
         registry.register_node<surfel_spawner>();
         registry.register_node<surfel_update>();

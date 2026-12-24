@@ -139,7 +139,7 @@ namespace oblo
         f32 splitScreen)
     {
         nrd::CommonSettings common{
-            .motionVectorScale = {0.0f, 0.0f, 0.0f},
+            .motionVectorScale = {-0.5f, -0.5f, 0.0f},
             .resourceSize = {u16(resolution.x), u16(resolution.y)},
             .resourceSizePrev = {u16(resolution.x), u16(resolution.y)},
             .rectSize = {u16(resolution.x), u16(resolution.y)},
@@ -150,7 +150,7 @@ namespace oblo
             .frameIndex = frameIndex,
             .accumulationMode =
                 resetHistory ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE,
-            .isMotionVectorInWorldSpace = true,
+            .isMotionVectorInWorldSpace = false,
         };
 
         mat4 nrdProj = projection;
@@ -256,12 +256,15 @@ namespace oblo
 
         m_pipelines.reserve(instDesc->pipelinesNum);
 
+        dynamic_array<u32> alignedSpirv;
+        alignedSpirv.reserve(1u << 20);
+
         for (u32 i = 0; i < instDesc->pipelinesNum; ++i)
         {
             const nrd::PipelineDesc& pDesc = instDesc->pipelines[i];
 
-            dynamic_array<u32> alignedSpirv;
-            alignedSpirv.resize(usize(pDesc.computeShaderSPIRV.size) / sizeof(u32));
+            alignedSpirv.clear();
+            alignedSpirv.resize_default(usize(pDesc.computeShaderSPIRV.size) / sizeof(u32));
             std::memcpy(alignedSpirv.data(), pDesc.computeShaderSPIRV.bytecode, usize(pDesc.computeShaderSPIRV.size));
 
             auto shaderRes = m_gpu->create_shader_module({
@@ -338,6 +341,7 @@ namespace oblo
                 .computeShader = *shaderRes,
                 .bindGroupLayouts = span{layouts, layoutCount},
                 .entryFunction = instDesc->shaderEntryPoint,
+                .debugLabel = pDesc.shaderIdentifier,
             });
 
             if (!pipelineRes)
@@ -499,8 +503,8 @@ namespace oblo
 
             for (u32 i = 0; i < count; ++i)
             {
-                const u32 w = max(1u, resolution.x / descs[i].downsampleFactor);
-                const u32 h = max(1u, resolution.y / descs[i].downsampleFactor);
+                const u32 w = max(1u, round_up_div(resolution.x, u32(descs[i].downsampleFactor)));
+                const u32 h = max(1u, round_up_div(resolution.y, u32(descs[i].downsampleFactor)));
 
                 auto imgRes = m_gpu->create_image({
                     .format = convert_nrd_format(descs[i].format),
@@ -591,7 +595,8 @@ namespace oblo
 
     void nrd_runner::execute(hptr<gpu::command_buffer> cmd,
         span<const nrd::Identifier> identifiers,
-        span<const nrd_resource_binding> externalResources)
+        span<const nrd_resource_binding> externalResources,
+        const char* profileName)
     {
         if (!m_instance || !m_gpu || m_resolution.x == 0 || m_resolution.y == 0)
         {
@@ -636,6 +641,8 @@ namespace oblo
 
             return -1;
         };
+
+        const auto nrdProfile = m_gpu->cmd_profile_begin(cmd, profileName);
 
         dynamic_array<gpu::image_state_transition> transitions;
         dynamic_array<gpu::bind_group_data> bindData;
@@ -814,6 +821,11 @@ namespace oblo
         if (!transitions.empty())
         {
             m_gpu->cmd_apply_barriers(cmd, {.images = transitions});
+        }
+
+        if (nrdProfile)
+        {
+            m_gpu->cmd_profile_end(cmd, *nrdProfile);
         }
     }
 }

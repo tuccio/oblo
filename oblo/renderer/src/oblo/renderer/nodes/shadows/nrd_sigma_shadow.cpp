@@ -1,5 +1,7 @@
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 
+#include <oblo/core/utility.hpp>
+#include <oblo/renderer/data/light_data.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
 
 namespace oblo
@@ -7,6 +9,11 @@ namespace oblo
     namespace
     {
         constexpr nrd::Identifier kSigmaShadowId = 0;
+
+        vec2u get_shadow_resolution(vec2u fullRes, bool halfRes)
+        {
+            return halfRes ? vec2u{round_up_div(fullRes.x, 2u), round_up_div(fullRes.y, 2u)} : fullRes;
+        }
     }
 
     void nrd_sigma_shadow::init(const frame_graph_init_context& ctx)
@@ -25,12 +32,23 @@ namespace oblo
     {
         passInstance = ctx.empty_pass();
 
-        const vec2u resolution = ctx.access(inResolution);
+        const raytraced_shadow_config& shadowCfg = ctx.access(inShadowConfig);
+        const vec2u resolution = get_shadow_resolution(ctx.access(inResolution), shadowCfg.halfRes);
 
         ctx.acquire(inPenumbra, texture_usage::shader_read);
-        ctx.acquire(inViewZ, texture_usage::shader_read);
-        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-        ctx.acquire(inMotionVectors, texture_usage::shader_read);
+
+        if (shadowCfg.halfRes)
+        {
+            ctx.acquire(inHalfViewZ, texture_usage::shader_read);
+            ctx.acquire(inHalfNormalRoughness, texture_usage::shader_read);
+            ctx.acquire(inHalfMotionVectors, texture_usage::shader_read);
+        }
+        else
+        {
+            ctx.acquire(inViewZ, texture_usage::shader_read);
+            ctx.acquire(inNormalRoughness, texture_usage::shader_read);
+            ctx.acquire(inMotionVectors, texture_usage::shader_read);
+        }
 
         ctx.create(outShadow,
             {
@@ -51,9 +69,9 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(passInstance))
         {
-            const vec2u resolution = ctx.access(inResolution);
-            const camera_buffer& cam = ctx.access(inCamera);
             const raytraced_shadow_config& shadowCfg = ctx.access(inShadowConfig);
+            const vec2u resolution = get_shadow_resolution(ctx.access(inResolution), shadowCfg.halfRes);
+            const camera_buffer& cam = ctx.access(inCamera);
             const nrd_sigma_shadow_config& cfg = ctx.access(inConfig);
 
             runner.resize(resolution);
@@ -74,24 +92,34 @@ namespace oblo
 
             runner.set_common_settings(common);
 
+            const bool isDirectional = shadowCfg.type == gpu_light_type::directional;
+            const vec3 lightDir = isDirectional ? shadowCfg.lightDirection : vec3{};
+
             const nrd::SigmaSettings sigma{
-                .lightDirection = {shadowCfg.lightDirection.x, shadowCfg.lightDirection.y, shadowCfg.lightDirection.z},
+                .lightDirection = {lightDir.x, lightDir.y, lightDir.z},
                 .planeDistanceSensitivity = cfg.planeDistanceSensitivity,
-                .maxStabilizedFrameNum = cfg.maxStabilizedFrameNum,
+                .maxStabilizedFrameNum = shadowCfg.maxStabilizedFrameNum,
+                .checkerboardMode = nrd::CheckerboardMode::OFF,
             };
 
             runner.set_denoiser_settings(kSigmaShadowId, &sigma);
 
             const nrd_resource_binding bindings[] = {
                 {nrd::ResourceType::IN_PENUMBRA, ctx.access(inPenumbra), texture_usage::shader_read},
-                {nrd::ResourceType::IN_VIEWZ, ctx.access(inViewZ), texture_usage::shader_read},
-                {nrd::ResourceType::IN_NORMAL_ROUGHNESS, ctx.access(inNormalRoughness), texture_usage::shader_read},
-                {nrd::ResourceType::IN_MV, ctx.access(inMotionVectors), texture_usage::shader_read},
+                {nrd::ResourceType::IN_VIEWZ,
+                    ctx.access(shadowCfg.halfRes ? inHalfViewZ : inViewZ),
+                    texture_usage::shader_read},
+                {nrd::ResourceType::IN_NORMAL_ROUGHNESS,
+                    ctx.access(shadowCfg.halfRes ? inHalfNormalRoughness : inNormalRoughness),
+                    texture_usage::shader_read},
+                {nrd::ResourceType::IN_MV,
+                    ctx.access(shadowCfg.halfRes ? inHalfMotionVectors : inMotionVectors),
+                    texture_usage::shader_read},
                 {nrd::ResourceType::OUT_SHADOW_TRANSLUCENCY, ctx.access(outShadow), texture_usage::storage_write},
             };
 
             const nrd::Identifier ids[] = {kSigmaShadowId};
-            runner.execute(ctx.get_command_buffer(), ids, bindings);
+            runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Sigma Shadow");
 
             prevView = cam.view;
             prevProjection = cam.projection;

@@ -16,7 +16,8 @@ namespace oblo
     {
         pin::data<picking_configuration> inPickingConfiguration;
 
-        pin::texture inGBuffer0;
+        pin::buffer inCameraBuffer;
+        pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
 
         pin::buffer inInstanceTables;
