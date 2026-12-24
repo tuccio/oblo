@@ -1093,17 +1093,16 @@ namespace oblo::gpu::vk
         bindings.reserve(descriptor.bindings.size());
 
         buffered_array<VkSampler, 32> samplers;
-
         flags<resource_binding_kind> bindingKinds{};
 
         for (const auto& binding : descriptor.bindings)
         {
             const bool hasSamplers = !binding.immutableSamplers.empty();
+            const usize samplerOffset = samplers.size();
 
             if (hasSamplers)
             {
                 const usize samplersCount = binding.immutableSamplers.size();
-                samplers.reserve(samplersCount);
 
                 for (usize i = 0; i < samplersCount; ++i)
                 {
@@ -1120,7 +1119,7 @@ namespace oblo::gpu::vk
                 .descriptorType = convert_enum(binding.bindingKind),
                 .descriptorCount = binding.count,
                 .stageFlags = convert_enum_flags(binding.shaderStages),
-                .pImmutableSamplers = hasSamplers ? samplers.data() : nullptr,
+                .pImmutableSamplers = hasSamplers ? (samplers.data() + samplerOffset) : nullptr,
             });
 
             bindingKinds |= binding.bindingKind;
