@@ -107,6 +107,7 @@ namespace oblo::gpu::vk
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR,
             .pNext = &g_rtRayQueryFeatures,
             .rayTracingPipeline = true,
+            .rayTracingPipelineTraceRaysIndirect = true,
         };
 
         [[nodiscard]] VkResult create_surface(hptr<native_window> wh,
