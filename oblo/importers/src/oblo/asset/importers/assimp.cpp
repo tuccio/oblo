@@ -67,6 +67,15 @@ namespace oblo::importers
             uuid id;
         };
 
+        struct assimp_import_merged_albedo_texture
+        {
+            string albedoSource;
+            string opacitySource;
+            f32 alphaCutoff{0.5f};
+            u32 nodeIndex;
+            uuid id;
+        };
+
         struct assimp_import_material
         {
             u32 nodeIndex;
@@ -75,6 +84,7 @@ namespace oblo::importers
             u32 emissiveSubTexture{InvalidTextureIndex};
             u32 mrSubTexture{InvalidTextureIndex};
             u32 mergedMrTexture{InvalidTextureIndex};
+            u32 mergedAlbedoTexture{InvalidTextureIndex};
         };
 
         using stbi_ptr = std::unique_ptr<u8[], decltype([](u8* ptr) { stbi_image_free(ptr); })>;
@@ -275,6 +285,165 @@ namespace oblo::importers
 
             return true;
         }
+
+        bool load_rgba_source(const aiScene* scene, string_view sourceFileDir, const string& rawPath, loaded_image_r8& out)
+        {
+            if (rawPath.empty())
+            {
+                return false;
+            }
+
+            int w{};
+            int h{};
+            int channels{};
+
+            if (const aiTexture* embedded = scene->GetEmbeddedTexture(rawPath.c_str()))
+            {
+                if (embedded->mHeight == 0)
+                {
+                    stbi_ptr data{stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(embedded->pcData),
+                        int(embedded->mWidth),
+                        &w,
+                        &h,
+                        &channels,
+                        STBI_rgb_alpha)};
+
+                    if (!data || w <= 0 || h <= 0)
+                    {
+                        return false;
+                    }
+
+                    out = {
+                        .pixels = std::move(data),
+                        .width = u32(w),
+                        .height = u32(h),
+                        .channels = 4,
+                    };
+
+                    return true;
+                }
+
+                // Uncompressed embedded aiTexel (BGRA8888)
+                const u32 pixelCount = embedded->mWidth * embedded->mHeight;
+                stbi_ptr data{static_cast<u8*>(malloc(usize(pixelCount) * 4u))};
+
+                if (!data)
+                {
+                    return false;
+                }
+
+                for (u32 i = 0; i < pixelCount; ++i)
+                {
+                    data[usize(i) * 4u + 0u] = embedded->pcData[i].r;
+                    data[usize(i) * 4u + 1u] = embedded->pcData[i].g;
+                    data[usize(i) * 4u + 2u] = embedded->pcData[i].b;
+                    data[usize(i) * 4u + 3u] = embedded->pcData[i].a;
+                }
+
+                out = {
+                    .pixels = std::move(data),
+                    .width = embedded->mWidth,
+                    .height = embedded->mHeight,
+                    .channels = 4,
+                };
+
+                return true;
+            }
+
+            const string resolved = resolve_external_texture_path(sourceFileDir, rawPath);
+            stbi_ptr data{stbi_load(resolved.c_str(), &w, &h, &channels, STBI_rgb_alpha)};
+
+            if (!data || w <= 0 || h <= 0)
+            {
+                log::error("Failed to load texture {}", resolved);
+                return false;
+            }
+
+            out = {
+                .pixels = std::move(data),
+                .width = u32(w),
+                .height = u32(h),
+                .channels = 4,
+            };
+
+            return true;
+        }
+
+        bool build_merged_albedo_opacity_texture(
+            texture& out, const loaded_image_r8& albedo, const loaded_image_r8& opacity, f32 alphaCutoff)
+        {
+            const u32 width = max(albedo.width, opacity.width);
+            const u32 height = max(albedo.height, opacity.height);
+
+            if (width == 0 || height == 0)
+            {
+                return false;
+            }
+
+            const u32 numLevels = max(1u, log2_round_down_power_of_two(min(width, height)));
+
+            if (!out.allocate({
+                    .vkFormat = texture_format::r8g8b8a8_unorm,
+                    .width = width,
+                    .height = height,
+                    .depth = 1,
+                    .dimensions = 2,
+                    .numLevels = numLevels,
+                    .numLayers = 1,
+                    .numFaces = 1,
+                    .isArray = false,
+                }))
+            {
+                return false;
+            }
+
+            using namespace image_processing;
+
+            const image_view_rgba<u8> mip0{out.get_data(0, 0, 0), width, height};
+
+            parallel_for_each_pixel(mip0,
+                [&albedo, &opacity, width, height](u32 i, u32 j, image_view_rgba<u8>::pixel_view pixel)
+                {
+                    const u32 ar = (i * albedo.height) / height;
+                    const u32 ac = (j * albedo.width) / width;
+                    const u8* albedoPixel = albedo.pixels.get() + usize(ar * albedo.width + ac) * albedo.channels;
+
+                    const u32 opR = (i * opacity.height) / height;
+                    const u32 opC = (j * opacity.width) / width;
+                    const u8* opacityPixel = opacity.pixels.get() + usize(opR * opacity.width + opC) * opacity.channels;
+
+                    pixel[0] = albedoPixel[0];
+                    pixel[1] = albedoPixel[1];
+                    pixel[2] = albedoPixel[2];
+                    pixel[3] = opacityPixel[0];
+                });
+
+            const f32 targetAlphaCoverage = compute_alpha_coverage(
+                image_view_rgba<const u8>{out.get_data(0, 0, 0), width, height},
+                alphaCutoff);
+
+            for (u32 mipLevel = 1; mipLevel < numLevels; ++mipLevel)
+            {
+                const span<const byte> previous = out.get_data(mipLevel - 1, 0, 0);
+                const span<byte> current = out.get_data(mipLevel, 0, 0);
+
+                const u32 prevMipWidth = width >> (mipLevel - 1);
+                const u32 prevMipHeight = height >> (mipLevel - 1);
+
+                const u32 mipWidth = width >> mipLevel;
+                const u32 mipHeight = height >> mipLevel;
+
+                const image_view_rgba<u8> currentView{current, mipWidth, mipHeight};
+                parallel_for_each_pixel(currentView,
+                    alpha_weighted_box_filter_2x2{
+                        linear_color_tag{},
+                        image_view_rgba<const u8>{previous, prevMipWidth, prevMipHeight},
+                    });
+                preserve_alpha_coverage(currentView, targetAlphaCoverage, alphaCutoff);
+            }
+
+            return true;
+        }
     }
 
     struct assimp::impl
@@ -292,6 +461,7 @@ namespace oblo::importers
         dynamic_array<assimp_import_material> importMaterials;
         dynamic_array<assimp_import_sub_texture> importSubTextures;
         dynamic_array<assimp_import_merged_mr_texture> importMergedMrTextures;
+        dynamic_array<assimp_import_merged_albedo_texture> importMergedAlbedoTextures;
         assimp_import_hierarchy importHierarchy;
 
         dynamic_array<string> sourceFiles;
@@ -350,7 +520,8 @@ namespace oblo::importers
 
         auto registerSubTexture = [this, scene, &config, &preview](const string& rawPath,
                                       bool swizzleMr,
-                                      texture_usage usage = texture_usage::generic) -> u32
+                                      texture_usage usage = texture_usage::generic,
+                                      f32 alphaCutoff = 0.5f) -> u32
         {
             if (rawPath.empty())
             {
@@ -368,6 +539,10 @@ namespace oblo::importers
             if (usage == texture_usage::normal_map)
             {
                 keyBuilder.append("#normal");
+            }
+            else if (usage == texture_usage::alpha_mask)
+            {
+                keyBuilder.format("#alpha_mask:{}", alphaCutoff);
             }
 
             const string key = keyBuilder.as<string>();
@@ -434,7 +609,7 @@ namespace oblo::importers
                 settings.child_value(swizzle, {}, property_kind::u32, as_bytes(u32{1}));
             }
 
-            set_texture_usage(subImport.settings, usage);
+            set_texture_usage(subImport.settings, usage, alphaCutoff);
 
             m_impl->importSubTextures.push_back({
                 .key = key,
@@ -490,6 +665,56 @@ namespace oblo::importers
             return mergedIndex;
         };
 
+        auto registerMergedAlbedoTexture = [this, scene, &preview](const string& albedoPath,
+                                               const string& opacityPath,
+                                               f32 alphaCutoff,
+                                               string_view materialName) -> u32
+        {
+            for (u32 i = 0; i < m_impl->importMergedAlbedoTextures.size32(); ++i)
+            {
+                const auto& existing = m_impl->importMergedAlbedoTextures[i];
+
+                if (existing.albedoSource == albedoPath && existing.opacitySource == opacityPath &&
+                    existing.alphaCutoff == alphaCutoff)
+                {
+                    return i;
+                }
+            }
+
+            const u32 mergedIndex = m_impl->importMergedAlbedoTextures.size32();
+            const u32 nodeIndex = preview.nodes.size32();
+
+            string_builder texName;
+            texName.format("{}_AlbedoOpacity", materialName);
+
+            preview.nodes.emplace_back(resource_type<texture>, texName.as<string>());
+
+            m_impl->importMergedAlbedoTextures.push_back({
+                .albedoSource = albedoPath,
+                .opacitySource = opacityPath,
+                .alphaCutoff = alphaCutoff,
+                .nodeIndex = nodeIndex,
+            });
+
+            auto trackExternalSource = [this, scene](const string& rawPath)
+            {
+                if (!rawPath.empty() && !scene->GetEmbeddedTexture(rawPath.c_str()))
+                {
+                    const string resolved = resolve_external_texture_path(m_impl->sourceFileDir, rawPath);
+
+                    if (filesystem::exists(resolved).value_or(false))
+                    {
+                        m_impl->sourceFiles.push_back(resolved);
+                    }
+                }
+            };
+
+            trackExternalSource(albedoPath);
+            trackExternalSource(opacityPath);
+
+            return mergedIndex;
+        };
+
         if (scene->HasMaterials())
         {
             m_impl->importMaterials.reserve(scene->mNumMaterials);
@@ -512,6 +737,7 @@ namespace oblo::importers
 
                 const string albedoPath =
                     get_material_texture_path(aiMaterial, aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE);
+                const string opacityPath = get_material_texture_path(aiMaterial, aiTextureType_OPACITY);
                 const string normalPath =
                     get_material_texture_path(aiMaterial, aiTextureType_NORMAL_CAMERA, aiTextureType_NORMALS);
                 const string emissivePath =
@@ -531,11 +757,23 @@ namespace oblo::importers
                     }
                 }
 
+                constexpr f32 defaultAlphaCutoff{0.5f};
+                const bool hasSeparateOpacity = !opacityPath.empty() && !albedoPath.empty() && opacityPath != albedoPath;
+                const bool isAlphaMask = !opacityPath.empty();
+
                 assimp_import_material importMat{
                     .nodeIndex = nodeIndex,
-                    .albedoSubTexture = registerSubTexture(albedoPath, false),
+                    .albedoSubTexture = hasSeparateOpacity
+                        ? InvalidTextureIndex
+                        : registerSubTexture(albedoPath,
+                              false,
+                              isAlphaMask ? texture_usage::alpha_mask : texture_usage::generic,
+                              defaultAlphaCutoff),
                     .normalSubTexture = registerSubTexture(normalPath, false, texture_usage::normal_map),
                     .emissiveSubTexture = registerSubTexture(emissivePath, false),
+                    .mergedAlbedoTexture = hasSeparateOpacity
+                        ? registerMergedAlbedoTexture(albedoPath, opacityPath, defaultAlphaCutoff, materialName)
+                        : InvalidTextureIndex,
                 };
 
                 if (!metalPath.empty() && metalPath == roughPath)
@@ -833,6 +1071,68 @@ namespace oblo::importers
             });
         }
 
+        for (auto& mergedAlbedo : m_impl->importMergedAlbedoTextures)
+        {
+            const auto& nodeConfig = importNodeConfigs[mergedAlbedo.nodeIndex];
+
+            if (!nodeConfig.enabled)
+            {
+                continue;
+            }
+
+            loaded_image_r8 albedoImg{};
+            loaded_image_r8 opacityImg{};
+
+            const bool hasAlbedo = load_rgba_source(scene, m_impl->sourceFileDir, mergedAlbedo.albedoSource, albedoImg);
+            const bool hasOpacity =
+                load_grayscale_source(scene, m_impl->sourceFileDir, mergedAlbedo.opacitySource, opacityImg);
+
+            if (!hasAlbedo || !hasOpacity)
+            {
+                log::error("Failed to load albedo/opacity textures for {}",
+                    importNodes[mergedAlbedo.nodeIndex].name);
+                continue;
+            }
+
+            texture outTex;
+
+            if (!build_merged_albedo_opacity_texture(outTex, albedoImg, opacityImg, mergedAlbedo.alphaCutoff))
+            {
+                log::error("Failed to build merged albedo/opacity texture for {}",
+                    importNodes[mergedAlbedo.nodeIndex].name);
+                continue;
+            }
+
+            if (!process_texture(outTex,
+                    {
+                        .usage = texture_usage::alpha_mask,
+                        .alphaCutoff = mergedAlbedo.alphaCutoff,
+                        .target = ctx.get_target(),
+                    }))
+            {
+                log::error("Failed to process merged albedo/opacity texture for {}",
+                    importNodes[mergedAlbedo.nodeIndex].name);
+                continue;
+            }
+
+            string_builder outputPath;
+
+            if (!outTex.save(ctx.get_output_path(nodeConfig.id, outputPath, ".ktx")))
+            {
+                log::error("Failed to save merged albedo/opacity texture to {}", outputPath);
+                continue;
+            }
+
+            mergedAlbedo.id = nodeConfig.id;
+
+            m_impl->artifacts.push_back({
+                .id = nodeConfig.id,
+                .type = resource_type<texture>,
+                .name = importNodes[mergedAlbedo.nodeIndex].name,
+                .path = outputPath.as<string>(),
+            });
+        }
+
         auto getSubTextureRef = [this](u32 subTexIndex) -> resource_ref<texture>
         {
             if (subTexIndex != InvalidTextureIndex && !m_impl->importSubTextures[subTexIndex].id.is_nil())
@@ -868,6 +1168,16 @@ namespace oblo::importers
             resource_ref<texture> metalnessRoughnessTexture = getSubTextureRef(importMaterial.mrSubTexture);
             resource_ref<texture> normalMapTexture = getSubTextureRef(importMaterial.normalSubTexture);
             resource_ref<texture> emissiveTexture = getSubTextureRef(importMaterial.emissiveSubTexture);
+
+            if (!albedoTexture && importMaterial.mergedAlbedoTexture != InvalidTextureIndex)
+            {
+                const auto& mergedAlbedo = m_impl->importMergedAlbedoTextures[importMaterial.mergedAlbedoTexture];
+
+                if (!mergedAlbedo.id.is_nil())
+                {
+                    albedoTexture = resource_ref<texture>{mergedAlbedo.id};
+                }
+            }
 
             if (!metalnessRoughnessTexture && importMaterial.mergedMrTexture != InvalidTextureIndex)
             {
@@ -907,6 +1217,11 @@ namespace oblo::importers
             if (f32 factor; aiGetMaterialFloat(aiMaterial, AI_MATKEY_REFRACTI, &factor) == AI_SUCCESS)
             {
                 ior = factor;
+            }
+
+            if (!get_material_texture_path(aiMaterial, aiTextureType_OPACITY).empty())
+            {
+                outMaterial.set_property(pbr::AlphaCutoff, 0.5f);
             }
 
             // TODO: If the material has specular, we need to convert to metallic

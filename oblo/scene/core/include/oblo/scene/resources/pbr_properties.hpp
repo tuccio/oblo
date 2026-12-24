@@ -27,6 +27,7 @@ namespace oblo::pbr
     constexpr auto EmissiveTexture{"Emissive Texture"_hsv};
     constexpr auto NormalMapTexture{"Normal Map Texture"_hsv};
     constexpr auto IndexOfRefraction{"Index Of Refraction"_hsv};
+    constexpr auto AlphaCutoff{"Alpha Cutoff"_hsv};
 
     struct properties
     {
@@ -88,6 +89,12 @@ namespace oblo::pbr
             .name = IndexOfRefraction,
             .type = material_property_type::f32,
             .defaultValue = make_material_data_storage(1.5f),
+        };
+
+        material_property_descriptor alphaCutoff{
+            .name = AlphaCutoff,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.f),
         };
     };
 }

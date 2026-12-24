@@ -26,7 +26,12 @@ namespace oblo::importers
 
     namespace
     {
-        bool load_to_texture(texture& out, const u8* image, int w, int h, texture_format vkFormat)
+        bool load_to_texture(texture& out,
+            const u8* image,
+            int w,
+            int h,
+            texture_format vkFormat,
+            const texture_processing_options& options)
         {
             const u32 width = u32(w);
             const u32 height = u32(h);
@@ -49,6 +54,14 @@ namespace oblo::importers
 
             const auto highestMip = out.get_data(0, 0, 0);
             std::memcpy(highestMip.data(), image, highestMip.size());
+
+            const bool useAlphaMaskMipmaps =
+                options.usage == texture_usage::alpha_mask && vkFormat == texture_format::r8g8b8a8_unorm;
+            const f32 targetAlphaCoverage = useAlphaMaskMipmaps
+                ? image_processing::compute_alpha_coverage(
+                      image_processing::image_view_rgba<const u8>{highestMip, width, height},
+                      options.alphaCutoff)
+                : 0.f;
 
             for (u32 mipLevel = 1; mipLevel < numLevels; ++mipLevel)
             {
@@ -90,11 +103,24 @@ namespace oblo::importers
                     break;
 
                 case texture_format::r8g8b8a8_unorm:
-                    parallel_for_each_pixel(image_view_rgba<u8>{current, mipWidth, mipHeight},
-                        box_filter_2x2{
-                            linear_color_tag{},
-                            image_view_rgba<const u8>{previous, prevMipWidth, prevMipHeight},
-                        });
+                    if (useAlphaMaskMipmaps)
+                    {
+                        const image_view_rgba<u8> currentView{current, mipWidth, mipHeight};
+                        parallel_for_each_pixel(currentView,
+                            alpha_weighted_box_filter_2x2{
+                                linear_color_tag{},
+                                image_view_rgba<const u8>{previous, prevMipWidth, prevMipHeight},
+                            });
+                        preserve_alpha_coverage(currentView, targetAlphaCoverage, options.alphaCutoff);
+                    }
+                    else
+                    {
+                        parallel_for_each_pixel(image_view_rgba<u8>{current, mipWidth, mipHeight},
+                            box_filter_2x2{
+                                linear_color_tag{},
+                                image_view_rgba<const u8>{previous, prevMipWidth, prevMipHeight},
+                            });
+                    }
                     break;
 
                 case texture_format::r32_sfloat:
@@ -361,15 +387,17 @@ namespace oblo::importers
         }
 
         const auto textureFormat = choose_format(channels, isHDR);
+        const texture_processing_options processingOptions =
+            parse_texture_processing_options(settings, ctx.get_target());
 
         texture t;
 
-        if (!load_to_texture(t, image.get(), w, h, textureFormat))
+        if (!load_to_texture(t, image.get(), w, h, textureFormat, processingOptions))
         {
             return false;
         }
 
-        if (!process_texture(t, parse_texture_processing_options(settings, ctx.get_target())))
+        if (!process_texture(t, processingOptions))
         {
             return false;
         }

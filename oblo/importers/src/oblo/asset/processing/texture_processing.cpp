@@ -751,9 +751,17 @@ namespace oblo::importers
 
         if (const auto usageNode = settings.find_child(settings.get_root(), "usage"); usageNode != data_node::Invalid)
         {
-            if (const auto usageStr = settings.read_string(usageNode); usageStr && usageStr->str() == "normal_map")
+            if (const auto usageStr = settings.read_string(usageNode))
             {
-                return texture_usage::normal_map;
+                if (usageStr->str() == "normal_map")
+                {
+                    return texture_usage::normal_map;
+                }
+
+                if (usageStr->str() == "alpha_mask")
+                {
+                    return texture_usage::alpha_mask;
+                }
             }
         }
 
@@ -778,14 +786,20 @@ namespace oblo::importers
                     options.target.textureCompression = texture_compression_target::none;
                 }
             }
+
+            if (const auto cutoffNode = settings.find_child(settings.get_root(), "alphaCutoff");
+                cutoffNode != data_node::Invalid)
+            {
+                options.alphaCutoff = settings.read_f32(cutoffNode).value_or(0.5f);
+            }
         }
 
         return options;
     }
 
-    void set_texture_usage(data_document& settings, texture_usage usage)
+    void set_texture_usage(data_document& settings, texture_usage usage, f32 alphaCutoff)
     {
-        if (usage != texture_usage::normal_map)
+        if (usage == texture_usage::generic)
         {
             return;
         }
@@ -795,7 +809,15 @@ namespace oblo::importers
             settings.init();
         }
 
-        settings.child_value(settings.get_root(), "usage", property_value_wrapper{string_view{"normal_map"}});
+        if (usage == texture_usage::normal_map)
+        {
+            settings.child_value(settings.get_root(), "usage", property_value_wrapper{string_view{"normal_map"}});
+        }
+        else if (usage == texture_usage::alpha_mask)
+        {
+            settings.child_value(settings.get_root(), "usage", property_value_wrapper{string_view{"alpha_mask"}});
+            settings.child_value(settings.get_root(), "alphaCutoff", property_value_wrapper{alphaCutoff});
+        }
     }
 
     bool process_texture(texture& tex, const texture_processing_options& options)
