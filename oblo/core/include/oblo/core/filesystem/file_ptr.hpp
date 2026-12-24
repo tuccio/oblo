@@ -6,5 +6,13 @@
 
 namespace oblo::filesystem
 {
-    using file_ptr = unique_ptr<FILE, decltype([](FILE* f) { fclose(f); })>;
+    struct file_deleter
+    {
+        void operator()(FILE* f) const noexcept
+        {
+            std::fclose(f);
+        }
+    };
+
+    using file_ptr = unique_ptr<FILE, file_deleter>;
 }
