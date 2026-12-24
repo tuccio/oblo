@@ -256,12 +256,15 @@ namespace oblo
 
         m_pipelines.reserve(instDesc->pipelinesNum);
 
+        dynamic_array<u32> alignedSpirv;
+        alignedSpirv.reserve(1u << 20);
+
         for (u32 i = 0; i < instDesc->pipelinesNum; ++i)
         {
             const nrd::PipelineDesc& pDesc = instDesc->pipelines[i];
 
-            dynamic_array<u32> alignedSpirv;
-            alignedSpirv.resize(usize(pDesc.computeShaderSPIRV.size) / sizeof(u32));
+            alignedSpirv.clear();
+            alignedSpirv.resize_default(usize(pDesc.computeShaderSPIRV.size) / sizeof(u32));
             std::memcpy(alignedSpirv.data(), pDesc.computeShaderSPIRV.bytecode, usize(pDesc.computeShaderSPIRV.size));
 
             auto shaderRes = m_gpu->create_shader_module({
@@ -338,6 +341,7 @@ namespace oblo
                 .computeShader = *shaderRes,
                 .bindGroupLayouts = span{layouts, layoutCount},
                 .entryFunction = instDesc->shaderEntryPoint,
+                .debugLabel = pDesc.shaderIdentifier,
             });
 
             if (!pipelineRes)
