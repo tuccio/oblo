@@ -254,6 +254,14 @@ namespace oblo
         }
     }
 
+    void scene_renderer::set_nrd_half_res(bool halfRes)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InNrdHalfRes, halfRes).assert_value();
+        }
+    }
+
     h32<frame_graph_subgraph> scene_renderer::create_scene_view(scene_view_kind kind)
     {
         const auto mainViewTemplate = main_view::create(m_nodeRegistry,

@@ -98,10 +98,14 @@ namespace oblo::main_view
             &view_buffers_node::outCameraBuffer,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inCameraBuffer);
-        graph.bind(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, false);
+        graph.bind(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, true);
+        graph.make_input(nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes, InNrdHalfRes);
 
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outViewZ, OutNrdViewZ);
         graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outNormalRoughness, OutNrdNormalRoughness);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, OutNrdHalfViewZ);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfNormalRoughness, OutNrdHalfNormalRoughness);
+        graph.make_output(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfMotionVectors, OutNrdHalfMotionVectors);
 
         // Visibility shading inputs
         graph.make_input(deferredLighting, &deferred_lighting::inShadowSink, InShadowSink);
@@ -536,6 +540,15 @@ namespace oblo::main_view
                 &visibility_extra_buffers::outMotionVectors,
                 reblurAo,
                 &nrd_reblur_ao::inMotionVectors);
+            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurAo, &nrd_reblur_ao::inHalfViewZ);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfNormalRoughness,
+                reblurAo,
+                &nrd_reblur_ao::inHalfNormalRoughness);
+            graph.connect(nrdGBufferPrep,
+                &nrd_gbuffer_prep::outHalfMotionVectors,
+                reblurAo,
+                &nrd_reblur_ao::inHalfMotionVectors);
 
             graph.connect(reblurAo, &nrd_reblur_ao::outAO, deferredLighting, &deferred_lighting::inAmbientOcclusion);
         }
@@ -587,7 +600,6 @@ namespace oblo::main_view
             graph.connect(viewBuffers, &view_buffers_node::inResolution, surfelsGI, &surfel_gi::inResolution);
             graph.bind(surfelsGI, &surfel_gi::inHalfRes, true);
             graph.make_input(surfelsGI, &surfel_gi::inHalfRes, InGIHalfRes);
-            graph.connect(surfelsGI, &surfel_gi::inHalfRes, nrdGBufferPrep, &nrd_gbuffer_prep::inHalfRes);
             graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, surfelsGI, &surfel_gi::inCameraBuffer);
             graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, surfelsGI, &surfel_gi::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, surfelsGI, &surfel_gi::inGBuffer1);
@@ -796,6 +808,7 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(shadows, &raytraced_shadows::inConfig, InConfig);
         graph.make_input(shadows, &raytraced_shadows::inDepthBuffer, InDepthBuffer);
         graph.make_input(shadows, &raytraced_shadows::inNormalRoughness, InNormalRoughness);
+        graph.make_input(shadows, &raytraced_shadows::inHalfNormalRoughness, InHalfNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
 
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
@@ -804,6 +817,12 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(sigma, &nrd_sigma_shadow::inMotionVectors, InMotionVectors);
         graph.make_input(sigma, &nrd_sigma_shadow::inViewZ, InViewZ);
         graph.connect(shadows, &raytraced_shadows::inNormalRoughness, sigma, &nrd_sigma_shadow::inNormalRoughness);
+        graph.make_input(sigma, &nrd_sigma_shadow::inHalfMotionVectors, InHalfMotionVectors);
+        graph.make_input(sigma, &nrd_sigma_shadow::inHalfViewZ, InHalfViewZ);
+        graph.connect(shadows,
+            &raytraced_shadows::inHalfNormalRoughness,
+            sigma,
+            &nrd_sigma_shadow::inHalfNormalRoughness);
         graph.connect(shadows, &raytraced_shadows::outPenumbra, sigma, &nrd_sigma_shadow::inPenumbra);
 
         graph.connect(shadows, &raytraced_shadows::inConfig, output, &shadow_output::inConfig);

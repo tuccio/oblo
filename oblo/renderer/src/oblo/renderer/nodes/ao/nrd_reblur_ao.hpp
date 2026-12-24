@@ -20,6 +20,9 @@ namespace oblo
         pin::texture inViewZ;
         pin::texture inNormalRoughness;
         pin::texture inMotionVectors;
+        pin::texture inHalfViewZ;
+        pin::texture inHalfNormalRoughness;
+        pin::texture inHalfMotionVectors;
 
         pin::texture outAO;
 

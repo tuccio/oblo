@@ -90,6 +90,7 @@ namespace oblo
         nrd_config nrdConfig;
         m_nrdOptions.read(*m_optionsManager, nrdConfig);
         m_sceneRenderer->setup_nrd(nrdConfig);
+        m_sceneRenderer->set_nrd_half_res(giConfig.halfRes || rtaoConfig.halfRes || rtShadowsConfig.halfRes);
 
         const auto lightsRange = ctx.entities->range<light_component, global_transform_component>();
 
@@ -245,6 +246,21 @@ namespace oblo
                             main_view::OutMotionVectors,
                             shadowMappingGraph,
                             raytraced_shadow_view::InMotionVectors);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdHalfViewZ,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InHalfViewZ);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdHalfNormalRoughness,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InHalfNormalRoughness);
+
+                        frameGraph.connect(sceneView,
+                            main_view::OutNrdHalfMotionVectors,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InHalfMotionVectors);
 
                         frameGraph.connect(shadowMappingGraph,
                             raytraced_shadow_view::OutShadowSink,

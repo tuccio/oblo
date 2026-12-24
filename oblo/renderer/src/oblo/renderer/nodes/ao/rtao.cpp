@@ -33,11 +33,13 @@ namespace oblo
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
 
         const auto gbufferInit = ctx.get_current_initializer(inDepthBuffer).value_or({});
+        const vec2u outRes = halfRes ? vec2u{round_up_div(gbufferInit.width, 2u), round_up_div(gbufferInit.height, 2u)}
+                                     : vec2u{gbufferInit.width, gbufferInit.height};
 
         ctx.create(outRTAmbientOcclusion,
             {
-                .width = gbufferInit.width,
-                .height = gbufferInit.height,
+                .width = outRes.x,
+                .height = outRes.y,
                 .format = gpu::image_format::r8_unorm,
             },
             texture_usage::storage_write);
@@ -88,10 +90,7 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(rtPassInstance))
         {
-            const bool halfRes = ctx.access(inHalfRes);
             const vec2u resolution = ctx.get_resolution(outRTAmbientOcclusion);
-            const vec2u dispatchRes =
-                halfRes ? vec2u{round_up_div(resolution.x, 2u), resolution.y} : resolution;
 
             struct push_constants
             {
@@ -114,7 +113,7 @@ namespace oblo
 
             ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
 
-            ctx.dispatch_compute(round_up_div(dispatchRes.x, 8u), round_up_div(dispatchRes.y, 8u), 1);
+            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
 
             ctx.end_pass();
         }

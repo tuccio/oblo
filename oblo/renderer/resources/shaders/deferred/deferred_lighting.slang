@@ -101,7 +101,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         if (visibilityMap != 0u)
         {
             visibility =
-                nrd_sigma_unpack_shadow(texture_sample_2d_lod(visibilityMap, sampler_id.nearest, screenUV, 0.0f).r);
+                nrd_sigma_unpack_shadow(texture_sample_2d_lod(visibilityMap, sampler_id.linear_clamp_edge, screenUV, 0.0f).r);
         }
 
         float3 L;

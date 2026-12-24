@@ -43,25 +43,27 @@ namespace oblo
         shadowPassInstance = ctx.compute_pass(shadowPass, {.defines = defines});
 
         const auto resolution = ctx.access(inResolution);
+        const vec2u outRes =
+            cfg.halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
 
         ctx.create(outShadow,
             {
-                .width = resolution.x,
-                .height = resolution.y,
+                .width = outRes.x,
+                .height = outRes.y,
                 .format = gpu::image_format::r8_unorm,
             },
             texture_usage::storage_write);
 
         ctx.create(outPenumbra,
             {
-                .width = resolution.x,
-                .height = resolution.y,
+                .width = outRes.x,
+                .height = outRes.y,
                 .format = gpu::image_format::r16_sfloat,
             },
             texture_usage::storage_write);
 
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
+        ctx.acquire(cfg.halfRes ? inHalfNormalRoughness : inNormalRoughness, texture_usage::shader_read);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
@@ -71,6 +73,8 @@ namespace oblo
 
     void raytraced_shadows::execute(const frame_graph_execute_context& ctx)
     {
+        const auto& cfg = ctx.access(inConfig);
+
         binding_table bindingTable;
 
         bindingTable.bind_buffers({
@@ -80,7 +84,7 @@ namespace oblo
 
         bindingTable.bind_textures({
             {"t_InDepthBuffer", inDepthBuffer},
-            {"t_InNormalRoughness", inNormalRoughness},
+            {"t_InNormalRoughness", cfg.halfRes ? inHalfNormalRoughness : inNormalRoughness},
             {"t_OutShadow", outShadow},
             {"t_OutPenumbra", outPenumbra},
         });
@@ -89,7 +93,6 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(shadowPassInstance))
         {
-            const auto& cfg = ctx.access(inConfig);
             const auto resolution = ctx.access(inResolution);
 
             struct push_constants
@@ -114,7 +117,7 @@ namespace oblo
             ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&constants, 1}));
 
             const vec2u dispatchRes =
-                cfg.halfRes ? vec2u{round_up_div(resolution.x, 2u), resolution.y} : resolution;
+                cfg.halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
 
             ctx.dispatch_compute(round_up_div(dispatchRes.x, 8u), round_up_div(dispatchRes.y, 8u), 1);
 

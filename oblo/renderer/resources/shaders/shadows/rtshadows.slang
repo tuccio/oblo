@@ -98,18 +98,18 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     uint2 launchSize;
     t_InDepthBuffer.GetDimensions(launchSize.x, launchSize.y);
 
-    const uint2 outputSize = (HALF_RES != 0) ? uint2((launchSize.x + 1u) >> 1u, launchSize.y) : launchSize;
+    const uint2 blockOrigin = (HALF_RES != 0) ? threadCoord * 2u : threadCoord;
 
-    if (threadCoord.x >= outputSize.x || threadCoord.y >= outputSize.y)
+    if (blockOrigin.x >= launchSize.x || blockOrigin.y >= launchSize.y)
     {
         return;
     }
 
-    const uint2 outputCoord = threadCoord;
-    const uint2 launchId = (HALF_RES != 0)
-        ? uint2(min(threadCoord.x * 2u + ((threadCoord.y + c_PushConstants.frameIndex) & 1u), launchSize.x - 1u),
-              threadCoord.y)
-        : threadCoord;
+    const uint2 jitterOffset = (HALF_RES != 0)
+        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
+        : uint2(0u, 0u);
+    const uint2 outputCoord = (HALF_RES != 0) ? threadCoord : blockOrigin;
+    const uint2 launchId = min(blockOrigin + jitterOffset, launchSize - 1u);
 
     float3 positionWS;
     if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, launchId, launchSize, positionWS))
@@ -121,7 +121,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const light_data light = b_LightData[c_PushConstants.lightIndex];
     const float3 origin = positionWS;
 
-    const float3 normalWS = nrd_unpack_normal_and_roughness(t_InNormalRoughness.Load(int3(launchId, 0))).xyz;
+    const float3 normalWS = nrd_unpack_normal_and_roughness(t_InNormalRoughness.Load(int3(outputCoord, 0))).xyz;
     const float3 toLight =
         light_type(SHADOW_TYPE) == light_type.directional ? -light.direction : (light.position - origin);
 

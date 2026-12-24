@@ -19,6 +19,7 @@ namespace oblo
 
         pin::texture inDepthBuffer;
         pin::texture inNormalRoughness;
+        pin::texture inHalfNormalRoughness;
         pin::texture outShadow;
         pin::texture outPenumbra;
 
