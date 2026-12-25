@@ -144,7 +144,6 @@ namespace oblo::editor
         OBLO_ASSERT(registry);
 
         registry->add<editor_world>().externally_owned(&m_editorWorld);
-        registry->add<play_mode_controller>().externally_owned(this);
         registry->add<undo_stack>().externally_owned(&m_undoStack);
         registry->add<scene_undo_context>().externally_owned(&m_sceneUndoContext);
 
@@ -288,15 +287,19 @@ namespace oblo::editor
             m_undoStack.redo();
         }
 
-        if (!playDisabled && uiCtx.was_clicked(playId))
+        if ((!playDisabled && uiCtx.was_clicked(playId)) ||
+            (m_editorMode == editor_mode::editing && m_editorWorld.consume_play_request()))
         {
             start_simulation();
         }
 
-        if (!stopDisabled && uiCtx.was_clicked(stopId))
+        if ((!stopDisabled && uiCtx.was_clicked(stopId)) ||
+            (m_editorMode == editor_mode::simulating && m_editorWorld.consume_stop_request()))
         {
             stop_simulation();
         }
+
+        m_editorWorld.set_playing(m_editorMode == editor_mode::simulating);
 
         return true;
     }
@@ -429,27 +432,6 @@ namespace oblo::editor
         }
 
         return no_error;
-    }
-
-    bool scene_editing_window::is_playing() const
-    {
-        return m_editorMode == editor_mode::simulating;
-    }
-
-    void scene_editing_window::start_play()
-    {
-        if (m_editorMode == editor_mode::editing)
-        {
-            start_simulation();
-        }
-    }
-
-    void scene_editing_window::stop_play()
-    {
-        if (m_editorMode == editor_mode::simulating)
-        {
-            stop_simulation();
-        }
     }
 
     void scene_editing_window::start_simulation()

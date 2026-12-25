@@ -40,7 +40,8 @@ public float pbr_fresnel_diffuse_disney(float cosTheta, float F90)
 
 public float pbr_f0(float ior)
 {
-    const float F0sqrt = (ior - 1.0f) / (ior + 1.0f);
+    const float safeIor = ior >= 1.0f ? ior : 1.5f;
+    const float F0sqrt = (safeIor - 1.0f) / (safeIor + 1.0f);
     return F0sqrt * F0sqrt;
 }
 
@@ -92,4 +93,31 @@ public float3 pbr_brdf_diffuse(float3 N, float3 V, float3 L, pbr_material m)
     const float diffuse = NdotL * Fd * FLOAT_INV_PI;
 
     return m.albedo * diffuse * (1.0f - m.metalness);
+}
+
+// Analytic approximation of the split-sum GGX Environment BRDF (DFG) LUT.
+// Returns (scale, bias) such that the integrated specular reflectance is F0 * dfg.x + dfg.y.
+// Note: models single-scattering GGX only; replace with a multi-scattering / Kulla-Conty LUT
+// if very rough metals need full energy compensation.
+//
+// References:
+// - D. Lazarov (2013), "Getting More Physical in Call of Duty: Black Ops II", SIGGRAPH PBS course.
+// - B. Karis (2014), "Physically Based Shading on Mobile", Unreal Engine 4 blog (EnvBRDFApprox).
+public float2 pbr_env_brdf_approx(float roughness, float NdotV)
+{
+    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+    const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+    const float4 r = roughness * c0 + c1;
+    const float a004 = min(r.x * r.x, exp2(-9.28f * NdotV)) * r.x + r.y;
+    return float2(-1.04f, 1.04f) * a004 + r.zw;
+}
+
+// Roughness- and view-angle-dependent specular occlusion derived from diffuse AO.
+//
+// Reference:
+// - S. Lagarde & C. de Rousiers (2014), "Moving Frostbite to Physically Based Rendering",
+//   SIGGRAPH PBS course, Section 4.10.2 (Eq. 80).
+public float pbr_specular_occlusion(float NdotV, float ao, float roughness)
+{
+    return clamp(pow(NdotV + ao, exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao, 0.0f, 1.0f);
 }

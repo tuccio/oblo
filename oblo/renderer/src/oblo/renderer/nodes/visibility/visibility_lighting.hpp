@@ -62,6 +62,7 @@ namespace oblo
 
         pin::texture inAmbientOcclusion;
         pin::texture inSurfelGI;
+        pin::texture inReflections;
         pin::texture outShadedImage;
 
         pin::buffer outShadowMaps;

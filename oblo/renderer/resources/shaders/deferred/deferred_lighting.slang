@@ -42,6 +42,10 @@ RWTexture2D<float4> t_OutShadedImage;
 Texture2D<float4> t_InAmbientOcclusion;
 [[vk::binding(6, 0)]]
 Texture2D<float4> t_InSurfelGI;
+#if USE_REFLECTIONS
+[[vk::binding(7, 0)]]
+Texture2D<float4> t_InReflections;
+#endif
 
 void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 {
@@ -118,7 +122,22 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             t_InSurfelGI.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f);
         const float3 giContribution = giSample.a > 0.0f ? giSample.rgb / giSample.a : float3(0.0f);
 
+#if USE_REFLECTIONS
+        const float4 reflPacked =
+            t_InReflections.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f);
+        const float3 reflRadiance = nrd_reblur_unpack_radiance_and_norm_hit_dist(reflPacked).xyz;
+        const float NdotV = max(dot(g1.normal, viewWS), 1e-5f);
+        const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+        const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
+        const float3 specWeight = F0 * dfg.x + dfg.y;
+        const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
+        const float3 kD = saturate(1.0f - specWeight);
+
+        reflected += kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
+        reflected += specAO * reflRadiance * specWeight;
+#else
         reflected += ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
+#endif
     }
 
     t_OutShadedImage[screenPos] = float4(reflected + pbr.emissive, 1.0f);

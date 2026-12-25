@@ -111,8 +111,13 @@ namespace oblo
     void deferred_lighting::build(const frame_graph_build_context& ctx)
     {
         const bool withGI = ctx.has_source(inSurfelGI);
+        const bool withReflections = withGI && ctx.has_source(inReflections);
 
-        lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {});
+        const hashed_string_view defines[] = {
+            withReflections ? "USE_REFLECTIONS 1"_hsv : "USE_REFLECTIONS 0"_hsv,
+        };
+
+        lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {.defines = defines});
 
         const auto resolution = ctx.access(inResolution);
 
@@ -133,6 +138,11 @@ namespace oblo
         {
             ctx.acquire(inSurfelGI, texture_usage::shader_read);
             ctx.acquire(inAmbientOcclusion, texture_usage::shader_read);
+        }
+
+        if (withReflections)
+        {
+            ctx.acquire(inReflections, texture_usage::shader_read);
         }
 
         const auto lights = ctx.access(inLights);
@@ -185,6 +195,13 @@ namespace oblo
                 {"t_InSurfelGI"_hsv, inSurfelGI},
                 {"t_InAmbientOcclusion"_hsv, inAmbientOcclusion},
             });
+
+            if (ctx.has_source(inReflections))
+            {
+                bindingTable.bind_textures({
+                    {"t_InReflections"_hsv, inReflections},
+                });
+            }
         }
 
         if (const auto pass = ctx.begin_pass(lightingPassInstance))

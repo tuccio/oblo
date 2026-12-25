@@ -38,6 +38,14 @@ namespace oblo::editor
         const time_stats& get_time_stats() const;
         void set_time_stats(const time_stats& timeStats);
 
+        bool is_playing() const;
+        void set_playing(bool playing);
+
+        void request_play();
+        void request_stop();
+        bool consume_play_request();
+        bool consume_stop_request();
+
         h32<editor_world_switch> register_world_switch_callback(std::function<void()> cb);
         void unregister_world_switch_callback(h32<editor_world_switch> h);
 
@@ -46,6 +54,9 @@ namespace oblo::editor
         scene_renderer* m_sceneRenderer{};
         selected_entities m_selectedEntities;
         time_stats m_timeStats{};
+        bool m_isPlaying{};
+        bool m_playRequested{};
+        bool m_stopRequested{};
         subscriber_dispatcher<editor_world_switch, switch_callback_type> m_worldSwitchSubscribers;
     };
 }

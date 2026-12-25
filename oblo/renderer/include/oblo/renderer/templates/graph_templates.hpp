@@ -77,6 +77,8 @@ namespace oblo::main_view
     constexpr string_view OutNrdGIValidation{"NRDGIValidation"};
     constexpr string_view OutRTAmbientOcclusion{"RT AmbientOcclusion"};
     constexpr string_view OutAmbientOcclusion{"AmbientOcclusion"};
+    constexpr string_view OutRTReflections{"RT Reflections"};
+    constexpr string_view OutReflections{"Reflections"};
     constexpr string_view OutPathTracingImage{"Path-Tracing Output"};
 
     constexpr string_view OutPicking{"OutPicking"};

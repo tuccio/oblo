@@ -294,7 +294,7 @@ namespace oblo
         // Process entities we already processed, in order to react to changes
         for (auto&& chunk : ctx.entities->range<const processed_mesh_resources, const mesh_component>()
                  .with<mesh_processed_tag>()
-                 .notified())
+                 .notified(m_lastUpdateModificationId))
         {
             for (auto&& [e, cachedRefs, meshComponent] :
                 chunk.zip<ecs::entity, processed_mesh_resources, mesh_component>())
@@ -305,6 +305,8 @@ namespace oblo
                 }
             }
         }
+
+        m_lastUpdateModificationId = ctx.entities->get_modification_id();
 
         deferred.apply(*ctx.entities);
 

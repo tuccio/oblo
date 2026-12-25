@@ -22,6 +22,8 @@
 #include <oblo/renderer/nodes/providers/skybox_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
+#include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
+#include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
@@ -673,6 +675,101 @@ namespace oblo::main_view
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
 
+            // Real-Time Reflections (RT + NRD REBLUR Specular)
+            {
+                const auto reflectionsNode = graph.add_node<rt_reflections>();
+                connectShadingPass(reflectionsNode, h32<rt_reflections>{});
+                graph.bind(reflectionsNode, &rt_reflections::inHalfRes, true);
+
+                graph.connect(visibilityPass,
+                    &visibility_pass::outDepthBuffer,
+                    reflectionsNode,
+                    &rt_reflections::inDepthBuffer);
+                graph.connect(visibilityGBuffer,
+                    &visibility_gbuffer::outGBuffer1,
+                    reflectionsNode,
+                    &rt_reflections::inGBuffer1);
+
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    reflectionsNode,
+                    &rt_reflections::inOutSurfelsLastUsage);
+
+                const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inResolution,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inResolution);
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inCameraData,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inCamera);
+                graph.connect(reflectionsNode,
+                    &rt_reflections::outReflections,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inReflections);
+                graph.connect(reflectionsNode,
+                    &rt_reflections::inHalfRes,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfRes);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outHalfViewZ,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfViewZ);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outHalfNormalRoughness,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfNormalRoughness);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outHalfMotionVectors,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfMotionVectors);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outViewZ,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inViewZ);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outNormalRoughness,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inNormalRoughness);
+                graph.connect(extraBuffersNode,
+                    &visibility_extra_buffers::outMotionVectors,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inMotionVectors);
+
+                graph.connect(reblurSpecular,
+                    &nrd_reblur_specular::outReflections,
+                    deferredLighting,
+                    &deferred_lighting::inReflections);
+
+                graph.make_output(reflectionsNode, &rt_reflections::outReflections, OutRTReflections);
+                graph.make_output(reblurSpecular, &nrd_reblur_specular::outReflections, OutReflections);
+            }
+
             {
                 constexpr string_view outputs[] = {
                     OutGISurfelsImage,
@@ -1176,6 +1273,8 @@ namespace oblo
         registry.register_node<visibility_extra_buffers>();
         registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
+        registry.register_node<rt_reflections>();
+        registry.register_node<nrd_reblur_specular>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();
