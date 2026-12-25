@@ -225,14 +225,13 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 
         if (pbr.coatWeight > 0.0f)
         {
+            // Attenuate the base layer by coat Fresnel + tint; the sharp clearcoat reflection lobe
+            // itself is traced and added in-place by rt_coat_reflections.
             const float coatF = pbr_fresnel_schlick(NdotV, pbr_f0(pbr.coatIOR)) * pbr.coatWeight;
-            const float2 coatDfg = pbr_env_brdf_approx(pbr.coatRoughness, NdotV);
-            const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(pbr.coatIOR)), coatDfg) * pbr.coatWeight;
-            const float coatSpecAO = pbr_specular_occlusion(NdotV, ao, pbr.coatRoughness);
             const float3 coatTint = lerp(float3(1.0f), pbr.coatColor, pbr.coatWeight);
             const float3 coatAtten = coatTint * (1.0f - coatF);
             indirectDiffuse *= coatAtten;
-            indirectSpecular = indirectSpecular * coatAtten + coatSpecAO * reflRadiance * coatSpecWeight;
+            indirectSpecular *= coatAtten;
         }
 
         if (pbr.fuzzWeight > 0.0f)

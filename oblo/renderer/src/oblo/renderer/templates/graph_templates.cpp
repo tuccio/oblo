@@ -23,6 +23,7 @@
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
 #include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
+#include <oblo/renderer/nodes/reflections/rt_coat_reflections.hpp>
 #include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
 #include <oblo/renderer/nodes/reflections/rt_refraction.hpp>
 #include <oblo/renderer/nodes/sss/separable_sss.hpp>
@@ -392,9 +393,33 @@ namespace oblo::main_view
             refractNode,
             &rt_refraction::inOutShadedImage);
 
+        // Dual-lobe sharp Clearcoat Reflections (indirect over Coat tiles, in-place)
+        const auto coatReflNode = graph.add_node<rt_coat_reflections>();
+        connectVisibilityShadingPass(coatReflNode, h32<rt_coat_reflections>{});
+        graph.connect(materialClassify,
+            &material_classify::outCoatTiles,
+            coatReflNode,
+            &rt_coat_reflections::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            coatReflNode,
+            &rt_coat_reflections::inIndirectArgs);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            coatReflNode,
+            &rt_coat_reflections::inDepthBuffer);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            coatReflNode,
+            &rt_coat_reflections::inGBuffer1);
+        graph.connect(refractNode,
+            &rt_refraction::outShadedImage,
+            coatReflNode,
+            &rt_coat_reflections::inOutShadedImage);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(refractNode, &rt_refraction::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(coatReflNode, &rt_coat_reflections::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
         graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
         graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
@@ -754,6 +779,10 @@ namespace oblo::main_view
                 &nrd_reblur_ao::outAO,
                 deferredLightingLayered,
                 &deferred_lighting::inAmbientOcclusion);
+            graph.connect(reblurAo,
+                &nrd_reblur_ao::outAO,
+                coatReflNode,
+                &rt_coat_reflections::inAmbientOcclusion);
         }
 
         // Surfels GI
@@ -930,6 +959,35 @@ namespace oblo::main_view
                     &surfel_gi::inOutSurfelsLastUsage,
                     refractNode,
                     &rt_refraction::inOutSurfelsLastUsage);
+
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    coatReflNode,
+                    &rt_coat_reflections::inOutSurfelsLastUsage);
 
                 const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
                 graph.connect(viewBuffers,
@@ -1491,6 +1549,7 @@ namespace oblo
         registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
         registry.register_node<rt_reflections>();
+        registry.register_node<rt_coat_reflections>();
         registry.register_node<rt_refraction>();
         registry.register_node<nrd_reblur_specular>();
         registry.register_node<separable_sss>();

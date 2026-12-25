@@ -13,6 +13,7 @@ namespace oblo
         static constexpr u64 kOffsetLayered = 12;
         static constexpr u64 kOffsetSSS = 24;
         static constexpr u64 kOffsetGlass = 36;
+        static constexpr u64 kOffsetCoat = 48;
 
         pin::data<vec2u> inResolution;
 
@@ -25,6 +26,7 @@ namespace oblo
         pin::buffer outLayeredTiles;
         pin::buffer outSSSTiles;
         pin::buffer outGlassTiles;
+        pin::buffer outCoatTiles;
 
         h32<compute_pass> classifyPass;
         h32<compute_pass_instance> passInstance;

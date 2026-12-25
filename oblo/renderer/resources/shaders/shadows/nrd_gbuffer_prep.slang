@@ -118,18 +118,6 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     if (writeNR)
     {
         normalAndRoughness = t_InGBuffer1[screenPos];
-        visibility_buffer_data vb;
-        visibility_buffer_parse_instance_ids(t_InVisibilityBuffer[screenPos].x, vb);
-        const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
-        if (mat.coatWeight > 0.0f)
-        {
-            gbuffer1 g1;
-            gbuffer_unpack(g1, normalAndRoughness);
-            const float baseRoughness = clamp(g1.roughness, 0.02f, 1.0f);
-            const float coatRoughness = clamp(mat.coatRoughness, 0.02f, 1.0f);
-            g1.roughness = lerp(baseRoughness, min(baseRoughness, coatRoughness), mat.coatWeight);
-            normalAndRoughness = gbuffer_pack(g1);
-        }
     }
 
 #if OUT_NORMAL_ROUGHNESS

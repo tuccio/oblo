@@ -236,17 +236,10 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     gbuffer1 g1;
     gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
 
-    visibility_buffer_data vb;
-    visibility_buffer_parse_instance_ids(t_InVisibilityBuffer[screenPos].x, vb);
-    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
-
     const float3 normalWS = normalize(g1.normal);
-    const float baseRoughness = clamp(g1.roughness, 0.02f, 1.0f);
-    const float coatRoughness = clamp(mat.coatRoughness, 0.02f, 1.0f);
-    // Use the dominant coat lobe roughness so clearcoated materials trace sharp reflections
-    // even when their underlying base layer is rough.
-    const float roughness =
-        mat.coatWeight > 0.0f ? lerp(baseRoughness, min(baseRoughness, coatRoughness), mat.coatWeight) : baseRoughness;
+    // Trace the true base roughness; sharp clearcoat reflections are traced separately
+    // in rt_coat_reflections so car paint and coated materials have true dual-lobe response.
+    const float roughness = clamp(g1.roughness, 0.02f, 1.0f);
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
 
     const float viewZ = mul(b_CameraBuffer.view, float4(positionWS, 1.0f)).z;

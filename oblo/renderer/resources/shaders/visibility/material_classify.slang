@@ -6,7 +6,7 @@ import visibility.visibility_buffer;
 RWTexture2D<uint2> t_InVisibilityBuffer;
 
 [[vk::binding(1, 0)]]
-RWStructuredBuffer<uint> b_IndirectArgs; // 4 x DispatchIndirectCommand (3 uints each)
+RWStructuredBuffer<uint> b_IndirectArgs; // 5 x DispatchIndirectCommand (3 uints each)
 [[vk::binding(2, 0)]]
 RWStructuredBuffer<uint> b_StandardTiles;
 [[vk::binding(3, 0)]]
@@ -15,16 +15,20 @@ RWStructuredBuffer<uint> b_LayeredTiles;
 RWStructuredBuffer<uint> b_SSSTiles;
 [[vk::binding(5, 0)]]
 RWStructuredBuffer<uint> b_GlassTiles;
+[[vk::binding(6, 0)]]
+RWStructuredBuffer<uint> b_CoatTiles;
 
 static const uint kMatBitLayered = 1u << 0u;
 static const uint kMatBitSSS = 1u << 1u;
 static const uint kMatBitGlass = 1u << 2u;
+static const uint kMatBitCoat = 1u << 3u;
 
 // Indirect dispatch slot indices (each command is 3 uints: x, y, z).
 static const uint kSlotStandard = 0u;
 static const uint kSlotLayered = 3u;
 static const uint kSlotSSS = 6u;
 static const uint kSlotGlass = 9u;
+static const uint kSlotCoat = 12u;
 
 groupshared uint s_TileMask;
 
@@ -67,6 +71,11 @@ void main(uint3 groupId: SV_GroupID, uint3 groupThreadId: SV_GroupThreadID, uint
                 bits |= kMatBitGlass;
             }
 
+            if (mat.coatWeight > 0.0f)
+            {
+                bits |= kMatBitCoat;
+            }
+
             if (bits != 0u)
             {
                 InterlockedOr(s_TileMask, bits);
@@ -106,6 +115,13 @@ void main(uint3 groupId: SV_GroupID, uint3 groupThreadId: SV_GroupThreadID, uint
             uint idx;
             InterlockedAdd(b_IndirectArgs[kSlotGlass], 1u, idx);
             b_GlassTiles[idx] = packedTile;
+        }
+
+        if ((mask & kMatBitCoat) != 0u)
+        {
+            uint idx;
+            InterlockedAdd(b_IndirectArgs[kSlotCoat], 1u, idx);
+            b_CoatTiles[idx] = packedTile;
         }
     }
 }

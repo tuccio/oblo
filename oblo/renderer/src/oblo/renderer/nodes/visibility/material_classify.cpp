@@ -28,11 +28,12 @@ namespace oblo
         acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
         ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
-        static constexpr u32 kInitialIndirectArgs[12] = {
+        static constexpr u32 kInitialIndirectArgs[] = {
             0u, 1u, 1u, // Standard
             0u, 1u, 1u, // Layered
             0u, 1u, 1u, // SSS
             0u, 1u, 1u, // Glass
+            0u, 1u, 1u, // Coat
         };
 
         ctx.create(outIndirectArgs,
@@ -46,6 +47,7 @@ namespace oblo
         ctx.create(outLayeredTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
         ctx.create(outSSSTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
         ctx.create(outGlassTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
+        ctx.create(outCoatTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
     }
 
     void material_classify::execute(const frame_graph_execute_context& ctx)
@@ -63,6 +65,7 @@ namespace oblo
             {"b_LayeredTiles"_hsv, outLayeredTiles},
             {"b_SSSTiles"_hsv, outSSSTiles},
             {"b_GlassTiles"_hsv, outGlassTiles},
+            {"b_CoatTiles"_hsv, outCoatTiles},
         });
 
         bindingTable.bind_textures({
