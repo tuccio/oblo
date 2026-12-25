@@ -546,6 +546,10 @@ namespace oblo::editor
             {
                 m_window->restore();
             }
+            void bring_to_front() override
+            {
+                m_window->bring_to_front();
+            }
             vec2u get_size() const override
             {
                 return m_window->get_size();

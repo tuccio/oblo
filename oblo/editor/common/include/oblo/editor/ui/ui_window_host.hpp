@@ -33,6 +33,7 @@ namespace oblo::editor
         virtual void minimize() = 0;
         virtual void maximize() = 0;
         virtual void restore() = 0;
+        virtual void bring_to_front() = 0;
 
         virtual vec2u get_size() const = 0;
         virtual f32 get_dpi_scale() const = 0;

@@ -50,6 +50,8 @@ namespace oblo::editor
 
         void remove_panel(hashed_string_view panelId);
 
+        bool focus_panel(hashed_string_view panelId);
+
         // Returns the screen-space content rect of the currently open panel (between begin_panel/end_panel).
         ui::rect current_panel_rect() const
         {

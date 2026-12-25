@@ -106,6 +106,9 @@ namespace oblo
         void iterate_artifacts_by_type(const uuid& type,
             function_ref<bool(const uuid& assetId, const uuid& artifactId)> callback) const;
 
+        void iterate_assets_by_type(const uuid& type,
+            function_ref<bool(const uuid& assetId)> callback) const;
+
         cstring_view resolve_asset_source_path(hashed_string_view sourceId) const;
 
         void get_asset_source_names(deque<hashed_string_view>& outAssetSources) const;

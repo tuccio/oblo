@@ -175,13 +175,6 @@ namespace oblo::editor
         const bool shiftDown = uiCtx.key_down(keyboard_key::left_shift) || uiCtx.key_down(keyboard_key::right_shift);
         const bool canEditHistory = m_editorMode == editor_mode::editing;
 
-        if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
-        {
-            ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
-                window_flags::unique_sibling,
-                {});
-        }
-
         if (!uiCtx.want_capture_keyboard() && canEditHistory && ctrlDown)
         {
             if (uiCtx.key_pressed_this_frame(keyboard_key::z))

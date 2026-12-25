@@ -9,6 +9,7 @@
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
+#include <oblo/editor/windows/command_palette_window.hpp>
 #include <oblo/editor/windows/frame_capture_window.hpp>
 #include <oblo/editor/windows/frame_graph_window.hpp>
 #include <oblo/editor/windows/history_window.hpp>
@@ -81,6 +82,14 @@ namespace oblo::editor
 
         ui::context& uiCtx = shell->ui();
         const ui::theme& t = uiCtx.get_theme();
+
+        const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
+        if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
+        {
+            ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
+                window_flags::unique_sibling,
+                {});
+        }
 
         constexpr f32 barHeight = 28.f;
         constexpr f32 toolbarHeight = 28.f;
@@ -230,23 +239,32 @@ namespace oblo::editor
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_hierarchy"), "Hierarchy"_hsv) && hasScene)
                 {
-                    ctx.windowManager.create_child_window<scene_hierarchy>(sceneWindow,
-                        window_flags::unique_sibling,
-                        {});
+                    if (!ctx.windowManager.create_child_window<scene_hierarchy>(sceneWindow,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("hierarchy"_hsv);
+                    }
                     ui::close_popup(uiCtx, windowsId);
                 }
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_inspector"), "Inspector"_hsv) && hasScene)
                 {
-                    ctx.windowManager.create_child_window<inspector>(sceneWindow, window_flags::unique_sibling, {});
+                    if (!ctx.windowManager.create_child_window<inspector>(sceneWindow, window_flags::unique_sibling, {}))
+                    {
+                        shell->focus_panel("inspector"_hsv);
+                    }
                     ui::close_popup(uiCtx, windowsId);
                 }
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_history"), "History"_hsv) && hasScene)
                 {
-                    ctx.windowManager.create_child_window<history_window>(sceneWindow,
-                        window_flags::unique_sibling,
-                        {});
+                    if (!ctx.windowManager.create_child_window<history_window>(sceneWindow,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("history"_hsv);
+                    }
                     ui::close_popup(uiCtx, windowsId);
                 }
 
@@ -257,9 +275,12 @@ namespace oblo::editor
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_options"), "Options"_hsv))
                 {
-                    ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle,
-                        window_flags::unique_sibling,
-                        {});
+                    if (!ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("options"_hsv);
+                    }
                     ui::close_popup(uiCtx, windowsId);
                 }
 
