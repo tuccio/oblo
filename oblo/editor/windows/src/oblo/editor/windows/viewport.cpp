@@ -396,7 +396,6 @@ namespace oblo::editor
                     break;
 
                 case picking_request::state::served: {
-                    m_selection->clear();
 
                     if (const ecs::entity selectedEntity{v.picking.result.entityId};
                         selectedEntity && m_entities->contains(selectedEntity))
@@ -425,8 +424,23 @@ namespace oblo::editor
                             }
                         }
 
+                        // If we select the same entity again, select the actual ancestor (if any)
+                        const bool selectActualEntity =
+                            entityToSelect != selectedEntity && m_selection->contains(entityToSelect);
+
+                        if (selectActualEntity)
+                        {
+                            entityToSelect = selectedEntity;
+                        }
+
+                        m_selection->clear();
                         m_selection->add({&entityToSelect, 1});
                         m_selection->push_refresh_event();
+                    }
+
+                    else
+                    {
+                        m_selection->clear();
                     }
 
                     v.picking.state = picking_request::state::none;
