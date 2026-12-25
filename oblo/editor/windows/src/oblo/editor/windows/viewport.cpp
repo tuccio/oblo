@@ -25,7 +25,9 @@
 #include <oblo/graphics/components/skybox_component.hpp>
 #include <oblo/graphics/components/viewport_component.hpp>
 #include <oblo/input/input_queue.hpp>
+#include <oblo/math/aabb.hpp>
 #include <oblo/math/quaternion.hpp>
+#include <oblo/math/transform.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/reflection/reflection_registry.hpp>
 #include <oblo/renderer/templates/graph_templates.hpp>
@@ -33,14 +35,18 @@
 #include <oblo/resource/resource_registry.hpp>
 #include <oblo/scene/components/children_component.hpp>
 #include <oblo/scene/components/entity_hierarchy_component.hpp>
+#include <oblo/scene/components/global_transform_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
 #include <oblo/scene/components/position_component.hpp>
 #include <oblo/scene/components/rotation_component.hpp>
 #include <oblo/scene/components/tags.hpp>
 #include <oblo/scene/resources/entity_hierarchy.hpp>
+#include <oblo/scene/resources/mesh.hpp>
 #include <oblo/scene/resources/model.hpp>
 #include <oblo/scene/resources/texture.hpp>
 #include <oblo/scene/utility/ecs_utility.hpp>
+
+#include <cmath>
 
 namespace oblo::editor
 {
@@ -563,6 +569,11 @@ namespace oblo::editor
                             {
                                 m_gizmoHandler.set_operation(gizmo_handler::operation::scale);
                             }
+
+                            if (uiCtx.key_pressed_this_frame(keyboard_key::f))
+                            {
+                                frame_selection();
+                            }
                         }
 
                         if (uiCtx.key_pressed_this_frame(keyboard_key::escape))
@@ -785,6 +796,125 @@ namespace oblo::editor
                 selected->clear();
                 selected->add({&e, 1});
             }
+        }
+    }
+
+    void viewport::frame_selection()
+    {
+        if (!m_entities || !m_selection || !m_entity)
+        {
+            return;
+        }
+
+        const span selected = m_selection->get();
+        if (selected.empty())
+        {
+            return;
+        }
+
+        aabb bounds = aabb::make_invalid();
+        bool hasAnyMesh = false;
+        aabb pointBounds = aabb::make_invalid();
+
+        const auto accumulate = [&](const auto& self, ecs::entity e) -> void
+        {
+            if (!e || !m_entities->contains(e))
+            {
+                return;
+            }
+
+            if (const auto* gt = m_entities->try_get<global_transform_component>(e))
+            {
+                const vec3 pos{
+                    gt->localToWorld.columns[3].x,
+                    gt->localToWorld.columns[3].y,
+                    gt->localToWorld.columns[3].z,
+                };
+                pointBounds = extend(pointBounds, aabb{.min = pos, .max = pos});
+
+                if (m_resources)
+                {
+                    if (const auto* mc = m_entities->try_get<mesh_component>(e))
+                    {
+                        if (auto meshRes = m_resources->get_resource(mc->mesh);
+                            meshRes && meshRes.is_successfully_loaded() && is_valid(meshRes->get_aabb()))
+                        {
+                            const aabb localAabb = meshRes->get_aabb();
+                            const mat4& m = gt->localToWorld;
+                            const vec3 corners[8] = {
+                                {localAabb.min.x, localAabb.min.y, localAabb.min.z},
+                                {localAabb.max.x, localAabb.min.y, localAabb.min.z},
+                                {localAabb.min.x, localAabb.max.y, localAabb.min.z},
+                                {localAabb.max.x, localAabb.max.y, localAabb.min.z},
+                                {localAabb.min.x, localAabb.min.y, localAabb.max.z},
+                                {localAabb.max.x, localAabb.min.y, localAabb.max.z},
+                                {localAabb.min.x, localAabb.max.y, localAabb.max.z},
+                                {localAabb.max.x, localAabb.max.y, localAabb.max.z},
+                            };
+                            aabb worldAabb = aabb::make_invalid();
+                            for (const vec3& c : corners)
+                            {
+                                const vec4 tc = m * vec4{c.x, c.y, c.z, 1.f};
+                                const vec3 wp{tc.x, tc.y, tc.z};
+                                worldAabb = extend(worldAabb, aabb{.min = wp, .max = wp});
+                            }
+                            bounds = extend(bounds, worldAabb);
+                            hasAnyMesh = true;
+                        }
+                    }
+                }
+            }
+            else if (const auto* p = m_entities->try_get<position_component>(e))
+            {
+                pointBounds = extend(pointBounds, aabb{.min = p->value, .max = p->value});
+            }
+
+            if (const auto* children = m_entities->try_get<children_component>(e))
+            {
+                for (const ecs::entity child : children->children)
+                {
+                    self(self, child);
+                }
+            }
+        };
+
+        for (const ecs::entity e : selected)
+        {
+            accumulate(accumulate, e);
+        }
+
+        const aabb finalBounds = hasAnyMesh ? bounds : pointBounds;
+        if (!is_valid(finalBounds))
+        {
+            return;
+        }
+
+        const vec3 center = (finalBounds.min + finalBounds.max) * 0.5f;
+        const vec3 extents = (finalBounds.max - finalBounds.min) * 0.5f;
+        const f32 radius = max(1.0f, length(extents));
+
+        f32 fovyRad = 75.f * 3.14159265f / 180.f;
+        if (const auto* cam = m_entities->try_get<camera_component>(m_entity))
+        {
+            fovyRad = cam->fovy.value;
+        }
+
+        const f32 sinHalfFov = max(0.1f, std::sin(fovyRad * 0.5f));
+        const f32 distance = (radius / sinHalfFov) * 1.15f;
+
+        const quaternion orientation = m_cameraController.get_orientation();
+        const vec3 forward = transform(orientation, vec3{.z = -1.f});
+        const vec3 newPos = center - forward * distance;
+
+        m_cameraController.reset(newPos, orientation);
+
+        if (auto* p = m_entities->try_get<position_component>(m_entity))
+        {
+            p->value = newPos;
+        }
+        if (auto* r = m_entities->try_get<rotation_component>(m_entity))
+        {
+            r->value = orientation;
         }
     }
 }

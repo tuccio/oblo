@@ -29,17 +29,18 @@ namespace oblo::editor
             ui::context& u = shell->ui();
             const ui::theme& t = u.get_theme();
 
-            auto root = ui::panel(u,
-                u.make_id("history_root"),
-                {
-                    .backgroundColor = t.panelBg,
-                    .cornerRadius = 0.f,
-                    .padding = {8.f, 8.f, 8.f, 8.f},
-                    .direction = ui::layout_direction::top_to_bottom,
-                    .gap = 6.f,
-                    .width = ui::percent_size(1.f),
-                    .height = ui::percent_size(1.f),
-                });
+            {
+                auto root = ui::panel(u,
+                    u.make_id("history_root"),
+                    {
+                        .backgroundColor = t.panelBg,
+                        .cornerRadius = 0.f,
+                        .padding = {8.f, 8.f, 8.f, 8.f},
+                        .direction = ui::layout_direction::top_to_bottom,
+                        .gap = 6.f,
+                        .width = ui::percent_size(1.f),
+                        .height = ui::percent_size(1.f),
+                    });
 
             if (ui::button(u, u.make_id("history_clear"), "Clear History"_hsv, {.width = ui::percent_size(1.f)}))
             {
@@ -81,9 +82,10 @@ namespace oblo::editor
                     {
                         m_undoStack->undo();
                     }
-                    while (m_undoStack->current_index() < target)
-                    {
-                        m_undoStack->redo();
+                        while (m_undoStack->current_index() < target)
+                        {
+                            m_undoStack->redo();
+                        }
                     }
                 }
             }

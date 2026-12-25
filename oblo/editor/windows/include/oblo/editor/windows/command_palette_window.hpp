@@ -48,6 +48,7 @@ namespace oblo::editor
             clear_history,
             create_entity,
             delete_selected,
+            frame_selected,
             pick_delete_entity,
             pick_select_entity,
             open_viewport,

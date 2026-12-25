@@ -183,6 +183,12 @@ namespace oblo::editor
 
             if (hasSelection)
             {
+                m_entries.push_back({
+                    .action = builtin_action::frame_selected,
+                    .label = string{"Camera: Frame Selected"},
+                    .shortcut = "F",
+                });
+
                 const usize count = selection->get().size();
                 sb.clear().format("Entity: Delete Selected ({})", count);
                 m_entries.push_back({
@@ -360,6 +366,16 @@ namespace oblo::editor
                     selection->clear();
                     selection->add(e);
                     selection->push_refresh_event();
+                }
+            }
+            return false;
+
+        case builtin_action::frame_selected:
+            if (sceneWin)
+            {
+                if (auto* v = find_viewport(ctx.windowManager, sceneWin))
+                {
+                    v->frame_selection();
                 }
             }
             return false;
