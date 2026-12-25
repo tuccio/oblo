@@ -12,7 +12,9 @@
 #include <oblo/editor/windows/frame_capture_window.hpp>
 #include <oblo/editor/windows/frame_graph_window.hpp>
 #include <oblo/editor/windows/history_window.hpp>
+#include <oblo/editor/windows/inspector.hpp>
 #include <oblo/editor/windows/options_editor.hpp>
+#include <oblo/editor/windows/scene_hierarchy.hpp>
 #include <oblo/editor/windows/viewport.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/renderer/events/gi_reset_event.hpp>
@@ -210,36 +212,47 @@ namespace oblo::editor
 
             if (ui::begin_menu(uiCtx, windowsId, "Windows"_hsv))
             {
-                if (ui::menu_item(uiCtx, uiCtx.make_id("w_viewport"), "Viewport"_hsv))
+                const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+                const window_handle sceneWindow =
+                    !sceneAssetId.is_nil() ? m_assetEditorManager->get_asset_window(sceneAssetId) : window_handle{};
+                const bool hasScene = bool{sceneWindow};
+
+                if (!hasScene)
                 {
-                    const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+                    uiCtx.begin_disabled();
+                }
 
-                    if (!sceneAssetId.is_nil())
-                    {
-                        if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
-                        {
-                            ctx.windowManager.create_child_window<viewport>(h);
-                        }
-                    }
-
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_viewport"), "Viewport"_hsv) && hasScene)
+                {
+                    ctx.windowManager.create_child_window<viewport>(sceneWindow);
                     ui::close_popup(uiCtx, windowsId);
                 }
 
-                if (ui::menu_item(uiCtx, uiCtx.make_id("w_history"), "History"_hsv))
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_hierarchy"), "Hierarchy"_hsv) && hasScene)
                 {
-                    const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
-
-                    if (!sceneAssetId.is_nil())
-                    {
-                        if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
-                        {
-                            ctx.windowManager.create_child_window<history_window>(h,
-                                window_flags::unique_sibling,
-                                {});
-                        }
-                    }
-
+                    ctx.windowManager.create_child_window<scene_hierarchy>(sceneWindow,
+                        window_flags::unique_sibling,
+                        {});
                     ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_inspector"), "Inspector"_hsv) && hasScene)
+                {
+                    ctx.windowManager.create_child_window<inspector>(sceneWindow, window_flags::unique_sibling, {});
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_history"), "History"_hsv) && hasScene)
+                {
+                    ctx.windowManager.create_child_window<history_window>(sceneWindow,
+                        window_flags::unique_sibling,
+                        {});
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (!hasScene)
+                {
+                    uiCtx.end_disabled();
                 }
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_options"), "Options"_hsv))

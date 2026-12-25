@@ -9,18 +9,9 @@
 
 namespace oblo::editor
 {
-    history_window::~history_window()
-    {
-        if (m_shell)
-        {
-            m_shell->remove_panel("history"_hsv);
-        }
-    }
-
     bool history_window::init(const window_update_context& ctx)
     {
         m_undoStack = ctx.services.find<undo_stack>();
-        m_shell = ctx.services.find<ui_shell>();
         return m_undoStack != nullptr;
     }
 

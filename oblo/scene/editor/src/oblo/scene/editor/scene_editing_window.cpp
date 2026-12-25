@@ -17,6 +17,7 @@
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/command_palette_window.hpp>
+#include <oblo/editor/windows/history_window.hpp>
 #include <oblo/editor/windows/inspector.hpp>
 #include <oblo/editor/windows/scene_hierarchy.hpp>
 #include <oblo/editor/windows/viewport.hpp>
@@ -144,6 +145,11 @@ namespace oblo::editor
         registry->add<editor_world>().externally_owned(&m_editorWorld);
         registry->add<undo_stack>().externally_owned(&m_undoStack);
         registry->add<scene_undo_context>().externally_owned(&m_sceneUndoContext);
+
+        ctx.windowManager.register_window_factory<inspector>();
+        ctx.windowManager.register_window_factory<scene_hierarchy>();
+        ctx.windowManager.register_window_factory<viewport>();
+        ctx.windowManager.register_window_factory<history_window>();
 
         ctx.windowManager.create_child_window<inspector>(ctx.windowHandle);
         ctx.windowManager.create_child_window<scene_hierarchy>(ctx.windowHandle);

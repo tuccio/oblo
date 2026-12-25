@@ -6,6 +6,7 @@
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/core/unique_ptr.hpp>
+#include <oblo/core/unordered_map.hpp>
 #include <oblo/editor/window_handle.hpp>
 #include <oblo/editor/window_update_context.hpp>
 
@@ -78,11 +79,21 @@ namespace oblo::editor
 
         window_handle get_parent(window_handle handle) const;
 
+        template <typename T>
+        void register_window_factory();
+
+        window_handle create_window_by_type(window_handle parent, const type_id& type);
+
+        void fetch_child_window_types(window_handle parent, dynamic_array<type_id>& outTypes) const;
+
+        void restore_child_windows(window_handle parent, span<const type_id> desiredTypes);
+
     private:
         using memory_pool = std::pmr::unsynchronized_pool_resource;
 
         using update_fn = bool (*)(u8*, const window_update_context& ctx);
         using destroy_fn = void (*)(memory_pool& pool, u8*);
+        using create_window_fn = window_handle (*)(window_manager&, window_handle);
 
     private:
         template <typename T, typename... Args>
@@ -111,7 +122,16 @@ namespace oblo::editor
         memory_pool m_pool;
         window_entry* m_root{};
         dynamic_array<unique_ptr<window_module>> m_windowModules;
+        unordered_map<type_id, create_window_fn> m_windowFactories;
     };
+
+    template <typename T>
+    void window_manager::register_window_factory()
+    {
+        m_windowFactories.emplace(get_type_id<T>(),
+            [](window_manager& wm, window_handle parent) -> window_handle
+            { return wm.create_child_window<T>(parent); });
+    }
 
     template <typename T>
     window_handle window_manager::create_window(service_registry&& services)

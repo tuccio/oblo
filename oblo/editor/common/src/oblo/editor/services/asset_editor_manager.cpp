@@ -127,12 +127,27 @@ namespace oblo::editor
 
                     if (!cancel)
                     {
+                        dynamic_array<type_id> openChildren;
+
                         if (!oldAssetId.is_nil())
                         {
+                            if (const auto oldWindow = assetEditorManager->get_asset_window(oldAssetId))
+                            {
+                                ctx.windowManager.fetch_child_window_types(oldWindow, openChildren);
+                            }
+
                             assetEditorManager->close_asset(ctx.windowManager, oldAssetId);
                         }
 
                         assetEditorManager->open_asset(ctx.windowManager, assetId, descriptor.assetType).assert_value();
+
+                        if (!openChildren.empty())
+                        {
+                            if (const auto newWindow = assetEditorManager->get_asset_window(assetId))
+                            {
+                                ctx.windowManager.restore_child_windows(newWindow, openChildren);
+                            }
+                        }
                     }
                 }
 

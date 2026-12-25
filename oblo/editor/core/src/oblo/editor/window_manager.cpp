@@ -255,6 +255,94 @@ namespace oblo::editor
         return entry ? entry->services.get_local_registry() : nullptr;
     }
 
+    window_handle window_manager::create_window_by_type(window_handle parent, const type_id& type)
+    {
+        const auto it = m_windowFactories.find(type);
+        if (it == m_windowFactories.end())
+        {
+            return {};
+        }
+
+        return it->second(*this, parent);
+    }
+
+    void window_manager::fetch_child_window_types(window_handle parent, dynamic_array<type_id>& outTypes) const
+    {
+        outTypes.clear();
+        auto* const parentEntry = reinterpret_cast<window_entry*>(parent.value);
+        if (!parentEntry)
+        {
+            return;
+        }
+
+        for (auto* child = parentEntry->firstChild; child != nullptr; child = child->firstSibling)
+        {
+            outTypes.push_back(child->typeId);
+        }
+
+        // connect() prepends to firstChild, so reverse to preserve original creation order.
+        std::reverse(outTypes.begin(), outTypes.end());
+    }
+
+    void window_manager::restore_child_windows(window_handle parent, span<const type_id> desiredTypes)
+    {
+        auto* const parentEntry = reinterpret_cast<window_entry*>(parent.value);
+        if (!parentEntry)
+        {
+            return;
+        }
+
+        unordered_map<type_id, u32> desiredCounts;
+        for (const auto& t : desiredTypes)
+        {
+            if (m_windowFactories.find(t) != m_windowFactories.end())
+            {
+                ++desiredCounts[t];
+            }
+        }
+
+        unordered_map<type_id, u32> existingCounts;
+        dynamic_array<window_handle> toDestroy;
+
+        for (auto* child = parentEntry->firstChild; child != nullptr; child = child->firstSibling)
+        {
+            if (m_windowFactories.find(child->typeId) == m_windowFactories.end())
+            {
+                continue;
+            }
+
+            const u32 desired = desiredCounts[child->typeId];
+            if (existingCounts[child->typeId] >= desired)
+            {
+                toDestroy.push_back(window_handle{reinterpret_cast<uintptr>(child)});
+            }
+            else
+            {
+                ++existingCounts[child->typeId];
+            }
+        }
+
+        for (const auto h : toDestroy)
+        {
+            destroy_window(h);
+        }
+
+        for (const auto& t : desiredTypes)
+        {
+            const auto it = desiredCounts.find(t);
+            if (it == desiredCounts.end())
+            {
+                continue;
+            }
+
+            if (existingCounts[t] < it->second)
+            {
+                create_window_by_type(parent, t);
+                ++existingCounts[t];
+            }
+        }
+    }
+
     window_handle window_manager::get_parent(window_handle handle) const
     {
         auto* const entry = reinterpret_cast<window_entry*>(handle.value);
