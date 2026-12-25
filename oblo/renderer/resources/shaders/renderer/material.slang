@@ -13,9 +13,13 @@ public struct gpu_material
     public uint normalMapTexture;
     public float ior;
     public float alphaCutoff;
-    public uint _padding[2];
+    public float coatWeight;
+    public float coatRoughness;
     public float3 emissive;
     public uint emissiveTexture;
+    public float coatIOR;
+    public float coatDarkening;
+    public uint _padding[2];
 };
 
 public static const instance_slot<gpu_material> Materials = { oblo.gen.i_MaterialBuffer };

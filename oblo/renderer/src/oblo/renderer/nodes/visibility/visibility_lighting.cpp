@@ -166,7 +166,10 @@ namespace oblo
         ctx.acquire(inGBuffer0, texture_usage::storage_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inGBuffer2, texture_usage::storage_read);
+        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+
+        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void deferred_lighting::execute(const frame_graph_execute_context& ctx)
@@ -179,12 +182,14 @@ namespace oblo
             {"b_CameraBuffer"_hsv, inCameraBuffer},
             {"b_ShadowMaps"_hsv, outShadowMaps},
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
+            {"b_InstanceTables"_hsv, inInstanceTables},
         });
 
         bindingTable.bind_textures({
             {"t_InGBuffer0"_hsv, inGBuffer0},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_InGBuffer2"_hsv, inGBuffer2},
+            {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
             {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_OutShadedImage"_hsv, outShadedImage},
         });

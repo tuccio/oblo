@@ -1,12 +1,15 @@
 import deferred.gbuffer;
 import renderer.camera;
 import renderer.geometry.ray;
+import renderer.instances;
 import renderer.lights;
+import renderer.material;
 import renderer.nrd.nrd;
 import renderer.quad;
 import renderer.shading.pbr;
 import renderer.textures;
 import skybox.skybox_sample;
+import visibility.visibility_buffer;
 
 struct skybox_settings
 {
@@ -32,6 +35,8 @@ RWTexture2D<float4> t_InGBuffer0;
 RWTexture2D<float4> t_InGBuffer1;
 [[vk::binding(14, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_InGBuffer2;
+[[vk::binding(17, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
 [[vk::binding(15, 0)]]
 Texture2D<float> t_InDepthBuffer;
 
@@ -86,12 +91,20 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
     gbuffer_unpack(g2, t_InGBuffer2[screenPos]);
 
+    visibility_buffer_data vb;
+    visibility_buffer_parse_instance_ids(t_InVisibilityBuffer[screenPos].x, vb);
+    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
+
     pbr_material pbr;
     pbr.albedo = g0.albedo;
     pbr.metalness = g0.metalness;
     pbr.roughness = g1.roughness;
     pbr.ior = g2.ior;
     pbr.emissive = g2.emissive;
+    pbr.coatWeight = mat.coatWeight;
+    pbr.coatRoughness = mat.coatRoughness;
+    pbr.coatIOR = mat.coatIOR;
+    pbr.coatDarkening = mat.coatDarkening;
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
@@ -127,14 +140,30 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             t_InReflections.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f);
         const float3 reflRadiance = nrd_reblur_unpack_radiance_and_norm_hit_dist(reflPacked).xyz;
         const float NdotV = max(dot(g1.normal, viewWS), 1e-5f);
+        const float3 effectiveAlbedo =
+            pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening);
         const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
         const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
-        const float3 specWeight = F0 * dfg.x + dfg.y;
+        const float3 baseSpecWeight = pbr_env_brdf_multiscatter(F0, dfg);
         const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
-        const float3 kD = saturate(1.0f - specWeight);
+        const float3 kD = saturate(1.0f - baseSpecWeight);
 
-        reflected += kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
-        reflected += specAO * reflRadiance * specWeight;
+        pbr_material giPbr = pbr;
+        giPbr.albedo = effectiveAlbedo;
+
+        float3 indirect = kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, giPbr) +
+            specAO * reflRadiance * baseSpecWeight;
+
+        if (pbr.coatWeight > 0.0f)
+        {
+            const float coatF = pbr_fresnel_schlick(NdotV, pbr_f0(pbr.coatIOR)) * pbr.coatWeight;
+            const float2 coatDfg = pbr_env_brdf_approx(pbr.coatRoughness, NdotV);
+            const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(pbr.coatIOR)), coatDfg) * pbr.coatWeight;
+            const float coatSpecAO = pbr_specular_occlusion(NdotV, ao, pbr.coatRoughness);
+            indirect = indirect * (1.0f - coatF) + coatSpecAO * reflRadiance * coatSpecWeight;
+        }
+
+        reflected += indirect;
 #else
         reflected += ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
 #endif

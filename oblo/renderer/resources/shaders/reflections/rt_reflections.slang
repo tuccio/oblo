@@ -23,6 +23,7 @@ import renderer.utility.hash_map;
 import skybox.skybox_utility;
 import surfels.contribution;
 import surfels.surfel_data;
+import visibility.visibility_buffer;
 
 struct skybox_settings
 {
@@ -44,6 +45,8 @@ RaytracingAccelerationStructure u_SceneTLAS;
 Texture2D<float> t_InDepthBuffer;
 [[vk::binding(11, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
+[[vk::binding(17, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
 [[vk::binding(12, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutReflections;
 
@@ -233,8 +236,17 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     gbuffer1 g1;
     gbuffer_unpack(g1, t_InGBuffer1[screenPos]);
 
+    visibility_buffer_data vb;
+    visibility_buffer_parse_instance_ids(t_InVisibilityBuffer[screenPos].x, vb);
+    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
+
     const float3 normalWS = normalize(g1.normal);
-    const float roughness = clamp(g1.roughness, 0.02f, 1.0f);
+    const float baseRoughness = clamp(g1.roughness, 0.02f, 1.0f);
+    const float coatRoughness = clamp(mat.coatRoughness, 0.02f, 1.0f);
+    // Use the dominant coat lobe roughness so clearcoated materials trace sharp reflections
+    // even when their underlying base layer is rough.
+    const float roughness =
+        mat.coatWeight > 0.0f ? lerp(baseRoughness, min(baseRoughness, coatRoughness), mat.coatWeight) : baseRoughness;
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
 
     const float viewZ = mul(b_CameraBuffer.view, float4(positionWS, 1.0f)).z;

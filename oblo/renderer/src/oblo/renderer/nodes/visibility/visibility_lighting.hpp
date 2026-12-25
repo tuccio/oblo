@@ -55,6 +55,10 @@ namespace oblo
         pin::buffer inLightBuffer;
         pin::buffer inLightConfig;
 
+        pin::buffer inInstanceTables;
+        pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::texture inVisibilityBuffer;
+
         pin::texture inGBuffer0;
         pin::texture inGBuffer1;
         pin::texture inGBuffer2;

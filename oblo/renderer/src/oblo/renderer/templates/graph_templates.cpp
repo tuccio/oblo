@@ -97,6 +97,18 @@ namespace oblo::main_view
             &visibility_gbuffer::outGBuffer1,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inGBuffer1);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inVisibilityBuffer);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceTables,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inInstanceTables);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceBuffers,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inInstanceBuffers);
         graph.connect(extraBuffersNode,
             &visibility_extra_buffers::outMotionVectors,
             nrdGBufferPrep,
@@ -210,7 +222,7 @@ namespace oblo::main_view
         connectVisibilityShadingPass(visibilityDebug, h32<visibility_debug>{});
 
         // Connect visibility_gbuffer to deferred_lighting
-        connectShadingPass(deferredLighting, h32<deferred_lighting>{});
+        connectVisibilityShadingPass(deferredLighting, h32<deferred_lighting>{});
 
         graph.connect(visibilityGBuffer,
             &visibility_gbuffer::outGBuffer0,
@@ -693,6 +705,10 @@ namespace oblo::main_view
                     &visibility_gbuffer::outGBuffer1,
                     reflectionsNode,
                     &rt_reflections::inGBuffer1);
+                graph.connect(visibilityPass,
+                    &visibility_pass::outVisibilityBuffer,
+                    reflectionsNode,
+                    &rt_reflections::inVisibilityBuffer);
 
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsGrid,

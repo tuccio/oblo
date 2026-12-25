@@ -33,6 +33,10 @@ public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, fl
     }
 
     pbr.emissive = emitted;
+    pbr.coatWeight = material.coatWeight;
+    pbr.coatRoughness = material.coatRoughness;
+    pbr.coatIOR = material.coatIOR;
+    pbr.coatDarkening = material.coatDarkening;
     return pbr;
 }
 
@@ -74,5 +78,9 @@ public pbr_material pbr_extract_parameters_lod(gpu_material material, float2 uv0
     }
 
     pbr.emissive = emitted;
+    pbr.coatWeight = material.coatWeight;
+    pbr.coatRoughness = material.coatRoughness;
+    pbr.coatIOR = material.coatIOR;
+    pbr.coatDarkening = material.coatDarkening;
     return pbr;
 }

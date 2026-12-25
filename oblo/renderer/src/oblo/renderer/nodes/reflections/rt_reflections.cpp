@@ -56,6 +56,7 @@ namespace oblo
 
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
+        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
         ctx.create(outReflections,
             {
@@ -92,6 +93,7 @@ namespace oblo
         bindingTable.bind_textures({
             {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_InGBuffer1"_hsv, inGBuffer1},
+            {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
             {"t_OutReflections"_hsv, outReflections},
         });
 

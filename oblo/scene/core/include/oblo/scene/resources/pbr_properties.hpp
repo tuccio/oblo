@@ -28,6 +28,10 @@ namespace oblo::pbr
     constexpr auto NormalMapTexture{"Normal Map Texture"_hsv};
     constexpr auto IndexOfRefraction{"Index Of Refraction"_hsv};
     constexpr auto AlphaCutoff{"Alpha Cutoff"_hsv};
+    constexpr auto CoatWeight{"Coat Weight"_hsv};
+    constexpr auto CoatRoughness{"Coat Roughness"_hsv};
+    constexpr auto CoatIOR{"Coat IOR"_hsv};
+    constexpr auto CoatDarkening{"Coat Darkening"_hsv};
 
     struct properties
     {
@@ -95,6 +99,30 @@ namespace oblo::pbr
             .name = AlphaCutoff,
             .type = material_property_type::f32,
             .defaultValue = make_material_data_storage(0.f),
+        };
+
+        material_property_descriptor coatWeight{
+            .name = CoatWeight,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.f),
+        };
+
+        material_property_descriptor coatRoughness{
+            .name = CoatRoughness,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.03f),
+        };
+
+        material_property_descriptor coatIOR{
+            .name = CoatIOR,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(1.5f),
+        };
+
+        material_property_descriptor coatDarkening{
+            .name = CoatDarkening,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(1.f),
         };
     };
 }

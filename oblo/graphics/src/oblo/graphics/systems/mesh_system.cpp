@@ -106,9 +106,64 @@ namespace oblo
                 }
             }
 
+            if (auto* const ior = m.get_property(pbr::IndexOfRefraction))
+            {
+                const f32 value = ior->as<f32>().value_or(1.5f);
+                if (value < 1.f)
+                {
+                    log::warn("Material has invalid IOR ({}); defaulting to 1.5", value);
+                    out.ior = 1.5f;
+                }
+                else
+                {
+                    out.ior = value;
+                }
+            }
+            else
+            {
+                out.ior = 1.5f;
+            }
+
             if (auto* const alphaCutoff = m.get_property(pbr::AlphaCutoff))
             {
                 out.alphaCutoff = alphaCutoff->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const coatWeight = m.get_property(pbr::CoatWeight))
+            {
+                out.coatWeight = coatWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const coatRoughness = m.get_property(pbr::CoatRoughness))
+            {
+                out.coatRoughness = coatRoughness->as<f32>().value_or(0.03f);
+            }
+
+            if (auto* const coatIOR = m.get_property(pbr::CoatIOR))
+            {
+                const f32 value = coatIOR->as<f32>().value_or(1.5f);
+                if (value < 1.f)
+                {
+                    log::warn("Material has invalid Coat IOR ({}); defaulting to 1.5", value);
+                    out.coatIOR = 1.5f;
+                }
+                else
+                {
+                    out.coatIOR = value;
+                }
+            }
+            else
+            {
+                out.coatIOR = 1.5f;
+            }
+
+            if (auto* const coatDarkening = m.get_property(pbr::CoatDarkening))
+            {
+                out.coatDarkening = coatDarkening->as<f32>().value_or(1.f);
+            }
+            else
+            {
+                out.coatDarkening = 1.f;
             }
 
             return out;

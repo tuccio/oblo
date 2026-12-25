@@ -1,5 +1,9 @@
+import deferred.gbuffer;
 import renderer.camera;
+import renderer.instances;
+import renderer.material;
 import renderer.nrd.nrd;
+import visibility.visibility_buffer;
 
 #define NEED_VIEWZ (OUT_VIEWZ || OUT_HALF_VIEWZ)
 #define NEED_NORMAL_ROUGHNESS (OUT_NORMAL_ROUGHNESS || OUT_HALF_NORMAL_ROUGHNESS)
@@ -15,6 +19,8 @@ ConstantBuffer<camera_buffer> b_CameraBuffer;
 #if NEED_NORMAL_ROUGHNESS
 [[vk::binding(1, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
+[[vk::binding(8, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
 #endif
 
 #if OUT_VIEWZ
@@ -105,14 +111,26 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 
 #if NEED_NORMAL_ROUGHNESS
     float4 normalAndRoughness = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    bool writeNR = true;
 #if NEED_VIEWZ
-    if (hit)
+    writeNR = hit;
+#endif
+    if (writeNR)
     {
         normalAndRoughness = t_InGBuffer1[screenPos];
+        visibility_buffer_data vb;
+        visibility_buffer_parse_instance_ids(t_InVisibilityBuffer[screenPos].x, vb);
+        const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
+        if (mat.coatWeight > 0.0f)
+        {
+            gbuffer1 g1;
+            gbuffer_unpack(g1, normalAndRoughness);
+            const float baseRoughness = clamp(g1.roughness, 0.02f, 1.0f);
+            const float coatRoughness = clamp(mat.coatRoughness, 0.02f, 1.0f);
+            g1.roughness = lerp(baseRoughness, min(baseRoughness, coatRoughness), mat.coatWeight);
+            normalAndRoughness = gbuffer_pack(g1);
+        }
     }
-#else
-    normalAndRoughness = t_InGBuffer1[screenPos];
-#endif
 
 #if OUT_NORMAL_ROUGHNESS
     t_OutNormalRoughness[screenPos] = normalAndRoughness;

@@ -31,6 +31,7 @@ namespace oblo
 
         pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
+        pin::texture inVisibilityBuffer;
 
         pin::texture outReflections;
 
