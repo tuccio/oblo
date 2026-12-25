@@ -57,9 +57,22 @@ public float pbr_shadowing_schlick_smith_ggx(float NdotV, float NdotL, float alp
     return Gv * Gl;
 }
 
+// Height-correlated Smith-GGX visibility term V = G / (4 * NdotV * NdotL).
+// Expects alpha2 = alpha^2 = roughness^4 (matching pbr_distribution_ggx).
+//
+// Reference:
+// - E. Heitz (2014), "Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs", JCGT 3(2).
+public float pbr_visibility_smith_ggx_correlated(float NdotV, float NdotL, float alpha2)
+{
+    const float GGXV = NdotL * sqrt(NdotV * NdotV * (1.0f - alpha2) + alpha2);
+    const float GGXL = NdotV * sqrt(NdotL * NdotL * (1.0f - alpha2) + alpha2);
+    return 0.5f / max(GGXV + GGXL, 1e-5f);
+}
+
 public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
 {
-    const float alpha2 = max(m.roughness * m.roughness, 1e-3f);
+    const float alpha = max(m.roughness * m.roughness, 1e-3f);
+    const float alpha2 = alpha * alpha;
     const float3 H = normalize(V + L);
 
     const float NdotV = max(dot(N, V), 1e-5f);
@@ -73,9 +86,9 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
 
     const float3 F0 = lerp(float3(pbr_f0(m.ior)), m.albedo, m.metalness);
     const float D = pbr_distribution_ggx(NdotH, alpha2);
-    const float G = pbr_shadowing_schlick_smith_ggx(NdotV, NdotL, alpha2);
+    const float Vis = pbr_visibility_smith_ggx_correlated(NdotV, NdotL, alpha2);
     const float3 F = pbr_fresnel_schlick(LdotH, F0);
-    const float3 specular = (D * G * F) / (4.0f * NdotV * NdotL) * NdotL;
+    const float3 specular = D * Vis * F * NdotL;
 
     return diffuse * m.albedo * (1.0f - m.metalness) * (1.0f - F) + specular;
 }
