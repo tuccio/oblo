@@ -100,8 +100,8 @@ namespace oblo
             },
         });
 
-        option_proxy_struct<surfels_gi_options, rtao_options, rtshadows_options, nrd_options>::register_options(
-            *initializer.services);
+        option_proxy_struct<surfels_gi_options, rtao_options, rtshadows_options, nrd_options, tone_mapping_options>::
+            register_options(*initializer.services);
 
         return true;
     }

@@ -350,4 +350,30 @@ namespace oblo
     {
         f32 splitScreen;
     };
+
+    template <>
+    struct option_traits<"r.tonemap.exposure">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "9d4e2a17-6b3c-4f82-8e51-2a7c9d4b6e30"_uuid,
+            .name = "Exposure",
+            .category = "Graphics/Tone Mapping",
+            .defaultValue = property_value_wrapper{1.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{16.f},
+        };
+    };
+
+    struct tone_mapping_options
+    {
+        option_proxy<"r.tonemap.exposure"> exposure;
+    };
+
+    struct tone_mapping_config
+    {
+        f32 exposure;
+    };
 }

@@ -8,6 +8,7 @@ namespace oblo
     struct tone_mapping_node
     {
         pin::texture inHDR;
+        pin::data<f32> inExposure;
         pin::texture outLDR;
 
         h32<compute_pass> toneMappingPass;

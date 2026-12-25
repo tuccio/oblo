@@ -235,6 +235,8 @@ namespace oblo::main_view
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
         graph.connect(deferredLighting, &deferred_lighting::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
+        graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
         // Copies to the output textures
         if (cfg.withPicking)
@@ -273,6 +275,7 @@ namespace oblo::main_view
 
             const auto rtToneMapping = graph.add_node<tone_mapping_node>();
             graph.connect(raytracingDebug, &raytracing_debug::outShadedImage, rtToneMapping, &tone_mapping_node::inHDR);
+            graph.connect(toneMapping, &tone_mapping_node::inExposure, rtToneMapping, &tone_mapping_node::inExposure);
 
             graph.make_output(rtToneMapping, &tone_mapping_node::outLDR, OutRTDebugImage);
         }
@@ -310,6 +313,7 @@ namespace oblo::main_view
 
             const auto ptToneMapping = graph.add_node<tone_mapping_node>();
             graph.connect(ptDenoiser, &nrd_reblur_diffuse::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
+            graph.connect(toneMapping, &tone_mapping_node::inExposure, ptToneMapping, &tone_mapping_node::inExposure);
 
             graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
         }

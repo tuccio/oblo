@@ -46,6 +46,7 @@ namespace oblo::main_view
     constexpr string_view InGIHalfRes{"GIHalfRes"};
     constexpr string_view InNrdHalfRes{"NRDHalfRes"};
     constexpr string_view InNrdSplitScreen{"NRDSplitScreen"};
+    constexpr string_view InExposure{"Exposure"};
 
     constexpr string_view InDebugMode{"Debug Mode"};
 

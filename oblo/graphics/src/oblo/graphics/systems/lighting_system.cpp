@@ -66,6 +66,7 @@ namespace oblo
         m_rtaoOptions.init(*m_optionsManager);
         m_rtShadowsOptions.init(*m_optionsManager);
         m_nrdOptions.init(*m_optionsManager);
+        m_toneMappingOptions.init(*m_optionsManager);
 
         m_sceneRenderer->ensure_setup(*ctx.entities);
 
@@ -91,6 +92,10 @@ namespace oblo
         m_nrdOptions.read(*m_optionsManager, nrdConfig);
         m_sceneRenderer->setup_nrd(nrdConfig);
         m_sceneRenderer->set_nrd_half_res(giConfig.halfRes || rtaoConfig.halfRes || rtShadowsConfig.halfRes);
+
+        tone_mapping_config toneMappingConfig;
+        m_toneMappingOptions.read(*m_optionsManager, toneMappingConfig);
+        m_sceneRenderer->setup_tone_mapping(toneMappingConfig.exposure);
 
         const auto lightsRange = ctx.entities->range<light_component, global_transform_component>();
 

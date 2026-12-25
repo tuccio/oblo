@@ -46,5 +46,6 @@ namespace oblo
         option_proxy_struct<rtao_options> m_rtaoOptions;
         option_proxy_struct<rtshadows_options> m_rtShadowsOptions;
         option_proxy_struct<nrd_options> m_nrdOptions;
+        option_proxy_struct<tone_mapping_options> m_toneMappingOptions;
     };
 };
