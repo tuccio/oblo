@@ -3,6 +3,7 @@
 #include <oblo/core/uuid.hpp>
 #include <oblo/ecs/forward.hpp>
 #include <oblo/editor/services/editor_world.hpp>
+#include <oblo/editor/services/play_mode_controller.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
@@ -22,7 +23,7 @@ namespace oblo::editor
 {
     struct window_update_context;
 
-    class scene_editing_window final
+    class scene_editing_window final : public play_mode_controller
     {
     public:
         enum class editor_mode : u8;
@@ -36,6 +37,10 @@ namespace oblo::editor
 
         expected<> load_scene(asset_registry& assetRegistry, const uuid& assetId);
         expected<> save_scene(asset_registry& assetRegistry) const;
+
+        bool is_playing() const override;
+        void start_play() override;
+        void stop_play() override;
 
     private:
         void start_simulation();

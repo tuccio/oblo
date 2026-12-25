@@ -144,6 +144,7 @@ namespace oblo::editor
         OBLO_ASSERT(registry);
 
         registry->add<editor_world>().externally_owned(&m_editorWorld);
+        registry->add<play_mode_controller>().externally_owned(this);
         registry->add<undo_stack>().externally_owned(&m_undoStack);
         registry->add<scene_undo_context>().externally_owned(&m_sceneUndoContext);
 
@@ -428,6 +429,27 @@ namespace oblo::editor
         }
 
         return no_error;
+    }
+
+    bool scene_editing_window::is_playing() const
+    {
+        return m_editorMode == editor_mode::simulating;
+    }
+
+    void scene_editing_window::start_play()
+    {
+        if (m_editorMode == editor_mode::editing)
+        {
+            start_simulation();
+        }
+    }
+
+    void scene_editing_window::stop_play()
+    {
+        if (m_editorMode == editor_mode::simulating)
+        {
+            stop_simulation();
+        }
     }
 
     void scene_editing_window::start_simulation()
