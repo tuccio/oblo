@@ -1,6 +1,7 @@
 #include <oblo/asset/import/importer.hpp>
 
 #include <oblo/asset/asset_meta.hpp>
+#include <oblo/asset/asset_registry.hpp>
 #include <oblo/asset/asset_registry_impl.hpp>
 #include <oblo/asset/import/file_importer.hpp>
 #include <oblo/asset/import/import_artifact.hpp>
@@ -209,7 +210,8 @@ namespace oblo
     bool importer::finalize(asset_registry_impl& registry,
         cstring_view destination,
         h32<asset_repository> assetSource,
-        const data_document* optSettings)
+        const data_document* optSettings,
+        const data_document* optOverrides)
     {
         using write_policy = asset_registry_impl::write_policy;
 
@@ -258,6 +260,72 @@ namespace oblo
             return false;
         }
 
+        const bool hasOverrides = optOverrides && optOverrides->is_initialized() &&
+            optOverrides->get_root() != data_node::Invalid && optOverrides->is_object(optOverrides->get_root()) &&
+            optOverrides->children_count(optOverrides->get_root()) > 0;
+
+        char uuidBuffer[36];
+        unordered_map<uuid, bool> matchedOverrides;
+
+        auto copy_node = [](auto&& self, const data_document& src, u32 srcNode, data_document& dst, u32 dstNode) -> void
+        {
+            const auto& nodes = src.get_nodes();
+            const auto& srcData = nodes[srcNode];
+
+            switch (srcData.kind)
+            {
+            case data_node_kind::object:
+                dst.make_object(dstNode);
+
+                for (const u32 child : src.children(srcNode))
+                {
+                    const auto childName = src.get_node_name(child);
+                    const auto& childData = nodes[child];
+
+                    switch (childData.kind)
+                    {
+                    case data_node_kind::object:
+                        self(self, src, child, dst, dst.child_object(dstNode, childName));
+                        break;
+
+                    case data_node_kind::array:
+                        self(self, src, child, dst, dst.child_array(dstNode, childName));
+                        break;
+
+                    case data_node_kind::value:
+                        if (const auto value = src.read_value(child))
+                        {
+                            dst.child_value(dstNode, childName, childData.valueKind, *value);
+                        }
+                        break;
+
+                    case data_node_kind::none:
+                        break;
+                    }
+                }
+                break;
+
+            case data_node_kind::array:
+                dst.make_array(dstNode);
+
+                for (const u32 child : src.children(srcNode))
+                {
+                    self(self, src, child, dst, dst.array_push_back(dstNode));
+                }
+                break;
+
+            case data_node_kind::value:
+                if (const auto value = src.read_value(srcNode))
+                {
+                    dst.make_value(dstNode, srcData.valueKind, *value);
+                }
+                break;
+
+            case data_node_kind::none:
+                break;
+            }
+        };
+
         for (auto& fid : m_fileImports)
         {
             const auto results = fid.importer->get_results();
@@ -305,7 +373,47 @@ namespace oblo
                     .name = artifact.name,
                 };
 
-                if (!registry.save_artifact(artifact.path, meta, processId, writePolicy))
+                string_builder patchedPath;
+                cstring_view pathToSave{artifact.path};
+
+                if (hasOverrides)
+                {
+                    const hashed_string_view key{artifact.id.format_to(uuidBuffer)};
+                    const u32 patchNode = optOverrides->find_child(optOverrides->get_root(), key);
+
+                    if (patchNode != data_node::Invalid && optOverrides->is_object(patchNode))
+                    {
+                        matchedOverrides.emplace(artifact.id, true);
+
+                        if (registry.bakeOverrides)
+                        {
+                            if (const auto* applier = registry.find_override_applier(artifact.type);
+                                applier && applier->apply)
+                            {
+                                data_document patchDoc;
+                                patchDoc.init();
+                                copy_node(copy_node, *optOverrides, patchNode, patchDoc, patchDoc.get_root());
+
+                                patchedPath.clear().append(artifact.path).append(".patched");
+
+                                if (const auto r = applier->apply(artifact.path, patchedPath, patchDoc, applier->userdata);
+                                    r.has_value())
+                                {
+                                    pathToSave = patchedPath;
+                                }
+                                else
+                                {
+                                    log::warn("Failed to bake override for artifact '{}' ({}): {}",
+                                        artifact.name,
+                                        artifact.id,
+                                        r.error().message);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!registry.save_artifact(pathToSave, meta, processId, writePolicy))
                 {
                     log::error("Artifact '{}' ({}) will be skipped due to an error occurring while saving to disk",
                         artifact.name,
@@ -319,6 +427,21 @@ namespace oblo
             }
         }
 
+        if (hasOverrides)
+        {
+            for (const u32 child : optOverrides->children(optOverrides->get_root()))
+            {
+                const auto name = optOverrides->get_node_name(child);
+                uuid id{};
+                if (!id.parse_from(name) || !matchedOverrides.contains(id))
+                {
+                    log::warn("Orphan override '{}' found in asset {} (no matching artifact produced on reimport)",
+                        name,
+                        m_assetId);
+                }
+            }
+        }
+
         const auto assetFileName =
             m_assetName.empty() ? filesystem::stem(m_fileImports.front().config.sourceFile) : m_assetName;
 
@@ -328,7 +451,8 @@ namespace oblo
             processId,
             importedArtifacts,
             writePolicy,
-            optSettings);
+            optSettings,
+            optOverrides);
 
         allSucceeded &= write_source_files(registry, sourceFiles, assetSource);
 
@@ -351,13 +475,17 @@ namespace oblo
 
             const auto uuidGenerator = uuid_namespace_generator{m_assetId};
 
+            unordered_map<usize, u32> duplicateCounts;
+            duplicateCounts.reserve(importNodesConfig.size());
+
             for (usize i = 0; i < importNodesConfig.size(); ++i)
             {
                 const auto& node = nodes[i];
 
-                // TODO: Ensure that names are unique
                 auto& config = importNodesConfig[i];
-                const auto h = hash_all<hash>(node.name, node.artifactType, i);
+                const auto baseHash = hash_all<hash>(node.name, node.artifactType);
+                const u32 dupIndex = duplicateCounts[baseHash]++;
+                const auto h = dupIndex == 0 ? baseHash : hash_all<hash>(node.name, node.artifactType, dupIndex);
                 config.id = uuidGenerator.generate(as_bytes(span{&h, 1}));
 
                 [[maybe_unused]] const auto [artifactIt, artifactInserted] = m_artifacts.emplace(config.id,

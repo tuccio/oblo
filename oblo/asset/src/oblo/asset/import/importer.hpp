@@ -53,7 +53,8 @@ namespace oblo
         bool finalize(asset_registry_impl& registry,
             cstring_view destination,
             h32<asset_repository> assetSource,
-            const data_document* optSettings = nullptr);
+            const data_document* optSettings = nullptr,
+            const data_document* optOverrides = nullptr);
 
         bool is_valid() const noexcept;
         bool is_reimport() const noexcept;

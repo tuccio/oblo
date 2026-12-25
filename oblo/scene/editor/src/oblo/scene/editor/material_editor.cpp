@@ -1,11 +1,13 @@
 ﻿#include <oblo/scene/editor/material_editor.hpp>
 
 #include <oblo/asset/any_asset.hpp>
+#include <oblo/asset/asset_meta.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/struct_apply.hpp>
+#include <oblo/core/unordered_set.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
@@ -18,6 +20,8 @@
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/math/vec4.hpp>
+#include <oblo/properties/property_kind.hpp>
+#include <oblo/properties/serialization/data_document.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_ref.hpp>
 #include <oblo/resource/resource_registry.hpp>
@@ -40,6 +44,7 @@ namespace oblo::editor
         bool update(const window_update_context& ctx);
 
         expected<> save_asset(asset_registry& assetRegistry) const;
+        expected<> save_override_patch(asset_registry& assetRegistry) const;
 
     private:
         asset_registry* m_assetRegistry{};
@@ -47,9 +52,14 @@ namespace oblo::editor
         incremental_id_pool* m_idPool{};
         u32 m_id{};
         uuid m_assetId{};
+        uuid m_owningAssetId{};
         resource_ref<material> m_resourceRef{};
         any_asset m_asset;
         resource_ptr<material> m_resource;
+        material m_baseMaterial;
+        material m_overrideMaterial;
+        unordered_set<string> m_overriddenKeys;
+        dynamic_array<material_property_descriptor> m_allPbrDescs;
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
         unique_ptr<artifact_picker> m_artifactPicker;
         undo_stack m_undoStack;
@@ -59,8 +69,13 @@ namespace oblo::editor
         variant<f32, vec2, vec3, resource_ref<texture>> m_pendingBefore{};
         variant<f32, vec2, vec3, resource_ref<texture>> m_pendingAfter{};
         bool m_isResourceOnly{};
+        bool m_isOverrideMode{};
 
         void flush_pending_edit(material* mat);
+        void reload_override_state();
+        void mark_override_key(hashed_string_view name);
+        void revert_override_key(hashed_string_view name);
+        bool is_key_overridden(hashed_string_view name) const;
     };
 
     material_editor_window::material_editor_window(asset_registry& assetRegistry, uuid assetId) :
@@ -123,12 +138,27 @@ namespace oblo::editor
         pbr::properties pbr;
 
         auto addPropertyDesc = [this](const material_property_descriptor& desc)
-        { m_propertyEditor.emplace(desc.name, desc); };
+        {
+            m_propertyEditor.emplace(desc.name, desc);
+            m_allPbrDescs.push_back(desc);
+        };
 
         struct_apply([&](auto&&... descs) { (addPropertyDesc(descs), ...); }, pbr);
 
         auto* const assetEditors = ctx.services.find<asset_editor_manager>();
         auto* const assetRegistry = m_assetRegistry ? m_assetRegistry : ctx.services.find<asset_registry>();
+
+        if (m_isResourceOnly && assetRegistry)
+        {
+            artifact_meta meta{};
+            if (assetRegistry->find_artifact_by_id(m_resourceRef.id, meta))
+            {
+                m_assetRegistry = assetRegistry;
+                m_owningAssetId = meta.assetId;
+                m_isOverrideMode = true;
+                reload_override_state();
+            }
+        }
 
         if (assetRegistry)
         {
@@ -140,6 +170,74 @@ namespace oblo::editor
         }
 
         return true;
+    }
+
+    void material_editor_window::reload_override_state()
+    {
+        if (!m_isOverrideMode || !m_assetRegistry)
+        {
+            return;
+        }
+
+        m_overriddenKeys.clear();
+
+        string_builder basePath;
+        if (m_assetRegistry->get_artifact_path(m_resourceRef.id, basePath))
+        {
+            if (m_baseMaterial.load(basePath))
+            {
+                if (const auto e = m_overrideMaterial.load(basePath); !e)
+                {
+                    log::warn("Failed to load base material '{}' for override editing: {}",
+                        m_resourceRef.id,
+                        e.error().message);
+                }
+            }
+        }
+
+        data_document patch;
+        if (m_assetRegistry->find_artifact_override(m_owningAssetId, m_resourceRef.id, patch))
+        {
+            if (const auto e = m_overrideMaterial.apply_patch(patch); !e)
+            {
+                log::warn("Failed to apply material override patch for '{}': {}",
+                    m_resourceRef.id,
+                    e.error().message);
+            }
+
+            const u32 props = patch.find_child(patch.get_root(), "properties"_hsv);
+            if (props != data_node::Invalid && patch.is_object(props))
+            {
+                for (const u32 child : patch.children(props))
+                {
+                    m_overriddenKeys.emplace(patch.get_node_name(child).as<string>());
+                }
+            }
+        }
+    }
+
+    void material_editor_window::mark_override_key(hashed_string_view name)
+    {
+        if (m_isOverrideMode)
+        {
+            m_overriddenKeys.emplace(name.as<string>());
+        }
+    }
+
+    void material_editor_window::revert_override_key(hashed_string_view name)
+    {
+        if (!m_isOverrideMode)
+        {
+            return;
+        }
+
+        m_overriddenKeys.erase(name.as<string>());
+        reload_override_state();
+    }
+
+    bool material_editor_window::is_key_overridden(hashed_string_view name) const
+    {
+        return m_isOverrideMode && m_overriddenKeys.contains(name.as<string>());
     }
 
     bool material_editor_window::update(const window_update_context& ctx)
@@ -160,7 +258,12 @@ namespace oblo::editor
             const material* readOnlyMaterial{};
             material* mutableMaterial{};
 
-            if (m_isResourceOnly)
+            if (m_isOverrideMode)
+            {
+                mutableMaterial = &m_overrideMaterial;
+                readOnlyMaterial = &m_overrideMaterial;
+            }
+            else if (m_isResourceOnly)
             {
                 readOnlyMaterial = m_resource.get();
 
@@ -253,10 +356,19 @@ namespace oblo::editor
                         m_artifactPicker->set_window_manager(&ctx.windowManager);
 
                         u32 propIdx = 0;
-                        for (const auto& property : readOnlyMaterial->get_properties())
+                        auto edit_single_property = [&](const material_property& property, bool isPresent)
                         {
                             ++propIdx;
-                            builder.clear().format("{}", property.name);
+                            const bool isOverridden = is_key_overridden(property.name);
+                            builder.clear();
+                            if (isOverridden)
+                            {
+                                builder.format("* {}", property.name);
+                            }
+                            else
+                            {
+                                builder.format("{}", property.name);
+                            }
                             const cstring_view propertyName{builder};
                             const int id = int(propIdx);
 
@@ -279,6 +391,7 @@ namespace oblo::editor
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            mark_override_key(property.name);
                                             recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
@@ -299,6 +412,7 @@ namespace oblo::editor
                                             mutableMaterial->set_property<material_type_tag::linear_color>(
                                                 property.name,
                                                 *r);
+                                            mark_override_key(property.name);
                                             recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
@@ -317,6 +431,7 @@ namespace oblo::editor
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            mark_override_key(property.name);
                                             recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
@@ -335,6 +450,7 @@ namespace oblo::editor
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            mark_override_key(property.name);
                                             recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
@@ -358,6 +474,7 @@ namespace oblo::editor
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            mark_override_key(property.name);
                                             recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
@@ -370,7 +487,30 @@ namespace oblo::editor
                                     break;
                                 }
 
-                                OBLO_ASSERT(isCorrectType);
+                                OBLO_ASSERT(isCorrectType || !isPresent);
+                            }
+                        };
+
+                        for (const auto& property : readOnlyMaterial->get_properties())
+                        {
+                            edit_single_property(property, true);
+                        }
+
+                        if (m_isOverrideMode)
+                        {
+                            for (const auto& desc : m_allPbrDescs)
+                            {
+                                if (readOnlyMaterial->get_property(desc.name) != nullptr)
+                                {
+                                    continue;
+                                }
+
+                                const material_property defaultProp{
+                                    .name = desc.name,
+                                    .type = desc.type,
+                                    .storage = desc.defaultValue,
+                                };
+                                edit_single_property(defaultProp, false);
                             }
                         }
 
@@ -511,7 +651,42 @@ namespace oblo::editor
 
     expected<> material_editor_window::save_asset(asset_registry& assetRegistry) const
     {
+        if (m_isOverrideMode)
+        {
+            return save_override_patch(assetRegistry);
+        }
+
         return assetRegistry.save_asset(m_asset, m_assetId);
+    }
+
+    expected<> material_editor_window::save_override_patch(asset_registry& assetRegistry) const
+    {
+        dynamic_array<hashed_string_view> keys;
+        keys.reserve(m_overriddenKeys.size());
+        for (const auto& k : m_overriddenKeys)
+        {
+            keys.emplace_back(k);
+        }
+
+        if (keys.empty())
+        {
+            return assetRegistry.clear_artifact_override(m_owningAssetId, m_resourceRef.id);
+        }
+
+        data_document doc;
+        doc.init();
+        if (const auto e = m_overrideMaterial.save_patch(doc, keys); !e)
+        {
+            return e;
+        }
+
+        const u32 propsNode = doc.find_child(doc.get_root(), "properties"_hsv);
+        if (propsNode == data_node::Invalid || doc.children_count(propsNode) == 0)
+        {
+            return assetRegistry.clear_artifact_override(m_owningAssetId, m_resourceRef.id);
+        }
+
+        return assetRegistry.set_artifact_override(m_owningAssetId, m_resourceRef.id, doc);
     }
 
     // Material editor

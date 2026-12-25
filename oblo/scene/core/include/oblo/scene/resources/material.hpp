@@ -22,6 +22,7 @@ namespace oblo
         linear_color,
     };
 
+    class data_document;
     class property_registry;
     class texture;
 
@@ -103,6 +104,8 @@ namespace oblo
 
         OBLO_SCENE_API expected<> save(cstring_view destination) const;
         OBLO_SCENE_API expected<> load(cstring_view source);
+        OBLO_SCENE_API expected<> apply_patch(const data_document& patch);
+        OBLO_SCENE_API expected<> save_patch(data_document& outPatch, span<const hashed_string_view> keys) const;
 
     private:
         struct string_hash

@@ -84,6 +84,23 @@ namespace oblo
                 return material.load(source);
             }
 
+            static expected<> apply_override(
+                cstring_view baseArtifactPath, cstring_view outputArtifactPath, const data_document& patch, const any&)
+            {
+                material mat;
+                if (const auto e = mat.load(baseArtifactPath); !e)
+                {
+                    return e;
+                }
+
+                if (const auto e = mat.apply_patch(patch); !e)
+                {
+                    return e;
+                }
+
+                return mat.save(outputArtifactPath);
+            }
+
             static any make_load_userdata()
             {
                 return {};
@@ -162,8 +179,17 @@ namespace oblo
     }
 
     template <typename T>
+    concept has_apply_override = requires { &resource_descriptor_helper<T>::apply_override; };
+
+    template <typename T>
     resource_type_descriptor make_resource_type_desc()
     {
+        apply_resource_override_fn applyOverride{};
+        if constexpr (has_apply_override<T>)
+        {
+            applyOverride = &resource_descriptor_helper<T>::apply_override;
+        }
+
         return {
             .typeId = get_type_id<T>(),
             .typeUuid = resource_type<T>,
@@ -171,6 +197,7 @@ namespace oblo
             .destroy = [](void* ptr) { delete static_cast<T*>(ptr); },
             .load = [](void* ptr, cstring_view source, const any& ctx) -> expected<>
             { return resource_descriptor_helper<T>::load(*static_cast<T*>(ptr), source, ctx); },
+            .applyOverride = applyOverride,
             .userdata = resource_descriptor_helper<T>::make_load_userdata(),
         };
     }
