@@ -19,6 +19,7 @@
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/scene/components/children_component.hpp>
+#include <oblo/scene/components/entity_hierarchy_component.hpp>
 #include <oblo/scene/components/name_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
 #include <oblo/scene/utility/ecs_utility.hpp>
@@ -392,6 +393,29 @@ namespace oblo::editor
                         if (ui::menu_item(u, u.make_id("rename_ent"), "Rename Entity"_hsv, "F2"_hsv))
                         {
                             startRename();
+                            ui::close_popup(u, ctxPopupId);
+                        }
+
+                        bool hasPrefabRoot = false;
+                        for (const auto e : selectedEntities)
+                        {
+                            if (entityRegistry->has<entity_hierarchy_component>(e))
+                            {
+                                hasPrefabRoot = true;
+                                break;
+                            }
+                        }
+
+                        if (hasPrefabRoot &&
+                            ui::menu_item(u,
+                                u.make_id("expand_prefab"),
+                                selectedEntities.size() == 1 ? "Expand Prefab"_hsv : "Expand Prefabs"_hsv))
+                        {
+                            for (const auto e : selectedEntities)
+                            {
+                                ecs_utility::detach_entity_hierarchy(*entityRegistry, e);
+                            }
+                            selection->push_refresh_event();
                             ui::close_popup(u, ctxPopupId);
                         }
 
