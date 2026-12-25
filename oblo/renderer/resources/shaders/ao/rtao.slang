@@ -99,7 +99,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
             alpha_mask_accept_hit(query.CandidateInstanceID(),
                 query.CandidatePrimitiveIndex(),
-                query.CandidateTriangleBarycentrics()))
+                query.CandidateTriangleBarycentrics(),
+                3.0f))
         {
             query.CommitNonOpaqueTriangleHit();
         }

@@ -11,7 +11,7 @@ import renderer.meshes.mesh_indices_rt;
 import renderer.meshes.mesh_table;
 import renderer.textures;
 
-public bool alpha_mask_accept_hit(uint rtInstanceId, uint primitiveIndex, float2 barycentrics)
+public bool alpha_mask_accept_hit(uint rtInstanceId, uint primitiveIndex, float2 barycentrics, float lod = 0.0f)
 {
     uint instanceTableId;
     uint instanceId;
@@ -51,7 +51,7 @@ public bool alpha_mask_accept_hit(uint rtInstanceId, uint primitiveIndex, float2
     bc.lambda = float3(1.0f - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
 
     const float2 uv0 = barycentric_interpolate(bc, triangleUV0);
-    const float alpha = texture_sample_2d_lod(material.albedoTexture, sampler_id.linear_repeat, uv0, 0.0f).a;
+    const float alpha = texture_sample_2d_lod(material.albedoTexture, sampler_id.linear_repeat, uv0, lod).a;
 
     return alpha >= material.alphaCutoff;
 }
