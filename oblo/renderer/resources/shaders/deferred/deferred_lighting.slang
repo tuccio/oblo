@@ -118,7 +118,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             t_InSurfelGI.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f);
         const float3 giContribution = giSample.a > 0.0f ? giSample.rgb / giSample.a : float3(0.0f);
 
-        reflected += ao * giContribution * pbr_brdf(g1.normal, viewWS, g1.normal, pbr);
+        reflected += ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
     }
 
     t_OutShadedImage[screenPos] = float4(reflected + pbr.emissive, 1.0f);

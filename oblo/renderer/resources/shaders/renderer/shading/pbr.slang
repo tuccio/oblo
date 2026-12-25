@@ -28,6 +28,11 @@ public float pbr_fresnel_schlick(float cosTheta, float F0)
     return F0 + (1.0f - F0) * pow5(1.0f - cosTheta);
 }
 
+public float3 pbr_fresnel_schlick(float cosTheta, float3 F0)
+{
+    return F0 + (1.0f - F0) * pow5(1.0f - cosTheta);
+}
+
 public float pbr_fresnel_diffuse_disney(float cosTheta, float F90)
 {
     return 1.0f + (F90 - 1.0f) * pow5(1.0f - cosTheta);
@@ -61,29 +66,28 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
     const float NdotH = max(dot(N, H), 0.0f);
     const float LdotH = max(dot(L, H), 0.0f);
 
-    const float F90 = pbr_f90(LdotH, alpha2);
+    const float F90 = pbr_f90(LdotH, m.roughness);
     const float Fd = pbr_fresnel_diffuse_disney(NdotL, F90) * pbr_fresnel_diffuse_disney(NdotV, F90);
     const float diffuse = NdotL * Fd * FLOAT_INV_PI;
 
-    const float F0 = pbr_f0(m.ior);
+    const float3 F0 = lerp(float3(pbr_f0(m.ior)), m.albedo, m.metalness);
     const float D = pbr_distribution_ggx(NdotH, alpha2);
     const float G = pbr_shadowing_schlick_smith_ggx(NdotV, NdotL, alpha2);
-    const float F = pbr_fresnel_schlick(NdotV, F0);
-    const float specular = D * G * F / 4.0f * NdotL * NdotV;
+    const float3 F = pbr_fresnel_schlick(LdotH, F0);
+    const float3 specular = (D * G * F) / (4.0f * NdotV * NdotL) * NdotL;
 
-    return m.albedo * lerp(diffuse, specular, m.metalness);
+    return diffuse * m.albedo * (1.0f - m.metalness) * (1.0f - F) + specular;
 }
 
 public float3 pbr_brdf_diffuse(float3 N, float3 V, float3 L, pbr_material m)
 {
-    const float alpha2 = max(m.roughness * m.roughness, 1e-3f);
     const float3 H = normalize(V + L);
 
     const float NdotV = max(dot(N, V), 1e-5f);
     const float NdotL = max(dot(N, L), 1e-5f);
     const float LdotH = max(dot(L, H), 0.0f);
 
-    const float F90 = pbr_f90(LdotH, alpha2);
+    const float F90 = pbr_f90(LdotH, m.roughness);
     const float Fd = pbr_fresnel_diffuse_disney(NdotL, F90) * pbr_fresnel_diffuse_disney(NdotV, F90);
     const float diffuse = NdotL * Fd * FLOAT_INV_PI;
 

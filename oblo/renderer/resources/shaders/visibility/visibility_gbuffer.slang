@@ -31,7 +31,9 @@ RWTexture2D<float4> t_OutGBuffer2;
 
 void write_empty_pixel(uint2 screenPos)
 {
+    t_OutGBuffer0[screenPos] = float4(0.0f);
     t_OutGBuffer1[screenPos] = float4(0.0f);
+    t_OutGBuffer2[screenPos] = float4(0.0f);
 }
 
 [shader("compute")]
@@ -89,9 +91,10 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         triangleUV0[i] = mesh_get_uv0(meshTable, vertexId);
     }
 
+    float3x3 triangleNormalMatrix[3];
+
     if (isSkinned)
     {
-
         skinning_joint_chunks* chunks = get_instance_data_ptr(vb.instanceTableId, JointSkinningChunks, vb.instanceId);
 
         [unroll]
@@ -103,6 +106,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
             const float4 inJointWeights = mesh_get_joint_weights(meshTable, vertexId);
             const float4x4 skinningMatrix = skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
             triangleWS.v[i] = mul(skinningMatrix, float4(inPosition, 1.0f)).xyz;
+            triangleNormalMatrix[i] = (float3x3) skinningMatrix;
+            triangleNormal[i] = mul(triangleNormalMatrix[i], triangleNormal[i]);
         }
     }
 
@@ -131,6 +136,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     float3 normalWS;
 
+    const float3x3 identity3x3 = float3x3(1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+    const float3x3 normalMatrix = isSkinned ? identity3x3 : (float3x3) xform.normalMatrix;
+
     if (material.normalMapTexture != 0u)
     {
         float3 triangleTangent[3];
@@ -140,20 +148,29 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         for (uint i = 0u; i < 3u; ++i)
         {
             const uint vertexId = vertexIndices[i];
-            triangleTangent[i] = mesh_get_tangent(meshTable, vertexId);
-            triangleBitangent[i] = mesh_get_bitangent(meshTable, vertexId);
+            float3 tangent = mesh_get_tangent(meshTable, vertexId);
+            float3 bitangent = mesh_get_bitangent(meshTable, vertexId);
+
+            if (isSkinned)
+            {
+                tangent = mul(triangleNormalMatrix[i], tangent);
+                bitangent = mul(triangleNormalMatrix[i], bitangent);
+            }
+
+            triangleTangent[i] = tangent;
+            triangleBitangent[i] = bitangent;
         }
 
         const float4 sampledNormal = normal_map_sample_grad(material.normalMapTexture, uv0, uv0DDX, uv0DDY);
         const float3 T = normalize(barycentric_interpolate(bc, triangleTangent));
         const float3 B = normalize(barycentric_interpolate(bc, triangleBitangent));
         const float3 N = normalize(barycentric_interpolate(bc, triangleNormal));
-        normalWS = normal_map_apply(sampledNormal, T, B, N, (float3x3) xform.normalMatrix);
+        normalWS = normal_map_apply(sampledNormal, T, B, N, normalMatrix);
     }
     else
     {
         const float3 N = barycentric_interpolate(bc, triangleNormal);
-        normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
+        normalWS = normalize(mul(normalMatrix, N));
     }
 
     const pbr_material pbr = pbr_extract_parameters(material, uv0, uv0DDX, uv0DDY);
