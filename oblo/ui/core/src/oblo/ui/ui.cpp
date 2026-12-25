@@ -3329,6 +3329,7 @@ namespace oblo::ui
             .backgroundColor = bg,
             .cornerRadius = vec4::splat(style.cornerRadius),
             .padding = style.padding,
+            .alignment = alignment::center(),
         };
 
         ui::begin_container(ctx.get_layout(), desc);

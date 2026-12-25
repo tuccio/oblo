@@ -283,6 +283,35 @@ namespace oblo::ui
         return true;
     }
 
+    bool dock_space::focus_panel(layout_id panelId)
+    {
+        for (const auto& floating : m_floatingPanels)
+        {
+            if (floating.panelId == panelId)
+            {
+                return true;
+            }
+        }
+
+        const h32<dock_node> leafHandle = find_panel_leaf(panelId);
+        dock_node* const leaf = get_node_mut(leafHandle);
+        if (!leaf)
+        {
+            return false;
+        }
+
+        for (u32 i = 0; i < leaf->tabs.size(); ++i)
+        {
+            if (leaf->tabs[i] == panelId)
+            {
+                leaf->activeTab = i;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     bool dock_space::is_floating(layout_id panelId) const
     {
         for (const auto& fp : m_floatingPanels)

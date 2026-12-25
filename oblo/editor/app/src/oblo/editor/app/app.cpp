@@ -21,6 +21,7 @@
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/ui/ui_window_host.hpp>
@@ -546,6 +547,10 @@ namespace oblo::editor
             {
                 m_window->restore();
             }
+            void bring_to_front() override
+            {
+                m_window->bring_to_front();
+            }
             vec2u get_size() const override
             {
                 return m_window->get_size();
@@ -1038,6 +1043,7 @@ namespace oblo::editor
 
         auto& globalRegistry = m_windowManager.get_global_service_registry();
 
+        globalRegistry.add<window_manager>().externally_owned(&m_windowManager);
         globalRegistry.add<ui_shell>().externally_owned(&uiShell);
 
         globalRegistry.add<gpu::gpu_instance>().externally_owned(&m_vkEngine->get_gpu_instance());
@@ -1052,6 +1058,7 @@ namespace oblo::editor
         globalRegistry.add<const log_queue>().externally_owned(m_logQueue);
         globalRegistry.add<options_manager>().externally_owned(&options->manager());
         globalRegistry.add<registered_commands>().unique();
+        globalRegistry.add<shortcut_registry>().unique();
         globalRegistry.add<incremental_id_pool>().unique();
         globalRegistry.add<update_subscriptions>().externally_owned(&m_updateDispatcher);
         auto* const assetEditorManager = globalRegistry.add<asset_editor_manager>().unique(m_assetRegistry,

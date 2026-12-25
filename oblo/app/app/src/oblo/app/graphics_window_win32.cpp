@@ -972,6 +972,24 @@ namespace oblo
         ShowWindow(std::bit_cast<HWND>(m_impl), SW_RESTORE);
     }
 
+    void graphics_window::bring_to_front()
+    {
+        const HWND hwnd = std::bit_cast<HWND>(m_impl);
+
+        if (!hwnd)
+        {
+            return;
+        }
+
+        if (IsIconic(hwnd))
+        {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+
     bool graphics_window::is_hidden() const
     {
         return IsWindowVisible(std::bit_cast<HWND>(m_impl)) == 0;

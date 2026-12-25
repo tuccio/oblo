@@ -9,7 +9,10 @@
 #include <oblo/editor/data/drag_and_drop_payload.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_world.hpp>
+#include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -46,6 +49,8 @@ namespace oblo::editor
 
             auto* const entityRegistry = m_editorWorld->get_entity_registry();
             auto* const selection = m_editorWorld->get_selected_entities();
+            auto* const undoStack = ctx.services.find<undo_stack>();
+            auto* const undoCtx = ctx.services.find<scene_undo_context>();
 
             ecs::entity reparentChild{};
             ecs::entity reparentNewParent{};
@@ -91,20 +96,34 @@ namespace oblo::editor
                 m_renameNeedsFocus = true;
             };
 
-            if (!u.want_capture_keyboard() && u.key_pressed_this_frame(keyboard_key::f2) &&
+            const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+            if (shortcutReg && shortcutReg->is_triggered(u, shortcuts::hierarchy_rename) &&
                 !u.is_popup_open(ctxPopupId))
             {
                 startRename();
             }
 
-            if (!u.want_capture_keyboard() && u.key_pressed_this_frame(keyboard_key::del) &&
+            if (shortcutReg && shortcutReg->is_triggered(u, shortcuts::hierarchy_delete) &&
                 !u.is_popup_open(ctxPopupId) && !isRenaming)
             {
-                for (const auto e : selection->get())
+                const span selectedEntities = selection->get();
+                if (!selectedEntities.empty())
                 {
-                    ecs_utility::destroy_hierarchy(*entityRegistry, e);
+                    if (undoStack && undoCtx)
+                    {
+                        undoStack->push_and_execute(allocate_unique<delete_entities_command>(*undoCtx,
+                            selectedEntities,
+                            selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities"));
+                    }
+                    else
+                    {
+                        for (const auto e : selectedEntities)
+                        {
+                            ecs_utility::destroy_hierarchy(*entityRegistry, e);
+                        }
+                        selection->clear();
+                    }
                 }
-                selection->clear();
             }
 
             {
@@ -279,16 +298,33 @@ namespace oblo::editor
                                 if (u.key_pressed_this_frame(keyboard_key::enter))
                                 {
                                     auto* nameComponent = entityRegistry->try_get<name_component>(e);
+                                    const bool hadName = nameComponent != nullptr;
+                                    const string oldName = hadName ? nameComponent->value : string{};
+                                    const string_view newName{m_renameBuffer, m_renameLength};
 
-                                    if (!nameComponent)
+                                    if (undoStack && undoCtx)
                                     {
-                                        entityRegistry->add<name_component>(e);
-                                        nameComponent = entityRegistry->try_get<name_component>(e);
+                                        if (!hadName || oldName != newName)
+                                        {
+                                            undoStack->push_and_execute(allocate_unique<rename_entity_command>(*undoCtx,
+                                                e,
+                                                oldName,
+                                                newName,
+                                                hadName));
+                                        }
                                     }
-
-                                    if (nameComponent)
+                                    else
                                     {
-                                        nameComponent->value = string_view{m_renameBuffer, m_renameLength};
+                                        if (!nameComponent)
+                                        {
+                                            entityRegistry->add<name_component>(e);
+                                            nameComponent = entityRegistry->try_get<name_component>(e);
+                                        }
+
+                                        if (nameComponent)
+                                        {
+                                            nameComponent->value = newName;
+                                        }
                                     }
 
                                     m_renameEntity = {};
@@ -339,6 +375,11 @@ namespace oblo::editor
                             {},
                             quaternion::identity(),
                             vec3::splat(1));
+                        if (undoStack && undoCtx)
+                        {
+                            undoStack->push_executed(
+                                allocate_unique<create_entity_command>(*undoCtx, e, "Create Entity"));
+                        }
                         selection->clear();
                         selection->add(e);
                         selection->push_refresh_event();
@@ -358,11 +399,20 @@ namespace oblo::editor
                                 u.make_id("delete_ent"),
                                 selectedEntities.size() == 1 ? "Delete Entity"_hsv : "Delete Entities"_hsv))
                         {
-                            for (const auto e : selectedEntities)
+                            if (undoStack && undoCtx)
                             {
-                                ecs_utility::destroy_hierarchy(*entityRegistry, e);
+                                undoStack->push_and_execute(allocate_unique<delete_entities_command>(*undoCtx,
+                                    selectedEntities,
+                                    selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities"));
                             }
-                            selection->clear();
+                            else
+                            {
+                                for (const auto e : selectedEntities)
+                                {
+                                    ecs_utility::destroy_hierarchy(*entityRegistry, e);
+                                }
+                                selection->clear();
+                            }
                             ui::close_popup(u, ctxPopupId);
                         }
                     }
@@ -373,7 +423,39 @@ namespace oblo::editor
 
             if (doReparent)
             {
-                ecs_utility::reparent_entity(*entityRegistry, reparentChild, reparentNewParent);
+                if (undoStack && undoCtx)
+                {
+                    ecs::entity oldParent{};
+                    usize oldSiblingIndex{};
+                    if (const auto* pc = entityRegistry->try_get<parent_component>(reparentChild))
+                    {
+                        oldParent = pc->parent;
+                        if (const auto* cc = entityRegistry->try_get<children_component>(oldParent))
+                        {
+                            for (usize i = 0; i < cc->children.size(); ++i)
+                            {
+                                if (cc->children[i] == reparentChild)
+                                {
+                                    oldSiblingIndex = i;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (oldParent != reparentNewParent)
+                    {
+                        undoStack->push_and_execute(allocate_unique<reparent_entity_command>(*undoCtx,
+                            reparentChild,
+                            oldParent,
+                            oldSiblingIndex,
+                            reparentNewParent));
+                    }
+                }
+                else
+                {
+                    ecs_utility::reparent_entity(*entityRegistry, reparentChild, reparentNewParent);
+                }
             }
 
             shell->end_panel();

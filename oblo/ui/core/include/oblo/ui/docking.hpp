@@ -78,6 +78,8 @@ namespace oblo::ui
 
         bool close_panel(layout_id panelId);
 
+        bool focus_panel(layout_id panelId);
+
         bool move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone);
 
         void undock_panel(layout_id panelId, rect bounds);

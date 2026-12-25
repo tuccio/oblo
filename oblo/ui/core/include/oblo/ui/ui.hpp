@@ -195,7 +195,7 @@ namespace oblo::ui
         color activeColor{0.45f, 0.45f, 0.55f, 1.f};
         color textColor{1.f, 1.f, 1.f, 1.f};
         f32 cornerRadius{4.f};
-        padding padding{10.f, 10.f, 6.f, 6.f};
+        padding padding{10.f, 10.f, 4.f, 4.f};
 
         sizing width{fit_size()};
         sizing height{fit_size()};

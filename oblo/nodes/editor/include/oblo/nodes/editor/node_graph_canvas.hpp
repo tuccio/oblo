@@ -2,6 +2,7 @@
 
 #include <oblo/core/handle.hpp>
 #include <oblo/core/unordered_map.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/nodes/node_graph.hpp>
 #include <oblo/ui/ui.hpp>
@@ -41,6 +42,16 @@ namespace oblo
             return m_zoom;
         }
 
+        editor::undo_stack& undo_stack() noexcept
+        {
+            return m_undoStack;
+        }
+
+        const editor::undo_stack& undo_stack() const noexcept
+        {
+            return m_undoStack;
+        }
+
     private:
         vec2 graph_to_screen(ui::rect bounds, vec2 p) const noexcept
         {
@@ -61,6 +72,10 @@ namespace oblo
         dynamic_array<h32<node_graph_node>> m_multiSelected;
         h32<node_graph_node> m_draggingNode{};
         vec2 m_dragLastGraphPos{};
+        dynamic_array<h32<node_graph_node>> m_dragNodes;
+        dynamic_array<vec2> m_dragStartPositions;
+        editor::undo_stack m_undoStack;
+        unordered_map<h32<node_graph_node>, h32<node_graph_node>> m_nodeRemap;
 
         bool m_marqueeActive{false};
         vec2 m_marqueeStart{};

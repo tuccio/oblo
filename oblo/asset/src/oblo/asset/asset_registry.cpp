@@ -1048,6 +1048,21 @@ namespace oblo
         }
     }
 
+    void asset_registry::iterate_assets_by_type(const uuid& type,
+        function_ref<bool(const uuid& assetId)> callback) const
+    {
+        for (const auto& [id, asset] : m_impl->assets)
+        {
+            if (asset.meta.nativeAssetType == type)
+            {
+                if (!callback(id))
+                {
+                    return;
+                }
+            }
+        }
+    }
+
     cstring_view asset_registry::resolve_asset_source_path(hashed_string_view id) const
     {
         const auto it = m_impl->assetSourceNameToIdx.find(id);

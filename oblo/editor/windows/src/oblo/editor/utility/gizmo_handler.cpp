@@ -1209,6 +1209,7 @@ namespace oblo::editor
         aabb shapeAabb;
         bool collisionReady{};
         bool hasShape{};
+        ecs::entity dragEntity{};
     };
 
     gizmo_handler::gizmo_handler() = default;
@@ -1246,7 +1247,8 @@ namespace oblo::editor
         vec2 origin,
         vec2 size,
         const ecs::entity cameraEntity,
-        viewport_component* viewport)
+        viewport_component* viewport,
+        transform_commit* outCommit)
     {
         if (!cameraEntity)
         {
@@ -1318,11 +1320,59 @@ namespace oblo::editor
 
         bool interacting = false;
 
-        const auto endDrag = [this, viewport]
+        const auto endDrag = [this, viewport, &reg, outCommit]
         {
+            if (m_impl->drag.active && outCommit && m_impl->dragEntity && reg.contains(m_impl->dragEntity))
+            {
+                const auto& d = m_impl->drag;
+                vec3 afterPos = d.startLocalPosition;
+                quaternion afterRot = d.startLocalRotation;
+                vec3 afterScale = d.startLocalScale;
+
+                if (d.isJoint)
+                {
+                    if (const auto* pose = reg.try_get<joint_pose_component>(m_impl->dragEntity))
+                    {
+                        afterPos = pose->localPoses[d.jointIndex].translation;
+                        afterRot = pose->localPoses[d.jointIndex].rotation;
+                        afterScale = pose->localPoses[d.jointIndex].scale;
+                    }
+                }
+                else if (reg.has<position_component, rotation_component, scale_component>(m_impl->dragEntity))
+                {
+                    const auto [p, r, s] =
+                        reg.get<position_component, rotation_component, scale_component>(m_impl->dragEntity);
+                    afterPos = p.value;
+                    afterRot = r.value;
+                    afterScale = s.value;
+                }
+
+                const bool changed = afterPos != d.startLocalPosition ||
+                    afterRot.x != d.startLocalRotation.x || afterRot.y != d.startLocalRotation.y ||
+                    afterRot.z != d.startLocalRotation.z || afterRot.w != d.startLocalRotation.w ||
+                    afterScale != d.startLocalScale;
+
+                if (changed)
+                {
+                    *outCommit = {
+                        .entity = m_impl->dragEntity,
+                        .isJoint = d.isJoint,
+                        .jointIndex = d.jointIndex,
+                        .beforePosition = d.startLocalPosition,
+                        .beforeRotation = d.startLocalRotation,
+                        .beforeScale = d.startLocalScale,
+                        .afterPosition = afterPos,
+                        .afterRotation = afterRot,
+                        .afterScale = afterScale,
+                        .op = m_impl->op,
+                    };
+                }
+            }
+
             end_drag(m_impl->drag, viewport);
             m_impl->collisionReady = false;
             m_impl->hasShape = false;
+            m_impl->dragEntity = {};
         };
 
         if (reg.has<joint_pose_component, joint_skinning_transform_component>(e))
@@ -1419,6 +1469,7 @@ namespace oblo::editor
 
                 if (m_impl->drag.active && m_impl->drag.isJoint && m_impl->drag.jointIndex == jointIndex)
                 {
+                    m_impl->dragEntity = e;
                     poseComp.localPoses[jointIndex].translation = out.position;
                     poseComp.localPoses[jointIndex].rotation = out.rotation;
                     poseComp.localPoses[jointIndex].scale = out.scale;
@@ -1588,6 +1639,7 @@ namespace oblo::editor
                         }
                     }
 
+                    m_impl->dragEntity = e;
                     positionComp.value = out.position;
                     rotationComp.value = out.rotation;
                     scaleComp.value = out.scale;

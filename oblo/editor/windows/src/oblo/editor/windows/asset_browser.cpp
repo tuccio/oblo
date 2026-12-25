@@ -1779,14 +1779,17 @@ namespace oblo::editor
                     }
                     else if (!openAssetId.is_nil())
                     {
-                        if (!assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType))
+                        const auto res = assetEditors->open_asset(ctx.windowManager, openAssetId, openAssetType);
+                        if (!res && res.error() != asset_editor_manager::open_error::already_open)
                         {
                             log::error("Failed to open asset editor for asset {}", openAssetId);
                         }
                     }
                     else if (!openResourceId.is_nil())
                     {
-                        if (!assetEditors->open_resource(ctx.windowManager, openResourceId, openResourceType))
+                        const auto res =
+                            assetEditors->open_resource(ctx.windowManager, openResourceId, openResourceType);
+                        if (!res && res.error() != asset_editor_manager::open_error::already_open)
                         {
                             log::error("Failed to open resource viewer for resource {}", openResourceId);
                         }

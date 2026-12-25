@@ -4,13 +4,20 @@
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
+#include <oblo/editor/windows/command_palette_window.hpp>
 #include <oblo/editor/windows/frame_capture_window.hpp>
 #include <oblo/editor/windows/frame_graph_window.hpp>
+#include <oblo/editor/windows/history_window.hpp>
+#include <oblo/editor/windows/inspector.hpp>
 #include <oblo/editor/windows/options_editor.hpp>
+#include <oblo/editor/windows/scene_hierarchy.hpp>
+#include <oblo/editor/windows/shortcuts_window.hpp>
 #include <oblo/editor/windows/viewport.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/renderer/events/gi_reset_event.hpp>
@@ -77,6 +84,14 @@ namespace oblo::editor
 
         ui::context& uiCtx = shell->ui();
         const ui::theme& t = uiCtx.get_theme();
+        const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+
+        if (shortcutReg && shortcutReg->is_triggered(uiCtx, shortcuts::command_palette))
+        {
+            ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
+                window_flags::unique_sibling,
+                {});
+        }
 
         constexpr f32 barHeight = 28.f;
         constexpr f32 toolbarHeight = 28.f;
@@ -136,6 +151,7 @@ namespace oblo::editor
             }
 
             const ui::layout_id fileId = uiCtx.make_id("menu_file");
+            const ui::layout_id editId = uiCtx.make_id("menu_edit");
             const ui::layout_id windowsId = uiCtx.make_id("menu_windows");
             const ui::layout_id devId = uiCtx.make_id("menu_dev");
 
@@ -156,28 +172,133 @@ namespace oblo::editor
                 ui::end_menu(uiCtx);
             }
 
-            if (ui::begin_menu(uiCtx, windowsId, "Windows"_hsv))
+            if (ui::begin_menu(uiCtx, editId, "Edit"_hsv))
             {
-                if (ui::menu_item(uiCtx, uiCtx.make_id("w_viewport"), "Viewport"_hsv))
+                undo_stack* sceneUndo{};
+                const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+                if (!sceneAssetId.is_nil())
                 {
-                    const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
-
-                    if (!sceneAssetId.is_nil())
+                    if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
                     {
-                        if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
+                        if (auto* const localServices = ctx.windowManager.get_window_services(h))
                         {
-                            ctx.windowManager.create_child_window<viewport>(h);
+                            sceneUndo = localServices->find<undo_stack>();
                         }
                     }
+                }
 
+                const bool canUndo = sceneUndo && sceneUndo->can_undo();
+                const bool canRedo = sceneUndo && sceneUndo->can_redo();
+
+                const hashed_string_view undoShortcut =
+                    shortcutReg ? hashed_string_view{shortcutReg->get_display(shortcuts::undo)} : "Ctrl+Z"_hsv;
+                const hashed_string_view redoShortcut =
+                    shortcutReg ? hashed_string_view{shortcutReg->get_display(shortcuts::redo)} : "Ctrl+Y"_hsv;
+
+                if (!canUndo)
+                {
+                    uiCtx.begin_disabled();
+                }
+                if (ui::menu_item(uiCtx, uiCtx.make_id("e_undo"), "Undo"_hsv, undoShortcut) && canUndo)
+                {
+                    sceneUndo->undo();
+                    ui::close_popup(uiCtx, editId);
+                }
+                if (!canUndo)
+                {
+                    uiCtx.end_disabled();
+                }
+
+                if (!canRedo)
+                {
+                    uiCtx.begin_disabled();
+                }
+                if (ui::menu_item(uiCtx, uiCtx.make_id("e_redo"), "Redo"_hsv, redoShortcut) && canRedo)
+                {
+                    sceneUndo->redo();
+                    ui::close_popup(uiCtx, editId);
+                }
+                if (!canRedo)
+                {
+                    uiCtx.end_disabled();
+                }
+
+                ui::end_menu(uiCtx);
+            }
+
+            if (ui::begin_menu(uiCtx, windowsId, "Windows"_hsv))
+            {
+                const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+                const window_handle sceneWindow =
+                    !sceneAssetId.is_nil() ? m_assetEditorManager->get_asset_window(sceneAssetId) : window_handle{};
+                const bool hasScene = bool{sceneWindow};
+
+                if (!hasScene)
+                {
+                    uiCtx.begin_disabled();
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_viewport"), "Viewport"_hsv) && hasScene)
+                {
+                    ctx.windowManager.create_child_window<viewport>(sceneWindow);
                     ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_hierarchy"), "Hierarchy"_hsv) && hasScene)
+                {
+                    if (!ctx.windowManager.create_child_window<scene_hierarchy>(sceneWindow,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("hierarchy"_hsv);
+                    }
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_inspector"), "Inspector"_hsv) && hasScene)
+                {
+                    if (!ctx.windowManager.create_child_window<inspector>(sceneWindow, window_flags::unique_sibling, {}))
+                    {
+                        shell->focus_panel("inspector"_hsv);
+                    }
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_history"), "History"_hsv) && hasScene)
+                {
+                    if (!ctx.windowManager.create_child_window<history_window>(sceneWindow,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("history"_hsv);
+                    }
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (!hasScene)
+                {
+                    uiCtx.end_disabled();
                 }
 
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_options"), "Options"_hsv))
                 {
-                    ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle,
-                        window_flags::unique_sibling,
-                        {});
+                    if (!ctx.windowManager.create_child_window<options_editor>(ctx.windowHandle,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("options"_hsv);
+                    }
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_shortcuts"), "Shortcuts"_hsv))
+                {
+                    if (!ctx.windowManager.create_child_window<shortcuts_window>(ctx.windowHandle,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("shortcuts"_hsv);
+                    }
                     ui::close_popup(uiCtx, windowsId);
                 }
 

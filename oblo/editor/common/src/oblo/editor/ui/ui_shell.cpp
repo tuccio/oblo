@@ -672,6 +672,24 @@ namespace oblo::editor
         m_panelTitles.erase(id);
     }
 
+    bool ui_shell::focus_panel(hashed_string_view panelId)
+    {
+        const ui::layout_id id{u32(panelId.hash())};
+        if (auto* const nativeWin = find_native_window(id))
+        {
+            if (nativeWin->window)
+            {
+                if (nativeWin->window->is_minimized())
+                {
+                    nativeWin->window->restore();
+                }
+                nativeWin->window->bring_to_front();
+                return true;
+            }
+        }
+        return m_dockSpace.focus_panel(id);
+    }
+
     h32<ui::texture> ui_shell::add_external_image(
         frame_graph& fg, h32<frame_graph_subgraph> subgraph, string_view output)
     {

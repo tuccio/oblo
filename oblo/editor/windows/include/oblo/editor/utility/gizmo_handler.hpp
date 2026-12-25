@@ -1,10 +1,11 @@
 #pragma once
 
+#include <oblo/core/span.hpp>
 #include <oblo/core/unique_ptr.hpp>
 #include <oblo/ecs/handles.hpp>
+#include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec2.hpp>
-
-#include <oblo/core/span.hpp>
+#include <oblo/math/vec3.hpp>
 
 namespace oblo
 {
@@ -34,6 +35,20 @@ namespace oblo::editor
             scale
         };
 
+        struct transform_commit
+        {
+            ecs::entity entity{};
+            bool isJoint{};
+            u32 jointIndex{};
+            vec3 beforePosition{};
+            quaternion beforeRotation{quaternion::identity()};
+            vec3 beforeScale{vec3::splat(1.f)};
+            vec3 afterPosition{};
+            quaternion afterRotation{quaternion::identity()};
+            vec3 afterScale{vec3::splat(1.f)};
+            operation op{};
+        };
+
     public:
         gizmo_handler();
         gizmo_handler(const gizmo_handler&) = delete;
@@ -56,7 +71,8 @@ namespace oblo::editor
             vec2 origin,
             vec2 size,
             ecs::entity cameraEntity,
-            viewport_component* viewport);
+            viewport_component* viewport,
+            transform_commit* outCommit = nullptr);
 
     private:
         struct impl;

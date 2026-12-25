@@ -34,6 +34,8 @@ namespace oblo::editor
 
         vec3 get_spawn_location() const;
 
+        void frame_selection();
+
     private:
         void attach_to_world();
         void detach_from_world();

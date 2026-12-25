@@ -224,7 +224,7 @@ namespace oblo::ecs_utility
             if (entityParent.parent)
             {
                 // Already had a parent, detach it
-                auto& parentChildren = registry.get<children_component>(parent);
+                auto& parentChildren = registry.get<children_component>(entityParent.parent);
 
                 parentChildren.children.erase(
                     std::remove(parentChildren.children.begin(), parentChildren.children.end(), e));

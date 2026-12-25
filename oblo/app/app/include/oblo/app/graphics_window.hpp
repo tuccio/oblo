@@ -86,6 +86,7 @@ namespace oblo
         void maximize();
         void minimize();
         void restore();
+        void bring_to_front();
 
         bool is_hidden() const;
         void set_hidden(bool hide);

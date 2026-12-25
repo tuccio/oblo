@@ -260,6 +260,14 @@ namespace oblo
         SDL_RestoreWindow(static_cast<SDL_Window*>(m_impl));
     }
 
+    void graphics_window::bring_to_front()
+    {
+        if (auto* win = static_cast<SDL_Window*>(m_impl))
+        {
+            SDL_RaiseWindow(win);
+        }
+    }
+
     bool graphics_window::is_hidden() const
     {
         return (SDL_GetWindowFlags(static_cast<SDL_Window*>(m_impl)) & SDL_WINDOW_HIDDEN) != 0;

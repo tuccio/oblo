@@ -6,7 +6,9 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/component_factory.hpp>
 #include <oblo/editor/services/editor_world.hpp>
+#include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
@@ -78,6 +80,8 @@ namespace oblo::editor
             const span selectedEntities = selectionService->get();
             auto* const entityRegistry = m_editorWorld->get_entity_registry();
             const auto& typeRegistry = entityRegistry->get_type_registry();
+            auto* const undoStack = ctx.services.find<undo_stack>();
+            auto* const undoCtx = ctx.services.find<scene_undo_context>();
 
             {
                 auto root = ui::panel(uiCtx,
@@ -196,13 +200,31 @@ namespace oblo::editor
                                     ui::selectable(uiCtx, uiCtx.make_id(type.value), builder.as<hashed_string_view>());
                                 if (clicked || (submitFirst && !added && matchCount == 1))
                                 {
+                                    if (undoStack && undoCtx && selectedEntities.size() > 1)
+                                    {
+                                        undoStack->begin_group("Add Component");
+                                    }
+
                                     for (const auto e : selectedEntities)
                                     {
                                         if (e && entityRegistry->contains(e) && !entityRegistry->try_get(e, type))
                                         {
                                             m_factory->add(*entityRegistry, e, type);
+                                            if (undoStack && undoCtx)
+                                            {
+                                                undoStack->push_executed(allocate_unique<add_component_command>(*undoCtx,
+                                                    e,
+                                                    type,
+                                                    component.type.name));
+                                            }
                                         }
                                     }
+
+                                    if (undoStack && undoCtx && selectedEntities.size() > 1)
+                                    {
+                                        undoStack->end_group();
+                                    }
+
                                     added = true;
                                     ui::close_popup(uiCtx, addPopupId);
                                     break;
@@ -228,6 +250,7 @@ namespace oblo::editor
                     {.width = ui::percent_size(1.f), .height = ui::fill_size()});
 
                 property_table::set_ui_context(&uiCtx);
+                m_ctx->inspector.set_undo_targets(undoStack, undoCtx);
                 m_ctx->inspector.begin();
 
                 for (const auto e : selectedEntities)
@@ -308,20 +331,40 @@ namespace oblo::editor
                             {
                                 if (ui::menu_item(uiCtx, uiCtx.make_id("reset"), "Reset"_hsv))
                                 {
-                                    auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
-                                    byte* ptr{};
-                                    entityRegistry->get(e, {&type, 1}, {&ptr, 1});
-                                    typeDesc.destroy(ptr, 1);
-                                    typeDesc.create(ptr, 1);
-                                    entityRegistry->notify(e);
+                                    if (undoStack && undoCtx)
+                                    {
+                                        undoStack->push_and_execute(allocate_unique<reset_component_command>(*undoCtx,
+                                            e,
+                                            type,
+                                            desc.type.name));
+                                    }
+                                    else
+                                    {
+                                        auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
+                                        byte* ptr{};
+                                        entityRegistry->get(e, {&type, 1}, {&ptr, 1});
+                                        typeDesc.destroy(ptr, 1);
+                                        typeDesc.create(ptr, 1);
+                                        entityRegistry->notify(e);
+                                    }
                                     ui::close_popup(uiCtx, menuPopupId);
                                 }
 
                                 if (ui::menu_item(uiCtx, uiCtx.make_id("delete"), "Delete"_hsv))
                                 {
-                                    ecs::component_and_tag_sets types{};
-                                    types.components.add(type);
-                                    entityRegistry->remove(e, types);
+                                    if (undoStack && undoCtx)
+                                    {
+                                        undoStack->push_and_execute(allocate_unique<remove_component_command>(*undoCtx,
+                                            e,
+                                            type,
+                                            desc.type.name));
+                                    }
+                                    else
+                                    {
+                                        ecs::component_and_tag_sets types{};
+                                        types.components.add(type);
+                                        entityRegistry->remove(e, types);
+                                    }
                                     wasDeleted = true;
                                     ui::close_popup(uiCtx, menuPopupId);
                                 }
@@ -334,6 +377,7 @@ namespace oblo::editor
                                 if (auto* const propertyTree = m_propertyRegistry->try_get(desc.type))
                                 {
                                     auto* const data = entityRegistry->try_get(e, type);
+                                    m_ctx->inspector.set_current_target(e, type);
                                     if (m_ctx->inspector.build_property_table(*propertyTree, data))
                                     {
                                         entityRegistry->notify(e);
