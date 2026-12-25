@@ -15,5 +15,5 @@ public float3 normal_map_apply(float4 sampledNormal, float3 T, float3 B, float3 
 
 public float4 normal_map_sample_grad(uint textureId, float2 uv0, float2 uv0DDX, float2 uv0DDY)
 {
-    return texture_sample_2d_grad(textureId, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY);
+    return texture_sample_2d_grad(textureId, sampler_id.user, uv0, uv0DDX, uv0DDY);
 }

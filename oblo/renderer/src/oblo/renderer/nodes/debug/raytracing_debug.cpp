@@ -26,7 +26,11 @@ namespace oblo
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/raytracing_debug/rtdebug.rchit.slang"},
+                        .shaders =
+                            {
+                                "./vulkan/shaders/raytracing_debug/rtdebug.rchit.slang",
+                                "./vulkan/shaders/renderer/alpha_mask.rahit.slang",
+                            },
                     },
                 },
         });

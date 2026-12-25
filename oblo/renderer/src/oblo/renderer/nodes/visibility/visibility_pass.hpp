@@ -33,15 +33,17 @@ namespace oblo
 
         h32<render_pass> renderPass;
         h32<render_pass_instance> passInstance;
-        h32<transfer_pass_instance> copyPassInstance;
+        h32<render_pass_instance> alphaMaskedPassInstance;
 
         pin::texture depthBuffer0;
         pin::texture depthBuffer1;
         u8 outputIndex{0};
 
         bool isPickingInstance{false};
+        bool hasAlphaMaskedDraws{false};
 
         ecs::tag_type pickingExcludedTag{};
+        ecs::tag_type alphaMaskedTag{};
 
         void init(const frame_graph_init_context& ctx);
 

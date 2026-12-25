@@ -31,6 +31,7 @@ namespace oblo::gpu::vk::image_utils
         VkImage image,
         VkImageViewType imageType,
         VkFormat format,
+        u32 mipLevels,
         const VkAllocationCallbacks* allocationCbs)
     {
         VkImageView imageView;
@@ -45,7 +46,7 @@ namespace oblo::gpu::vk::image_utils
                     // We can't create a view for both depth and stencil, see VUID-VkDescriptorImageInfo-imageView-01976
                     .aspectMask = deduce_aspect_mask(format) & ~VK_IMAGE_ASPECT_STENCIL_BIT,
                     .baseMipLevel = 0,
-                    .levelCount = 1,
+                    .levelCount = mipLevels,
                     .baseArrayLayer = 0,
                     .layerCount = 1,
                 },

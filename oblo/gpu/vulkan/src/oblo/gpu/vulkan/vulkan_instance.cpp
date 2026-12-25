@@ -1663,6 +1663,7 @@ namespace oblo::gpu::vk
             allocatedImage.image,
             vk::convert_image_view_type(descriptor.type),
             vkFormat,
+            descriptor.mipLevels,
             m_allocator.get_allocation_callbacks());
 
         const h32 h =
@@ -1823,6 +1824,7 @@ namespace oblo::gpu::vk
             const expected imageView = gpu::vk::image_utils::create_image_view_2d(m_device,
                 t.image,
                 convert_enum(descriptor.format),
+                descriptor.mipLevels,
                 allocationCbs);
 
             if (!imageView)

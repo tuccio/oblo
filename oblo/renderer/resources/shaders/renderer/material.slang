@@ -12,7 +12,8 @@ public struct gpu_material
     public uint metalnessRoughnessTexture;
     public uint normalMapTexture;
     public float ior;
-    public uint _padding[3];
+    public float alphaCutoff;
+    public uint _padding[2];
     public float3 emissive;
     public uint emissiveTexture;
 };

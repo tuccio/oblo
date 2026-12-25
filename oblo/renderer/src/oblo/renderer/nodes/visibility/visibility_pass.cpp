@@ -12,6 +12,7 @@
 namespace oblo
 {
     struct picking_excluded_tag;
+    struct alpha_masked_tag;
 
     void visibility_pass::init(const frame_graph_init_context& ctx)
     {
@@ -35,33 +36,99 @@ namespace oblo
     {
         constexpr auto visibilityBufferFormat = gpu::image_format::r32g32_uint;
 
-        if (isPickingInstance)
         {
-            auto& reg = ctx.access(inRenderWorld).entityRegistry;
-            pickingExcludedTag = reg->get_type_registry().find_tag<picking_excluded_tag>();
+            auto& renderWorld = ctx.access(inRenderWorld);
+            ecs::entity_registry* const reg = renderWorld.entityRegistry;
+            OBLO_ASSERT(reg);
+
+            const ecs::type_registry& types = reg->get_type_registry();
+
+            alphaMaskedTag = types.find_tag<alpha_masked_tag>();
+            pickingExcludedTag = isPickingInstance ? types.find_tag<picking_excluded_tag>() : ecs::tag_type{};
         }
 
-        passInstance = ctx.render_pass(renderPass,
+        const span drawDataSpan = ctx.access(inDrawData);
+        const span drawCallBufferSpan = ctx.access(inDrawCallBuffer);
+
+        hasAlphaMaskedDraws = false;
+
+        if (alphaMaskedTag)
+        {
+            for (usize drawCallIndex = 0; drawCallIndex < drawDataSpan.size(); ++drawCallIndex)
             {
-                .renderTargets =
-                    {
-                        .colorAttachmentFormats = make_span_initializer<gpu::image_format>({visibilityBufferFormat}),
-                        .depthFormat = gpu::image_format::d24_unorm_s8_uint,
-                        .blendStates = make_span_initializer<gpu::color_blend_attachment_state>({{.enable = false}}),
-                    },
-                .depthStencilState =
-                    {
-                        .depthTestEnable = true,
-                        .depthWriteEnable = true,
-                        .depthCompareOp = gpu::compare_op::greater, // We use reverse depth
-                    },
-                .rasterizationState =
-                    {
-                        .polygonMode = gpu::polygon_mode::fill,
-                        .cullMode = {},
-                        .lineWidth = 1.f,
-                    },
-            });
+                const draw_buffer_data& culledDraw = drawDataSpan[drawCallIndex];
+
+                if (isPickingInstance && pickingExcludedTag &&
+                    culledDraw.sourceData.componentsAndTags.tags.contains(pickingExcludedTag))
+                {
+                    continue;
+                }
+
+                if (culledDraw.sourceData.componentsAndTags.tags.contains(alphaMaskedTag))
+                {
+                    hasAlphaMaskedDraws = true;
+                    break;
+                }
+            }
+        }
+
+        const auto createPipeline = [&](span<const hashed_string_view> defines)
+        {
+            return ctx.render_pass(renderPass,
+                {
+                    .renderTargets =
+                        {
+                            .colorAttachmentFormats =
+                                make_span_initializer<gpu::image_format>({visibilityBufferFormat}),
+                            .depthFormat = gpu::image_format::d24_unorm_s8_uint,
+                            .blendStates =
+                                make_span_initializer<gpu::color_blend_attachment_state>({{.enable = false}}),
+                        },
+                    .depthStencilState =
+                        {
+                            .depthTestEnable = true,
+                            .depthWriteEnable = true,
+                            .depthCompareOp = gpu::compare_op::greater, // We use reverse depth
+                        },
+                    .rasterizationState =
+                        {
+                            .polygonMode = gpu::polygon_mode::fill,
+                            .cullMode = {},
+                            .lineWidth = 1.f,
+                        },
+                    .defines = defines,
+                });
+        };
+
+        const auto acquireSharedBuffers = [&]
+        {
+            ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+            ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+            ctx.acquire(inEntitySetBuffer, buffer_usage::storage_read);
+
+            acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        };
+
+        const auto acquireDrawBuffers = [&](bool alphaMasked)
+        {
+            for (usize drawCallIndex = 0; drawCallIndex < drawDataSpan.size(); ++drawCallIndex)
+            {
+                const draw_buffer_data& culledDraw = drawDataSpan[drawCallIndex];
+                const bool batchIsAlphaMasked =
+                    alphaMaskedTag && culledDraw.sourceData.componentsAndTags.tags.contains(alphaMaskedTag);
+
+                if (batchIsAlphaMasked != alphaMasked)
+                {
+                    continue;
+                }
+
+                ctx.acquire(culledDraw.drawCallCountBuffer, buffer_usage::indirect);
+                ctx.acquire(culledDraw.preCullingIdMap, buffer_usage::storage_read);
+                ctx.acquire(drawCallBufferSpan[drawCallIndex], buffer_usage::indirect);
+            }
+        };
+
+        passInstance = createPipeline({});
 
         const auto resolution = ctx.access(inResolution);
 
@@ -75,7 +142,6 @@ namespace oblo
 
         {
             // Handle the double buffering of frame buffers
-            copyPassInstance = {};
 
             const u8 writeDepthIndex = outputIndex;
             const u8 readDepthIndex = 1 - outputIndex;
@@ -113,22 +179,22 @@ namespace oblo
             outputIndex = readDepthIndex;
         }
 
-        for (const auto& drawData : ctx.access(inDrawData))
+        acquireDrawBuffers(false);
+        acquireSharedBuffers();
+
+        alphaMaskedPassInstance = {};
+
+        if (hasAlphaMaskedDraws)
         {
-            ctx.acquire(drawData.drawCallCountBuffer, buffer_usage::indirect);
-            ctx.acquire(drawData.preCullingIdMap, buffer_usage::storage_read);
+            alphaMaskedPassInstance =
+                createPipeline(make_span_initializer<hashed_string_view>({"OBLO_ALPHA_MASK"_hsv}));
+
+            ctx.acquire(outVisibilityBuffer, texture_usage::render_target_write);
+            ctx.acquire(outDepthBuffer, texture_usage::depth_stencil_write);
+
+            acquireDrawBuffers(true);
+            acquireSharedBuffers();
         }
-
-        for (const auto& drawCallBuffer : ctx.access(inDrawCallBuffer))
-        {
-            ctx.acquire(drawCallBuffer, buffer_usage::indirect);
-        }
-
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-        ctx.acquire(inEntitySetBuffer, buffer_usage::storage_read);
-
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void visibility_pass::execute(const frame_graph_execute_context& ctx)
@@ -142,8 +208,6 @@ namespace oblo
             {"b_InstanceTables"_hsv, inInstanceTables},
             {"b_EcsEntitySet"_hsv, inEntitySetBuffer},
         });
-
-        const span drawData = ctx.access(inDrawData);
 
         const gpu::graphics_attachment colorAttachments[] = {
             {
@@ -178,44 +242,88 @@ namespace oblo
             &passBindingTable,
         };
 
-        const auto drawCallBufferSpan = ctx.access(inDrawCallBuffer);
+        const span drawCallBufferSpan = ctx.access(inDrawCallBuffer);
+        const span drawDataSpan = ctx.access(inDrawData);
 
-        for (usize drawCallIndex = 0; drawCallIndex < drawData.size(); ++drawCallIndex)
+        const auto drawBatches = [&](bool alphaMasked)
         {
-            const draw_buffer_data& culledDraw = drawData[drawCallIndex];
-            OBLO_ASSERT(culledDraw.sourceData.kind == batch_kind::draw);
-
-            if (isPickingInstance && pickingExcludedTag &&
-                culledDraw.sourceData.componentsAndTags.tags.contains(pickingExcludedTag))
+            for (usize drawCallIndex = 0; drawCallIndex < drawDataSpan.size(); ++drawCallIndex)
             {
-                continue;
+                const draw_buffer_data& culledDraw = drawDataSpan[drawCallIndex];
+                OBLO_ASSERT(culledDraw.sourceData.kind == batch_kind::draw);
+
+                if (isPickingInstance && pickingExcludedTag &&
+                    culledDraw.sourceData.componentsAndTags.tags.contains(pickingExcludedTag))
+                {
+                    continue;
+                }
+
+                const bool batchIsAlphaMasked =
+                    alphaMaskedTag && culledDraw.sourceData.componentsAndTags.tags.contains(alphaMaskedTag);
+
+                if (batchIsAlphaMasked != alphaMasked)
+                {
+                    continue;
+                }
+
+                perDrawBindingTable.clear();
+
+                perDrawBindingTable.bind_buffers({
+                    {"b_PreCullingIdMap"_hsv, culledDraw.preCullingIdMap},
+                });
+
+                struct visibility_pass_push_constants
+                {
+                    u32 instanceTableId;
+                };
+
+                const visibility_pass_push_constants pushConstants{
+                    .instanceTableId = culledDraw.sourceData.instanceTableId,
+                };
+
+                ctx.bind_descriptor_sets(bindingTables);
+                ctx.push_constants(gpu::shader_stage::mesh, 0, as_bytes(span{&pushConstants, 1}));
+
+                ctx.draw_mesh_tasks_indirect_count(drawCallBufferSpan[drawCallIndex],
+                    0,
+                    culledDraw.drawCallCountBuffer,
+                    0,
+                    culledDraw.sourceData.numInstances);
             }
+        };
 
-            perDrawBindingTable.clear();
-
-            perDrawBindingTable.bind_buffers({
-                {"b_PreCullingIdMap"_hsv, culledDraw.preCullingIdMap},
-            });
-
-            struct visibility_pass_push_constants
-            {
-                u32 instanceTableId;
-            };
-
-            const visibility_pass_push_constants pushConstants{
-                .instanceTableId = culledDraw.sourceData.instanceTableId,
-            };
-
-            ctx.bind_descriptor_sets(bindingTables);
-            ctx.push_constants(gpu::shader_stage::mesh, 0, as_bytes(span{&pushConstants, 1}));
-
-            ctx.draw_mesh_tasks_indirect_count(drawCallBufferSpan[drawCallIndex],
-                0,
-                culledDraw.drawCallCountBuffer,
-                0,
-                culledDraw.sourceData.numInstances);
-        }
-
+        drawBatches(false);
         ctx.end_pass();
+
+        if (hasAlphaMaskedDraws)
+        {
+            const gpu::graphics_attachment loadColorAttachments[] = {
+                {
+                    .image = ctx.access(outVisibilityBuffer),
+                    .loadOp = gpu::attachment_load_op::load,
+                    .storeOp = gpu::attachment_store_op::store,
+                },
+            };
+
+            const gpu::graphics_attachment loadDepthAttachment{
+                .image = ctx.access(outDepthBuffer),
+                .loadOp = gpu::attachment_load_op::load,
+                .storeOp = gpu::attachment_store_op::store,
+            };
+
+            const gpu::graphics_pass_descriptor loadCfg{
+                .renderResolution = ctx.get_resolution(outVisibilityBuffer),
+                .colorAttachments = loadColorAttachments,
+                .depthAttachment = loadDepthAttachment,
+            };
+
+            if (ctx.begin_pass(alphaMaskedPassInstance, loadCfg))
+            {
+                ctx.set_viewport(loadCfg.renderResolution.x, loadCfg.renderResolution.y);
+                ctx.set_scissor(0, 0, loadCfg.renderResolution.x, loadCfg.renderResolution.y);
+                drawBatches(true);
+                ctx.end_pass();
+            }
+        }
     }
 }

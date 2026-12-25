@@ -781,4 +781,5 @@ namespace oblo::ui
     };
 
     void scroll_to_item(context& ctx, layout_id scrollId, u32 itemIndex, f32 itemHeight, f32 gap = 0.f);
+    bool scroll_to_id(context& ctx, layout_id scrollId, layout_id itemId);
 }

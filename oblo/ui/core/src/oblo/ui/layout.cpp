@@ -696,7 +696,15 @@ namespace oblo::ui
                     const f32 sx = attachX(fc.selfPoint.x, selfSize.x);
                     const f32 sy = attachY(fc.selfPoint.y, selfSize.y);
 
-                    const vec2 origin{ax - sx + fc.offset.x, ay - sy + fc.offset.y};
+                    vec2 origin{ax - sx + fc.offset.x, ay - sy + fc.offset.y};
+
+                    if (fc.layer == draw_layer::popup || fc.layer == draw_layer::tooltip)
+                    {
+                        const f32 maxX = max(0.f, state.layoutSize.x - selfSize.x);
+                        const f32 maxY = max(0.f, state.layoutSize.y - selfSize.y);
+                        origin.x = min(max(origin.x, 0.f), maxX);
+                        origin.y = min(max(origin.y, 0.f), maxY);
+                    }
 
                     resolve_element(state,
                         child,

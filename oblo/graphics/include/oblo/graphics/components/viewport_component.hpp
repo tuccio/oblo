@@ -5,6 +5,7 @@
 #include <oblo/math/vec2.hpp>
 #include <oblo/reflection/codegen/annotations.hpp>
 #include <oblo/renderer/data/picking_result.hpp>
+#include <oblo/renderer/data/selection_configuration.hpp>
 
 namespace oblo
 {
@@ -66,6 +67,7 @@ namespace oblo
         h32<frame_graph_subgraph> graph;
 
         picking_request picking;
+        selection_configuration selection;
     } OBLO_COMPONENT("a856bf3e-92f1-4ece-9ea0-c97efbfb4c1f");
 
     string_view get_viewport_mode_graph_output(viewport_mode mode);

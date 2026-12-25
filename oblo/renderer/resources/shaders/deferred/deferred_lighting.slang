@@ -121,7 +121,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         reflected += ao * giContribution * pbr_brdf(g1.normal, viewWS, g1.normal, pbr);
     }
 
-    t_OutShadedImage[screenPos] = float4(reflected, 1.0f);
+    t_OutShadedImage[screenPos] = float4(reflected + pbr.emissive, 1.0f);
 }
 
 [shader("compute")]

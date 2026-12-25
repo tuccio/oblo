@@ -19,7 +19,8 @@ namespace oblo
         h32<resident_texture> metalnessRoughnessTexture;
         h32<resident_texture> normalMapTexture;
         f32 ior;
-        u32 _padding[3];
+        f32 alphaCutoff;
+        u32 _padding[2];
         vec3 emissive;
         h32<resident_texture> emissiveTexture;
     } OBLO_COMPONENT("21c3e674-1189-4360-87ba-2fd95ae49cd5", GpuComponent = "i_MaterialBuffer", Transient);

@@ -196,7 +196,10 @@ namespace oblo::editor
         u64 lastVersionId;
 
         uuid selectedEntryUuid{};
+        uuid selectedArtifactUuid{};
         uuid pendingSelectionAssetId{};
+        uuid pendingRevealArtifactId{};
+        uuid pendingScrollTargetId{};
 
         string requestedDelete;
         asset_browser_entry_kind requestedDeleteEntryKind{};
@@ -278,6 +281,14 @@ namespace oblo::editor
             return open;
         }
 
+        if (m_impl->assetEditors)
+        {
+            if (const uuid revealId = m_impl->assetEditors->consume_reveal_artifact(); !revealId.is_nil())
+            {
+                m_impl->pendingRevealArtifactId = revealId;
+            }
+        }
+
         if (m_impl->shell->begin_panel("asset_browser"_hsv, "Asset Browser", &open, ui::dock_zone::bottom))
         {
             bool requiresRefresh{};
@@ -304,6 +315,48 @@ namespace oblo::editor
             if (m_impl->currentAssetPath.empty() && !m_impl->assetRepositories.empty())
             {
                 m_impl->currentAssetPath = m_impl->assetRepositories.front().rootAssetPath;
+            }
+
+            if (!m_impl->pendingRevealArtifactId.is_nil())
+            {
+                artifact_meta artMeta;
+                if (m_impl->registry->find_artifact_by_id(m_impl->pendingRevealArtifactId, artMeta))
+                {
+                    string_builder assetDir;
+                    if (m_impl->registry->get_asset_path(artMeta.assetId, assetDir))
+                    {
+                        assetDir.parent_path();
+                        m_impl->currentAssetPath = assetDir;
+                    }
+
+                    m_impl->searchBuf[0] = '\0';
+                    m_impl->searchLen = 0;
+                    for (auto& f : m_impl->artifactTypeFilters)
+                    {
+                        f.selected = false;
+                    }
+
+                    buffered_array<uuid, 4> artIds;
+                    const bool hasMultipleArtifacts =
+                        m_impl->registry->find_asset_artifacts(artMeta.assetId, artIds) && artIds.size() > 1;
+
+                    if (hasMultipleArtifacts)
+                    {
+                        m_impl->expandedAsset = artMeta.assetId;
+                        m_impl->selectedEntryUuid = {};
+                        m_impl->selectedArtifactUuid = artMeta.artifactId;
+                        m_impl->pendingScrollTargetId = artMeta.artifactId;
+                    }
+                    else
+                    {
+                        m_impl->expandedAsset = {};
+                        m_impl->selectedEntryUuid = artMeta.assetId;
+                        m_impl->selectedArtifactUuid = {};
+                        m_impl->pendingScrollTargetId = artMeta.assetId;
+                    }
+                }
+
+                m_impl->pendingRevealArtifactId = {};
             }
 
             m_impl->draw_oblo_ui(ctx);
@@ -562,6 +615,7 @@ namespace oblo::editor
 
     void asset_browser::impl::replace_selection(const asset_browser_entry* newSelection)
     {
+        selectedArtifactUuid = {};
         if (newSelection)
         {
             selectedEntryUuid = newSelection->meta.assetId;
@@ -827,6 +881,18 @@ namespace oblo::editor
             return false;
         };
 
+        string_builder uuidSearchBuf;
+        auto matchesUuid = [&](const uuid& id) -> bool
+        {
+            if (!hasTextFilter || id.is_nil())
+            {
+                return false;
+            }
+
+            uuidSearchBuf.clear().format("{}", id);
+            return contains_icase(uuidSearchBuf.view(), {searchBuf, searchLen});
+        };
+
         auto matchesArtifact = [&](const artifact_meta& art) -> bool
         {
             if (!matchesArtifactType(art.type))
@@ -837,7 +903,7 @@ namespace oblo::editor
             if (hasTextFilter)
             {
                 const string_view artName = art.name.empty() ? string_view{"Unnamed"} : string_view{art.name};
-                if (!matchesSearch(artName))
+                if (!matchesSearch(artName) && !matchesUuid(art.artifactId))
                 {
                     return false;
                 }
@@ -1204,7 +1270,8 @@ namespace oblo::editor
                         }
                         else
                         {
-                            const bool assetNameMatches = matchesSearch(entry.name.view());
+                            const bool assetNameMatches =
+                                matchesSearch(entry.name.view()) || matchesUuid(entry.meta.assetId);
                             bool assetTypeMatches = !hasTypeFilter;
 
                             if (hasTypeFilter)
@@ -1258,6 +1325,14 @@ namespace oblo::editor
                         {
                             replace_selection(&entry);
                             pendingSelectionAssetId = {};
+                        }
+
+                        if (!pendingScrollTargetId.is_nil() && !isDir && entry.meta.assetId == pendingScrollTargetId)
+                        {
+                            if (ui::scroll_to_id(uiCtx, gridScrollId, cardId))
+                            {
+                                pendingScrollTargetId = {};
+                            }
                         }
 
                         const bool selected = is_selected(&entry);
@@ -1412,26 +1487,27 @@ namespace oblo::editor
                                 countStr.format("{}", entry.artifacts.size());
 
                                 {
-                                    auto badge = ui::container_builder{}
-                                                     .id(badgeId)
-                                                     .direction(ui::layout_direction::left_to_right)
-                                                     .width(ui::fit_size(24.f, 0.f))
-                                                     .height(ui::fixed_size(15.f))
-                                                     .padding({4.f, 4.f, 0.f, 0.f})
-                                                     .gap(2.f)
-                                                     .align(ui::alignment::center())
-                                                     .background_color(isExpanded
-                                                             ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
-                                                             : (hovBadge
-                                                                       ? ui::color{1.f, 1.f, 1.f, g_editorTheme.subtleTintAlpha}
-                                                                       : g_editorTheme.badgeBg))
-                                                     .corner_radius(g_editorTheme.smallCornerRadius)
-                                                     .floating({
-                                                         .anchorPoint = ui::alignment::top_right(),
-                                                         .selfPoint = ui::alignment::top_right(),
-                                                         .offset = {-4.f, 4.f},
-                                                     })
-                                                     .build(uiCtx.get_layout());
+                                    auto badge =
+                                        ui::container_builder{}
+                                            .id(badgeId)
+                                            .direction(ui::layout_direction::left_to_right)
+                                            .width(ui::fit_size(24.f, 0.f))
+                                            .height(ui::fixed_size(15.f))
+                                            .padding({4.f, 4.f, 0.f, 0.f})
+                                            .gap(2.f)
+                                            .align(ui::alignment::center())
+                                            .background_color(isExpanded
+                                                    ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.25f}
+                                                    : (hovBadge
+                                                              ? ui::color{1.f, 1.f, 1.f, g_editorTheme.subtleTintAlpha}
+                                                              : g_editorTheme.badgeBg))
+                                            .corner_radius(g_editorTheme.smallCornerRadius)
+                                            .floating({
+                                                .anchorPoint = ui::alignment::top_right(),
+                                                .selfPoint = ui::alignment::top_right(),
+                                                .offset = {-4.f, 4.f},
+                                            })
+                                            .build(uiCtx.get_layout());
 
                                     ui::add_icon(uiCtx.get_layout(),
                                         {
@@ -1580,24 +1656,36 @@ namespace oblo::editor
                                 ui::id_scope artScope{uiCtx, hash_all<hash>(art.artifactId)};
                                 const ui::layout_id artCardId = uiCtx.make_id("card");
                                 const bool artHov = uiCtx.is_hovered(artCardId);
+                                const bool artSelected =
+                                    !selectedArtifactUuid.is_nil() && selectedArtifactUuid == art.artifactId;
+
+                                if (!pendingScrollTargetId.is_nil() && art.artifactId == pendingScrollTargetId)
+                                {
+                                    if (ui::scroll_to_id(uiCtx, gridScrollId, artCardId))
+                                    {
+                                        pendingScrollTargetId = {};
+                                    }
+                                }
                                 const ui::color artAccent = g_Colors[hash_all<hash>(art.type) % array_size(g_Colors)];
                                 const string_view artName =
                                     art.name.empty() ? string_view{"Unnamed"} : string_view{art.name};
 
                                 {
-                                    auto artCard = ui::container_builder{}
-                                                       .id(artCardId)
-                                                       .direction(ui::layout_direction::top_to_bottom)
-                                                       .width(ui::fixed_size(cardW))
-                                                       .height(ui::fixed_size(cardH))
-                                                       .background_color(artHov ? t.frameBgHovered : t.windowBg)
-                                                       .border_color(artHov ? t.accent : t.border)
-                                                       .border_width(1.f)
-                                                       .corner_radius(t.cornerRadius)
-                                                       .padding({8.f, 8.f, 10.f, 8.f})
-                                                       .align(ui::alignment::center())
-                                                       .clip_children(true)
-                                                       .build(uiCtx.get_layout());
+                                    auto artCard =
+                                        ui::container_builder{}
+                                            .id(artCardId)
+                                            .direction(ui::layout_direction::top_to_bottom)
+                                            .width(ui::fixed_size(cardW))
+                                            .height(ui::fixed_size(cardH))
+                                            .background_color(artSelected ? t.frameBgActive
+                                                                          : (artHov ? t.frameBgHovered : t.windowBg))
+                                            .border_color((artSelected || artHov) ? t.accent : t.border)
+                                            .border_width(artSelected ? 2.f : 1.f)
+                                            .corner_radius(t.cornerRadius)
+                                            .padding({8.f, 8.f, 10.f, 8.f})
+                                            .align(ui::alignment::center())
+                                            .clip_children(true)
+                                            .build(uiCtx.get_layout());
 
                                     ui::rect artRect{};
                                     if (uiCtx.get_last_frame_rect(artCardId, artRect))
@@ -1654,6 +1742,12 @@ namespace oblo::editor
                                 if (uiCtx.begin_drag_drop_source(artCardId))
                                 {
                                     uiCtx.set_drag_drop_payload(g_PayloadAsset, as_bytes(span{&art.artifactId, 1}));
+                                }
+
+                                if (uiCtx.was_clicked(artCardId))
+                                {
+                                    selectedEntryUuid = {};
+                                    selectedArtifactUuid = art.artifactId;
                                 }
 
                                 if (uiCtx.was_double_clicked(artCardId))

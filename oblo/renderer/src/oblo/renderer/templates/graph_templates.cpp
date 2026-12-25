@@ -12,6 +12,7 @@
 #include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
 #include <oblo/renderer/nodes/pathtracing/pathtracing.hpp>
 #include <oblo/renderer/nodes/postprocess/blur_nodes.hpp>
+#include <oblo/renderer/nodes/postprocess/selection_outline.hpp>
 #include <oblo/renderer/nodes/postprocess/tone_mapping_node.hpp>
 #include <oblo/renderer/nodes/providers/ecs_entity_set_provider.hpp>
 #include <oblo/renderer/nodes/providers/instance_table_node.hpp>
@@ -82,6 +83,10 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
 
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            visibilityPass,
+            &visibility_pass::inRenderWorld);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             nrdGBufferPrep,
@@ -230,7 +235,32 @@ namespace oblo::main_view
         graph.connect(deferredLighting, &deferred_lighting::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
 
         // Copies to the output textures
-        graph.make_output(toneMapping, &tone_mapping_node::outLDR, OutLitImage);
+        if (cfg.withPicking)
+        {
+            const auto selectionOutline = graph.add_node<selection_outline>();
+            graph.connect(toneMapping, &tone_mapping_node::outLDR, selectionOutline, &selection_outline::inImage);
+            graph.connect(visibilityPass,
+                &visibility_pass::outVisibilityBuffer,
+                selectionOutline,
+                &selection_outline::inVisibilityBuffer);
+            graph.connect(viewBuffers,
+                &view_buffers_node::inInstanceTables,
+                selectionOutline,
+                &selection_outline::inInstanceTables);
+            graph.connect(viewBuffers,
+                &view_buffers_node::inInstanceBuffers,
+                selectionOutline,
+                &selection_outline::inInstanceBuffers);
+            graph.make_input(selectionOutline,
+                &selection_outline::inSelectionConfiguration,
+                InSelectionConfiguration);
+            graph.make_output(selectionOutline, &selection_outline::outImage, OutLitImage);
+        }
+        else
+        {
+            graph.make_output(toneMapping, &tone_mapping_node::outLDR, OutLitImage);
+        }
+
         graph.make_output(visibilityDebug, &visibility_debug::outShadedImage, OutDebugImage);
 
         {
@@ -521,6 +551,9 @@ namespace oblo::main_view
                 &rtao::inMotionVectors);
 
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
+            graph.connect(viewBuffers, &view_buffers_node::inMeshDatabase, rtaoNode, &rtao::inMeshDatabase);
+            graph.connect(viewBuffers, &view_buffers_node::inInstanceTables, rtaoNode, &rtao::inInstanceTables);
+            graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
 
             const auto reblurAo = graph.add_node<nrd_reblur_ao>();
 
@@ -615,7 +648,10 @@ namespace oblo::main_view
 
             const auto reblurSurfels = graph.add_node<nrd_reblur_surfels>();
 
-            graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurSurfels, &nrd_reblur_surfels::inResolution);
+            graph.connect(viewBuffers,
+                &view_buffers_node::inResolution,
+                reblurSurfels,
+                &nrd_reblur_surfels::inResolution);
             graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
             graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
             graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurSurfels, &nrd_reblur_surfels::inHalfRes);
@@ -810,6 +846,9 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(shadows, &raytraced_shadows::inNormalRoughness, InNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inHalfNormalRoughness, InHalfNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
+        graph.make_input(shadows, &raytraced_shadows::inMeshDatabase, InMeshDatabase);
+        graph.make_input(shadows, &raytraced_shadows::inInstanceTables, InInstanceTables);
+        graph.make_input(shadows, &raytraced_shadows::inInstanceBuffers, InInstanceBuffers);
 
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
         graph.connect(shadows, &raytraced_shadows::inConfig, sigma, &nrd_sigma_shadow::inShadowConfig);
@@ -1132,6 +1171,7 @@ namespace oblo
         registry.register_node<nrd_reblur_diffuse>();
         registry.register_node<pathtracing>();
         registry.register_node<raytracing_debug>();
+        registry.register_node<selection_outline>();
         registry.register_node<tone_mapping_node>();
         registry.register_node<visibility_extra_buffers>();
         registry.register_node<nrd_reblur_ao>();

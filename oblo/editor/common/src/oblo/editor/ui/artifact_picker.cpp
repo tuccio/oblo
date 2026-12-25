@@ -152,6 +152,29 @@ namespace oblo::editor
             }
         }
 
+        const ui::layout_id ctxMenuId = ctx.make_id("picker_ctx_menu");
+        const bool hasAssetArtifact = m_assetEditors && !m_currentRef.is_nil() &&
+            (m_assetRegistry ? m_assetRegistry->find_artifact_by_id(m_currentRef, meta)
+                             : m_assetEditors->has_artifact(m_currentRef));
+
+        if (hasAssetArtifact && ctx.right_pressed_id() == btnId)
+        {
+            m_contextMenuPos = ctx.mouse_click_position(mouse_key::right);
+            ui::close_popup(ctx, popupId);
+            ui::open_popup(ctx, ctxMenuId);
+        }
+
+        if (hasAssetArtifact && ui::begin_popup(ctx, ctxMenuId, m_contextMenuPos))
+        {
+            if (ui::menu_item(ctx, ctx.make_id("ctx_show_in_browser"), "Reveal in Asset Browser"_hsv))
+            {
+                m_assetEditors->request_reveal_artifact(m_currentRef);
+                ui::close_popup(ctx, ctxMenuId);
+            }
+
+            ui::end_popup(ctx);
+        }
+
         bool selectionChanged = false;
 
         if (ui::begin_popup_anchored(ctx,

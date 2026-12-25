@@ -1,6 +1,7 @@
 import renderer.camera;
 import renderer.config;
 import renderer.instances;
+import renderer.material;
 import renderer.math;
 import renderer.meshes.mesh_attributes;
 import renderer.meshes.mesh_data;
@@ -29,11 +30,18 @@ push_constants c_PushConstants;
 struct mesh_vertex
 {
     float4 position : SV_Position;
+#ifdef OBLO_ALPHA_MASK
+    [[vk::location(0)]] float2 uv0 : TEXCOORD0;
+#endif
 };
 
 struct mesh_primitive
 {
     nointerpolation[[vk::location(0)]] uint2 visibilityBufferData;
+#ifdef OBLO_ALPHA_MASK
+    nointerpolation[[vk::location(1)]] uint albedoTexture;
+    nointerpolation[[vk::location(2)]] float alphaCutoff;
+#endif
 };
 
 [shader("mesh")]
@@ -83,6 +91,24 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
 
     const bool performSkinning = hasSkinningInstanceData && hasSkinningMeshAttributes;
 
+#ifdef OBLO_ALPHA_MASK
+    uint albedoTexture = 0u;
+    float alphaCutoff = 0.0f;
+    bool sampleAlphaMask = false;
+
+    if (has_instance_data(c_PushConstants.instanceTableId, Materials) &&
+        mesh_table_has_attributes(table, 1u << uint(vertex_attribute.uv0)))
+    {
+        const gpu_material material = get_instance_data(c_PushConstants.instanceTableId, Materials, preCullingId);
+        if (material.alphaCutoff > 0.0f && material.albedoTexture != 0u)
+        {
+            albedoTexture = material.albedoTexture;
+            alphaCutoff = material.alphaCutoff;
+            sampleAlphaMask = true;
+        }
+    }
+#endif
+
     if (performSkinning)
     {
         skinning_joint_chunks* chunks =
@@ -102,6 +128,9 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
             const float4 positionNDC = mul(b_CameraBuffer.viewProjection, positionWS);
 
             outVertices[meshletVertexId].position = positionNDC;
+#ifdef OBLO_ALPHA_MASK
+            outVertices[meshletVertexId].uv0 = sampleAlphaMask ? mesh_get_uv0(table, meshVertexId) : float2(0.0f);
+#endif
         }
     }
     else
@@ -120,6 +149,9 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
             const float4 positionNDC = mul(b_CameraBuffer.viewProjection, positionWS);
 
             outVertices[meshletVertexId].position = positionNDC;
+#ifdef OBLO_ALPHA_MASK
+            outVertices[meshletVertexId].uv0 = sampleAlphaMask ? mesh_get_uv0(table, meshVertexId) : float2(0.0f);
+#endif
         }
     }
 
@@ -141,5 +173,9 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
         vb.meshletTriangleId = meshletTriangleId;
 
         outPrimitives[meshletTriangleId].visibilityBufferData = visibility_buffer_pack(vb);
+#ifdef OBLO_ALPHA_MASK
+        outPrimitives[meshletTriangleId].albedoTexture = albedoTexture;
+        outPrimitives[meshletTriangleId].alphaCutoff = alphaCutoff;
+#endif
     }
 }

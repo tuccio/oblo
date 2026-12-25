@@ -19,6 +19,7 @@
 #include <oblo/renderer/data/camera_buffer.hpp>
 #include <oblo/renderer/data/picking_configuration.hpp>
 #include <oblo/renderer/data/picking_result.hpp>
+#include <oblo/renderer/data/selection_configuration.hpp>
 #include <oblo/renderer/data/time_buffer.hpp>
 #include <oblo/renderer/data/visibility_debug_mode.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
@@ -240,6 +241,9 @@ namespace oblo
                     }
 
                     frameGraph.set_input(viewport.graph, main_view::InPickingConfiguration, std::move(pickingConfig))
+                        .assert_value();
+
+                    frameGraph.set_input(viewport.graph, main_view::InSelectionConfiguration, viewport.selection)
                         .assert_value();
                 }
             }

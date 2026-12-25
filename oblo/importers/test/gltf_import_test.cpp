@@ -21,8 +21,10 @@
 #include <oblo/resource/descriptors/resource_type_descriptor.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
+#include <oblo/scene/resources/material.hpp>
 #include <oblo/scene/resources/mesh.hpp>
 #include <oblo/scene/resources/model.hpp>
+#include <oblo/scene/resources/pbr_properties.hpp>
 #include <oblo/scene/resources/registration.hpp>
 #include <oblo/scene/resources/traits.hpp>
 #include <oblo/scene/scene_module.hpp>
@@ -263,5 +265,124 @@ namespace oblo::importers
             ASSERT_NEAR(aabb.max.y, .5f, .0001f);
             ASSERT_NEAR(aabb.max.z, .5f, .0001f);
         }
+    }
+
+    TEST(gltf_importer, alpha_mask)
+    {
+        module_manager mm;
+        mm.load<test_module>();
+        ASSERT_TRUE(mm.finalize());
+
+        resource_registry resources;
+        asset_registry registry;
+
+        const string testDir{"./test/gltf_importer_alpha_mask/"};
+        const string assetsDir{child_path(testDir, "assets")};
+        const string artifactsDir{child_path(testDir, "artifacts")};
+        const string sourceFilesDir{child_path(testDir, "sourcefiles")};
+
+        const asset_repository_descriptor assetRepositories[]{
+            {
+                .name = "assets"_hsv,
+                .assetsDirectory = assetsDir,
+                .sourcesDirectory = sourceFilesDir,
+            },
+        };
+
+        clear_directory(testDir);
+        ASSERT_TRUE(registry.initialize(assetRepositories, artifactsDir));
+
+        deque<resource_type_descriptor> resourceTypes;
+        fetch_scene_resource_types(resourceTypes);
+
+        for (auto& type : resourceTypes)
+        {
+            resources.register_type(std::move(type));
+        }
+
+        register_gltf_importer(registry);
+        register_stb_image_importer(registry);
+
+        resources.register_provider(registry.initialize_resource_provider());
+
+        const string gltfSampleModels{OBLO_GLTF_SAMPLE_MODELS};
+        const string file{
+            child_path(gltfSampleModels, "Models", "AlphaBlendModeTest", "glTF", "AlphaBlendModeTest.gltf")};
+
+        data_document importSettings;
+        importSettings.init();
+        importSettings.child_value(importSettings.get_root(), "generateMeshlets"_hsv, property_value_wrapper{false});
+
+        ASSERT_TRUE(registry.import(file, OBLO_ASSET_PATH("assets"), "AlphaBlendModeTest", std::move(importSettings)));
+
+        while (registry.get_running_import_count() > 0)
+        {
+            registry.update();
+        }
+
+        resources.update();
+
+        uuid assetId;
+        asset_meta assetMeta;
+        ASSERT_TRUE(registry.find_asset_by_path(OBLO_ASSET_PATH("assets/AlphaBlendModeTest"), assetId, assetMeta));
+
+        dynamic_array<uuid> artifacts;
+        ASSERT_TRUE(registry.find_asset_artifacts(assetId, artifacts));
+
+        bool found25{};
+        bool found75{};
+        bool foundDefault{};
+        bool foundOpaque{};
+
+        for (const uuid& id : artifacts)
+        {
+            artifact_meta meta;
+
+            if (!registry.find_artifact_by_id(id, meta) || meta.type != resource_type<material>)
+            {
+                continue;
+            }
+
+            const auto matRes = resources.get_resource(id).as<material>();
+            ASSERT_TRUE(matRes);
+            matRes.load_sync();
+
+            const auto* const cutoffProp = matRes->get_property(pbr::AlphaCutoff);
+
+            if (meta.name == "MatCutoff25")
+            {
+                found25 = true;
+                ASSERT_TRUE(cutoffProp);
+                const auto cutoff = cutoffProp->as<f32>();
+                ASSERT_TRUE(cutoff);
+                ASSERT_NEAR(*cutoff, 0.25f, 0.0001f);
+            }
+            else if (meta.name == "MatCutoff75")
+            {
+                found75 = true;
+                ASSERT_TRUE(cutoffProp);
+                const auto cutoff = cutoffProp->as<f32>();
+                ASSERT_TRUE(cutoff);
+                ASSERT_NEAR(*cutoff, 0.75f, 0.0001f);
+            }
+            else if (meta.name == "MatCutoffDefault")
+            {
+                foundDefault = true;
+                ASSERT_TRUE(cutoffProp);
+                const auto cutoff = cutoffProp->as<f32>();
+                ASSERT_TRUE(cutoff);
+                ASSERT_NEAR(*cutoff, 0.5f, 0.0001f);
+            }
+            else if (meta.name == "MatOpaque")
+            {
+                foundOpaque = true;
+                ASSERT_FALSE(cutoffProp);
+            }
+        }
+
+        ASSERT_TRUE(found25);
+        ASSERT_TRUE(found75);
+        ASSERT_TRUE(foundDefault);
+        ASSERT_TRUE(foundOpaque);
     }
 }

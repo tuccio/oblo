@@ -38,6 +38,8 @@
 
 namespace oblo
 {
+    struct alpha_masked_tag;
+
     namespace
     {
         // TODO: Remove the limitation, instead allocate 1 buffer and sub-allocate it with fixed size batches
@@ -313,6 +315,7 @@ namespace oblo
         m_indexU8Tag = m_typeRegistry->find_tag<mesh_index_u8_tag>();
         m_indexU16Tag = m_typeRegistry->find_tag<mesh_index_u16_tag>();
         m_indexU32Tag = m_typeRegistry->find_tag<mesh_index_u32_tag>();
+        m_alphaMaskedTag = m_typeRegistry->find_tag<alpha_masked_tag>();
 
         OBLO_ASSERT(m_instanceComponent);
         OBLO_ASSERT(m_instanceIdComponent);
@@ -773,10 +776,13 @@ namespace oblo
 
         for (auto&& chunk : entityRange)
         {
-            for (const auto&& [mesh, drawInstanceId, transform] : chunk.zip<const draw_mesh_component,
+            for (const auto&& [entity, mesh, drawInstanceId, transform] : chunk.zip<const ecs::entity,
+                     const draw_mesh_component,
                      const draw_instance_id_component,
                      const global_transform_component>())
             {
+                const bool isAlphaMasked =
+                    m_alphaMaskedTag && m_entities->get_component_and_tag_sets(entity).tags.contains(m_alphaMaskedTag);
                 auto* const blas = m_meshToBlas.try_find(mesh.mesh);
 
                 if (!blas)
@@ -948,7 +954,9 @@ namespace oblo
                 instance.customIndex = drawInstanceId.rtInstanceId;
                 instance.mask = 0xff;
                 instance.shaderBindingTableRecordOffset = 0;
-                instance.flags = gpu::acceleration_structure_instance_flag::triangle_facing_cull_disable;
+                instance.flags = gpu::acceleration_structure_instance_flag::triangle_facing_cull_disable |
+                    (isAlphaMasked ? gpu::acceleration_structure_instance_flag::force_no_opaque
+                                   : gpu::acceleration_structure_instance_flag::force_opaque);
                 instance.blas = blas->as;
             }
         }

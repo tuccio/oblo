@@ -692,6 +692,29 @@ namespace oblo::importers
                     set_texture_usage(subImport.settings, texture_usage::normal_map);
                 }
             }
+
+            if (gltfMaterial.alphaMode == "MASK")
+            {
+                const auto baseColorTexture = gltfMaterial.pbrMetallicRoughness.baseColorTexture.index;
+
+                if (baseColorTexture >= 0 && usize(baseColorTexture) < m_impl->model.textures.size())
+                {
+                    const auto imageIndex = m_impl->model.textures[baseColorTexture].source;
+
+                    if (imageIndex >= 0 && usize(imageIndex) < m_impl->importImages.size())
+                    {
+                        auto& importImage = m_impl->importImages[imageIndex];
+                        auto& subImport = preview.children[importImage.subImportIndex];
+
+                        if (parse_texture_usage(subImport.settings) == texture_usage::generic)
+                        {
+                            set_texture_usage(subImport.settings,
+                                texture_usage::alpha_mask,
+                                f32(gltfMaterial.alphaCutoff));
+                        }
+                    }
+                }
+            }
         }
 
         m_impl->importHierarchies.reserve(m_impl->model.scenes.size());
@@ -814,6 +837,11 @@ namespace oblo::importers
             }
 
             materialArtifact.set_property(pbr::IndexOfRefraction, ior);
+
+            if (gltfMaterial.alphaMode == "MASK")
+            {
+                materialArtifact.set_property(pbr::AlphaCutoff, f32(gltfMaterial.alphaCutoff));
+            }
 
             string name = importNodes[material.nodeIndex].name;
 

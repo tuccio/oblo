@@ -31,7 +31,7 @@ void main()
     payload.coneWidth = primaryCone.width;
     payload.coneSpreadAngle = primaryCone.spreadAngle;
 
-    TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
+    TraceRay(u_SceneTLAS, RAY_FLAG_NONE, 0xff, 0, 0, 0, ray, payload);
 
     t_OutShadedImage[launchId] = float4(payload.hitColor, 1.0f);
 }

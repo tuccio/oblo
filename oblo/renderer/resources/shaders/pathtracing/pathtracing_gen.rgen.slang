@@ -71,7 +71,7 @@ void main()
             ray.TMin = 1e-2f;
             ray.TMax = 1e6f;
 
-            TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
+            TraceRay(u_SceneTLAS, RAY_FLAG_NONE, 0xff, 0, 0, 0, ray, payload);
 
             if (payload.done)
             {

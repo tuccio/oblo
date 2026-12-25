@@ -2,6 +2,7 @@
 
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
+#include <oblo/renderer/nodes/providers/instance_table_node.hpp>
 
 namespace oblo
 {
@@ -21,6 +22,9 @@ namespace oblo
         h32<compute_pass_instance> rtPassInstance;
 
         pin::acceleration_structure inSceneTlas;
+        pin::buffer inMeshDatabase;
+        pin::buffer inInstanceTables;
+        pin::data<instance_data_table_buffers_span> inInstanceBuffers;
 
         pin::data<f32> inBias;
         pin::data<f32> inMaxDistance;

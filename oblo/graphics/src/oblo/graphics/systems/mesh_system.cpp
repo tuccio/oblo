@@ -15,6 +15,7 @@
 #include <oblo/graphics/components/mesh_component.hpp>
 #include <oblo/graphics/components/mesh_internal.hpp>
 #include <oblo/graphics/components/skin_component.hpp>
+#include <oblo/graphics/components/tags.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/math/transform.hpp>
 #include <oblo/math/vec3.hpp>
@@ -103,6 +104,11 @@ namespace oblo
                 {
                     out.emissiveTexture = cache.get_or_add(resources.get_resource(t));
                 }
+            }
+
+            if (auto* const alphaCutoff = m.get_property(pbr::AlphaCutoff))
+            {
+                out.alphaCutoff = alphaCutoff->as<f32>().value_or(0.f);
             }
 
             return out;
@@ -219,6 +225,15 @@ namespace oblo
             deferred.remove<mesh_resources>(entity);
 
             gpuMaterial = convert(*resourceRegistry, *resourceCache, *materialRes);
+
+            if (gpuMaterial.alphaCutoff > 0.f && gpuMaterial.albedoTexture)
+            {
+                deferred.add<alpha_masked_tag>(entity);
+            }
+            else
+            {
+                deferred.remove<alpha_masked_tag>(entity);
+            }
 
             pickingId.entityId = entity;
 
