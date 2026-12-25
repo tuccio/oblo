@@ -172,6 +172,11 @@ namespace oblo::gpu::vk
             h32<image> dst,
             span<const buffer_image_copy_descriptor> copies) override;
 
+        void cmd_copy_image_to_buffer(hptr<command_buffer> cmd,
+            h32<image> src,
+            h32<buffer> dst,
+            span<const buffer_image_copy_descriptor> copies) override;
+
         void cmd_blit(hptr<command_buffer> cmd, h32<image> src, h32<image> dst, gpu::sampler_filter filter) override;
 
         void cmd_clear_color_image(

@@ -906,6 +906,102 @@ namespace oblo
 
         m_impl->barriers = {};
         m_impl->currentNode = {};
+
+        if (m_impl->imageReadback.requested && !m_impl->imageReadback.recorded)
+        {
+            auto& rb = m_impl->imageReadback;
+            if (const auto* subgraphPtr = m_impl->subgraphs.try_find(rb.subgraph))
+            {
+                if (const auto it = subgraphPtr->outputs.find(rb.name); it != subgraphPtr->outputs.end())
+                {
+                    const auto& v = m_impl->graph[it->second];
+                    if (v.pin)
+                    {
+                        const auto& pinData = *m_impl->pins.try_find(v.pin);
+                        auto* storage = pinData.referencedPin ? m_impl->pinStorage.try_find(pinData.referencedPin)
+                                                              : m_impl->pinStorage.try_find(pinData.ownedStorage);
+                        if (storage && storage->data)
+                        {
+                            const auto* texImpl = reinterpret_cast<const frame_graph_texture_impl*>(storage->data);
+                            if (texImpl->handle)
+                            {
+                                const gpu::image_descriptor desc = gpu.get_image_descriptor(texImpl->handle);
+                                u32 bpp = 0;
+                                switch (desc.format)
+                                {
+                                case gpu::image_format::r8g8b8a8_unorm:
+                                case gpu::image_format::r8g8b8a8_srgb:
+                                case gpu::image_format::b8g8r8a8_unorm:
+                                case gpu::image_format::b8g8r8a8_srgb:
+                                case gpu::image_format::a2b10g10r10_unorm_pack32:
+                                case gpu::image_format::r16g16_sfloat:
+                                case gpu::image_format::r32_sfloat:
+                                case gpu::image_format::d32_sfloat:
+                                    bpp = 4;
+                                    break;
+                                case gpu::image_format::r16g16b16a16_sfloat:
+                                case gpu::image_format::r32g32_sfloat:
+                                    bpp = 8;
+                                    break;
+                                case gpu::image_format::r32g32b32a32_sfloat:
+                                    bpp = 16;
+                                    break;
+                                default:
+                                    bpp = 0;
+                                    break;
+                                }
+                                if (bpp > 0 && desc.width > 0 && desc.height > 0)
+                                {
+                                    const u64 byteSize = u64{desc.width} * u64{desc.height} * u64{bpp};
+                                    const auto stagingRes = gpu.create_buffer({
+                                        .size = byteSize,
+                                        .memoryProperties = {gpu::memory_usage::gpu_to_cpu},
+                                        .usages = gpu::buffer_usage::transfer_destination,
+                                    });
+                                    if (stagingRes)
+                                    {
+                                        rb.stagingBuffer = *stagingRes;
+                                        rb.byteSize = byteSize;
+                                        rb.width = desc.width;
+                                        rb.height = desc.height;
+                                        rb.format = desc.format;
+
+                                        if (const auto transition = executionState.imageStateTracker.add_transition(
+                                                texImpl->handle,
+                                                gpu::pipeline_sync_stage::transfer,
+                                                gpu::image_resource_state::transfer_source))
+                                        {
+                                            const gpu::image_state_transition barriers[] = {*transition};
+                                            gpu.cmd_apply_barriers(commandBuffer, {.images = barriers});
+                                        }
+
+                                        const gpu::buffer_image_copy_descriptor copy{
+                                            .bufferOffset = 0,
+                                            .bufferRowLength = 0,
+                                            .bufferImageHeight = 0,
+                                            .imageSubresource =
+                                                {
+                                                    .mipLevel = 0,
+                                                    .baseArrayLayer = 0,
+                                                    .layerCount = 1,
+                                                },
+                                            .imageOffset = {0, 0, 0},
+                                            .imageExtent = {desc.width, desc.height, 1},
+                                        };
+                                        gpu.cmd_copy_image_to_buffer(commandBuffer,
+                                            texImpl->handle,
+                                            rb.stagingBuffer,
+                                            span{&copy, 1});
+
+                                        rb.recorded = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     void frame_graph::frame_submitted(gpu::gpu_instance& gpu, u64 submitIndex)
@@ -922,6 +1018,31 @@ namespace oblo
 
         m_impl->downloadStaging.end_submit(submitIndex);
         m_impl->flush_downloads(gpu);
+
+        if (m_impl->imageReadback.recorded && !m_impl->imageReadback.ready)
+        {
+            if (m_impl->imageReadback.submitIndex == 0)
+            {
+                m_impl->imageReadback.submitIndex = submitIndex;
+            }
+
+            if (gpu.get_last_finished_submit() >= m_impl->imageReadback.submitIndex)
+            {
+                auto& rb = m_impl->imageReadback;
+                if (const auto mapped = gpu.memory_map(rb.stagingBuffer))
+                {
+                    rb.data.resize(usize(rb.byteSize));
+                    std::memcpy(rb.data.data(), *mapped, usize(rb.byteSize));
+                    (void) gpu.memory_unmap(rb.stagingBuffer);
+                    rb.ready = true;
+                }
+                gpu.destroy(rb.stagingBuffer);
+                rb.stagingBuffer = {};
+                rb.requested = false;
+                rb.recorded = false;
+            }
+        }
+
         m_impl->finish_frame();
     }
 
@@ -1808,5 +1929,58 @@ namespace oblo
                     unreachable();
                 }
             });
+    }
+
+    expected<> frame_graph::request_output_image_readback(h32<frame_graph_subgraph> subgraph, string_view name)
+    {
+        auto* const subgraphPtr = m_impl->subgraphs.try_find(subgraph);
+        if (!subgraphPtr)
+        {
+            return "Subgraph not found"_err;
+        }
+
+        if (subgraphPtr->outputs.find(name) == subgraphPtr->outputs.end())
+        {
+            return "Output not found in subgraph"_err;
+        }
+
+        auto& rb = m_impl->imageReadback;
+        if (rb.stagingBuffer)
+        {
+            return "Previous output readback still in flight"_err;
+        }
+
+        rb.requested = true;
+        rb.recorded = false;
+        rb.ready = false;
+        rb.subgraph = subgraph;
+        rb.name = name;
+        rb.submitIndex = 0;
+        rb.data.clear();
+        return no_error;
+    }
+
+    bool frame_graph::is_output_image_readback_ready() const
+    {
+        return m_impl->imageReadback.ready;
+    }
+
+    expected<frame_graph_image_readback> frame_graph::take_output_image_readback()
+    {
+        auto& rb = m_impl->imageReadback;
+        if (!rb.ready)
+        {
+            return "Output image readback is not ready"_err;
+        }
+
+        frame_graph_image_readback result{
+            .width = rb.width,
+            .height = rb.height,
+            .format = rb.format,
+            .data = std::move(rb.data),
+        };
+        rb.ready = false;
+        rb.name.clear();
+        return result;
     }
 }

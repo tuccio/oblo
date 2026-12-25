@@ -199,9 +199,14 @@ namespace oblo::gpu
         virtual void cmd_copy_buffer(
             hptr<command_buffer> cmd, h32<buffer> src, h32<buffer> dst, span<const buffer_copy_descriptor> copies) = 0;
 
-        virtual void cmd_copy_buffer_to_image(hptr<command_buffer> cmd,
+                virtual void cmd_copy_buffer_to_image(hptr<command_buffer> cmd,
             h32<buffer> src,
             h32<image> dst,
+            span<const buffer_image_copy_descriptor> copies) = 0;
+
+        virtual void cmd_copy_image_to_buffer(hptr<command_buffer> cmd,
+            h32<image> src,
+            h32<buffer> dst,
             span<const buffer_image_copy_descriptor> copies) = 0;
 
         virtual void cmd_blit(hptr<command_buffer> cmd, h32<image> src, h32<image> dst, gpu::sampler_filter filter) = 0;

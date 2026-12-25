@@ -2970,6 +2970,44 @@ namespace oblo::gpu::vk
             regions.data());
     }
 
+    void vulkan_instance::cmd_copy_image_to_buffer(
+        hptr<command_buffer> cmd, h32<image> src, h32<buffer> dst, span<const buffer_image_copy_descriptor> copies)
+    {
+        auto& imageImpl = m_images.at(src);
+
+        const VkCommandBuffer vkCmd = unwrap_handle<VkCommandBuffer>(cmd);
+
+        buffered_array<VkBufferImageCopy, 8> regions;
+        regions.reserve(copies.size());
+
+        const auto aspectMask = image_utils::deduce_aspect_mask(convert_enum(imageImpl.descriptor.format));
+
+        for (const auto& copy : copies)
+        {
+            regions.push_back({
+                .bufferOffset = copy.bufferOffset,
+                .bufferRowLength = copy.bufferRowLength,
+                .bufferImageHeight = copy.bufferImageHeight,
+                .imageSubresource =
+                    {
+                        .aspectMask = aspectMask,
+                        .mipLevel = copy.imageSubresource.mipLevel,
+                        .baseArrayLayer = copy.imageSubresource.baseArrayLayer,
+                        .layerCount = copy.imageSubresource.layerCount,
+                    },
+                .imageOffset = std::bit_cast<VkOffset3D>(copy.imageOffset),
+                .imageExtent = std::bit_cast<VkExtent3D>(copy.imageExtent),
+            });
+        }
+
+        vkCmdCopyImageToBuffer(vkCmd,
+            imageImpl.image,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            m_buffers.at(dst).buffer,
+            regions.size32(),
+            regions.data());
+    }
+
     void vulkan_instance::cmd_blit(hptr<command_buffer> cmd, h32<image> src, h32<image> dst, gpu::sampler_filter filter)
     {
         const auto& srcImpl = m_images.at(src);

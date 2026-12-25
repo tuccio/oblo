@@ -395,8 +395,8 @@ namespace oblo
     {
         OBLO_ASSERT(m_state.currentPass);
 
-        const gpu::image_descriptor imageInitializer =
-            create_image_initializer(initializer, convert_texture_access(usage) | gpu::image_usage::shader_sample);
+        const gpu::image_descriptor imageInitializer = create_image_initializer(initializer,
+            convert_texture_access(usage) | gpu::image_usage::shader_sample | gpu::image_usage::transfer_source);
 
         // TODO: (#29) Reuse and alias texture memory
         constexpr lifetime_range range{0, 0};
@@ -510,7 +510,8 @@ namespace oblo
     h32<retained_texture> frame_graph_build_context::create_retained_texture(
         const texture_resource_initializer& initializer, flags<gpu::image_resource_state> usages) const
     {
-        const gpu::image_descriptor& imageInit = create_image_initializer(initializer, convert_texture_access(usages));
+        const gpu::image_descriptor& imageInit =
+            create_image_initializer(initializer, convert_texture_access(usages) | gpu::image_usage::transfer_source);
         const h32 storage = m_frameGraph.create_retained_texture(m_args.gpu, imageInit);
         return h32<retained_texture>{storage.value};
     }
