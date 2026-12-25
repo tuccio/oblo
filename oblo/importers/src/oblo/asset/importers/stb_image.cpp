@@ -57,6 +57,12 @@ namespace oblo::importers
 
             const bool useAlphaMaskMipmaps =
                 options.usage == texture_usage::alpha_mask && vkFormat == texture_format::r8g8b8a8_unorm;
+            if (useAlphaMaskMipmaps)
+            {
+                image_processing::dilate_alpha_mask_rgb(
+                    image_processing::image_view_rgba<u8>{highestMip, width, height},
+                    options.alphaCutoff);
+            }
             const f32 targetAlphaCoverage = useAlphaMaskMipmaps
                 ? image_processing::compute_alpha_coverage(
                       image_processing::image_view_rgba<const u8>{highestMip, width, height},

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oblo/core/debug.hpp>
+#include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/core/utility.hpp>
@@ -400,5 +401,163 @@ namespace oblo::importers::image_processing
                 const f32 scaled = min(255.f, max(0.f, f32(pixel[3]) * bestScale + 0.5f));
                 pixel[3] = u8(scaled);
             });
+    }
+
+    inline void dilate_alpha_mask_rgb(image_view<u8, swizzle::rgba> image, f32 alphaCutoff, u32 iterations = 4)
+    {
+        const u32 h = image.get_height();
+        const u32 w = image.get_width();
+
+        if (w == 0 || h == 0 || iterations == 0)
+        {
+            return;
+        }
+
+        const u8 threshold = u8(min(255.f, max(1.f, alphaCutoff * 255.f)));
+        const usize pixelCount = usize(w) * usize(h);
+
+        dynamic_array<u8> validMask;
+        validMask.resize(pixelCount);
+
+        dynamic_array<u8> nextValidMask;
+        nextValidMask.resize(pixelCount);
+
+        dynamic_array<u8> rgbBuffer;
+        rgbBuffer.resize(pixelCount * 3u);
+
+        for (u32 y = 0; y < h; ++y)
+        {
+            for (u32 x = 0; x < w; ++x)
+            {
+                const auto p = image.at(y, x);
+                const usize idx = usize(y) * w + x;
+                validMask[idx] = p[3] >= threshold ? u8{1} : u8{0};
+                rgbBuffer[idx * 3u + 0u] = p[0];
+                rgbBuffer[idx * 3u + 1u] = p[1];
+                rgbBuffer[idx * 3u + 2u] = p[2];
+            }
+        }
+
+        for (u32 iter = 0; iter < iterations; ++iter)
+        {
+            bool anyFilled = false;
+            nextValidMask.assign(validMask.begin(), validMask.end());
+
+            for (u32 y = 0; y < h; ++y)
+            {
+                for (u32 x = 0; x < w; ++x)
+                {
+                    const usize idx = usize(y) * w + x;
+
+                    if (validMask[idx])
+                    {
+                        continue;
+                    }
+
+                    u32 sumR{};
+                    u32 sumG{};
+                    u32 sumB{};
+                    u32 count{};
+
+                    for (i32 dy = -1; dy <= 1; ++dy)
+                    {
+                        const i32 ny = i32(y) + dy;
+
+                        if (ny < 0 || ny >= i32(h))
+                        {
+                            continue;
+                        }
+
+                        for (i32 dx = -1; dx <= 1; ++dx)
+                        {
+                            const i32 nx = i32(x) + dx;
+
+                            if (nx < 0 || nx >= i32(w))
+                            {
+                                continue;
+                            }
+
+                            const usize nIdx = usize(ny) * w + usize(nx);
+
+                            if (!validMask[nIdx])
+                            {
+                                continue;
+                            }
+
+                            sumR += rgbBuffer[nIdx * 3u + 0u];
+                            sumG += rgbBuffer[nIdx * 3u + 1u];
+                            sumB += rgbBuffer[nIdx * 3u + 2u];
+                            ++count;
+                        }
+                    }
+
+                    if (count > 0)
+                    {
+                        rgbBuffer[idx * 3u + 0u] = u8(sumR / count);
+                        rgbBuffer[idx * 3u + 1u] = u8(sumG / count);
+                        rgbBuffer[idx * 3u + 2u] = u8(sumB / count);
+                        nextValidMask[idx] = 1;
+                        anyFilled = true;
+                    }
+                }
+            }
+
+            std::swap(validMask, nextValidMask);
+
+            if (!anyFilled)
+            {
+                break;
+            }
+        }
+
+        for (u32 y = 0; y < h; ++y)
+        {
+            for (u32 x = 0; x < w; ++x)
+            {
+                auto p = image.at(y, x);
+                const usize idx = usize(y) * w + x;
+
+                if (p[3] < threshold && validMask[idx])
+                {
+                    p[0] = rgbBuffer[idx * 3u + 0u];
+                    p[1] = rgbBuffer[idx * 3u + 1u];
+                    p[2] = rgbBuffer[idx * 3u + 2u];
+                }
+            }
+        }
+    }
+
+    inline bool is_cutout_opacity_map(const u8* pixels, u32 width, u32 height, u32 channels)
+    {
+        if (!pixels || width == 0 || height == 0 || channels == 0)
+        {
+            return false;
+        }
+
+        const usize total = usize(width) * usize(height);
+        usize transparentCount{};
+        usize translucentCount{};
+        usize opaqueCount{};
+
+        for (usize i = 0; i < total; ++i)
+        {
+            const u8 a = pixels[i * channels];
+
+            if (a < 38)
+            {
+                ++transparentCount;
+            }
+            else if (a > 217)
+            {
+                ++opaqueCount;
+            }
+            else
+            {
+                ++translucentCount;
+            }
+        }
+
+        // Require actual cutout holes and mostly binary (0/1) values rather than translucent glass.
+        return transparentCount > 0 && opaqueCount > 0 && (translucentCount * 5u < total);
     }
 }

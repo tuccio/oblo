@@ -897,4 +897,126 @@ namespace oblo::importers
 
         return true;
     }
+
+    bool is_cutout_texture(const texture& tex)
+    {
+        const texture_desc desc = tex.get_description();
+
+        if (desc.dimensions != 2 || desc.width == 0 || desc.height == 0 || desc.numLevels == 0)
+        {
+            return false;
+        }
+
+        const span<const byte> mip0 = tex.get_data(0, 0, 0);
+        const auto* srcBytes = reinterpret_cast<const u8*>(mip0.data());
+
+        usize transparentCount{};
+        usize translucentCount{};
+        usize opaqueCount{};
+
+        const auto classifyAlpha = [&](u8 a)
+        {
+            if (a < 38)
+            {
+                ++transparentCount;
+            }
+            else if (a > 217)
+            {
+                ++opaqueCount;
+            }
+            else
+            {
+                ++translucentCount;
+            }
+        };
+
+        switch (desc.vkFormat)
+        {
+        case texture_format::r8g8b8a8_unorm:
+        case texture_format::r8g8b8a8_srgb: {
+            const u32 rowPitch = tex.get_row_pitch(0);
+
+            for (u32 y = 0; y < desc.height; ++y)
+            {
+                const u8* row = srcBytes + usize(y) * rowPitch;
+
+                for (u32 x = 0; x < desc.width; ++x)
+                {
+                    classifyAlpha(row[usize(x) * 4u + 3u]);
+                }
+            }
+            break;
+        }
+
+        case texture_format::bc1_rgba_unorm_block:
+        case texture_format::bc1_rgba_srgb_block:
+        case texture_format::bc2_unorm_block:
+        case texture_format::bc2_srgb_block:
+        case texture_format::bc3_unorm_block:
+        case texture_format::bc3_srgb_block:
+        case texture_format::bc7_unorm_block:
+        case texture_format::bc7_srgb_block: {
+            const u32 blocksX = (desc.width + 3u) / 4u;
+            const u32 blocksY = (desc.height + 3u) / 4u;
+
+            u32 blockSize = BCDEC_BC7_BLOCK_SIZE;
+
+            if (desc.vkFormat == texture_format::bc1_rgba_unorm_block ||
+                desc.vkFormat == texture_format::bc1_rgba_srgb_block)
+            {
+                blockSize = BCDEC_BC1_BLOCK_SIZE;
+            }
+
+            u8 blockPixels[4 * 4 * 4];
+
+            for (u32 by = 0; by < blocksY; ++by)
+            {
+                const u32 maxPy = min(4u, desc.height - by * 4u);
+
+                for (u32 bx = 0; bx < blocksX; ++bx)
+                {
+                    const u32 maxPx = min(4u, desc.width - bx * 4u);
+                    const u8* srcBlock = srcBytes + usize(by * blocksX + bx) * blockSize;
+
+                    switch (desc.vkFormat)
+                    {
+                    case texture_format::bc1_rgba_unorm_block:
+                    case texture_format::bc1_rgba_srgb_block:
+                        bcdec_bc1(srcBlock, blockPixels, 4 * 4);
+                        break;
+                    case texture_format::bc2_unorm_block:
+                    case texture_format::bc2_srgb_block:
+                        bcdec_bc2(srcBlock, blockPixels, 4 * 4);
+                        break;
+                    case texture_format::bc3_unorm_block:
+                    case texture_format::bc3_srgb_block:
+                        bcdec_bc3(srcBlock, blockPixels, 4 * 4);
+                        break;
+                    case texture_format::bc7_unorm_block:
+                    case texture_format::bc7_srgb_block:
+                        bcdec_bc7(srcBlock, blockPixels, 4 * 4);
+                        break;
+                    default:
+                        break;
+                    }
+
+                    for (u32 py = 0; py < maxPy; ++py)
+                    {
+                        for (u32 px = 0; px < maxPx; ++px)
+                        {
+                            classifyAlpha(blockPixels[(py * 4u + px) * 4u + 3u]);
+                        }
+                    }
+                }
+            }
+            break;
+        }
+
+        default:
+            return false;
+        }
+
+        const usize total = usize(desc.width) * usize(desc.height);
+        return transparentCount > 0 && opaqueCount > 0 && (translucentCount * 5u < total);
+    }
 }

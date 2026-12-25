@@ -418,6 +418,8 @@ namespace oblo::importers
                     pixel[3] = opacityPixel[0];
                 });
 
+            dilate_alpha_mask_rgb(mip0, alphaCutoff);
+
             const f32 targetAlphaCoverage = compute_alpha_coverage(
                 image_view_rgba<const u8>{out.get_data(0, 0, 0), width, height},
                 alphaCutoff);
@@ -1221,7 +1223,17 @@ namespace oblo::importers
 
             if (!get_material_texture_path(aiMaterial, aiTextureType_OPACITY).empty())
             {
-                outMaterial.set_property(pbr::AlphaCutoff, 0.5f);
+                loaded_image_r8 opacityImg{};
+                const string opacityPath = get_material_texture_path(aiMaterial, aiTextureType_OPACITY);
+
+                if (load_grayscale_source(scene, m_impl->sourceFileDir, opacityPath, opacityImg) &&
+                    image_processing::is_cutout_opacity_map(opacityImg.pixels.get(),
+                        opacityImg.width,
+                        opacityImg.height,
+                        opacityImg.channels))
+                {
+                    outMaterial.set_property(pbr::AlphaCutoff, 0.5f);
+                }
             }
 
             // TODO: If the material has specular, we need to convert to metallic

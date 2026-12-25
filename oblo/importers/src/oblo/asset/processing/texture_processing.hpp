@@ -29,4 +29,5 @@ namespace oblo::importers
     texture_processing_options parse_texture_processing_options(const data_document& settings, artifact_target target);
     void set_texture_usage(data_document& settings, texture_usage usage, f32 alphaCutoff = 0.5f);
     bool process_texture(texture& tex, const texture_processing_options& options);
+    bool is_cutout_texture(const texture& tex);
 }

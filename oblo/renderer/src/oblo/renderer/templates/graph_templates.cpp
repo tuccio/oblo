@@ -82,6 +82,10 @@ namespace oblo::main_view
         graph.make_output(visibilityPass, &visibility_pass::outDepthBuffer, OutDepthBuffer);
         graph.make_output(visibilityPass, &visibility_pass::outLastFrameDepthBuffer, OutLastFrameDepthBuffer);
 
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            visibilityPass,
+            &visibility_pass::inRenderWorld);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             nrdGBufferPrep,
@@ -615,7 +619,10 @@ namespace oblo::main_view
 
             const auto reblurSurfels = graph.add_node<nrd_reblur_surfels>();
 
-            graph.connect(viewBuffers, &view_buffers_node::inResolution, reblurSurfels, &nrd_reblur_surfels::inResolution);
+            graph.connect(viewBuffers,
+                &view_buffers_node::inResolution,
+                reblurSurfels,
+                &nrd_reblur_surfels::inResolution);
             graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
             graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
             graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurSurfels, &nrd_reblur_surfels::inHalfRes);
