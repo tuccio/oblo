@@ -270,6 +270,35 @@ namespace oblo
         }
     }
 
+    void scene_renderer::setup_reflections(bool halfRes, f32 roughnessThreshold, f32 maxDistance)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InReflectionsHalfRes, halfRes).assert_value();
+            m_frameGraph.set_input(view, main_view::InReflectionsRoughnessThreshold, roughnessThreshold)
+                .assert_value();
+            m_frameGraph.set_input(view, main_view::InReflectionsMaxDistance, maxDistance).assert_value();
+        }
+    }
+
+    void scene_renderer::setup_refraction(bool enabled, bool dispersion, bool surfelGI)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InRefractionEnabled, enabled).assert_value();
+            m_frameGraph.set_input(view, main_view::InRefractionDispersion, dispersion).assert_value();
+            m_frameGraph.set_input(view, main_view::InRefractionSurfelGI, surfelGI).assert_value();
+        }
+    }
+
+    void scene_renderer::setup_sss(bool enabled)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InSSSEnabled, enabled).assert_value();
+        }
+    }
+
     h32<frame_graph_subgraph> scene_renderer::create_scene_view(scene_view_kind kind)
     {
         const auto mainViewTemplate = main_view::create(m_nodeRegistry,

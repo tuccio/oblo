@@ -118,8 +118,8 @@ namespace oblo
             const push_constants constants{
                 .randomSeed = randomSeed,
                 .rayBias = 0.01f,
-                .maxDistance = 40.f,
-                .roughnessThreshold = 0.55f,
+                .maxDistance = ctx.access(inMaxDistance),
+                .roughnessThreshold = ctx.access(inRoughnessThreshold),
                 .frameIndex = ctx.get_current_frames_count(),
                 .hitDistParamA = kHitDistParamA,
                 .hitDistParamB = kHitDistParamB,

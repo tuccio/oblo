@@ -11,6 +11,8 @@ namespace oblo
     {
         pin::data<vec2u> inResolution;
         pin::data<bool> inHalfRes;
+        pin::data<f32> inRoughnessThreshold;
+        pin::data<f32> inMaxDistance;
 
         pin::buffer inCameraBuffer;
         pin::buffer inLightConfig;

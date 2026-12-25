@@ -19,6 +19,20 @@ namespace oblo
     {
         isHorizontal = ctx.access(inHorizontal);
 
+        if (!ctx.access(inEnabled))
+        {
+            passInstance = {};
+            if (isHorizontal)
+            {
+                ctx.reroute(inDiffuseSSS, outDiffuseSSS);
+            }
+            else
+            {
+                ctx.reroute(inShadedImage, outShadedImage);
+            }
+            return;
+        }
+
         const hashed_string_view defines[] = {
             isHorizontal ? "HORIZONTAL 1"_hsv : "HORIZONTAL 0"_hsv,
         };
@@ -61,6 +75,11 @@ namespace oblo
 
     void separable_sss::execute(const frame_graph_execute_context& ctx)
     {
+        if (!passInstance)
+        {
+            return;
+        }
+
         const auto resolution = ctx.access(inResolution);
         const u32 gx = round_up_div(resolution.x, 8u);
         const u32 gy = round_up_div(resolution.y, 8u);

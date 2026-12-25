@@ -51,6 +51,7 @@ RWTexture2D<float4> t_OutShadedImage;
 [[vk::binding(16, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
 
+#if USE_SURFEL_GI
 [[vk::binding(SURFEL_DATA_BINDING, 0)]]
 StructuredBuffer<surfel_data> b_SurfelsData;
 [[vk::binding(SURFEL_GRID_BINDING, 0)]]
@@ -65,6 +66,7 @@ StructuredBuffer<uint> b_SurfelsGridData;
 StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
 RWStructuredBuffer<uint> b_SurfelsLastUsage;
+#endif
 
 float3 sample_skybox(float3 dir)
 {
@@ -116,6 +118,7 @@ float3 shade_refract_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr
         color += contribution * pbr_brdf(hitNormalWS, viewWS, L, pbr);
     }
 
+#if USE_SURFEL_GI
     // Surfel GI on the refracted hit so interiors match the main deferred pass.
     const float3 giContribution = surfel_calculate_contribution(hitPosWS,
         hitNormalWS,
@@ -128,6 +131,10 @@ float3 shade_refract_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr
         b_InSurfelsLighting,
         b_SurfelsLastUsage);
     color += giContribution * pbr_brdf_diffuse(hitNormalWS, viewWS, hitNormalWS, pbr);
+#else
+    const float skyFactor = 0.5f + 0.5f * hitNormalWS.y;
+    color += pbr.albedo * sample_skybox(hitNormalWS) * (0.25f + 0.25f * skyFactor) * (1.0f - pbr.metalness);
+#endif
 
     // Sky-visibility-gated env reflection for metallic surfaces seen through glass.
     if (pbr.metalness > 0.0f)
@@ -325,6 +332,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     float opticalDist = 0.8f;
     float3 transmitted;
 
+#if USE_DISPERSION
     if (!tir && g1.roughness < 0.15f)
     {
         const float dispersion = 0.025f;
@@ -343,6 +351,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     {
         transmitted = trace_refract_ray(origin, refractDirG, ior, opticalDist);
     }
+#else
+    transmitted = trace_refract_ray(origin, refractDirG, ior, opticalDist);
+#endif
 
     // Beer-Lambert absorption through colored glass (thick paths look richer/darker).
     const float3 absorption = max(float3(1.0f) - mat.albedo, float3(0.0f));

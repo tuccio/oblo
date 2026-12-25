@@ -250,6 +250,8 @@ namespace oblo::main_view
         const auto sssHoriz = graph.add_node<separable_sss>();
         connectVisibilityShadingPass(sssHoriz, h32<separable_sss>{});
         graph.bind(sssHoriz, &separable_sss::inHorizontal, true);
+        graph.bind(sssHoriz, &separable_sss::inEnabled, true);
+        graph.make_input(sssHoriz, &separable_sss::inEnabled, InSSSEnabled);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             sssHoriz,
@@ -262,6 +264,10 @@ namespace oblo::main_view
         const auto sssVert = graph.add_node<separable_sss>();
         connectVisibilityShadingPass(sssVert, h32<separable_sss>{});
         graph.bind(sssVert, &separable_sss::inHorizontal, false);
+        graph.connect(sssHoriz,
+            &separable_sss::inEnabled,
+            sssVert,
+            &separable_sss::inEnabled);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             sssVert,
@@ -277,6 +283,12 @@ namespace oblo::main_view
 
         const auto refractNode = graph.add_node<rt_refraction>();
         connectVisibilityShadingPass(refractNode, h32<rt_refraction>{});
+        graph.bind(refractNode, &rt_refraction::inEnabled, true);
+        graph.bind(refractNode, &rt_refraction::inDispersion, false);
+        graph.bind(refractNode, &rt_refraction::inSurfelGI, true);
+        graph.make_input(refractNode, &rt_refraction::inEnabled, InRefractionEnabled);
+        graph.make_input(refractNode, &rt_refraction::inDispersion, InRefractionDispersion);
+        graph.make_input(refractNode, &rt_refraction::inSurfelGI, InRefractionSurfelGI);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             refractNode,
@@ -742,6 +754,13 @@ namespace oblo::main_view
                 const auto reflectionsNode = graph.add_node<rt_reflections>();
                 connectShadingPass(reflectionsNode, h32<rt_reflections>{});
                 graph.bind(reflectionsNode, &rt_reflections::inHalfRes, true);
+                graph.bind(reflectionsNode, &rt_reflections::inRoughnessThreshold, 0.55f);
+                graph.bind(reflectionsNode, &rt_reflections::inMaxDistance, 40.f);
+                graph.make_input(reflectionsNode, &rt_reflections::inHalfRes, InReflectionsHalfRes);
+                graph.make_input(reflectionsNode,
+                    &rt_reflections::inRoughnessThreshold,
+                    InReflectionsRoughnessThreshold);
+                graph.make_input(reflectionsNode, &rt_reflections::inMaxDistance, InReflectionsMaxDistance);
 
                 graph.connect(visibilityPass,
                     &visibility_pass::outDepthBuffer,

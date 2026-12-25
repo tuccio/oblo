@@ -10,6 +10,9 @@ namespace oblo
     struct rt_refraction
     {
         pin::data<vec2u> inResolution;
+        pin::data<bool> inEnabled;
+        pin::data<bool> inDispersion;
+        pin::data<bool> inSurfelGI;
 
         pin::buffer inCameraBuffer;
         pin::buffer inLightConfig;

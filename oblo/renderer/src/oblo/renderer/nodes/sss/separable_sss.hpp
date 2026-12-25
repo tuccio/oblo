@@ -10,6 +10,7 @@ namespace oblo
     struct separable_sss
     {
         pin::data<vec2u> inResolution;
+        pin::data<bool> inEnabled;
         pin::data<bool> inHorizontal;
 
         pin::buffer inCameraBuffer;
