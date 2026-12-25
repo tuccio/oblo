@@ -20,6 +20,14 @@ namespace oblo
     struct frame_graph_subgraph;
     struct frame_graph_output_desc;
 
+    struct frame_graph_image_readback
+    {
+        u32 width{};
+        u32 height{};
+        gpu::image_format format{};
+        dynamic_array<byte> data;
+    };
+
     struct frame_graph_build_args;
     struct frame_graph_execute_args;
 
@@ -75,6 +83,10 @@ namespace oblo
             deque<frame_graph_output_desc>& outSubgraphOutputs) const;
 
         expected<> fetch_name(h32<frame_graph_subgraph> subgraph, string_builder& outName) const;
+
+        expected<> request_output_image_readback(h32<frame_graph_subgraph> subgraph, string_view name);
+        bool is_output_image_readback_ready() const;
+        expected<frame_graph_image_readback> take_output_image_readback();
 
     private:
         void* try_get_input(h32<frame_graph_subgraph> graph, string_view name, const type_id& typeId);

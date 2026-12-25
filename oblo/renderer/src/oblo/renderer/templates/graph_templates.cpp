@@ -22,6 +22,12 @@
 #include <oblo/renderer/nodes/providers/skybox_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
+#include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
+#include <oblo/renderer/nodes/reflections/rt_coat_reflections.hpp>
+#include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
+#include <oblo/renderer/nodes/reflections/rt_refraction.hpp>
+#include <oblo/renderer/nodes/sss/separable_sss.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
@@ -95,6 +101,18 @@ namespace oblo::main_view
             &visibility_gbuffer::outGBuffer1,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inGBuffer1);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inVisibilityBuffer);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceTables,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inInstanceTables);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceBuffers,
+            nrdGBufferPrep,
+            &nrd_gbuffer_prep::inInstanceBuffers);
         graph.connect(extraBuffersNode,
             &visibility_extra_buffers::outMotionVectors,
             nrdGBufferPrep,
@@ -207,8 +225,32 @@ namespace oblo::main_view
         connectVisibilityShadingPass(visibilityGBuffer, h32<visibility_gbuffer>{});
         connectVisibilityShadingPass(visibilityDebug, h32<visibility_debug>{});
 
-        // Connect visibility_gbuffer to deferred_lighting
-        connectShadingPass(deferredLighting, h32<deferred_lighting>{});
+        // Connect visibility_gbuffer to deferred_lighting (Standard + Layered indirect tile passes)
+        const auto materialClassify = graph.add_node<material_classify>();
+        graph.connect(viewBuffers, &view_buffers_node::inResolution, materialClassify, &material_classify::inResolution);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceTables,
+            materialClassify,
+            &material_classify::inInstanceTables);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceBuffers,
+            materialClassify,
+            &material_classify::inInstanceBuffers);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            materialClassify,
+            &material_classify::inVisibilityBuffer);
+
+        connectVisibilityShadingPass(deferredLighting, h32<deferred_lighting>{});
+        graph.bind(deferredLighting, &deferred_lighting::inLayered, false);
+        graph.connect(materialClassify,
+            &material_classify::outStandardTiles,
+            deferredLighting,
+            &deferred_lighting::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            deferredLighting,
+            &deferred_lighting::inIndirectArgs);
 
         graph.connect(visibilityGBuffer,
             &visibility_gbuffer::outGBuffer0,
@@ -230,9 +272,156 @@ namespace oblo::main_view
             deferredLighting,
             &deferred_lighting::inDepthBuffer);
 
+        const auto deferredLightingLayered = graph.add_node<deferred_lighting>();
+        connectVisibilityShadingPass(deferredLightingLayered, h32<deferred_lighting>{});
+        graph.bind(deferredLightingLayered, &deferred_lighting::inLayered, true);
+        graph.connect(deferredLighting,
+            &deferred_lighting::inShadowSink,
+            deferredLightingLayered,
+            &deferred_lighting::inShadowSink);
+        graph.connect(materialClassify,
+            &material_classify::outLayeredTiles,
+            deferredLightingLayered,
+            &deferred_lighting::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            deferredLightingLayered,
+            &deferred_lighting::inIndirectArgs);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer0,
+            deferredLightingLayered,
+            &deferred_lighting::inGBuffer0);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            deferredLightingLayered,
+            &deferred_lighting::inGBuffer1);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer2,
+            deferredLightingLayered,
+            &deferred_lighting::inGBuffer2);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            deferredLightingLayered,
+            &deferred_lighting::inDepthBuffer);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outShadedImage,
+            deferredLightingLayered,
+            &deferred_lighting::inShadedImage);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outDiffuseSSS,
+            deferredLightingLayered,
+            &deferred_lighting::inDiffuseSSS);
+
+        // Separable Subsurface Scattering (Horizontal + Vertical, indirect over SSS tiles, V is in-place)
+        const auto sssHoriz = graph.add_node<separable_sss>();
+        connectVisibilityShadingPass(sssHoriz, h32<separable_sss>{});
+        graph.bind(sssHoriz, &separable_sss::inHorizontal, true);
+        graph.bind(sssHoriz, &separable_sss::inEnabled, true);
+        graph.make_input(sssHoriz, &separable_sss::inEnabled, InSSSEnabled);
+        graph.connect(materialClassify,
+            &material_classify::outSSSTiles,
+            sssHoriz,
+            &separable_sss::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            sssHoriz,
+            &separable_sss::inIndirectArgs);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            sssHoriz,
+            &separable_sss::inDepthBuffer);
+        graph.connect(deferredLightingLayered,
+            &deferred_lighting::outDiffuseSSS,
+            sssHoriz,
+            &separable_sss::inDiffuseSSS);
+
+        const auto sssVert = graph.add_node<separable_sss>();
+        connectVisibilityShadingPass(sssVert, h32<separable_sss>{});
+        graph.bind(sssVert, &separable_sss::inHorizontal, false);
+        graph.connect(sssHoriz,
+            &separable_sss::inEnabled,
+            sssVert,
+            &separable_sss::inEnabled);
+        graph.connect(materialClassify,
+            &material_classify::outSSSTiles,
+            sssVert,
+            &separable_sss::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            sssVert,
+            &separable_sss::inIndirectArgs);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            sssVert,
+            &separable_sss::inDepthBuffer);
+        graph.connect(sssHoriz,
+            &separable_sss::outDiffuseSSS,
+            sssVert,
+            &separable_sss::inDiffuseSSS);
+        graph.connect(deferredLightingLayered,
+            &deferred_lighting::outShadedImage,
+            sssVert,
+            &separable_sss::inOutShadedImage);
+
+        // Ray-Traced Refraction (indirect over Glass tiles, in-place)
+        const auto refractNode = graph.add_node<rt_refraction>();
+        connectVisibilityShadingPass(refractNode, h32<rt_refraction>{});
+        graph.bind(refractNode, &rt_refraction::inEnabled, true);
+        graph.bind(refractNode, &rt_refraction::inDispersion, false);
+        graph.bind(refractNode, &rt_refraction::inSurfelGI, true);
+        graph.make_input(refractNode, &rt_refraction::inEnabled, InRefractionEnabled);
+        graph.make_input(refractNode, &rt_refraction::inDispersion, InRefractionDispersion);
+        graph.make_input(refractNode, &rt_refraction::inSurfelGI, InRefractionSurfelGI);
+        graph.connect(materialClassify,
+            &material_classify::outGlassTiles,
+            refractNode,
+            &rt_refraction::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            refractNode,
+            &rt_refraction::inIndirectArgs);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            refractNode,
+            &rt_refraction::inDepthBuffer);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            refractNode,
+            &rt_refraction::inGBuffer1);
+        graph.connect(sssVert,
+            &separable_sss::outShadedImage,
+            refractNode,
+            &rt_refraction::inOutShadedImage);
+
+        // Dual-lobe sharp Clearcoat Reflections (indirect over Coat tiles, in-place)
+        const auto coatReflNode = graph.add_node<rt_coat_reflections>();
+        connectVisibilityShadingPass(coatReflNode, h32<rt_coat_reflections>{});
+        graph.connect(materialClassify,
+            &material_classify::outCoatTiles,
+            coatReflNode,
+            &rt_coat_reflections::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            coatReflNode,
+            &rt_coat_reflections::inIndirectArgs);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            coatReflNode,
+            &rt_coat_reflections::inDepthBuffer);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            coatReflNode,
+            &rt_coat_reflections::inGBuffer1);
+        graph.connect(refractNode,
+            &rt_refraction::outShadedImage,
+            coatReflNode,
+            &rt_coat_reflections::inOutShadedImage);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(deferredLighting, &deferred_lighting::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(coatReflNode, &rt_coat_reflections::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
+        graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
         // Copies to the output textures
         if (cfg.withPicking)
@@ -271,6 +460,7 @@ namespace oblo::main_view
 
             const auto rtToneMapping = graph.add_node<tone_mapping_node>();
             graph.connect(raytracingDebug, &raytracing_debug::outShadedImage, rtToneMapping, &tone_mapping_node::inHDR);
+            graph.connect(toneMapping, &tone_mapping_node::inExposure, rtToneMapping, &tone_mapping_node::inExposure);
 
             graph.make_output(rtToneMapping, &tone_mapping_node::outLDR, OutRTDebugImage);
         }
@@ -308,6 +498,7 @@ namespace oblo::main_view
 
             const auto ptToneMapping = graph.add_node<tone_mapping_node>();
             graph.connect(ptDenoiser, &nrd_reblur_diffuse::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
+            graph.connect(toneMapping, &tone_mapping_node::inExposure, ptToneMapping, &tone_mapping_node::inExposure);
 
             graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
         }
@@ -584,6 +775,14 @@ namespace oblo::main_view
                 &nrd_reblur_ao::inHalfMotionVectors);
 
             graph.connect(reblurAo, &nrd_reblur_ao::outAO, deferredLighting, &deferred_lighting::inAmbientOcclusion);
+            graph.connect(reblurAo,
+                &nrd_reblur_ao::outAO,
+                deferredLightingLayered,
+                &deferred_lighting::inAmbientOcclusion);
+            graph.connect(reblurAo,
+                &nrd_reblur_ao::outAO,
+                coatReflNode,
+                &rt_coat_reflections::inAmbientOcclusion);
         }
 
         // Surfels GI
@@ -670,8 +869,180 @@ namespace oblo::main_view
                 &nrd_reblur_surfels::outSurfelGI,
                 deferredLighting,
                 &deferred_lighting::inSurfelGI);
+            graph.connect(reblurSurfels,
+                &nrd_reblur_surfels::outSurfelGI,
+                deferredLightingLayered,
+                &deferred_lighting::inSurfelGI);
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
+
+            // Real-Time Reflections (RT + NRD REBLUR Specular)
+            {
+                const auto reflectionsNode = graph.add_node<rt_reflections>();
+                connectShadingPass(reflectionsNode, h32<rt_reflections>{});
+                graph.bind(reflectionsNode, &rt_reflections::inHalfRes, true);
+                graph.bind(reflectionsNode, &rt_reflections::inRoughnessThreshold, 0.55f);
+                graph.bind(reflectionsNode, &rt_reflections::inMaxDistance, 40.f);
+                graph.make_input(reflectionsNode, &rt_reflections::inHalfRes, InReflectionsHalfRes);
+                graph.make_input(reflectionsNode,
+                    &rt_reflections::inRoughnessThreshold,
+                    InReflectionsRoughnessThreshold);
+                graph.make_input(reflectionsNode, &rt_reflections::inMaxDistance, InReflectionsMaxDistance);
+
+                graph.connect(visibilityPass,
+                    &visibility_pass::outDepthBuffer,
+                    reflectionsNode,
+                    &rt_reflections::inDepthBuffer);
+                graph.connect(visibilityGBuffer,
+                    &visibility_gbuffer::outGBuffer1,
+                    reflectionsNode,
+                    &rt_reflections::inGBuffer1);
+                graph.connect(visibilityPass,
+                    &visibility_pass::outVisibilityBuffer,
+                    reflectionsNode,
+                    &rt_reflections::inVisibilityBuffer);
+
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    reflectionsNode,
+                    &rt_reflections::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    reflectionsNode,
+                    &rt_reflections::inOutSurfelsLastUsage);
+
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    refractNode,
+                    &rt_refraction::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    refractNode,
+                    &rt_refraction::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    refractNode,
+                    &rt_refraction::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    refractNode,
+                    &rt_refraction::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    refractNode,
+                    &rt_refraction::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    refractNode,
+                    &rt_refraction::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    refractNode,
+                    &rt_refraction::inOutSurfelsLastUsage);
+
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    coatReflNode,
+                    &rt_coat_reflections::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    coatReflNode,
+                    &rt_coat_reflections::inOutSurfelsLastUsage);
+
+                const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inResolution,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inResolution);
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inCameraData,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inCamera);
+                graph.connect(reflectionsNode,
+                    &rt_reflections::outReflections,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inReflections);
+                graph.connect(reflectionsNode,
+                    &rt_reflections::inHalfRes,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfRes);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outHalfViewZ,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfViewZ);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outHalfNormalRoughness,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfNormalRoughness);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outHalfMotionVectors,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inHalfMotionVectors);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outViewZ,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inViewZ);
+                graph.connect(nrdGBufferPrep,
+                    &nrd_gbuffer_prep::outNormalRoughness,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inNormalRoughness);
+                graph.connect(extraBuffersNode,
+                    &visibility_extra_buffers::outMotionVectors,
+                    reblurSpecular,
+                    &nrd_reblur_specular::inMotionVectors);
+
+                graph.connect(reblurSpecular,
+                    &nrd_reblur_specular::outReflections,
+                    deferredLighting,
+                    &deferred_lighting::inReflections);
+                graph.connect(reblurSpecular,
+                    &nrd_reblur_specular::outReflections,
+                    deferredLightingLayered,
+                    &deferred_lighting::inReflections);
+
+                graph.make_output(reflectionsNode, &rt_reflections::outReflections, OutRTReflections);
+                graph.make_output(reblurSpecular, &nrd_reblur_specular::outReflections, OutReflections);
+            }
 
             {
                 constexpr string_view outputs[] = {
@@ -1165,6 +1536,7 @@ namespace oblo
         registry.register_node<visibility_pass>();
         registry.register_node<visibility_debug>();
         registry.register_node<visibility_gbuffer>();
+        registry.register_node<material_classify>();
         registry.register_node<deferred_lighting>();
         registry.register_node<draw_call_generator>();
         registry.register_node<entity_picking>();
@@ -1176,6 +1548,11 @@ namespace oblo
         registry.register_node<visibility_extra_buffers>();
         registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
+        registry.register_node<rt_reflections>();
+        registry.register_node<rt_coat_reflections>();
+        registry.register_node<rt_refraction>();
+        registry.register_node<nrd_reblur_specular>();
+        registry.register_node<separable_sss>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();

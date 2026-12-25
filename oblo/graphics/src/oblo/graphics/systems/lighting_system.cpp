@@ -66,6 +66,10 @@ namespace oblo
         m_rtaoOptions.init(*m_optionsManager);
         m_rtShadowsOptions.init(*m_optionsManager);
         m_nrdOptions.init(*m_optionsManager);
+        m_toneMappingOptions.init(*m_optionsManager);
+        m_reflectionsOptions.init(*m_optionsManager);
+        m_refractionOptions.init(*m_optionsManager);
+        m_sssOptions.init(*m_optionsManager);
 
         m_sceneRenderer->ensure_setup(*ctx.entities);
 
@@ -87,10 +91,31 @@ namespace oblo
         rtshadows_config rtShadowsConfig;
         m_rtShadowsOptions.read(*m_optionsManager, rtShadowsConfig);
 
+        reflections_config reflectionsConfig;
+        m_reflectionsOptions.read(*m_optionsManager, reflectionsConfig);
+        m_sceneRenderer->setup_reflections(reflectionsConfig.halfRes,
+            reflectionsConfig.roughnessThreshold,
+            reflectionsConfig.maxDistance);
+
+        refraction_config refractionConfig;
+        m_refractionOptions.read(*m_optionsManager, refractionConfig);
+        m_sceneRenderer->setup_refraction(refractionConfig.enabled,
+            refractionConfig.dispersion,
+            refractionConfig.surfelGI);
+
+        sss_config sssConfig;
+        m_sssOptions.read(*m_optionsManager, sssConfig);
+        m_sceneRenderer->setup_sss(sssConfig.enabled);
+
         nrd_config nrdConfig;
         m_nrdOptions.read(*m_optionsManager, nrdConfig);
         m_sceneRenderer->setup_nrd(nrdConfig);
-        m_sceneRenderer->set_nrd_half_res(giConfig.halfRes || rtaoConfig.halfRes || rtShadowsConfig.halfRes);
+        m_sceneRenderer->set_nrd_half_res(giConfig.halfRes || rtaoConfig.halfRes || rtShadowsConfig.halfRes ||
+            reflectionsConfig.halfRes);
+
+        tone_mapping_config toneMappingConfig;
+        m_toneMappingOptions.read(*m_optionsManager, toneMappingConfig);
+        m_sceneRenderer->setup_tone_mapping(toneMappingConfig.exposure);
 
         const auto lightsRange = ctx.entities->range<light_component, global_transform_component>();
 

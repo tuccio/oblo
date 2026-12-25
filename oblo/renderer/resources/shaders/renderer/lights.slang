@@ -72,7 +72,12 @@ public float3 light_contribution(light_data light, float3 positionWS, out float3
         const float3 unnormalizedLightVector = light.position - positionWS;
         L = normalize(unnormalizedLightVector);
         attenuation = light_distance_attenuation(unnormalizedLightVector, light.invSqrRadius);
-        attenuation *= light_angle_attenuation(light.direction, L, light.lightAngleScale, light.lightAngleOffset);
+
+        if (light.type == uint(light_type.spot))
+        {
+            // light.direction is the light's forward vector; L points surface -> light.
+            attenuation *= light_angle_attenuation(-light.direction, L, light.lightAngleScale, light.lightAngleOffset);
+        }
     }
 
     return attenuation * light.intensity;

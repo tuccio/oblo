@@ -106,9 +106,174 @@ namespace oblo
                 }
             }
 
+            if (auto* const ior = m.get_property(pbr::IndexOfRefraction))
+            {
+                const f32 value = ior->as<f32>().value_or(1.5f);
+                if (value < 1.f)
+                {
+                    log::warn("Material has invalid IOR ({}); defaulting to 1.5", value);
+                    out.ior = 1.5f;
+                }
+                else
+                {
+                    out.ior = value;
+                }
+            }
+            else
+            {
+                out.ior = 1.5f;
+            }
+
             if (auto* const alphaCutoff = m.get_property(pbr::AlphaCutoff))
             {
                 out.alphaCutoff = alphaCutoff->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const coatWeight = m.get_property(pbr::CoatWeight))
+            {
+                out.coatWeight = coatWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const coatRoughness = m.get_property(pbr::CoatRoughness))
+            {
+                out.coatRoughness = coatRoughness->as<f32>().value_or(0.03f);
+            }
+
+            if (auto* const coatIOR = m.get_property(pbr::CoatIOR))
+            {
+                const f32 value = coatIOR->as<f32>().value_or(1.5f);
+                if (value < 1.f)
+                {
+                    log::warn("Material has invalid Coat IOR ({}); defaulting to 1.5", value);
+                    out.coatIOR = 1.5f;
+                }
+                else
+                {
+                    out.coatIOR = value;
+                }
+            }
+            else
+            {
+                out.coatIOR = 1.5f;
+            }
+
+            if (auto* const coatDarkening = m.get_property(pbr::CoatDarkening))
+            {
+                out.coatDarkening = coatDarkening->as<f32>().value_or(1.f);
+            }
+            else
+            {
+                out.coatDarkening = 1.f;
+            }
+
+            if (auto* const coatColor = m.get_property(pbr::CoatColor))
+            {
+                out.coatColor = coatColor->as<vec3>().value_or(vec3::splat(1.f));
+            }
+            else
+            {
+                out.coatColor = vec3::splat(1.f);
+            }
+
+            if (auto* const fuzzWeight = m.get_property(pbr::FuzzWeight))
+            {
+                out.fuzzWeight = fuzzWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const fuzzColor = m.get_property(pbr::FuzzColor))
+            {
+                out.fuzzColor = fuzzColor->as<vec3>().value_or(vec3::splat(1.f));
+            }
+            else
+            {
+                out.fuzzColor = vec3::splat(1.f);
+            }
+
+            if (auto* const fuzzRoughness = m.get_property(pbr::FuzzRoughness))
+            {
+                out.fuzzRoughness = fuzzRoughness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.fuzzRoughness = 0.5f;
+            }
+
+            if (auto* const thinFilmWeight = m.get_property(pbr::ThinFilmWeight))
+            {
+                out.thinFilmWeight = thinFilmWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const thinFilmThickness = m.get_property(pbr::ThinFilmThickness))
+            {
+                out.thinFilmThickness = thinFilmThickness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.thinFilmThickness = 0.5f;
+            }
+
+            if (auto* const thinFilmIOR = m.get_property(pbr::ThinFilmIOR))
+            {
+                const f32 value = thinFilmIOR->as<f32>().value_or(1.5f);
+                if (value < 1.f)
+                {
+                    log::warn("Material has invalid Thin Film IOR ({}); defaulting to 1.5", value);
+                    out.thinFilmIOR = 1.5f;
+                }
+                else
+                {
+                    out.thinFilmIOR = value;
+                }
+            }
+            else
+            {
+                out.thinFilmIOR = 1.5f;
+            }
+
+            if (auto* const subsurfaceWeight = m.get_property(pbr::SubsurfaceWeight))
+            {
+                out.subsurfaceWeight = subsurfaceWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const subsurfaceColor = m.get_property(pbr::SubsurfaceColor))
+            {
+                out.subsurfaceColor = subsurfaceColor->as<vec3>().value_or(vec3{1.f, 0.45f, 0.3f});
+            }
+            else
+            {
+                out.subsurfaceColor = {1.f, 0.45f, 0.3f};
+            }
+
+            if (auto* const subsurfaceRadius = m.get_property(pbr::SubsurfaceRadius))
+            {
+                const f32 value = subsurfaceRadius->as<f32>().value_or(0.02f);
+                if (value < 0.f)
+                {
+                    log::warn("Material has invalid Subsurface Radius ({}); defaulting to 0.02", value);
+                    out.subsurfaceRadius = 0.02f;
+                }
+                else
+                {
+                    out.subsurfaceRadius = value;
+                }
+            }
+            else
+            {
+                out.subsurfaceRadius = 0.02f;
+            }
+
+            if (auto* const subsurfaceThickness = m.get_property(pbr::SubsurfaceThickness))
+            {
+                out.subsurfaceThickness = subsurfaceThickness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.subsurfaceThickness = 0.5f;
+            }
+
+            if (auto* const transmissionWeight = m.get_property(pbr::TransmissionWeight))
+            {
+                out.transmissionWeight = transmissionWeight->as<f32>().value_or(0.f);
             }
 
             return out;
@@ -294,7 +459,7 @@ namespace oblo
         // Process entities we already processed, in order to react to changes
         for (auto&& chunk : ctx.entities->range<const processed_mesh_resources, const mesh_component>()
                  .with<mesh_processed_tag>()
-                 .notified())
+                 .notified(m_lastUpdateModificationId))
         {
             for (auto&& [e, cachedRefs, meshComponent] :
                 chunk.zip<ecs::entity, processed_mesh_resources, mesh_component>())
@@ -305,6 +470,8 @@ namespace oblo
                 }
             }
         }
+
+        m_lastUpdateModificationId = ctx.entities->get_modification_id();
 
         deferred.apply(*ctx.entities);
 

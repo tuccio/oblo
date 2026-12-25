@@ -1,5 +1,6 @@
 #include <oblo/scene/utility/ecs_utility.hpp>
 
+#include <oblo/core/deque.hpp>
 #include <oblo/ecs/component_type_desc.hpp>
 #include <oblo/ecs/entity_registry.hpp>
 #include <oblo/ecs/range.hpp>
@@ -11,12 +12,15 @@
 #include <oblo/reflection/concepts/ranged_type_erasure.hpp>
 #include <oblo/reflection/reflection_registry.hpp>
 #include <oblo/scene/components/children_component.hpp>
+#include <oblo/scene/components/entity_hierarchy_component.hpp>
+#include <oblo/scene/components/entity_hierarchy_internal.hpp>
 #include <oblo/scene/components/global_transform_component.hpp>
 #include <oblo/scene/components/name_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
 #include <oblo/scene/components/position_component.hpp>
 #include <oblo/scene/components/rotation_component.hpp>
 #include <oblo/scene/components/scale_component.hpp>
+#include <oblo/scene/components/tags.hpp>
 
 namespace oblo::ecs
 {
@@ -297,5 +301,59 @@ namespace oblo::ecs_utility
     {
         reparent_entity(registry, e, {});
         destroy_recursive(registry, e);
+    }
+
+    bool detach_entity_hierarchy(ecs::entity_registry& registry, ecs::entity root)
+    {
+        if (!registry.has<entity_hierarchy_component>(root))
+        {
+            return false;
+        }
+
+        // Collect spawned descendants before mutating archetypes so we never invalidate chunk iterators.
+        // Stop at nested prefab roots so they remain intact as independent prefab instances.
+        deque<ecs::entity> queue;
+        deque<ecs::entity> descendants;
+        find_children(registry, root, queue);
+
+        while (!queue.empty())
+        {
+            const ecs::entity current = queue.back();
+            queue.pop_back();
+
+            descendants.push_back(current);
+
+            if (!registry.has<entity_hierarchy_component>(current))
+            {
+                find_children(registry, current, queue);
+            }
+        }
+
+        registry.remove<entity_hierarchy_component>(root);
+
+        if (registry.has<entity_hierarchy_loaded>(root))
+        {
+            registry.remove<entity_hierarchy_loaded>(root);
+        }
+
+        if (registry.has<entity_hierarchy_loading>(root))
+        {
+            registry.remove<entity_hierarchy_loading>(root);
+        }
+
+        for (const ecs::entity e : descendants)
+        {
+            if (registry.has<entity_hierarchy_instance_tag>(e))
+            {
+                registry.remove<entity_hierarchy_instance_tag>(e);
+            }
+
+            if (registry.has<transient_tag>(e))
+            {
+                registry.remove<transient_tag>(e);
+            }
+        }
+
+        return true;
     }
 }

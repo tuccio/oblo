@@ -121,6 +121,7 @@ namespace oblo::importers
         struct gltf_import_config
         {
             bool generateMeshlets{true};
+            vec3 scale{1.f, 1.f, 1.f};
         };
 
         vec3 get_vec3_or(const std::vector<double>& value, vec3 fallback)
@@ -763,6 +764,38 @@ namespace oblo::importers
             generateMeshlets != data_node::Invalid)
         {
             cfg.generateMeshlets = settings.read_bool(generateMeshlets).value_or(true);
+        }
+
+        if (const auto scaleNode = settings.find_child(settings.get_root(), "scale"); scaleNode != data_node::Invalid)
+        {
+            if (settings.is_array(scaleNode) && settings.children_count(scaleNode) == 3)
+            {
+                u32 prev = data_node::Invalid;
+                f32 values[3]{1.f, 1.f, 1.f};
+                bool valid = true;
+
+                for (u32 i = 0; i < 3; ++i)
+                {
+                    prev = settings.child_next(scaleNode, prev);
+                    const auto v = settings.read_f32(prev);
+                    if (!v)
+                    {
+                        log::warn("Invalid glTF import setting 'scale[{}]'; defaulting to [1, 1, 1]", i);
+                        valid = false;
+                        break;
+                    }
+                    values[i] = *v;
+                }
+
+                if (valid)
+                {
+                    cfg.scale = {values[0], values[1], values[2]};
+                }
+            }
+            else
+            {
+                log::warn("Invalid glTF import setting 'scale' (expected array of 3 numbers); defaulting to [1, 1, 1]");
+            }
         }
 
         const span importNodeConfigs = ctx.get_import_node_configs();
@@ -1418,12 +1451,19 @@ namespace oblo::importers
 
                 const auto [translation, rotation, scale] = decompose_node_transform(node);
 
+                const vec3 nodeTranslation = parent
+                    ? translation
+                    : vec3{translation.x * cfg.scale.x, translation.y * cfg.scale.y, translation.z * cfg.scale.z};
+                const vec3 nodeScale = parent
+                    ? scale
+                    : vec3{scale.x * cfg.scale.x, scale.y * cfg.scale.y, scale.z * cfg.scale.z};
+
                 const auto e = ecs_utility::create_named_physical_entity(reg,
                     node.name.c_str(),
                     parent,
-                    translation,
+                    nodeTranslation,
                     rotation,
-                    scale);
+                    nodeScale);
 
                 if (node.mesh >= 0)
                 {

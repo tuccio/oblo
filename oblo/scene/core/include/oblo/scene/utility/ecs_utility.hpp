@@ -49,6 +49,7 @@ namespace oblo::ecs_utility
     OBLO_SCENE_API ecs::entity find_root(const ecs::entity_registry& registry, ecs::entity e);
     OBLO_SCENE_API void find_roots(const ecs::entity_registry& registry, deque<ecs::entity>& outRoots);
     OBLO_SCENE_API void destroy_hierarchy(ecs::entity_registry& registry, ecs::entity e);
+    OBLO_SCENE_API bool detach_entity_hierarchy(ecs::entity_registry& registry, ecs::entity root);
 
     template <typename... ComponentsOrTags>
     ecs::entity create_named_physical_entity(ecs::entity_registry& registry,

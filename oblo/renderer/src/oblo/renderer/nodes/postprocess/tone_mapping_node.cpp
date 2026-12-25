@@ -44,10 +44,12 @@ namespace oblo
         if (const auto pass = ctx.begin_pass(toneMappingPassInstance))
         {
             const vec2u resolution = ctx.get_resolution(outLDR);
+            const f32 exposure = ctx.access(inExposure);
 
             ctx.bind_descriptor_sets(bindingTable);
+            ctx.push_constants(gpu::shader_stage::compute, 0, as_bytes(span{&exposure, 1}));
 
-            ctx.dispatch_compute(round_up_div(resolution.x, ctx.get_gpu_info().subgroupSize), resolution.y, 1);
+            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
 
             ctx.end_pass();
         }

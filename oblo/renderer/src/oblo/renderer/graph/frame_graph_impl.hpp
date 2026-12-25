@@ -317,6 +317,22 @@ namespace oblo
         u32 downloadsAddedThisFrame{};
         u32 frameCounter{};
 
+        struct pending_image_readback
+        {
+            bool requested{};
+            bool recorded{};
+            bool ready{};
+            h32<frame_graph_subgraph> subgraph{};
+            string name;
+            h32<gpu::buffer> stagingBuffer{};
+            u64 byteSize{};
+            u64 submitIndex{};
+            u32 width{};
+            u32 height{};
+            gpu::image_format format{};
+            dynamic_array<byte> data;
+        } imageReadback;
+
         // Used to send signals to the frame graph (e.g. reset an effect)
         unordered_set<type_id> emptyEvents;
 

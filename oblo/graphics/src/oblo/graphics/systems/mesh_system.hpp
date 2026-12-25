@@ -42,6 +42,7 @@ namespace oblo
         draw_registry* m_drawRegistry{};
         const resource_registry* m_resourceRegistry;
         resource_cache* m_resourceCache;
+        u64 m_lastUpdateModificationId{};
 
         unordered_map<uuid, skin_info> m_skinInfo;
     };

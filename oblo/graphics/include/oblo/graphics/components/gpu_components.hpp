@@ -20,9 +20,24 @@ namespace oblo
         h32<resident_texture> normalMapTexture;
         f32 ior;
         f32 alphaCutoff;
-        u32 _padding[2];
+        f32 coatWeight;
+        f32 coatRoughness;
         vec3 emissive;
         h32<resident_texture> emissiveTexture;
+        vec3 coatColor;
+        f32 coatIOR;
+        vec3 fuzzColor;
+        f32 coatDarkening;
+        f32 fuzzWeight;
+        f32 fuzzRoughness;
+        f32 thinFilmWeight;
+        f32 thinFilmThickness;
+        vec3 subsurfaceColor;
+        f32 thinFilmIOR;
+        f32 subsurfaceWeight;
+        f32 subsurfaceRadius;
+        f32 subsurfaceThickness;
+        f32 transmissionWeight;
     } OBLO_COMPONENT("21c3e674-1189-4360-87ba-2fd95ae49cd5", GpuComponent = "i_MaterialBuffer", Transient);
 
     static_assert(sizeof(gpu_material) % 16 == 0);

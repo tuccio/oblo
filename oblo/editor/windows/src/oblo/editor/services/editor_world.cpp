@@ -56,6 +56,42 @@ namespace oblo::editor
         m_timeStats = timeStats;
     }
 
+    bool editor_world::is_playing() const
+    {
+        return m_isPlaying;
+    }
+
+    void editor_world::set_playing(bool playing)
+    {
+        m_isPlaying = playing;
+    }
+
+    void editor_world::request_play()
+    {
+        m_playRequested = true;
+        m_stopRequested = false;
+    }
+
+    void editor_world::request_stop()
+    {
+        m_stopRequested = true;
+        m_playRequested = false;
+    }
+
+    bool editor_world::consume_play_request()
+    {
+        const bool requested = m_playRequested;
+        m_playRequested = false;
+        return requested;
+    }
+
+    bool editor_world::consume_stop_request()
+    {
+        const bool requested = m_stopRequested;
+        m_stopRequested = false;
+        return requested;
+    }
+
     h32<editor_world_switch> editor_world::register_world_switch_callback(std::function<void()> cb)
     {
         return m_worldSwitchSubscribers.subscribe(std::move(cb));

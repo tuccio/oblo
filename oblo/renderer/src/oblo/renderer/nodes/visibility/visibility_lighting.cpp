@@ -10,6 +10,7 @@
 #include <oblo/renderer/data/picking_configuration.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 
 namespace oblo
 {
@@ -111,18 +112,47 @@ namespace oblo
     void deferred_lighting::build(const frame_graph_build_context& ctx)
     {
         const bool withGI = ctx.has_source(inSurfelGI);
+        const bool withReflections = withGI && ctx.has_source(inReflections);
+        const bool isLayered = ctx.access(inLayered);
 
-        lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {});
+        const hashed_string_view defines[] = {
+            withReflections ? "USE_REFLECTIONS 1"_hsv : "USE_REFLECTIONS 0"_hsv,
+            isLayered ? "USE_LAYERED 1"_hsv : "USE_LAYERED 0"_hsv,
+        };
+
+        lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {.defines = defines});
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.create(outShadedImage,
-            {
-                .width = resolution.x,
-                .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
-            },
-            texture_usage::storage_write);
+        if (isLayered && ctx.has_source(inShadedImage) && ctx.has_source(inDiffuseSSS))
+        {
+            ctx.acquire(inShadedImage, texture_usage::storage_write);
+            ctx.acquire(inDiffuseSSS, texture_usage::storage_write);
+            ctx.reroute(inShadedImage, outShadedImage);
+            ctx.reroute(inDiffuseSSS, outDiffuseSSS);
+        }
+        else
+        {
+            ctx.create(outShadedImage,
+                {
+                    .width = resolution.x,
+                    .height = resolution.y,
+                    .format = gpu::image_format::r16g16b16a16_sfloat,
+                },
+                texture_usage::storage_write);
+
+            ctx.create(outDiffuseSSS,
+                {
+                    .width = resolution.x,
+                    .height = resolution.y,
+                    .format = gpu::image_format::r16g16b16a16_sfloat,
+                    .debugLabel = "Diffuse SSS",
+                },
+                texture_usage::storage_write);
+        }
+
+        ctx.acquire(inTileList, buffer_usage::storage_read);
+        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightConfig, buffer_usage::uniform);
@@ -133,6 +163,11 @@ namespace oblo
         {
             ctx.acquire(inSurfelGI, texture_usage::shader_read);
             ctx.acquire(inAmbientOcclusion, texture_usage::shader_read);
+        }
+
+        if (withReflections)
+        {
+            ctx.acquire(inReflections, texture_usage::shader_read);
         }
 
         const auto lights = ctx.access(inLights);
@@ -156,7 +191,10 @@ namespace oblo
         ctx.acquire(inGBuffer0, texture_usage::storage_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inGBuffer2, texture_usage::storage_read);
+        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+
+        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void deferred_lighting::execute(const frame_graph_execute_context& ctx)
@@ -169,14 +207,18 @@ namespace oblo
             {"b_CameraBuffer"_hsv, inCameraBuffer},
             {"b_ShadowMaps"_hsv, outShadowMaps},
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
+            {"b_InstanceTables"_hsv, inInstanceTables},
+            {"b_TileList"_hsv, inTileList},
         });
 
         bindingTable.bind_textures({
             {"t_InGBuffer0"_hsv, inGBuffer0},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_InGBuffer2"_hsv, inGBuffer2},
+            {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
             {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_OutShadedImage"_hsv, outShadedImage},
+            {"t_OutDiffuseSSS"_hsv, outDiffuseSSS},
         });
 
         if (ctx.has_source(inSurfelGI))
@@ -185,16 +227,21 @@ namespace oblo
                 {"t_InSurfelGI"_hsv, inSurfelGI},
                 {"t_InAmbientOcclusion"_hsv, inAmbientOcclusion},
             });
+
+            if (ctx.has_source(inReflections))
+            {
+                bindingTable.bind_textures({
+                    {"t_InReflections"_hsv, inReflections},
+                });
+            }
         }
 
         if (const auto pass = ctx.begin_pass(lightingPassInstance))
         {
-            const auto resolution = ctx.access(inResolution);
-
+            const bool isLayered = ctx.access(inLayered);
             ctx.bind_descriptor_sets(bindingTable);
-
-            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
-
+            ctx.dispatch_compute_indirect(inIndirectArgs,
+                isLayered ? material_classify::kOffsetLayered : material_classify::kOffsetStandard);
             ctx.end_pass();
         }
     }

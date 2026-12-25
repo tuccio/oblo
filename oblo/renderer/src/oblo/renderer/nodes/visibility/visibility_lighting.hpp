@@ -44,6 +44,7 @@ namespace oblo
     struct deferred_lighting
     {
         pin::data<vec2u> inResolution;
+        pin::data<bool> inLayered;
 
         pin::data<span<const light_data>> inLights;
 
@@ -55,6 +56,12 @@ namespace oblo
         pin::buffer inLightBuffer;
         pin::buffer inLightConfig;
 
+        pin::buffer inInstanceTables;
+        pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::buffer inTileList;
+        pin::buffer inIndirectArgs;
+        pin::texture inVisibilityBuffer;
+
         pin::texture inGBuffer0;
         pin::texture inGBuffer1;
         pin::texture inGBuffer2;
@@ -62,7 +69,11 @@ namespace oblo
 
         pin::texture inAmbientOcclusion;
         pin::texture inSurfelGI;
+        pin::texture inReflections;
+        pin::texture inShadedImage;
+        pin::texture inDiffuseSSS;
         pin::texture outShadedImage;
+        pin::texture outDiffuseSSS;
 
         pin::buffer outShadowMaps;
 

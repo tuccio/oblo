@@ -60,6 +60,10 @@ namespace oblo
         void setup_rtao(const rtao_config& rtaoConfig);
         void setup_nrd(const nrd_config& nrdConfig);
         void set_nrd_half_res(bool halfRes);
+        void setup_tone_mapping(f32 exposure);
+        void setup_reflections(bool halfRes, f32 roughnessThreshold, f32 maxDistance);
+        void setup_refraction(bool enabled, bool dispersion, bool surfelGI);
+        void setup_sss(bool enabled);
 
         h32<frame_graph_subgraph> create_scene_view(scene_view_kind kind);
         void remove_scene_view(h32<frame_graph_subgraph> subgraph);

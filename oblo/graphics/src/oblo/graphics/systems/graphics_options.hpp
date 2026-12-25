@@ -350,4 +350,170 @@ namespace oblo
     {
         f32 splitScreen;
     };
+
+    template <>
+    struct option_traits<"r.tonemap.exposure">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "9d4e2a17-6b3c-4f82-8e51-2a7c9d4b6e30"_uuid,
+            .name = "Exposure",
+            .category = "Graphics/Tone Mapping",
+            .defaultValue = property_value_wrapper{1.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{16.f},
+        };
+    };
+
+    struct tone_mapping_options
+    {
+        option_proxy<"r.tonemap.exposure"> exposure;
+    };
+
+    struct tone_mapping_config
+    {
+        f32 exposure;
+    };
+
+    template <>
+    struct option_traits<"r.reflections.halfRes">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "4a8e2c19-7b51-4d30-9f62-1c8e5a7b3d21"_uuid,
+            .name = "Half Resolution",
+            .category = "Graphics/Reflections",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.reflections.roughnessThreshold">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "6c9f1d28-3a42-4e71-8b50-2d9f6c8a4e32"_uuid,
+            .name = "Roughness Threshold",
+            .category = "Graphics/Reflections",
+            .defaultValue = property_value_wrapper{0.55f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{1.f},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.reflections.maxDistance">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "8e1a3f47-5c63-4a92-9d71-3e1a7d9b5f43"_uuid,
+            .name = "Max Distance",
+            .category = "Graphics/Reflections",
+            .defaultValue = property_value_wrapper{40.f},
+            .minValue = property_value_wrapper{1.f},
+            .maxValue = property_value_wrapper{200.f},
+        };
+    };
+
+    struct reflections_options
+    {
+        option_proxy<"r.reflections.halfRes"> halfRes;
+        option_proxy<"r.reflections.roughnessThreshold"> roughnessThreshold;
+        option_proxy<"r.reflections.maxDistance"> maxDistance;
+    };
+
+    struct reflections_config
+    {
+        bool halfRes;
+        f32 roughnessThreshold;
+        f32 maxDistance;
+    };
+
+    template <>
+    struct option_traits<"r.refraction.enabled">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "1b4c6e85-2d74-4f13-8e92-4f2b8e1c6a54"_uuid,
+            .name = "Enabled",
+            .category = "Graphics/Refraction",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.refraction.dispersion">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "3d6e8a96-4f85-4a24-9f13-5a3c9f2d7b65"_uuid,
+            .name = "Chromatic Dispersion (3x Rays)",
+            .category = "Graphics/Refraction",
+            .defaultValue = property_value_wrapper{false},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.refraction.surfelGI">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "5f8a1c27-6a96-4b35-8a24-6b4d1a3e8c76"_uuid,
+            .name = "Surfel GI on Hit",
+            .category = "Graphics/Refraction",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    struct refraction_options
+    {
+        option_proxy<"r.refraction.enabled"> enabled;
+        option_proxy<"r.refraction.dispersion"> dispersion;
+        option_proxy<"r.refraction.surfelGI"> surfelGI;
+    };
+
+    struct refraction_config
+    {
+        bool enabled;
+        bool dispersion;
+        bool surfelGI;
+    };
+
+    template <>
+    struct option_traits<"r.sss.enabled">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "7a1c3e48-8b17-4c46-9b35-7c5e2b4f9d87"_uuid,
+            .name = "Enabled",
+            .category = "Graphics/SSS",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    struct sss_options
+    {
+        option_proxy<"r.sss.enabled"> enabled;
+    };
+
+    struct sss_config
+    {
+        bool enabled;
+    };
 }

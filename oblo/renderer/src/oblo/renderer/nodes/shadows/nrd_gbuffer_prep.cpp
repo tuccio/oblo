@@ -91,6 +91,8 @@ namespace oblo
         if (needNormalRoughness)
         {
             ctx.acquire(inGBuffer1, texture_usage::storage_read);
+            ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+            acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
         }
 
         if (writeHalfMotionVectors)
@@ -215,8 +217,13 @@ namespace oblo
 
             if (needNormalRoughness)
             {
+                bindingTable.bind_buffers({
+                    {"b_InstanceTables"_hsv, inInstanceTables},
+                });
+
                 bindingTable.bind_textures({
                     {"t_InGBuffer1"_hsv, inGBuffer1},
+                    {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
                 });
             }
 

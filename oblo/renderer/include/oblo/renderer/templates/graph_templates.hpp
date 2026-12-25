@@ -46,6 +46,14 @@ namespace oblo::main_view
     constexpr string_view InGIHalfRes{"GIHalfRes"};
     constexpr string_view InNrdHalfRes{"NRDHalfRes"};
     constexpr string_view InNrdSplitScreen{"NRDSplitScreen"};
+    constexpr string_view InExposure{"Exposure"};
+    constexpr string_view InReflectionsHalfRes{"ReflectionsHalfRes"};
+    constexpr string_view InReflectionsRoughnessThreshold{"ReflectionsRoughnessThreshold"};
+    constexpr string_view InReflectionsMaxDistance{"ReflectionsMaxDistance"};
+    constexpr string_view InRefractionEnabled{"RefractionEnabled"};
+    constexpr string_view InRefractionDispersion{"RefractionDispersion"};
+    constexpr string_view InRefractionSurfelGI{"RefractionSurfelGI"};
+    constexpr string_view InSSSEnabled{"SSSEnabled"};
 
     constexpr string_view InDebugMode{"Debug Mode"};
 
@@ -77,6 +85,8 @@ namespace oblo::main_view
     constexpr string_view OutNrdGIValidation{"NRDGIValidation"};
     constexpr string_view OutRTAmbientOcclusion{"RT AmbientOcclusion"};
     constexpr string_view OutAmbientOcclusion{"AmbientOcclusion"};
+    constexpr string_view OutRTReflections{"RT Reflections"};
+    constexpr string_view OutReflections{"Reflections"};
     constexpr string_view OutPathTracingImage{"Path-Tracing Output"};
 
     constexpr string_view OutPicking{"OutPicking"};

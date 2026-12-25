@@ -172,6 +172,11 @@ namespace oblo::gpu::vk
             h32<image> dst,
             span<const buffer_image_copy_descriptor> copies) override;
 
+        void cmd_copy_image_to_buffer(hptr<command_buffer> cmd,
+            h32<image> src,
+            h32<buffer> dst,
+            span<const buffer_image_copy_descriptor> copies) override;
+
         void cmd_blit(hptr<command_buffer> cmd, h32<image> src, h32<image> dst, gpu::sampler_filter filter) override;
 
         void cmd_clear_color_image(
@@ -201,6 +206,8 @@ namespace oblo::gpu::vk
             u32 maxDrawCount) override;
 
         void cmd_dispatch_compute(hptr<command_buffer> cmd, u32 groupX, u32 groupY, u32 groupZ) override;
+
+        void cmd_dispatch_compute_indirect(hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset) override;
 
         void cmd_trace_rays(hptr<command_buffer> cmd,
             h32<raytracing_pipeline> currentPipeline,

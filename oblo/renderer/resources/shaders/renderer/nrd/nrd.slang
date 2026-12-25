@@ -41,3 +41,8 @@ public float4 nrd_reblur_pack_radiance_and_norm_hit_dist(float3 radiance, float 
 {
     return REBLUR_FrontEnd_PackRadianceAndNormHitDist(radiance, normHitDist, sanitize);
 }
+
+public float nrd_reblur_get_norm_hit_dist(float hitDist, float viewZ, float3 hitDistParams, float roughness)
+{
+    return REBLUR_FrontEnd_GetNormHitDist(hitDist, viewZ, hitDistParams, roughness);
+}

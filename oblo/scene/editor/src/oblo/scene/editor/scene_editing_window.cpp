@@ -287,15 +287,19 @@ namespace oblo::editor
             m_undoStack.redo();
         }
 
-        if (!playDisabled && uiCtx.was_clicked(playId))
+        if ((!playDisabled && uiCtx.was_clicked(playId)) ||
+            (m_editorMode == editor_mode::editing && m_editorWorld.consume_play_request()))
         {
             start_simulation();
         }
 
-        if (!stopDisabled && uiCtx.was_clicked(stopId))
+        if ((!stopDisabled && uiCtx.was_clicked(stopId)) ||
+            (m_editorMode == editor_mode::simulating && m_editorWorld.consume_stop_request()))
         {
             stop_simulation();
         }
+
+        m_editorWorld.set_playing(m_editorMode == editor_mode::simulating);
 
         return true;
     }

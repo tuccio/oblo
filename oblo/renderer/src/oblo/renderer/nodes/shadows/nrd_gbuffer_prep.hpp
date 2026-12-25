@@ -11,8 +11,11 @@ namespace oblo
     {
         pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
+        pin::texture inVisibilityBuffer;
         pin::texture inMotionVectors;
         pin::buffer inCameraBuffer;
+        pin::buffer inInstanceTables;
+        pin::data<instance_data_table_buffers_span> inInstanceBuffers;
         pin::data<bool> inHalfRes;
 
         pin::texture outViewZ;
