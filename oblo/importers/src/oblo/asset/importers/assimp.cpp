@@ -1203,6 +1203,11 @@ namespace oblo::importers
                 emissiveFactor = {color.r, color.g, color.b};
             }
 
+            if (emissiveTexture && emissiveFactor.x == 0.f && emissiveFactor.y == 0.f && emissiveFactor.z == 0.f)
+            {
+                emissiveFactor = vec3::splat(1.f);
+            }
+
             if (f32 factor; aiGetMaterialFloat(aiMaterial, AI_MATKEY_METALLIC_FACTOR, &factor) == AI_SUCCESS)
             {
                 metallic = factor;
