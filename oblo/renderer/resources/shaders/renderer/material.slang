@@ -17,9 +17,16 @@ public struct gpu_material
     public float coatRoughness;
     public float3 emissive;
     public uint emissiveTexture;
+    public float3 coatColor;
     public float coatIOR;
+    public float3 fuzzColor;
     public float coatDarkening;
-    public uint _padding[2];
+    public float fuzzWeight;
+    public float fuzzRoughness;
+    public float thinFilmWeight;
+    public float thinFilmThickness;
+    public float thinFilmIOR;
+    public uint _padding[3];
 };
 
 public static const instance_slot<gpu_material> Materials = { oblo.gen.i_MaterialBuffer };

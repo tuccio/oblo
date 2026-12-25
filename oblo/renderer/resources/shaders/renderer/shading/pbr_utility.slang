@@ -37,6 +37,13 @@ public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, fl
     pbr.coatRoughness = material.coatRoughness;
     pbr.coatIOR = material.coatIOR;
     pbr.coatDarkening = material.coatDarkening;
+    pbr.coatColor = material.coatColor;
+    pbr.fuzzWeight = material.fuzzWeight;
+    pbr.fuzzColor = material.fuzzColor;
+    pbr.fuzzRoughness = material.fuzzRoughness;
+    pbr.thinFilmWeight = material.thinFilmWeight;
+    pbr.thinFilmThickness = material.thinFilmThickness;
+    pbr.thinFilmIOR = material.thinFilmIOR;
     return pbr;
 }
 
@@ -82,5 +89,12 @@ public pbr_material pbr_extract_parameters_lod(gpu_material material, float2 uv0
     pbr.coatRoughness = material.coatRoughness;
     pbr.coatIOR = material.coatIOR;
     pbr.coatDarkening = material.coatDarkening;
+    pbr.coatColor = material.coatColor;
+    pbr.fuzzWeight = material.fuzzWeight;
+    pbr.fuzzColor = material.fuzzColor;
+    pbr.fuzzRoughness = material.fuzzRoughness;
+    pbr.thinFilmWeight = material.thinFilmWeight;
+    pbr.thinFilmThickness = material.thinFilmThickness;
+    pbr.thinFilmIOR = material.thinFilmIOR;
     return pbr;
 }

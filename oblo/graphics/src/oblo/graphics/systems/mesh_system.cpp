@@ -166,6 +166,70 @@ namespace oblo
                 out.coatDarkening = 1.f;
             }
 
+            if (auto* const coatColor = m.get_property(pbr::CoatColor))
+            {
+                out.coatColor = coatColor->as<vec3>().value_or(vec3::splat(1.f));
+            }
+            else
+            {
+                out.coatColor = vec3::splat(1.f);
+            }
+
+            if (auto* const fuzzWeight = m.get_property(pbr::FuzzWeight))
+            {
+                out.fuzzWeight = fuzzWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const fuzzColor = m.get_property(pbr::FuzzColor))
+            {
+                out.fuzzColor = fuzzColor->as<vec3>().value_or(vec3::splat(1.f));
+            }
+            else
+            {
+                out.fuzzColor = vec3::splat(1.f);
+            }
+
+            if (auto* const fuzzRoughness = m.get_property(pbr::FuzzRoughness))
+            {
+                out.fuzzRoughness = fuzzRoughness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.fuzzRoughness = 0.5f;
+            }
+
+            if (auto* const thinFilmWeight = m.get_property(pbr::ThinFilmWeight))
+            {
+                out.thinFilmWeight = thinFilmWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const thinFilmThickness = m.get_property(pbr::ThinFilmThickness))
+            {
+                out.thinFilmThickness = thinFilmThickness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.thinFilmThickness = 0.5f;
+            }
+
+            if (auto* const thinFilmIOR = m.get_property(pbr::ThinFilmIOR))
+            {
+                const f32 value = thinFilmIOR->as<f32>().value_or(1.5f);
+                if (value < 1.f)
+                {
+                    log::warn("Material has invalid Thin Film IOR ({}); defaulting to 1.5", value);
+                    out.thinFilmIOR = 1.5f;
+                }
+                else
+                {
+                    out.thinFilmIOR = value;
+                }
+            }
+            else
+            {
+                out.thinFilmIOR = 1.5f;
+            }
+
             return out;
         }
 

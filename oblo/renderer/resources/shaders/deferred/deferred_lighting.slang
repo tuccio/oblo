@@ -4,6 +4,7 @@ import renderer.geometry.ray;
 import renderer.instances;
 import renderer.lights;
 import renderer.material;
+import renderer.math;
 import renderer.nrd.nrd;
 import renderer.quad;
 import renderer.shading.pbr;
@@ -105,6 +106,13 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.coatRoughness = mat.coatRoughness;
     pbr.coatIOR = mat.coatIOR;
     pbr.coatDarkening = mat.coatDarkening;
+    pbr.coatColor = mat.coatColor;
+    pbr.fuzzWeight = mat.fuzzWeight;
+    pbr.fuzzColor = mat.fuzzColor;
+    pbr.fuzzRoughness = mat.fuzzRoughness;
+    pbr.thinFilmWeight = mat.thinFilmWeight;
+    pbr.thinFilmThickness = mat.thinFilmThickness;
+    pbr.thinFilmIOR = mat.thinFilmIOR;
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
@@ -142,7 +150,9 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         const float NdotV = max(dot(g1.normal, viewWS), 1e-5f);
         const float3 effectiveAlbedo =
             pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening);
-        const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+        const float3 baseF0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+        const float3 F0 =
+            pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight);
         const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
         const float3 baseSpecWeight = pbr_env_brdf_multiscatter(F0, dfg);
         const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
@@ -160,7 +170,15 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             const float2 coatDfg = pbr_env_brdf_approx(pbr.coatRoughness, NdotV);
             const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(pbr.coatIOR)), coatDfg) * pbr.coatWeight;
             const float coatSpecAO = pbr_specular_occlusion(NdotV, ao, pbr.coatRoughness);
-            indirect = indirect * (1.0f - coatF) + coatSpecAO * reflRadiance * coatSpecWeight;
+            const float3 coatTint = lerp(float3(1.0f), pbr.coatColor, pbr.coatWeight);
+            indirect = indirect * coatTint * (1.0f - coatF) + coatSpecAO * reflRadiance * coatSpecWeight;
+        }
+
+        if (pbr.fuzzWeight > 0.0f)
+        {
+            const float sheenTerm = pbr.fuzzWeight * (0.25f + 0.75f * pow5(1.0f - NdotV));
+            const float sheenAtten = saturate(1.0f - pbr.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
+            indirect = indirect * sheenAtten + ao * giContribution * pbr.fuzzColor * sheenTerm;
         }
 
         reflected += indirect;

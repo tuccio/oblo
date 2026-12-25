@@ -14,6 +14,13 @@ public struct pbr_material
     public float coatRoughness;
     public float coatIOR;
     public float coatDarkening;
+    public float3 coatColor;
+    public float fuzzWeight;
+    public float3 fuzzColor;
+    public float fuzzRoughness;
+    public float thinFilmWeight;
+    public float thinFilmThickness;
+    public float thinFilmIOR;
 };
 
 public float pbr_distribution_ggx(float NdotH, float alpha2)
@@ -90,6 +97,54 @@ public float3 pbr_coat_darkening(float3 baseColor, float coatWeight, float coatI
     return lerp(baseColor, darkened, saturate(coatWeight * coatDarkening));
 }
 
+// Charlie microfiber normal distribution function for sheen / fuzz.
+//
+// Reference:
+// - A. Conty & C. Kulla (2017), "Production Friendly Microfacet Sheen BRDF", SIGGRAPH Course.
+public float pbr_distribution_charlie(float NdotH, float roughness)
+{
+    const float alpha = max(roughness * roughness, 1e-3f);
+    const float invAlpha = 1.0f / alpha;
+    const float cos2h = NdotH * NdotH;
+    const float sin2h = max(1.0f - cos2h, 1e-4f);
+    return (2.0f + invAlpha) * pow(sin2h, invAlpha * 0.5f) / (2.0f * FLOAT_PI);
+}
+
+// Ashikhmin visibility term paired with the Charlie sheen NDF.
+public float pbr_visibility_ashikhmin(float NdotV, float NdotL)
+{
+    return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
+}
+
+// Fast analytical RGB thin-film interference tinting (iridescence).
+// `thicknessUm` is film thickness in micrometers (e.g. 0.5 = 500 nm).
+//
+// Reference:
+// - L. Belcour & P. Barla (2017), "A Practical Extension to Microfacet Theory for the Modeling of Varying Iridescence",
+//   ACM TOG (SIGGRAPH 2017).
+public float3 pbr_fresnel_thin_film(float cosTheta, float3 baseF, float filmIOR, float thicknessUm, float weight)
+{
+    if (weight <= 0.0f)
+    {
+        return baseF;
+    }
+
+    const float sinThetaT2 = (1.0f - cosTheta * cosTheta) / (filmIOR * filmIOR);
+    const float cosThetaT = sqrt(max(1.0f - sinThetaT2, 0.0f));
+
+    // Optical path difference in micrometers (double pass through film).
+    const float opd = 2.0f * filmIOR * thicknessUm * cosThetaT;
+    // Reference RGB wavelengths in micrometers (R=650nm, G=510nm, B=475nm).
+    const float3 wavelengths = float3(0.65f, 0.51f, 0.475f);
+    const float3 phase = (2.0f * FLOAT_PI * opd) / wavelengths;
+
+    const float filmF0 = pbr_f0(filmIOR);
+    const float3 interference = 0.5f + 0.5f * cos(phase);
+    const float3 filmColor = lerp(float3(filmF0), float3(1.0f), interference);
+    const float3 thinFilmF = saturate(lerp(baseF, filmColor, 0.75f * (1.0f - 0.5f * cosTheta)));
+    return lerp(baseF, thinFilmF, saturate(weight));
+}
+
 public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
 {
     const float alpha = max(m.roughness * m.roughness, 1e-3f);
@@ -110,7 +165,8 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
     const float3 F0 = lerp(float3(pbr_f0(m.ior)), m.albedo, m.metalness);
     const float D = pbr_distribution_ggx(NdotH, alpha2);
     const float Vis = pbr_visibility_smith_ggx_correlated(NdotV, NdotL, alpha2);
-    const float3 F = pbr_fresnel_schlick(LdotH, F0);
+    const float3 baseF = pbr_fresnel_schlick(LdotH, F0);
+    const float3 F = pbr_fresnel_thin_film(LdotH, baseF, m.thinFilmIOR, m.thinFilmThickness, m.thinFilmWeight);
     const float3 specular = D * Vis * F * NdotL;
 
     float3 result = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F) + specular;
@@ -125,8 +181,19 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
         const float coatD = pbr_distribution_ggx(NdotH, coatAlpha2);
         const float coatVis = pbr_visibility_smith_ggx_correlated(NdotV, NdotL, coatAlpha2);
         const float coatSpec = coatD * coatVis * coatF * NdotL;
+        const float3 coatTint = lerp(float3(1.0f), m.coatColor, m.coatWeight);
 
-        result = result * (1.0f - coatF) + coatSpec;
+        result = result * coatTint * (1.0f - coatF) + coatSpec;
+    }
+
+    // OpenPBR microfiber fuzz / sheen layered on top (Conty & Kulla 2017 Charlie NDF).
+    if (m.fuzzWeight > 0.0f)
+    {
+        const float sheenD = pbr_distribution_charlie(NdotH, m.fuzzRoughness);
+        const float sheenVis = pbr_visibility_ashikhmin(NdotV, NdotL);
+        const float3 sheenSpec = m.fuzzColor * (sheenD * sheenVis * NdotL * m.fuzzWeight);
+        const float sheenAtten = saturate(1.0f - m.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
+        result = result * sheenAtten + sheenSpec;
     }
 
     return result;
