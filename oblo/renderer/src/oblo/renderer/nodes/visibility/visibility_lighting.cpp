@@ -129,6 +129,15 @@ namespace oblo
             },
             texture_usage::storage_write);
 
+        ctx.create(outDiffuseSSS,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r16g16b16a16_sfloat,
+                .debugLabel = "Diffuse SSS",
+            },
+            texture_usage::storage_write);
+
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightConfig, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
@@ -192,6 +201,7 @@ namespace oblo
             {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
             {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_OutShadedImage"_hsv, outShadedImage},
+            {"t_OutDiffuseSSS"_hsv, outDiffuseSSS},
         });
 
         if (ctx.has_source(inSurfelGI))

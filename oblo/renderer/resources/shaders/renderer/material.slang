@@ -25,8 +25,11 @@ public struct gpu_material
     public float fuzzRoughness;
     public float thinFilmWeight;
     public float thinFilmThickness;
+    public float3 subsurfaceColor;
     public float thinFilmIOR;
-    public uint _padding[3];
+    public float subsurfaceWeight;
+    public float subsurfaceRadius;
+    public uint _padding[2];
 };
 
 public static const instance_slot<gpu_material> Materials = { oblo.gen.i_MaterialBuffer };

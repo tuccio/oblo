@@ -43,6 +43,8 @@ Texture2D<float> t_InDepthBuffer;
 
 [[vk::binding(10, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutShadedImage;
+[[vk::binding(18, 0), vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutDiffuseSSS;
 
 [[vk::binding(5, 0)]]
 Texture2D<float4> t_InAmbientOcclusion;
@@ -81,6 +83,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             resolution);
 
         t_OutShadedImage[screenPos] = skybox;
+        t_OutDiffuseSSS[screenPos] = float4(0.0f);
         return;
     }
 
@@ -113,8 +116,13 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.thinFilmWeight = mat.thinFilmWeight;
     pbr.thinFilmThickness = mat.thinFilmThickness;
     pbr.thinFilmIOR = mat.thinFilmIOR;
+    pbr.subsurfaceWeight = mat.subsurfaceWeight;
+    pbr.subsurfaceColor = mat.subsurfaceColor;
+    pbr.subsurfaceRadius = mat.subsurfaceRadius;
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
+    float3 sssDiffuse = float3(0.0f, 0.0f, 0.0f);
+    const bool hasSSS = pbr.subsurfaceWeight > 0.0f;
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
     const float2 screenUV = (float2(screenPos) + 0.5f) / float2(resolution);
 
@@ -131,9 +139,19 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 
         float3 L;
         const float3 contribution = light_contribution(b_LightData[lightIndex], positionWS, L);
-        const float3 brdf = pbr_brdf(g1.normal, viewWS, L, pbr);
 
-        reflected += visibility * contribution * brdf;
+        if (hasSSS)
+        {
+            float3 diffuseOut;
+            float3 specularOut;
+            pbr_brdf_split(g1.normal, viewWS, L, pbr, diffuseOut, specularOut);
+            sssDiffuse += visibility * contribution * diffuseOut;
+            reflected += visibility * contribution * specularOut;
+        }
+        else
+        {
+            reflected += visibility * contribution * pbr_brdf(g1.normal, viewWS, L, pbr);
+        }
     }
 
     if (UseSurfelsGI)
@@ -161,8 +179,8 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         pbr_material giPbr = pbr;
         giPbr.albedo = effectiveAlbedo;
 
-        float3 indirect = kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, giPbr) +
-            specAO * reflRadiance * baseSpecWeight;
+        float3 indirectDiffuse = kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, giPbr);
+        float3 indirectSpecular = specAO * reflRadiance * baseSpecWeight;
 
         if (pbr.coatWeight > 0.0f)
         {
@@ -171,20 +189,50 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(pbr.coatIOR)), coatDfg) * pbr.coatWeight;
             const float coatSpecAO = pbr_specular_occlusion(NdotV, ao, pbr.coatRoughness);
             const float3 coatTint = lerp(float3(1.0f), pbr.coatColor, pbr.coatWeight);
-            indirect = indirect * coatTint * (1.0f - coatF) + coatSpecAO * reflRadiance * coatSpecWeight;
+            const float3 coatAtten = coatTint * (1.0f - coatF);
+            indirectDiffuse *= coatAtten;
+            indirectSpecular = indirectSpecular * coatAtten + coatSpecAO * reflRadiance * coatSpecWeight;
         }
 
         if (pbr.fuzzWeight > 0.0f)
         {
             const float sheenTerm = pbr.fuzzWeight * (0.25f + 0.75f * pow5(1.0f - NdotV));
             const float sheenAtten = saturate(1.0f - pbr.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
-            indirect = indirect * sheenAtten + ao * giContribution * pbr.fuzzColor * sheenTerm;
+            indirectDiffuse *= sheenAtten;
+            indirectSpecular = indirectSpecular * sheenAtten + ao * giContribution * pbr.fuzzColor * sheenTerm;
         }
 
-        reflected += indirect;
+        if (hasSSS)
+        {
+            sssDiffuse += indirectDiffuse;
+            reflected += indirectSpecular;
+        }
+        else
+        {
+            reflected += indirectDiffuse + indirectSpecular;
+        }
 #else
-        reflected += ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
+        const float3 giDiffuse = ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
+        if (hasSSS)
+        {
+            sssDiffuse += giDiffuse;
+        }
+        else
+        {
+            reflected += giDiffuse;
+        }
 #endif
+    }
+
+    if (hasSSS)
+    {
+        // Tint scattered diffuse by subsurface color weighted by subsurfaceWeight.
+        const float3 sssTint = lerp(float3(1.0f), pbr.subsurfaceColor, saturate(pbr.subsurfaceWeight));
+        t_OutDiffuseSSS[screenPos] = float4(sssDiffuse * sssTint, saturate(pbr.subsurfaceWeight));
+    }
+    else
+    {
+        t_OutDiffuseSSS[screenPos] = float4(0.0f);
     }
 
     t_OutShadedImage[screenPos] = float4(reflected + pbr.emissive, 1.0f);

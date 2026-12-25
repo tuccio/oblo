@@ -21,6 +21,9 @@ public struct pbr_material
     public float thinFilmWeight;
     public float thinFilmThickness;
     public float thinFilmIOR;
+    public float subsurfaceWeight;
+    public float3 subsurfaceColor;
+    public float subsurfaceRadius;
 };
 
 public float pbr_distribution_ggx(float NdotH, float alpha2)
@@ -145,7 +148,12 @@ public float3 pbr_fresnel_thin_film(float cosTheta, float3 baseF, float filmIOR,
     return lerp(baseF, thinFilmF, saturate(weight));
 }
 
-public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
+public void pbr_brdf_split(float3 N,
+    float3 V,
+    float3 L,
+    pbr_material m,
+    out float3 outDiffuse,
+    out float3 outSpecular)
 {
     const float alpha = max(m.roughness * m.roughness, 1e-3f);
     const float alpha2 = alpha * alpha;
@@ -169,7 +177,8 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
     const float3 F = pbr_fresnel_thin_film(LdotH, baseF, m.thinFilmIOR, m.thinFilmThickness, m.thinFilmWeight);
     const float3 specular = D * Vis * F * NdotL;
 
-    float3 result = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F) + specular;
+    outDiffuse = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F);
+    outSpecular = specular;
 
     // OpenPBR dielectric clearcoat slab layered on top of the base BRDF.
     if (m.coatWeight > 0.0f)
@@ -182,8 +191,10 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
         const float coatVis = pbr_visibility_smith_ggx_correlated(NdotV, NdotL, coatAlpha2);
         const float coatSpec = coatD * coatVis * coatF * NdotL;
         const float3 coatTint = lerp(float3(1.0f), m.coatColor, m.coatWeight);
+        const float3 coatAtten = coatTint * (1.0f - coatF);
 
-        result = result * coatTint * (1.0f - coatF) + coatSpec;
+        outDiffuse *= coatAtten;
+        outSpecular = outSpecular * coatAtten + coatSpec;
     }
 
     // OpenPBR microfiber fuzz / sheen layered on top (Conty & Kulla 2017 Charlie NDF).
@@ -193,10 +204,17 @@ public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
         const float sheenVis = pbr_visibility_ashikhmin(NdotV, NdotL);
         const float3 sheenSpec = m.fuzzColor * (sheenD * sheenVis * NdotL * m.fuzzWeight);
         const float sheenAtten = saturate(1.0f - m.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
-        result = result * sheenAtten + sheenSpec;
+        outDiffuse *= sheenAtten;
+        outSpecular = outSpecular * sheenAtten + sheenSpec;
     }
+}
 
-    return result;
+public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
+{
+    float3 diffuse;
+    float3 specular;
+    pbr_brdf_split(N, V, L, m, diffuse, specular);
+    return diffuse + specular;
 }
 
 public float3 pbr_brdf_diffuse(float3 N, float3 V, float3 L, pbr_material m)

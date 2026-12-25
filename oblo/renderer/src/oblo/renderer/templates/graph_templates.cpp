@@ -24,6 +24,7 @@
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
 #include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
 #include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
+#include <oblo/renderer/nodes/sss/separable_sss.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
@@ -244,9 +245,38 @@ namespace oblo::main_view
             deferredLighting,
             &deferred_lighting::inDepthBuffer);
 
+        // Separable Subsurface Scattering (Horizontal + Vertical)
+        const auto sssHoriz = graph.add_node<separable_sss>();
+        connectVisibilityShadingPass(sssHoriz, h32<separable_sss>{});
+        graph.bind(sssHoriz, &separable_sss::inHorizontal, true);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            sssHoriz,
+            &separable_sss::inDepthBuffer);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outDiffuseSSS,
+            sssHoriz,
+            &separable_sss::inDiffuseSSS);
+
+        const auto sssVert = graph.add_node<separable_sss>();
+        connectVisibilityShadingPass(sssVert, h32<separable_sss>{});
+        graph.bind(sssVert, &separable_sss::inHorizontal, false);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            sssVert,
+            &separable_sss::inDepthBuffer);
+        graph.connect(sssHoriz,
+            &separable_sss::outDiffuseSSS,
+            sssVert,
+            &separable_sss::inDiffuseSSS);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outShadedImage,
+            sssVert,
+            &separable_sss::inShadedImage);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(deferredLighting, &deferred_lighting::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(sssVert, &separable_sss::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
         graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
         graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
@@ -1295,6 +1325,7 @@ namespace oblo
         registry.register_node<rtao>();
         registry.register_node<rt_reflections>();
         registry.register_node<nrd_reblur_specular>();
+        registry.register_node<separable_sss>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();

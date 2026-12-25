@@ -44,6 +44,9 @@ public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, fl
     pbr.thinFilmWeight = material.thinFilmWeight;
     pbr.thinFilmThickness = material.thinFilmThickness;
     pbr.thinFilmIOR = material.thinFilmIOR;
+    pbr.subsurfaceWeight = material.subsurfaceWeight;
+    pbr.subsurfaceColor = material.subsurfaceColor;
+    pbr.subsurfaceRadius = material.subsurfaceRadius;
     return pbr;
 }
 
@@ -96,5 +99,8 @@ public pbr_material pbr_extract_parameters_lod(gpu_material material, float2 uv0
     pbr.thinFilmWeight = material.thinFilmWeight;
     pbr.thinFilmThickness = material.thinFilmThickness;
     pbr.thinFilmIOR = material.thinFilmIOR;
+    pbr.subsurfaceWeight = material.subsurfaceWeight;
+    pbr.subsurfaceColor = material.subsurfaceColor;
+    pbr.subsurfaceRadius = material.subsurfaceRadius;
     return pbr;
 }

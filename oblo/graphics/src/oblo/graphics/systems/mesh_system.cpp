@@ -230,6 +230,38 @@ namespace oblo
                 out.thinFilmIOR = 1.5f;
             }
 
+            if (auto* const subsurfaceWeight = m.get_property(pbr::SubsurfaceWeight))
+            {
+                out.subsurfaceWeight = subsurfaceWeight->as<f32>().value_or(0.f);
+            }
+
+            if (auto* const subsurfaceColor = m.get_property(pbr::SubsurfaceColor))
+            {
+                out.subsurfaceColor = subsurfaceColor->as<vec3>().value_or(vec3{1.f, 0.45f, 0.3f});
+            }
+            else
+            {
+                out.subsurfaceColor = {1.f, 0.45f, 0.3f};
+            }
+
+            if (auto* const subsurfaceRadius = m.get_property(pbr::SubsurfaceRadius))
+            {
+                const f32 value = subsurfaceRadius->as<f32>().value_or(0.02f);
+                if (value < 0.f)
+                {
+                    log::warn("Material has invalid Subsurface Radius ({}); defaulting to 0.02", value);
+                    out.subsurfaceRadius = 0.02f;
+                }
+                else
+                {
+                    out.subsurfaceRadius = value;
+                }
+            }
+            else
+            {
+                out.subsurfaceRadius = 0.02f;
+            }
+
             return out;
         }
 

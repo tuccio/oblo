@@ -32,8 +32,11 @@ namespace oblo
         f32 fuzzRoughness;
         f32 thinFilmWeight;
         f32 thinFilmThickness;
+        vec3 subsurfaceColor;
         f32 thinFilmIOR;
-        u32 _padding[3];
+        f32 subsurfaceWeight;
+        f32 subsurfaceRadius;
+        u32 _padding[2];
     } OBLO_COMPONENT("21c3e674-1189-4360-87ba-2fd95ae49cd5", GpuComponent = "i_MaterialBuffer", Transient);
 
     static_assert(sizeof(gpu_material) % 16 == 0);

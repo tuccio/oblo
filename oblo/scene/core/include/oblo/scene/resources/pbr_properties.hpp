@@ -39,6 +39,9 @@ namespace oblo::pbr
     constexpr auto ThinFilmWeight{"Thin Film Weight"_hsv};
     constexpr auto ThinFilmThickness{"Thin Film Thickness"_hsv};
     constexpr auto ThinFilmIOR{"Thin Film IOR"_hsv};
+    constexpr auto SubsurfaceWeight{"Subsurface Weight"_hsv};
+    constexpr auto SubsurfaceColor{"Subsurface Color"_hsv};
+    constexpr auto SubsurfaceRadius{"Subsurface Radius"_hsv};
 
     struct properties
     {
@@ -172,6 +175,24 @@ namespace oblo::pbr
             .name = ThinFilmIOR,
             .type = material_property_type::f32,
             .defaultValue = make_material_data_storage(1.5f),
+        };
+
+        material_property_descriptor subsurfaceWeight{
+            .name = SubsurfaceWeight,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.f),
+        };
+
+        material_property_descriptor subsurfaceColor{
+            .name = SubsurfaceColor,
+            .type = material_property_type::linear_color_rgb_f32,
+            .defaultValue = make_material_data_storage(vec3{1.f, 0.45f, 0.3f}),
+        };
+
+        material_property_descriptor subsurfaceRadius{
+            .name = SubsurfaceRadius,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.02f),
         };
     };
 }
