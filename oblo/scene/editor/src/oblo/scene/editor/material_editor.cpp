@@ -3,6 +3,7 @@
 #include <oblo/asset/any_asset.hpp>
 #include <oblo/asset/asset_meta.hpp>
 #include <oblo/asset/asset_registry.hpp>
+#include <oblo/core/array_size.hpp>
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/string/string_builder.hpp>
@@ -29,6 +30,8 @@
 #include <oblo/scene/resources/material.hpp>
 #include <oblo/scene/resources/pbr_properties.hpp>
 #include <oblo/scene/resources/traits.hpp>
+
+#include <IconsFontAwesome6.h>
 
 namespace oblo::editor
 {
@@ -70,6 +73,8 @@ namespace oblo::editor
         variant<f32, vec2, vec3, resource_ref<texture>> m_pendingAfter{};
         bool m_isResourceOnly{};
         bool m_isOverrideMode{};
+        char m_filterBuf[128]{};
+        u32 m_filterLen{};
 
         void flush_pending_edit(material* mat);
         void reload_override_state();
@@ -226,12 +231,18 @@ namespace oblo::editor
 
     void material_editor_window::revert_override_key(hashed_string_view name)
     {
-        if (!m_isOverrideMode)
+        if (!m_isOverrideMode || !m_assetRegistry)
         {
             return;
         }
 
         m_overriddenKeys.erase(name.as<string>());
+
+        if (const auto e = save_override_patch(*m_assetRegistry); !e)
+        {
+            log::error("Failed to save material override patch for {}: {}", m_resourceRef.id, e.error().message);
+        }
+
         reload_override_state();
     }
 
@@ -330,6 +341,48 @@ namespace oblo::editor
                 };
 
                 {
+                    ui::filter_input(uiCtx,
+                        uiCtx.make_id("material_filter"),
+                        m_filterBuf,
+                        m_filterLen,
+                        u32(array_size(m_filterBuf) - 1),
+                        "Filter properties..."_hsv,
+                        {.width = ui::percent_size(1.f)});
+
+                    const string_view filterView{m_filterBuf, m_filterLen};
+
+                    auto matches_filter = [&](string_view name) -> bool
+                    {
+                        if (filterView.empty())
+                        {
+                            return true;
+                        }
+                        if (filterView.size() > name.size())
+                        {
+                            return false;
+                        }
+                        auto lower = [](char c) -> char
+                        { return (c >= 'A' && c <= 'Z') ? char(c + ('a' - 'A')) : c; };
+                        const usize limit = name.size() - filterView.size();
+                        for (usize i = 0; i <= limit; ++i)
+                        {
+                            bool ok = true;
+                            for (usize j = 0; j < filterView.size(); ++j)
+                            {
+                                if (lower(name[i + j]) != lower(filterView[j]))
+                                {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                            if (ok)
+                            {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+
                     auto root = ui::scroll_area(uiCtx,
                         uiCtx.make_id("mat_scroll"),
                         {
@@ -344,7 +397,25 @@ namespace oblo::editor
 
                     property_table::set_ui_context(&uiCtx);
 
-                    if (readOnlyMaterial && property_table::begin())
+                    if (m_isOverrideMode && !m_overriddenKeys.empty() && m_assetRegistry)
+                    {
+                        if (ui::button(uiCtx, uiCtx.make_id("reset_all_overrides"), "Reset All Overrides"_hsv))
+                        {
+                            m_overriddenKeys.clear();
+                            if (const auto e = m_assetRegistry->clear_artifact_override(m_owningAssetId, m_resourceRef.id); !e)
+                            {
+                                log::error("Failed to clear material overrides for {}: {}",
+                                    m_resourceRef.id,
+                                    e.error().message);
+                            }
+                            reload_override_state();
+                        }
+                    }
+
+                    const bool tableBegun =
+                        m_isOverrideMode ? property_table::begin_with_action_column() : property_table::begin();
+
+                    if (readOnlyMaterial && tableBegun)
                     {
                         if (!mutableMaterial)
                         {
@@ -352,6 +423,7 @@ namespace oblo::editor
                         }
 
                         bool modified = false;
+                        string keyToRevert;
 
                         m_artifactPicker->set_window_manager(&ctx.windowManager);
 
@@ -359,6 +431,10 @@ namespace oblo::editor
                         auto edit_single_property = [&](const material_property& property, bool isPresent)
                         {
                             ++propIdx;
+                            if (!matches_filter(property.name))
+                            {
+                                return;
+                            }
                             const bool isOverridden = is_key_overridden(property.name);
                             builder.clear();
                             if (isOverridden)
@@ -488,6 +564,12 @@ namespace oblo::editor
                                 }
 
                                 OBLO_ASSERT(isCorrectType || !isPresent);
+
+                                if (m_isOverrideMode &&
+                                    property_table::add_action_button(id, ICON_FA_ROTATE_LEFT, isOverridden))
+                                {
+                                    keyToRevert = property.name.as<string>();
+                                }
                             }
                         };
 
@@ -515,6 +597,11 @@ namespace oblo::editor
                         }
 
                         property_table::end();
+
+                        if (!keyToRevert.empty())
+                        {
+                            revert_override_key(hashed_string_view{keyToRevert});
+                        }
 
                         if (!mutableMaterial)
                         {
