@@ -11,6 +11,7 @@
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
@@ -95,13 +96,14 @@ namespace oblo::editor
                 m_renameNeedsFocus = true;
             };
 
-            if (!u.want_capture_keyboard() && u.key_pressed_this_frame(keyboard_key::f2) &&
+            const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+            if (shortcutReg && shortcutReg->is_triggered(u, shortcuts::hierarchy_rename) &&
                 !u.is_popup_open(ctxPopupId))
             {
                 startRename();
             }
 
-            if (!u.want_capture_keyboard() && u.key_pressed_this_frame(keyboard_key::del) &&
+            if (shortcutReg && shortcutReg->is_triggered(u, shortcuts::hierarchy_delete) &&
                 !u.is_popup_open(ctxPopupId) && !isRenaming)
             {
                 const span selectedEntities = selection->get();

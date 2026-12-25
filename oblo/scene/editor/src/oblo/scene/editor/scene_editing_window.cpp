@@ -10,6 +10,7 @@
 #include <oblo/core/unreachable.hpp>
 #include <oblo/ecs/systems/system_graph_usages.hpp>
 #include <oblo/editor/service_context.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
 #include <oblo/editor/ui/editor_theme.hpp>
@@ -171,24 +172,16 @@ namespace oblo::editor
         ui::context& uiCtx = shell->ui();
         const ui::theme& t = uiCtx.get_theme();
 
-        const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
-        const bool shiftDown = uiCtx.key_down(keyboard_key::left_shift) || uiCtx.key_down(keyboard_key::right_shift);
         const bool canEditHistory = m_editorMode == editor_mode::editing;
+        const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
 
-        if (!uiCtx.want_capture_keyboard() && canEditHistory && ctrlDown)
+        if (canEditHistory && shortcutReg)
         {
-            if (uiCtx.key_pressed_this_frame(keyboard_key::z))
+            if (shortcutReg->is_triggered(uiCtx, shortcuts::undo))
             {
-                if (shiftDown)
-                {
-                    m_undoStack.redo();
-                }
-                else
-                {
-                    m_undoStack.undo();
-                }
+                m_undoStack.undo();
             }
-            else if (uiCtx.key_pressed_this_frame(keyboard_key::y))
+            else if (shortcutReg->is_triggered(uiCtx, shortcuts::redo))
             {
                 m_undoStack.redo();
             }

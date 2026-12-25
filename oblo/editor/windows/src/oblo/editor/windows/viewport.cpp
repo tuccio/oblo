@@ -17,6 +17,7 @@
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -555,24 +556,25 @@ namespace oblo::editor
 
                         if (!gizmoActive)
                         {
-                            if (uiCtx.key_pressed_this_frame(keyboard_key::w))
+                            const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+                            if (shortcutReg)
                             {
-                                m_gizmoHandler.set_operation(gizmo_handler::operation::translation);
-                            }
-
-                            if (uiCtx.key_pressed_this_frame(keyboard_key::e))
-                            {
-                                m_gizmoHandler.set_operation(gizmo_handler::operation::rotation);
-                            }
-
-                            if (uiCtx.key_pressed_this_frame(keyboard_key::r))
-                            {
-                                m_gizmoHandler.set_operation(gizmo_handler::operation::scale);
-                            }
-
-                            if (uiCtx.key_pressed_this_frame(keyboard_key::f))
-                            {
-                                frame_selection();
+                                if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_translate))
+                                {
+                                    m_gizmoHandler.set_operation(gizmo_handler::operation::translation);
+                                }
+                                if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_rotate))
+                                {
+                                    m_gizmoHandler.set_operation(gizmo_handler::operation::rotation);
+                                }
+                                if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_scale))
+                                {
+                                    m_gizmoHandler.set_operation(gizmo_handler::operation::scale);
+                                }
+                                if (shortcutReg->is_triggered(uiCtx, shortcuts::frame_selected))
+                                {
+                                    frame_selection();
+                                }
                             }
                         }
 

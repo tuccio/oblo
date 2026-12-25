@@ -4,6 +4,7 @@
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
@@ -16,6 +17,7 @@
 #include <oblo/editor/windows/inspector.hpp>
 #include <oblo/editor/windows/options_editor.hpp>
 #include <oblo/editor/windows/scene_hierarchy.hpp>
+#include <oblo/editor/windows/shortcuts_window.hpp>
 #include <oblo/editor/windows/viewport.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/renderer/events/gi_reset_event.hpp>
@@ -82,9 +84,9 @@ namespace oblo::editor
 
         ui::context& uiCtx = shell->ui();
         const ui::theme& t = uiCtx.get_theme();
+        const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
 
-        const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
-        if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
+        if (shortcutReg && shortcutReg->is_triggered(uiCtx, shortcuts::command_palette))
         {
             ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
                 window_flags::unique_sibling,
@@ -188,11 +190,16 @@ namespace oblo::editor
                 const bool canUndo = sceneUndo && sceneUndo->can_undo();
                 const bool canRedo = sceneUndo && sceneUndo->can_redo();
 
+                const hashed_string_view undoShortcut =
+                    shortcutReg ? hashed_string_view{shortcutReg->get_display(shortcuts::undo)} : "Ctrl+Z"_hsv;
+                const hashed_string_view redoShortcut =
+                    shortcutReg ? hashed_string_view{shortcutReg->get_display(shortcuts::redo)} : "Ctrl+Y"_hsv;
+
                 if (!canUndo)
                 {
                     uiCtx.begin_disabled();
                 }
-                if (ui::menu_item(uiCtx, uiCtx.make_id("e_undo"), "Undo"_hsv, "Ctrl+Z"_hsv) && canUndo)
+                if (ui::menu_item(uiCtx, uiCtx.make_id("e_undo"), "Undo"_hsv, undoShortcut) && canUndo)
                 {
                     sceneUndo->undo();
                     ui::close_popup(uiCtx, editId);
@@ -206,7 +213,7 @@ namespace oblo::editor
                 {
                     uiCtx.begin_disabled();
                 }
-                if (ui::menu_item(uiCtx, uiCtx.make_id("e_redo"), "Redo"_hsv, "Ctrl+Y"_hsv) && canRedo)
+                if (ui::menu_item(uiCtx, uiCtx.make_id("e_redo"), "Redo"_hsv, redoShortcut) && canRedo)
                 {
                     sceneUndo->redo();
                     ui::close_popup(uiCtx, editId);
@@ -280,6 +287,17 @@ namespace oblo::editor
                             {}))
                     {
                         shell->focus_panel("options"_hsv);
+                    }
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_shortcuts"), "Shortcuts"_hsv))
+                {
+                    if (!ctx.windowManager.create_child_window<shortcuts_window>(ctx.windowHandle,
+                            window_flags::unique_sibling,
+                            {}))
+                    {
+                        shell->focus_panel("shortcuts"_hsv);
                     }
                     ui::close_popup(uiCtx, windowsId);
                 }

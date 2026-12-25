@@ -11,6 +11,7 @@
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
@@ -22,6 +23,7 @@
 #include <oblo/editor/windows/inspector.hpp>
 #include <oblo/editor/windows/options_editor.hpp>
 #include <oblo/editor/windows/scene_hierarchy.hpp>
+#include <oblo/editor/windows/shortcuts_window.hpp>
 #include <oblo/editor/windows/viewport.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/math/quaternion.hpp>
@@ -99,10 +101,14 @@ namespace oblo::editor
         m_focusSearch = true;
     }
 
-    void command_palette_window::build_command_entries(const active_scene_context& scene)
+    void command_palette_window::build_command_entries(const window_update_context& ctx,
+        const active_scene_context& scene)
     {
         m_entries.clear();
         string_builder sb;
+        const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+        auto getShortcut = [shortcutReg](string_view id) -> string_view
+        { return shortcutReg ? shortcutReg->get_display(id) : string_view{}; };
 
         // Global scene loading
         if (m_assetRegistry && m_assetEditorManager)
@@ -135,7 +141,7 @@ namespace oblo::editor
                 m_entries.push_back({
                     .action = builtin_action::undo,
                     .label = string{sb.view()},
-                    .shortcut = "Ctrl+Z",
+                    .shortcut = getShortcut(shortcuts::undo),
                     .enabled = canUndo,
                 });
             }
@@ -154,7 +160,7 @@ namespace oblo::editor
                 m_entries.push_back({
                     .action = builtin_action::redo,
                     .label = string{sb.view()},
-                    .shortcut = "Ctrl+Y",
+                    .shortcut = getShortcut(shortcuts::redo),
                     .enabled = canRedo,
                 });
             }
@@ -186,7 +192,7 @@ namespace oblo::editor
                 m_entries.push_back({
                     .action = builtin_action::frame_selected,
                     .label = string{"Camera: Frame Selected"},
-                    .shortcut = "F",
+                    .shortcut = getShortcut(shortcuts::frame_selected),
                 });
 
                 const usize count = selection->get().size();
@@ -194,7 +200,7 @@ namespace oblo::editor
                 m_entries.push_back({
                     .action = builtin_action::delete_selected,
                     .label = string{sb.view()},
-                    .shortcut = "Del",
+                    .shortcut = getShortcut(shortcuts::hierarchy_delete),
                 });
             }
 
@@ -239,6 +245,10 @@ namespace oblo::editor
         m_entries.push_back({
             .action = builtin_action::open_options,
             .label = string{"Window: Open Options"},
+        });
+        m_entries.push_back({
+            .action = builtin_action::open_shortcuts,
+            .label = string{"Window: Open Shortcuts"},
         });
         m_entries.push_back({
             .action = builtin_action::open_frame_graph,
@@ -452,6 +462,14 @@ namespace oblo::editor
             }
             return false;
 
+        case builtin_action::open_shortcuts:
+            if (!ctx.windowManager.create_child_window<shortcuts_window>(parent, window_flags::unique_sibling, {}) &&
+                shell)
+            {
+                shell->focus_panel("shortcuts"_hsv);
+            }
+            return false;
+
         case builtin_action::open_frame_graph:
             if (!ctx.windowManager.create_child_window<frame_graph_window>(parent, window_flags::unique_sibling, {}) &&
                 shell)
@@ -627,7 +645,7 @@ namespace oblo::editor
 
                 if (m_mode == palette_mode::commands)
                 {
-                    build_command_entries(scene);
+                    build_command_entries(ctx, scene);
 
                     u32 matchCount = 0;
                     for (const auto& entry : m_entries)
@@ -650,6 +668,7 @@ namespace oblo::editor
                             continue;
                         }
 
+                        const ui::layout_id rowId = u.make_id(idx);
                         const bool isSelected = (visibleIdx == m_selectedIndex);
                         if (!entry.enabled)
                         {
@@ -657,9 +676,27 @@ namespace oblo::editor
                         }
 
                         const bool clicked = ui::selectable(u,
-                            u.make_id(idx),
+                            rowId,
                             hashed_string_view{entry.label.c_str()},
                             isSelected);
+
+                        if (!entry.shortcut.empty())
+                        {
+                            auto scBox = ui::container_builder{}
+                                             .width(ui::fit_size())
+                                             .height(ui::fit_size())
+                                             .floating({
+                                                 .anchorId = rowId,
+                                                 .anchorPoint = ui::alignment::center_right(),
+                                                 .selfPoint = ui::alignment::center_right(),
+                                                 .offset = {-10.f, 0.f},
+                                             })
+                                             .build(u.get_layout());
+                            ui::label(u,
+                                {},
+                                hashed_string_view{entry.shortcut},
+                                {.textColor = u.get_theme().textDisabled, .padding = {}});
+                        }
 
                         if (!entry.enabled)
                         {

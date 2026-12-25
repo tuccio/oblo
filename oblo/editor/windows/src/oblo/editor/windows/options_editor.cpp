@@ -157,115 +157,130 @@ namespace oblo::editor
 
                             const bool isOverridden = bool{m_options->get_option_value(editorLayer, item.handle)};
                             const ui::id_scope idScope{u, item.handle.value};
+                            const ui::layout_id rowId = u.make_id("row");
 
                             auto row = ui::container_builder{}
+                                           .id(rowId)
                                            .direction(ui::layout_direction::left_to_right)
                                            .width(ui::percent_size(1.f))
-                                           .height(ui::fit_size())
-                                           .gap(6.f)
-                                           .padding({10.f, 2.f, 2.f, 2.f})
+                                           .height(ui::fixed_size(28.f))
+                                           .padding({10.f, 180.f, 2.f, 2.f})
                                            .align_y(ui::alignment_y::center)
                                            .build(u.get_layout());
 
                             // Name
-                            {
-                                auto nameCol = ui::container_builder{}
-                                                   .width(ui::percent_size(0.55f))
-                                                   .height(ui::fit_size())
-                                                   .build(u.get_layout());
-                                ui::label(u,
-                                    u.make_id("name"),
-                                    hashed_string_view{item.name},
-                                    {.width = ui::percent_size(1.f), .ellipsis = true});
-                            }
+                            ui::label(u,
+                                u.make_id("name"),
+                                hashed_string_view{item.name},
+                                {.width = ui::percent_size(1.f), .ellipsis = true});
 
-                            // Value
+                            // Value + Reset right-anchored
                             {
-                                auto valCol = ui::container_builder{}
-                                                  .width(ui::fill_size())
-                                                  .height(ui::fit_size())
-                                                  .align_y(ui::alignment_y::center)
-                                                  .build(u.get_layout());
+                                auto rightGroup = ui::container_builder{}
+                                                      .direction(ui::layout_direction::left_to_right)
+                                                      .width(ui::fit_size())
+                                                      .height(ui::fixed_size(22.f))
+                                                      .gap(6.f)
+                                                      .align_y(ui::alignment_y::center)
+                                                      .floating({
+                                                          .anchorId = rowId,
+                                                          .anchorPoint = ui::alignment::center_right(),
+                                                          .selfPoint = ui::alignment::center_right(),
+                                                          .offset = {-4.f, 0.f},
+                                                      })
+                                                      .build(u.get_layout());
 
-                                switch (value->get_kind())
                                 {
-                                case property_kind::boolean:
-                                    if (bool v = value->get_bool(); ui::checkbox(u, u.make_id("val"), v, ""_hsv))
-                                    {
-                                        m_options->set_option_value(editorLayer,
-                                            item.handle,
-                                            property_value_wrapper{v})
-                                            .assert_value();
-                                    }
-                                    break;
+                                    auto valCol = ui::container_builder{}
+                                                      .width(ui::fixed_size(140.f))
+                                                      .height(ui::fixed_size(22.f))
+                                                      .align_y(ui::alignment_y::center)
+                                                      .build(u.get_layout());
 
-                                case property_kind::u32: {
-                                    const auto [minV, maxV] = m_options->get_option_value_ranges(item.handle);
-                                    const f32 minF = minV.get_kind() == property_kind::u32 ? f32(minV.get_u32()) : 0.f;
-                                    const f32 maxF = maxV.get_kind() == property_kind::u32 ? f32(maxV.get_u32()) : 0.f;
-                                    i64 v = value->get_u32();
-                                    if (ui::drag_int(u, u.make_id("val"), v, 1.f, minF, maxF, ui::percent_size(1.f)))
+                                    switch (value->get_kind())
                                     {
-                                        const u32 newV = v < 0 ? 0u : u32(v);
-                                        m_options->set_option_value(editorLayer,
-                                            item.handle,
-                                            property_value_wrapper{newV})
-                                            .assert_value();
+                                    case property_kind::boolean:
+                                        if (bool v = value->get_bool(); ui::checkbox(u, u.make_id("val"), v, ""_hsv))
+                                        {
+                                            m_options->set_option_value(editorLayer,
+                                                item.handle,
+                                                property_value_wrapper{v})
+                                                .assert_value();
+                                        }
+                                        break;
+
+                                    case property_kind::u32: {
+                                        const auto [minV, maxV] = m_options->get_option_value_ranges(item.handle);
+                                        const f32 minF =
+                                            minV.get_kind() == property_kind::u32 ? f32(minV.get_u32()) : 0.f;
+                                        const f32 maxF =
+                                            maxV.get_kind() == property_kind::u32 ? f32(maxV.get_u32()) : 0.f;
+                                        i64 v = value->get_u32();
+                                        if (ui::drag_int(u, u.make_id("val"), v, 1.f, minF, maxF, ui::percent_size(1.f)))
+                                        {
+                                            const u32 newV = v < 0 ? 0u : u32(v);
+                                            m_options->set_option_value(editorLayer,
+                                                item.handle,
+                                                property_value_wrapper{newV})
+                                                .assert_value();
+                                        }
+                                        break;
                                     }
-                                    break;
+
+                                    case property_kind::f32: {
+                                        const auto [minV, maxV] = m_options->get_option_value_ranges(item.handle);
+                                        const f32 minF =
+                                            minV.get_kind() == property_kind::f32 ? minV.get_f32() : 0.f;
+                                        const f32 maxF =
+                                            maxV.get_kind() == property_kind::f32 ? maxV.get_f32() : 0.f;
+                                        f32 fv = value->get_f32();
+                                        if (ui::drag_float(u,
+                                                u.make_id("val"),
+                                                fv,
+                                                0.1f,
+                                                minF,
+                                                maxF,
+                                                ui::percent_size(1.f)))
+                                        {
+                                            m_options->set_option_value(editorLayer,
+                                                item.handle,
+                                                property_value_wrapper{fv})
+                                                .assert_value();
+                                        }
+                                        break;
+                                    }
+
+                                    default:
+                                        break;
+                                    }
                                 }
 
-                                case property_kind::f32: {
-                                    const auto [minV, maxV] = m_options->get_option_value_ranges(item.handle);
-                                    const f32 minF = minV.get_kind() == property_kind::f32 ? minV.get_f32() : 0.f;
-                                    const f32 maxF = maxV.get_kind() == property_kind::f32 ? maxV.get_f32() : 0.f;
-                                    f32 fv = value->get_f32();
-                                    if (ui::drag_float(u,
-                                            u.make_id("val"),
-                                            fv,
-                                            0.1f,
-                                            minF,
-                                            maxF,
-                                            ui::percent_size(1.f)))
-                                    {
-                                        m_options->set_option_value(editorLayer,
-                                            item.handle,
-                                            property_value_wrapper{fv})
-                                            .assert_value();
-                                    }
-                                    break;
-                                }
-
-                                default:
-                                    break;
-                                }
-                            }
-
-                            // Compact Reset icon button
-                            {
-                                const ui::layout_id resetId = u.make_id("reset");
-                                const bool hov = isOverridden && u.is_hovered(resetId);
-                                auto resetBtn =
-                                    ui::container_builder{}
-                                        .id(resetId)
-                                        .width(ui::fixed_size(24.f))
-                                        .height(ui::fixed_size(22.f))
-                                        .background_color(hov ? t.frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
-                                        .corner_radius(3.f)
-                                        .align(ui::alignment::center())
-                                        .build(u.get_layout());
-
-                                ui::label(u,
-                                    {},
-                                    hashed_string_view{ICON_FA_ROTATE_LEFT},
-                                    {
-                                        .textColor = isOverridden ? t.text : t.textDisabled,
-                                        .padding = {},
-                                    });
-
-                                if (isOverridden && u.was_clicked(resetId))
+                                // Compact Reset icon button
                                 {
-                                    m_options->clear_option_value(editorLayer, item.handle).assert_value();
+                                    const ui::layout_id resetId = u.make_id("reset");
+                                    const bool hov = isOverridden && u.is_hovered(resetId);
+                                    auto resetBtn =
+                                        ui::container_builder{}
+                                            .id(resetId)
+                                            .width(ui::fixed_size(24.f))
+                                            .height(ui::fixed_size(22.f))
+                                            .background_color(hov ? t.frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
+                                            .corner_radius(3.f)
+                                            .align(ui::alignment::center())
+                                            .build(u.get_layout());
+
+                                    ui::label(u,
+                                        {},
+                                        hashed_string_view{ICON_FA_ROTATE_LEFT},
+                                        {
+                                            .textColor = isOverridden ? t.text : t.textDisabled,
+                                            .padding = {},
+                                        });
+
+                                    if (isOverridden && u.was_clicked(resetId))
+                                    {
+                                        m_options->clear_option_value(editorLayer, item.handle).assert_value();
+                                    }
                                 }
                             }
                         }

@@ -56,6 +56,7 @@ namespace oblo::editor
             open_inspector,
             open_history,
             open_options,
+            open_shortcuts,
             open_frame_graph,
             open_frame_capture,
         };
@@ -85,7 +86,7 @@ namespace oblo::editor
 
         active_scene_context resolve_active_scene(const window_update_context& ctx) const;
         void reset_filter();
-        void build_command_entries(const active_scene_context& scene);
+        void build_command_entries(const window_update_context& ctx, const active_scene_context& scene);
         void build_entity_entries(const active_scene_context& scene);
         void build_scene_entries();
         bool execute_command(const window_update_context& ctx,
