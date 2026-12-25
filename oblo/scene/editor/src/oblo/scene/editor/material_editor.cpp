@@ -119,10 +119,11 @@ namespace oblo::editor
         struct_apply([&](auto&&... descs) { (addPropertyDesc(descs), ...); }, pbr);
 
         auto* const assetEditors = ctx.services.find<asset_editor_manager>();
+        auto* const assetRegistry = m_assetRegistry ? m_assetRegistry : ctx.services.find<asset_registry>();
 
-        if (m_assetRegistry)
+        if (assetRegistry)
         {
-            m_artifactPicker = allocate_unique<artifact_picker>(*m_assetRegistry, assetEditors);
+            m_artifactPicker = allocate_unique<artifact_picker>(*assetRegistry, assetEditors);
         }
         else
         {
