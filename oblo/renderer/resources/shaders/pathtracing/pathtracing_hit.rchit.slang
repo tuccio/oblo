@@ -108,12 +108,18 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
 
     const pbr_material pbr = pbr_extract_parameters_lod(material, uv0, lodBase);
 
+    const float3 rayDir = WorldRayDirection();
+    const bool frontFace = dot(normalWS, -rayDir) >= 0.0f;
+    const float3 N = frontFace ? normalWS : -normalWS;
+    const float3 V = -rayDir;
+    const float NdotV = max(dot(N, V), 1e-5f);
+
     if (payload.depth == 0u)
     {
         payload.primaryAlbedo = pbr.albedo;
         payload.primaryEmissive = pbr.emissive;
         payload.primaryPositionWS = positionWS;
-        payload.primaryNormalWS = normalWS;
+        payload.primaryNormalWS = N;
         payload.primaryRoughness = pbr.roughness;
         payload.primaryHit = true;
     }
@@ -122,9 +128,14 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
         payload.hitDistance = RayTCurrent();
     }
 
-    const float3 diffuseAlbedo = payload.depth == 0u ? float3(1.0f) : pbr.albedo;
+    // Apply Beer-Lambert absorption when exiting a transmissive dielectric medium.
+    if (!frontFace && pbr.transmissionWeight > 0.0f)
+    {
+        const float3 absorption = max(float3(1.0f) - pbr.albedo, float3(0.0f));
+        payload.throughput *= exp(-absorption * RayTCurrent() * 2.0f);
+    }
 
-    if (b_LightConfig.lightsCount > 0u)
+    if (b_LightConfig.lightsCount > 0u && pbr.transmissionWeight < 0.99f)
     {
         const uint lightIndex = hash_pcg(payload.seed) % b_LightConfig.lightsCount;
         const light_data light = b_LightData[lightIndex];
@@ -155,14 +166,21 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
 
         if (isVisible)
         {
-            const float cosTheta = max(dot(normalWS, L), 0.0f);
-            const float3 f = diffuseAlbedo / FLOAT_PI;
+            const float cosTheta = max(dot(N, L), 0.0f);
+            // Evaluate the full OpenPBR BRDF (base + coat + coatColor + fuzz + thin-film).
+            // At depth 0, pathtracing_composite multiplies by primaryAlbedo for diffuse NRD demodulation.
+            pbr_material evalPbr = pbr;
+            if (payload.depth == 0u)
+            {
+                evalPbr.albedo = float3(1.0f);
+            }
+
+            const float3 brdf = pbr_brdf(N, V, L, evalPbr);
             const float pdfLight = 1.0f / float(b_LightConfig.lightsCount);
-            const float pdfBsdf = cosTheta / FLOAT_PI;
+            const float pdfBsdf = max(cosTheta / FLOAT_PI, 1e-4f);
             const float w = mis_power_heuristic(pdfLight, pdfBsdf);
 
-            payload.radiance +=
-                payload.throughput * f * lightIntensity * cosTheta * w * float(b_LightConfig.lightsCount);
+            payload.radiance += payload.throughput * brdf * lightIntensity * w * float(b_LightConfig.lightsCount);
         }
     }
 
@@ -171,7 +189,69 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
         payload.radiance += min(float3(10.0f), payload.throughput * pbr.emissive);
     }
 
-    payload.throughput *= diffuseAlbedo;
+    // Dielectric refraction / transmission with Snell's law + Total Internal Reflection (TIR).
+    if (pbr.transmissionWeight > 0.0f)
+    {
+        const float eta = frontFace ? (1.0f / max(pbr.ior, 1.0f)) : max(pbr.ior, 1.0f);
+        const float fresnel = pbr_fresnel_schlick(NdotV, pbr_f0(pbr.ior));
+        const float3 refrDir = refract(rayDir, N, eta);
+        const bool tir = dot(refrDir, refrDir) < 1e-4f;
+
+        if (tir || random_uniform_1d(payload.seed) < fresnel)
+        {
+            payload.direction = normalize(reflect(rayDir, N));
+            payload.origin = positionWS + N * 1e-3f;
+        }
+        else
+        {
+            payload.direction = normalize(refrDir);
+            payload.origin = positionWS - N * 1e-3f;
+        }
+
+        const float specSpread = max(pbr.roughness * pbr.roughness * 0.5f, 0.01f);
+        const ray_cone nextCone = ray_cone_bounce(cone, RayTCurrent(), specSpread);
+        payload.coneWidth = nextCone.width;
+        payload.coneSpreadAngle = nextCone.spreadAngle;
+        return;
+    }
+
+    const float3 bounceAlbedo = payload.depth == 0u ? float3(1.0f) : pbr.albedo;
+    const float coatF = pbr.coatWeight > 0.0f ? pbr_fresnel_schlick(NdotV, pbr_f0(pbr.coatIOR)) * pbr.coatWeight : 0.0f;
+    const float3 baseF0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+    const float baseSpecProb = max(pbr_fresnel_schlick(NdotV, max(max(baseF0.x, baseF0.y), baseF0.z)), pbr.metalness);
+    const float specProb = clamp(max(coatF, baseSpecProb), 0.05f, 0.95f);
+
+    if (random_uniform_1d(payload.seed) < specProb)
+    {
+        const bool pickCoat = pbr.coatWeight > 0.0f && random_uniform_1d(payload.seed) < clamp(coatF / specProb, 0.0f, 1.0f);
+        const float bounceRoughness = clamp(pickCoat ? pbr.coatRoughness : pbr.roughness, 0.02f, 1.0f);
+        const float3 H = random_sample_ggx_vndf_normal(N, V, bounceRoughness, random_uniform_2d(payload.seed));
+        float3 reflDir = reflect(-V, H);
+        if (dot(reflDir, N) <= 0.0f)
+        {
+            reflDir = reflect(-V, N);
+        }
+
+        const float3 tint = pickCoat ? float3(1.0f) : lerp(float3(1.0f), pbr.albedo, pbr.metalness);
+        payload.throughput *= tint;
+        payload.direction = normalize(reflDir);
+        const float bounceSpread = bounceRoughness * bounceRoughness * 0.5f;
+        const ray_cone nextCone = ray_cone_bounce(cone, RayTCurrent(), bounceSpread);
+        payload.coneWidth = nextCone.width;
+        payload.coneSpreadAngle = nextCone.spreadAngle;
+    }
+    else
+    {
+        const float3 sssTint = pbr.subsurfaceWeight > 0.0f
+            ? lerp(float3(1.0f), pbr.subsurfaceColor, saturate(pbr.subsurfaceWeight))
+            : float3(1.0f);
+        payload.throughput *= bounceAlbedo * sssTint;
+        payload.direction = random_sample_cosine_hemisphere(N, random_uniform_2d(payload.seed));
+        const float diffuseBounceSpread = 0.25f;
+        const ray_cone nextCone = ray_cone_bounce(cone, RayTCurrent(), diffuseBounceSpread);
+        payload.coneWidth = nextCone.width;
+        payload.coneSpreadAngle = nextCone.spreadAngle;
+    }
 
     const float rrMinProbability = 0.05f;
     const float p =
@@ -183,12 +263,6 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
         return;
     }
 
-    const float diffuseBounceSpread = 0.25f;
-    const ray_cone nextCone = ray_cone_bounce(cone, RayTCurrent(), diffuseBounceSpread);
-    payload.coneWidth = nextCone.width;
-    payload.coneSpreadAngle = nextCone.spreadAngle;
-
     payload.throughput /= p;
-    payload.direction = random_sample_cosine_hemisphere(normalWS, random_uniform_2d(payload.seed));
-    payload.origin = positionWS;
+    payload.origin = positionWS + N * 1e-3f;
 }

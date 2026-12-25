@@ -47,6 +47,8 @@ public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, fl
     pbr.subsurfaceWeight = material.subsurfaceWeight;
     pbr.subsurfaceColor = material.subsurfaceColor;
     pbr.subsurfaceRadius = material.subsurfaceRadius;
+    pbr.subsurfaceThickness = material.subsurfaceThickness;
+    pbr.transmissionWeight = material.transmissionWeight;
     return pbr;
 }
 
@@ -102,5 +104,7 @@ public pbr_material pbr_extract_parameters_lod(gpu_material material, float2 uv0
     pbr.subsurfaceWeight = material.subsurfaceWeight;
     pbr.subsurfaceColor = material.subsurfaceColor;
     pbr.subsurfaceRadius = material.subsurfaceRadius;
+    pbr.subsurfaceThickness = material.subsurfaceThickness;
+    pbr.transmissionWeight = material.transmissionWeight;
     return pbr;
 }

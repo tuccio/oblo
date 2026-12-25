@@ -262,6 +262,20 @@ namespace oblo
                 out.subsurfaceRadius = 0.02f;
             }
 
+            if (auto* const subsurfaceThickness = m.get_property(pbr::SubsurfaceThickness))
+            {
+                out.subsurfaceThickness = subsurfaceThickness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.subsurfaceThickness = 0.5f;
+            }
+
+            if (auto* const transmissionWeight = m.get_property(pbr::TransmissionWeight))
+            {
+                out.transmissionWeight = transmissionWeight->as<f32>().value_or(0.f);
+            }
+
             return out;
         }
 

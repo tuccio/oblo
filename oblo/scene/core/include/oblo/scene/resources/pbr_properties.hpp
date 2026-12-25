@@ -42,6 +42,8 @@ namespace oblo::pbr
     constexpr auto SubsurfaceWeight{"Subsurface Weight"_hsv};
     constexpr auto SubsurfaceColor{"Subsurface Color"_hsv};
     constexpr auto SubsurfaceRadius{"Subsurface Radius"_hsv};
+    constexpr auto SubsurfaceThickness{"Subsurface Thickness"_hsv};
+    constexpr auto TransmissionWeight{"Transmission Weight"_hsv};
 
     struct properties
     {
@@ -193,6 +195,18 @@ namespace oblo::pbr
             .name = SubsurfaceRadius,
             .type = material_property_type::f32,
             .defaultValue = make_material_data_storage(0.02f),
+        };
+
+        material_property_descriptor subsurfaceThickness{
+            .name = SubsurfaceThickness,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.5f),
+        };
+
+        material_property_descriptor transmissionWeight{
+            .name = TransmissionWeight,
+            .type = material_property_type::f32,
+            .defaultValue = make_material_data_storage(0.f),
         };
     };
 }

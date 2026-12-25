@@ -24,6 +24,7 @@
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
 #include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
 #include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
+#include <oblo/renderer/nodes/reflections/rt_refraction.hpp>
 #include <oblo/renderer/nodes/sss/separable_sss.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
@@ -274,9 +275,24 @@ namespace oblo::main_view
             sssVert,
             &separable_sss::inShadedImage);
 
+        const auto refractNode = graph.add_node<rt_refraction>();
+        connectVisibilityShadingPass(refractNode, h32<rt_refraction>{});
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            refractNode,
+            &rt_refraction::inDepthBuffer);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            refractNode,
+            &rt_refraction::inGBuffer1);
+        graph.connect(sssVert,
+            &separable_sss::outShadedImage,
+            refractNode,
+            &rt_refraction::inShadedImage);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(sssVert, &separable_sss::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(refractNode, &rt_refraction::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
         graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
         graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
@@ -1324,6 +1340,7 @@ namespace oblo
         registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
         registry.register_node<rt_reflections>();
+        registry.register_node<rt_refraction>();
         registry.register_node<nrd_reblur_specular>();
         registry.register_node<separable_sss>();
 

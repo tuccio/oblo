@@ -25,20 +25,22 @@ RWTexture2D<float4> t_InShadedImage;
 RWTexture2D<float4> t_OutShadedImage;
 #endif
 
-// Separable Subsurface Scattering (Jimenez et al. 2015, EGSR).
-// 7-tap kernel per axis with per-channel RGB weights so red scatters farthest,
-// green moderately, and blue shortest.
+// Separable Subsurface Scattering with Burley Normalized Diffusion weights.
+//
+// References:
+// - J. Jimenez et al. (2015), "Separable Subsurface Scattering", Computer Graphics Forum (EGSR).
+// - P. H. Christensen & B. Burley (2015), "Approximate Reflectance Profiles for Efficient Subsurface Scattering",
+//   Pixar Technical Memo #15-04.
 static const int kKernelRadius = 3;
 static const float kOffsets[7] = { -1.0f, -0.666f, -0.333f, 0.0f, 0.333f, 0.666f, 1.0f };
-static const float3 kWeights[7] = {
-    float3(0.088f, 0.032f, 0.015f),
-    float3(0.145f, 0.085f, 0.055f),
-    float3(0.180f, 0.195f, 0.215f),
-    float3(0.174f, 0.376f, 0.430f),
-    float3(0.180f, 0.195f, 0.215f),
-    float3(0.145f, 0.085f, 0.055f),
-    float3(0.088f, 0.032f, 0.015f),
-};
+
+float3 burley_diffusion_weight(float rNorm)
+{
+    // Relative RGB mean free path multipliers so red scatters farthest, green moderately, blue shortest.
+    const float3 d = float3(1.0f, 0.45f, 0.25f);
+    const float r = max(rNorm, 0.08f);
+    return (exp(-r / d) + exp(-r / (3.0f * d))) / (d * r);
+}
 
 float load_view_z(uint2 coord, uint2 resolution)
 {
@@ -91,8 +93,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float2 dir = float2(0.0f, pixelRadius);
 #endif
 
-    float3 sumColor = centerSample.rgb * kWeights[kKernelRadius];
-    float3 sumWeight = kWeights[kKernelRadius];
+    const float3 centerWeight = burley_diffusion_weight(0.0f);
+    float3 sumColor = centerSample.rgb * centerWeight;
+    float3 sumWeight = centerWeight;
 
     const float invDepthSigma = 1.0f / max(radiusWS * 1.5f, 1e-3f);
 
@@ -118,7 +121,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         const float depthDiff = (sampleViewZ - centerViewZ) * invDepthSigma;
         const float bilateral = exp(-pow2(depthDiff));
 
-        const float3 w = kWeights[i] * bilateral;
+        const float3 w = burley_diffusion_weight(abs(kOffsets[i])) * bilateral;
         sumColor += sampleVal.rgb * w;
         sumWeight += w;
     }

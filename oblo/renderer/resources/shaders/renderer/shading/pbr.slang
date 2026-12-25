@@ -24,6 +24,8 @@ public struct pbr_material
     public float subsurfaceWeight;
     public float3 subsurfaceColor;
     public float subsurfaceRadius;
+    public float subsurfaceThickness;
+    public float transmissionWeight;
 };
 
 public float pbr_distribution_ggx(float NdotH, float alpha2)
@@ -177,7 +179,7 @@ public void pbr_brdf_split(float3 N,
     const float3 F = pbr_fresnel_thin_film(LdotH, baseF, m.thinFilmIOR, m.thinFilmThickness, m.thinFilmWeight);
     const float3 specular = D * Vis * F * NdotL;
 
-    outDiffuse = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F);
+    outDiffuse = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F) * (1.0f - saturate(m.transmissionWeight));
     outSpecular = specular;
 
     // OpenPBR dielectric clearcoat slab layered on top of the base BRDF.

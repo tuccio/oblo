@@ -119,6 +119,8 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.subsurfaceWeight = mat.subsurfaceWeight;
     pbr.subsurfaceColor = mat.subsurfaceColor;
     pbr.subsurfaceRadius = mat.subsurfaceRadius;
+    pbr.subsurfaceThickness = mat.subsurfaceThickness;
+    pbr.transmissionWeight = mat.transmissionWeight;
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
     float3 sssDiffuse = float3(0.0f, 0.0f, 0.0f);
@@ -145,7 +147,12 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             float3 diffuseOut;
             float3 specularOut;
             pbr_brdf_split(g1.normal, viewWS, L, pbr, diffuseOut, specularOut);
-            sssDiffuse += visibility * contribution * diffuseOut;
+            // Back-lit SSS transmission approximation (light wrapping through thin wax/skin/edges).
+            const float3 backH = normalize(L + g1.normal * 0.35f);
+            const float backDot = pow(saturate(dot(viewWS, -backH)), 4.0f);
+            const float3 backTrans =
+                contribution * backDot * pbr.subsurfaceColor * (pbr.subsurfaceWeight * pbr.subsurfaceThickness * 0.6f);
+            sssDiffuse += visibility * contribution * diffuseOut + backTrans;
             reflected += visibility * contribution * specularOut;
         }
         else
@@ -181,6 +188,12 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 
         float3 indirectDiffuse = kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, giPbr);
         float3 indirectSpecular = specAO * reflRadiance * baseSpecWeight;
+
+        // Transmissive glass pixels receive their refracted background in the rt_refraction pass.
+        if (pbr.transmissionWeight > 0.0f)
+        {
+            indirectDiffuse *= (1.0f - saturate(pbr.transmissionWeight));
+        }
 
         if (pbr.coatWeight > 0.0f)
         {
