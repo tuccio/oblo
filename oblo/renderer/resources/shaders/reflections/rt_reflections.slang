@@ -87,12 +87,38 @@ float3 sample_skybox(float3 dir)
         b_SkyboxSettings.g_SkyboxMultiplier;
 }
 
+bool trace_shadow_ray(float3 origin, float3 normalWS, float3 L, float tMax)
+{
+    const float bias = max(c_PushConstants.rayBias, 1e-3f);
+    RayDesc shadowRay;
+    shadowRay.Origin = origin + normalWS * bias;
+    shadowRay.Direction = L;
+    shadowRay.TMin = bias;
+    shadowRay.TMax = tMax;
+
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
+        shadowQuery;
+    shadowQuery.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, shadowRay);
+    shadowQuery.Proceed();
+
+    return shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+}
+
 float3 shade_hit(float3 positionWS,
     float3 normalWS,
     float3 viewWS,
-    pbr_material pbr)
+    pbr_material pbr,
+    inout uint seed)
 {
     float3 reflected = pbr.emissive;
+
+    // Directional lights are evaluated deterministically (always shadowed) to avoid mirror flicker.
+    // Punctual lights use 1-sample RIS (Talbot et al. 2005) so cost is 1 shadow ray regardless of light count.
+    float risWeightSum = 0.0f;
+    float risChosenWeight = 0.0f;
+    float3 risChosenRadiance = float3(0.0f);
+    float3 risChosenL = float3(0.0f);
+    float risChosenMaxDist = 0.0f;
 
     for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
     {
@@ -105,23 +131,37 @@ float3 shade_hit(float3 positionWS,
             continue;
         }
 
-        const float3 brdf = pbr_brdf_diffuse(normalWS, viewWS, L, pbr);
+        const float3 unshadowed = contribution * pbr_brdf_diffuse(normalWS, viewWS, L, pbr);
 
-        RayDesc shadowRay;
-        shadowRay.Origin = positionWS;
-        shadowRay.Direction = L;
-        shadowRay.TMin = max(c_PushConstants.rayBias, 1e-3f);
-        shadowRay.TMax = light.type != uint(light_type.directional) ? length(light.position - positionWS) : 1e6f;
-
-        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
-            shadowQuery;
-        shadowQuery.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, shadowRay);
-        shadowQuery.Proceed();
-
-        if (shadowQuery.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+        if (light.type == uint(light_type.directional))
         {
-            reflected += contribution * brdf;
+            if (!trace_shadow_ray(positionWS, normalWS, L, 1e6f))
+            {
+                reflected += unshadowed;
+            }
         }
+        else
+        {
+            const float w = dot(unshadowed, float3(0.2126f, 0.7152f, 0.0722f));
+            if (w <= 0.0f)
+            {
+                continue;
+            }
+
+            risWeightSum += w;
+            if (random_uniform_1d(seed) * risWeightSum < w)
+            {
+                risChosenWeight = w;
+                risChosenRadiance = unshadowed;
+                risChosenL = L;
+                risChosenMaxDist = length(light.position - positionWS);
+            }
+        }
+    }
+
+    if (risChosenWeight > 0.0f && !trace_shadow_ray(positionWS, normalWS, risChosenL, risChosenMaxDist))
+    {
+        reflected += risChosenRadiance * (risWeightSum / risChosenWeight);
     }
 
     const float3 giContribution = surfel_calculate_contribution(positionWS,
@@ -135,6 +175,22 @@ float3 shade_hit(float3 positionWS,
         b_InSurfelsLighting,
         b_SurfelsLastUsage);
     reflected += giContribution * pbr_brdf_diffuse(normalWS, viewWS, normalWS, pbr);
+
+    // Fallback env reflection for metallic secondary hits, gated by a sky visibility ray
+    // so occluded indoor metals don't leak the bright outdoor skybox through walls/roofs.
+    if (pbr.metalness > 0.0f)
+    {
+        const float3 secReflectDir = reflect(-viewWS, normalWS);
+        if (!trace_shadow_ray(positionWS, normalWS, secReflectDir, c_PushConstants.maxDistance))
+        {
+            const float3 envColor = sample_skybox(secReflectDir);
+            const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
+            const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
+            const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+            const float3 specWeight = F0 * dfg.x + dfg.y;
+            reflected += envColor * specWeight * pbr.metalness;
+        }
+    }
 
     return reflected;
 }
@@ -295,7 +351,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
             triUV0[2]);
 
         const pbr_material pbr = pbr_extract_parameters_lod(material, hitUV0, lodBase);
-        radiance = shade_hit(hitPosWS, hitNormalWS, -rayDesc.Direction, pbr);
+        radiance = shade_hit(hitPosWS, hitNormalWS, -rayDesc.Direction, pbr, seed);
     }
     else
     {
