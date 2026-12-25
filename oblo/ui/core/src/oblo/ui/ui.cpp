@@ -4566,4 +4566,33 @@ namespace oblo::ui
             ctx.set_scroll_offset(scrollId, offset);
         }
     }
+
+    bool scroll_to_id(context& ctx, layout_id scrollId, layout_id itemId)
+    {
+        rect scrollRect{};
+        rect itemRect{};
+
+        if (!ctx.get_last_frame_rect(scrollId, scrollRect) || scrollRect.height <= 0.f ||
+            !ctx.get_last_frame_rect(itemId, itemRect))
+        {
+            return false;
+        }
+
+        vec2 offset = ctx.get_scroll_offset(scrollId);
+        const f32 itemTop = itemRect.y - scrollRect.y + offset.y;
+        const f32 itemBottom = itemTop + itemRect.height;
+
+        if (itemTop < offset.y)
+        {
+            offset.y = max(0.f, itemTop);
+            ctx.set_scroll_offset(scrollId, offset);
+        }
+        else if (itemBottom > offset.y + scrollRect.height)
+        {
+            offset.y = max(0.f, itemBottom - scrollRect.height);
+            ctx.set_scroll_offset(scrollId, offset);
+        }
+
+        return true;
+    }
 }

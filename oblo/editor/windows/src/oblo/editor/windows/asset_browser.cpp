@@ -199,6 +199,7 @@ namespace oblo::editor
         uuid selectedArtifactUuid{};
         uuid pendingSelectionAssetId{};
         uuid pendingRevealArtifactId{};
+        uuid pendingScrollTargetId{};
 
         string requestedDelete;
         asset_browser_entry_kind requestedDeleteEntryKind{};
@@ -344,12 +345,14 @@ namespace oblo::editor
                         m_impl->expandedAsset = artMeta.assetId;
                         m_impl->selectedEntryUuid = {};
                         m_impl->selectedArtifactUuid = artMeta.artifactId;
+                        m_impl->pendingScrollTargetId = artMeta.artifactId;
                     }
                     else
                     {
                         m_impl->expandedAsset = {};
                         m_impl->selectedEntryUuid = artMeta.assetId;
                         m_impl->selectedArtifactUuid = {};
+                        m_impl->pendingScrollTargetId = artMeta.assetId;
                     }
                 }
 
@@ -1324,6 +1327,14 @@ namespace oblo::editor
                             pendingSelectionAssetId = {};
                         }
 
+                        if (!pendingScrollTargetId.is_nil() && !isDir && entry.meta.assetId == pendingScrollTargetId)
+                        {
+                            if (ui::scroll_to_id(uiCtx, gridScrollId, cardId))
+                            {
+                                pendingScrollTargetId = {};
+                            }
+                        }
+
                         const bool selected = is_selected(&entry);
                         const bool hovered = uiCtx.is_hovered(cardId);
                         const ui::color accentCol =
@@ -1647,6 +1658,14 @@ namespace oblo::editor
                                 const bool artHov = uiCtx.is_hovered(artCardId);
                                 const bool artSelected =
                                     !selectedArtifactUuid.is_nil() && selectedArtifactUuid == art.artifactId;
+
+                                if (!pendingScrollTargetId.is_nil() && art.artifactId == pendingScrollTargetId)
+                                {
+                                    if (ui::scroll_to_id(uiCtx, gridScrollId, artCardId))
+                                    {
+                                        pendingScrollTargetId = {};
+                                    }
+                                }
                                 const ui::color artAccent = g_Colors[hash_all<hash>(art.type) % array_size(g_Colors)];
                                 const string_view artName =
                                     art.name.empty() ? string_view{"Unnamed"} : string_view{art.name};
