@@ -58,11 +58,13 @@ namespace oblo
         // processor
         deque<uuid> artifacts;
         uuid processId;
+        u64 overridesHash{};
 
         void clear()
         {
             artifacts.clear();
             processId = {};
+            overridesHash = {};
         }
     };
 
@@ -70,6 +72,7 @@ namespace oblo
     {
         importer importer;
         data_document settings;
+        data_document overrides;
         string destination;
         time startTime;
         h32<asset_repository> assetSource{};
@@ -191,7 +194,89 @@ namespace oblo
             return true;
         }
 
-        bool save_asset_meta(const asset_meta& meta, const data_document* optSettings, cstring_view destination)
+        bool load_asset_artifact_overrides(data_document& outOverrides, cstring_view path)
+        {
+            data_document doc;
+
+            if (!json::read(doc, path))
+            {
+                return false;
+            }
+
+            const auto overridesNode = doc.find_child(doc.get_root(), "artifactOverrides"_hsv);
+
+            if (overridesNode == data_node::Invalid || !doc.is_object(overridesNode))
+            {
+                return false;
+            }
+
+            outOverrides.init();
+            copy_data_node(doc, overridesNode, outOverrides, outOverrides.get_root());
+            return true;
+        }
+
+        u64 hash_data_document_node(const data_document& doc, u32 node)
+        {
+            if (node == data_node::Invalid)
+            {
+                return 0;
+            }
+
+            const auto& nodes = doc.get_nodes();
+            const auto& data = nodes[node];
+
+            u64 h = hash<u8>{}(u8(data.kind));
+
+            if (data.kind == data_node_kind::value)
+            {
+                h = hash_all<hash>(h, u8(data.valueKind));
+                if (const auto value = doc.read_value(node))
+                {
+                    h = hash_all<hash>(h, *value);
+                }
+            }
+            else if (data.kind == data_node_kind::object)
+            {
+                // Order-independent combine so key reordering doesn't cause spurious re-cooks
+                u64 childrenHash = 0;
+                for (const u32 child : doc.children(node))
+                {
+                    const u64 childHash = hash_all<hash>(doc.get_node_name(child), hash_data_document_node(doc, child));
+                    childrenHash ^= childHash + 0x9e3779b97f4a7c15ull + (childrenHash << 6) + (childrenHash >> 2);
+                }
+                h = hash_all<hash>(h, childrenHash);
+            }
+            else if (data.kind == data_node_kind::array)
+            {
+                for (const u32 child : doc.children(node))
+                {
+                    h = hash_all<hash>(h, hash_data_document_node(doc, child));
+                }
+            }
+
+            return h;
+        }
+
+        u64 hash_artifact_overrides(const data_document* optOverrides)
+        {
+            if (!optOverrides || !optOverrides->is_initialized())
+            {
+                return 0;
+            }
+
+            const u32 root = optOverrides->get_root();
+            if (root == data_node::Invalid || !optOverrides->is_object(root) || optOverrides->children_count(root) == 0)
+            {
+                return 0;
+            }
+
+            return hash_data_document_node(*optOverrides, root);
+        }
+
+        bool save_asset_meta(const asset_meta& meta,
+            const data_document* optSettings,
+            const data_document* optOverrides,
+            cstring_view destination)
         {
             data_document doc;
             doc.init();
@@ -214,6 +299,18 @@ namespace oblo
                 {
                     const u32 dstSettings = doc.child_object(root, "settings"_hsv);
                     copy_data_node(*optSettings, settingsRoot, doc, dstSettings);
+                }
+            }
+
+            if (optOverrides && optOverrides->is_initialized())
+            {
+                const u32 overridesRoot = optOverrides->get_root();
+
+                if (overridesRoot != data_node::Invalid && optOverrides->is_object(overridesRoot) &&
+                    optOverrides->children_count(overridesRoot) > 0)
+                {
+                    const u32 dstOverrides = doc.child_object(root, "artifactOverrides"_hsv);
+                    copy_data_node(*optOverrides, overridesRoot, doc, dstOverrides);
                 }
             }
 
@@ -320,6 +417,12 @@ namespace oblo
                 info.artifacts.emplace_back(*uuid);
             }
 
+            const auto overridesHashNode = doc.find_child(doc.get_root(), "overridesHash"_hsv);
+            if (overridesHashNode != data_node::Invalid)
+            {
+                info.overridesHash = doc.read_u64(overridesHashNode).value_or(0);
+            }
+
             return true;
         }
 
@@ -329,6 +432,11 @@ namespace oblo
             doc.init();
 
             doc.child_value(doc.get_root(), "processId"_hsv, property_value_wrapper{info.processId});
+
+            if (info.overridesHash != 0)
+            {
+                doc.child_value(doc.get_root(), "overridesHash"_hsv, property_value_wrapper{info.overridesHash});
+            }
 
             const auto artifacts = doc.child_array(doc.get_root(), "artifacts"_hsv);
 
@@ -378,7 +486,7 @@ namespace oblo
                         continue;
                     }
 
-                    m_impl.make_artifact_path(path, e.assetId, it->second.processId, e.artifactId);
+                    m_impl.resolve_effective_artifact_path(path, e.assetId, it->second.processId, e.artifactId);
 
                     const resource_added_event resourceEvent{
                         .id = e.artifactId,
@@ -410,7 +518,7 @@ namespace oblo
                         continue;
                     }
 
-                    m_impl.make_artifact_path(path, e.assetId, it->second.processId, e.artifactId);
+                    m_impl.resolve_effective_artifact_path(path, e.assetId, it->second.processId, e.artifactId);
 
                     const resource_updated_event resourceEvent{
                         .id = e.artifactId,
@@ -593,6 +701,7 @@ namespace oblo
         m_impl->push_import_process(nullptr,
             std::move(importer),
             std::move(settings),
+            {},
             cstring_view{fullPath},
             assetSource);
 
@@ -629,6 +738,218 @@ namespace oblo
     void asset_registry::unregister_native_asset_type(uuid type)
     {
         m_impl->nativeAssetTypes.erase(type);
+    }
+
+    void asset_registry::register_artifact_override_applier(artifact_override_descriptor desc)
+    {
+        m_impl->artifactOverrideAppliers.insert_or_assign(desc.artifactType, std::move(desc));
+    }
+
+    void asset_registry::unregister_artifact_override_applier(const uuid& type)
+    {
+        m_impl->artifactOverrideAppliers.erase(type);
+    }
+
+    void asset_registry::set_bake_overrides(bool bake)
+    {
+        m_impl->bakeOverrides = bake;
+    }
+
+    bool asset_registry::get_bake_overrides() const
+    {
+        return m_impl->bakeOverrides;
+    }
+
+    bool asset_registry::read_artifact_overrides(const uuid& assetId, data_document& outOverrides) const
+    {
+        const auto it = m_impl->assets.find(assetId);
+        if (it == m_impl->assets.end())
+        {
+            return false;
+        }
+
+        string_builder metaPath = it->second.path;
+        metaPath.append(AssetMetaExtension);
+        return load_asset_artifact_overrides(outOverrides, metaPath);
+    }
+
+    bool asset_registry::find_artifact_override(
+        const uuid& assetId, const uuid& artifactId, data_document& outPatch) const
+    {
+        data_document overrides;
+        if (!read_artifact_overrides(assetId, overrides))
+        {
+            return false;
+        }
+
+        char uuidBuffer[36];
+        const hashed_string_view key{artifactId.format_to(uuidBuffer)};
+        const u32 patchNode = overrides.find_child(overrides.get_root(), key);
+
+        if (patchNode == data_node::Invalid || !overrides.is_object(patchNode))
+        {
+            return false;
+        }
+
+        outPatch.init();
+        copy_data_node(overrides, patchNode, outPatch, outPatch.get_root());
+        return true;
+    }
+
+    expected<> asset_registry::set_artifact_override(
+        const uuid& assetId, const uuid& artifactId, const data_document& patch)
+    {
+        const auto it = m_impl->assets.find(assetId);
+        if (it == m_impl->assets.end())
+        {
+            return "Asset not found"_err;
+        }
+
+        string_builder metaPath = it->second.path;
+        metaPath.append(AssetMetaExtension);
+
+        data_document settings;
+        load_asset_import_settings(settings, metaPath);
+
+        data_document existingOverrides;
+        const bool hadOverrides = load_asset_artifact_overrides(existingOverrides, metaPath);
+
+        char uuidBuffer[36];
+        const hashed_string_view key{artifactId.format_to(uuidBuffer)};
+
+        data_document newOverrides;
+        newOverrides.init();
+        const u32 dstRoot = newOverrides.get_root();
+
+        if (hadOverrides)
+        {
+            for (const u32 child : existingOverrides.children(existingOverrides.get_root()))
+            {
+                const auto childName = existingOverrides.get_node_name(child);
+                if (childName == key)
+                {
+                    continue;
+                }
+
+                if (existingOverrides.is_object(child))
+                {
+                    const u32 dstChild = newOverrides.child_object(dstRoot, childName);
+                    copy_data_node(existingOverrides, child, newOverrides, dstChild);
+                }
+            }
+        }
+
+        const bool hasPatchContent = patch.is_initialized() && patch.get_root() != data_node::Invalid &&
+            patch.is_object(patch.get_root()) && patch.children_count(patch.get_root()) > 0;
+
+        if (hasPatchContent)
+        {
+            const u32 dstPatch = newOverrides.child_object(dstRoot, key);
+            copy_data_node(patch, patch.get_root(), newOverrides, dstPatch);
+        }
+
+        if (!save_asset_meta(it->second.meta,
+                settings.is_initialized() ? &settings : nullptr,
+                newOverrides.children_count(dstRoot) > 0 ? &newOverrides : nullptr,
+                metaPath))
+        {
+            return "Failed to save asset metadata"_err;
+        }
+
+        if (!m_impl->bakeOverrides)
+        {
+            const auto artIt = m_impl->artifactsMap.find(artifactId);
+            if (artIt != m_impl->artifactsMap.end())
+            {
+                if (hasPatchContent)
+                {
+                    m_impl->materialize_override_artifact(assetId, artIt->second.processId, artifactId, patch);
+                }
+                else
+                {
+                    string_builder overridePath;
+                    m_impl->make_override_artifact_path(overridePath, assetId, artifactId);
+                    if (filesystem::exists(overridePath).value_or(false))
+                    {
+                        filesystem::remove(overridePath).assert_value();
+                    }
+                }
+
+                if (m_impl->resourceProvider)
+                {
+                    m_impl->resourceProvider->push_modified_artifact(assetId, artifactId);
+                }
+            }
+        }
+
+        return no_error;
+    }
+
+    expected<> asset_registry::clear_artifact_override(const uuid& assetId, const uuid& artifactId)
+    {
+        data_document emptyPatch;
+        return set_artifact_override(assetId, artifactId, emptyPatch);
+    }
+
+    expected<> asset_registry::remove_orphan_overrides(const uuid& assetId)
+    {
+        const auto it = m_impl->assets.find(assetId);
+        if (it == m_impl->assets.end())
+        {
+            return "Asset not found"_err;
+        }
+
+        string_builder metaPath = it->second.path;
+        metaPath.append(AssetMetaExtension);
+
+        data_document existingOverrides;
+        if (!load_asset_artifact_overrides(existingOverrides, metaPath))
+        {
+            return no_error;
+        }
+
+        data_document settings;
+        load_asset_import_settings(settings, metaPath);
+
+        data_document newOverrides;
+        newOverrides.init();
+        const u32 dstRoot = newOverrides.get_root();
+
+        for (const u32 child : existingOverrides.children(existingOverrides.get_root()))
+        {
+            const auto childName = existingOverrides.get_node_name(child);
+            uuid id{};
+            if (!id.parse_from(childName))
+            {
+                continue;
+            }
+
+            bool found = false;
+            for (const uuid& existingId : it->second.artifacts)
+            {
+                if (existingId == id)
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (found && existingOverrides.is_object(child))
+            {
+                const u32 dstChild = newOverrides.child_object(dstRoot, childName);
+                copy_data_node(existingOverrides, child, newOverrides, dstChild);
+            }
+        }
+
+        if (!save_asset_meta(it->second.meta,
+                settings.is_initialized() ? &settings : nullptr,
+                newOverrides.children_count(dstRoot) > 0 ? &newOverrides : nullptr,
+                metaPath))
+        {
+            return "Failed to save asset metadata"_err;
+        }
+
+        return no_error;
     }
 
     expected<> asset_registry::process(uuid asset, data_document* optSettings)
@@ -688,6 +1009,10 @@ namespace oblo
         }
 
         data_document settings;
+        data_document overrides;
+
+        string_builder metaPath = it->second.path;
+        metaPath.append(AssetMetaExtension);
 
         if (optSettings)
         {
@@ -695,12 +1020,17 @@ namespace oblo
         }
         else
         {
-            string_builder metaPath = it->second.path;
-            metaPath.append(AssetMetaExtension);
             load_asset_import_settings(settings, metaPath);
         }
 
-        m_impl->push_import_process(&it->second, std::move(importer), std::move(settings), {}, it->second.assetSource);
+        load_asset_artifact_overrides(overrides, metaPath);
+
+        m_impl->push_import_process(&it->second,
+            std::move(importer),
+            std::move(settings),
+            std::move(overrides),
+            {},
+            it->second.assetSource);
         return no_error;
     }
 
@@ -771,7 +1101,7 @@ namespace oblo
             return "Asset not found"_err;
         }
 
-        push_import_process(optAssetEntry, std::move(importer), {}, destination, assetSource);
+        push_import_process(optAssetEntry, std::move(importer), {}, {}, destination, assetSource);
 
         return no_error;
     }
@@ -1363,6 +1693,20 @@ namespace oblo
                             processInfo.artifacts);
 
                         it->second.artifacts.assign(processInfo.artifacts.begin(), processInfo.artifacts.end());
+
+                        if (!needsReprocessing && m_impl->bakeOverrides)
+                        {
+                            data_document overrides;
+                            string_builder metaPath = it->second.path;
+                            metaPath.append(AssetMetaExtension);
+                            load_asset_artifact_overrides(overrides, metaPath);
+
+                            if (hash_artifact_overrides(&overrides) != processInfo.overridesHash)
+                            {
+                                log::debug("Overrides changed for asset {}, marking dirty", assetMeta.assetId);
+                                needsReprocessing = true;
+                            }
+                        }
                     }
 
                     if (needsReprocessing && flags.contains(asset_discovery_flags::reprocess_dirty))
@@ -1544,7 +1888,8 @@ namespace oblo
                 const auto result = importProcess.importer.finalize(*m_impl,
                     destination,
                     importProcess.assetSource,
-                    &importProcess.settings);
+                    &importProcess.settings,
+                    &importProcess.overrides);
 
                 if (!result)
                 {
@@ -1786,6 +2131,7 @@ namespace oblo
     void asset_registry_impl::push_import_process(asset_entry* optEntry,
         importer&& importer,
         data_document&& settings,
+        data_document&& overrides,
         string_view destination,
         h32<asset_repository> assetSource)
     {
@@ -1801,6 +2147,7 @@ namespace oblo
 
         importProcess->importer = std::move(importer);
         importProcess->settings = std::move(settings);
+        importProcess->overrides = std::move(overrides);
         importProcess->destination = destination.as<string>();
         importProcess->startTime = clock::now();
         importProcess->assetSource = assetSource;
@@ -1873,7 +2220,8 @@ namespace oblo
         const uuid& processId,
         const deque<uuid>& artifacts,
         write_policy policy,
-        const data_document* optSettings)
+        const data_document* optSettings,
+        const data_document* optOverrides)
     {
 
         string_builder fullPath;
@@ -1892,6 +2240,7 @@ namespace oblo
                 asset_process_info{
                     .artifacts = artifacts,
                     .processId = processId,
+                    .overridesHash = hash_artifact_overrides(optOverrides),
                 },
                 fullPath))
         {
@@ -1915,7 +2264,7 @@ namespace oblo
             return false;
         }
 
-        if (!save_asset_meta(meta, optSettings, fullPath))
+        if (!save_asset_meta(meta, optSettings, optOverrides, fullPath))
         {
             return false;
         }
@@ -1972,6 +2321,97 @@ namespace oblo
             .format("{}", processId)
             .append_path_separator()
             .format("{}", artifactId);
+    }
+
+    string_builder& asset_registry_impl::make_override_artifact_path(
+        string_builder& out, uuid assetId, uuid artifactId) const
+    {
+        return out.clear()
+            .append(artifactsDir)
+            .append_path_separator()
+            .format("{}", assetId)
+            .append_path(".overrides")
+            .append_path_separator()
+            .format("{}", artifactId);
+    }
+
+    const artifact_override_descriptor* asset_registry_impl::find_override_applier(const uuid& artifactType) const
+    {
+        const auto it = artifactOverrideAppliers.find(artifactType);
+        return it == artifactOverrideAppliers.end() ? nullptr : &it->second;
+    }
+
+    bool asset_registry_impl::materialize_override_artifact(
+        uuid assetId, uuid processId, uuid artifactId, const data_document& patch) const
+    {
+        const auto artIt = artifactsMap.find(artifactId);
+        if (artIt == artifactsMap.end())
+        {
+            return false;
+        }
+
+        const auto* applier = find_override_applier(artIt->second.meta.type);
+        if (!applier || !applier->apply)
+        {
+            return false;
+        }
+
+        string_builder basePath;
+        make_artifact_path(basePath, assetId, processId, artifactId);
+
+        string_builder overridePath;
+        make_override_artifact_path(overridePath, assetId, artifactId);
+
+        string_builder parentDir;
+        filesystem::parent_path(overridePath, parentDir);
+        if (!ensure_directories(parentDir))
+        {
+            return false;
+        }
+
+        if (const auto r = applier->apply(basePath, overridePath, patch, applier->userdata); !r)
+        {
+            log::warn("Failed to apply override for artifact {}: {}", artifactId, r.error().message);
+            return false;
+        }
+
+        return true;
+    }
+
+    string_builder& asset_registry_impl::resolve_effective_artifact_path(
+        string_builder& out, uuid assetId, uuid processId, uuid artifactId) const
+    {
+        if (!bakeOverrides)
+        {
+            const auto assetIt = assets.find(assetId);
+            if (assetIt != assets.end())
+            {
+                string_builder metaPath = assetIt->second.path;
+                metaPath.append(AssetMetaExtension);
+
+                data_document overrides;
+                if (load_asset_artifact_overrides(overrides, metaPath))
+                {
+                    char uuidBuffer[36];
+                    const hashed_string_view key{artifactId.format_to(uuidBuffer)};
+                    const u32 patchNode = overrides.find_child(overrides.get_root(), key);
+
+                    if (patchNode != data_node::Invalid && overrides.is_object(patchNode))
+                    {
+                        data_document patch;
+                        patch.init();
+                        copy_data_node(overrides, patchNode, patch, patch.get_root());
+
+                        if (materialize_override_artifact(assetId, processId, artifactId, patch))
+                        {
+                            return make_override_artifact_path(out, assetId, artifactId);
+                        }
+                    }
+                }
+            }
+        }
+
+        return make_artifact_path(out, assetId, processId, artifactId);
     }
 
     string_builder& asset_registry_impl::make_artifacts_process_path(string_builder& out, uuid assetId) const

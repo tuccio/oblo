@@ -1,5 +1,6 @@
 #pragma once
 
+#include <oblo/core/any.hpp>
 #include <oblo/core/expected.hpp>
 #include <oblo/core/flags.hpp>
 #include <oblo/core/span.hpp>
@@ -7,6 +8,7 @@
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/unique_ptr.hpp>
+#include <oblo/core/uuid.hpp>
 
 namespace oblo
 {
@@ -34,6 +36,16 @@ namespace oblo
     struct native_asset_descriptor;
     struct file_importer_descriptor;
     struct uuid;
+
+    using apply_artifact_override_fn = expected<> (*)(
+        cstring_view baseArtifactPath, cstring_view outputArtifactPath, const data_document& patch, const any& userdata);
+
+    struct artifact_override_descriptor
+    {
+        uuid artifactType;
+        apply_artifact_override_fn apply{};
+        any userdata;
+    };
 
     enum class asset_discovery_flags
     {
@@ -68,6 +80,19 @@ namespace oblo
 
         void register_native_asset_type(native_asset_descriptor desc);
         void unregister_native_asset_type(uuid type);
+
+        void register_artifact_override_applier(artifact_override_descriptor desc);
+        void unregister_artifact_override_applier(const uuid& type);
+
+        void set_bake_overrides(bool bake);
+        bool get_bake_overrides() const;
+
+        bool read_artifact_overrides(const uuid& assetId, data_document& outOverrides) const;
+        bool find_artifact_override(const uuid& assetId, const uuid& artifactId, data_document& outPatch) const;
+
+        expected<> set_artifact_override(const uuid& assetId, const uuid& artifactId, const data_document& patch);
+        expected<> clear_artifact_override(const uuid& assetId, const uuid& artifactId);
+        expected<> remove_orphan_overrides(const uuid& assetId);
 
         /// @brief Starts an asynchronous import process for a new asset.
         /// This function will look for a suitable importer among the ones registered and start the process.

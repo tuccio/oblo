@@ -47,7 +47,10 @@ namespace oblo::editor
 
         [[nodiscard]] bool begin();
         [[nodiscard]] bool begin(const vec2& size, f32 rowHeight);
+        [[nodiscard]] bool begin_with_action_column();
         void end();
+
+        bool add_action_button(id_t id, string_view icon, bool enabled);
 
         void add_empty(string_view name);
 

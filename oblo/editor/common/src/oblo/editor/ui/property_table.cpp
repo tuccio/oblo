@@ -63,6 +63,57 @@ namespace oblo::editor
         return false;
     }
 
+    bool property_table::begin_with_action_column()
+    {
+        if (!g_uiCtx)
+        {
+            return false;
+        }
+
+        if (ui::begin_table(*g_uiCtx, g_uiCtx->make_id("prop_table"), 3))
+        {
+            ui::table_setup_column(*g_uiCtx, 0, "Name"_hsv, 0.40f);
+            ui::table_setup_column(*g_uiCtx, 1, "Value"_hsv, 0.52f);
+            ui::table_setup_column(*g_uiCtx, 2, "Action"_hsv, 0.08f);
+            return true;
+        }
+        return false;
+    }
+
+    bool property_table::add_action_button(id_t id, string_view icon, bool enabled)
+    {
+        if (!g_uiCtx)
+        {
+            return false;
+        }
+
+        ui::context& u = *g_uiCtx;
+        const auto& t = u.get_theme();
+        ui::table_set_column_index(u, 2);
+
+        const ui::layout_id btnId = u.make_id(u32(id) ^ 0x9e3779b9u);
+        const bool hov = enabled && u.is_hovered(btnId);
+
+        auto btn = ui::container_builder{}
+                       .id(btnId)
+                       .width(ui::fixed_size(24.f))
+                       .height(ui::fixed_size(22.f))
+                       .background_color(hov ? t.frameBgHovered : ui::color{0.f, 0.f, 0.f, 0.f})
+                       .corner_radius(3.f)
+                       .align(ui::alignment::center())
+                       .build(u.get_layout());
+
+        ui::label(u,
+            {},
+            hashed_string_view{icon},
+            {
+                .textColor = enabled ? t.text : t.textDisabled,
+                .padding = {},
+            });
+
+        return enabled && u.was_clicked(btnId);
+    }
+
     void property_table::end()
     {
         if (g_uiCtx)

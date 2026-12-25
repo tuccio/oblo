@@ -12,4 +12,7 @@ namespace oblo
     void register_file_importers(asset_registry& registry, span<const file_importers_provider* const> providers);
 
     void register_native_asset_types(asset_registry& registry, span<const native_asset_provider* const> providers);
+
+    void register_artifact_override_appliers(
+        asset_registry& registry, span<const resource_types_provider* const> providers);
 }

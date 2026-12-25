@@ -31,6 +31,7 @@ namespace oblo
     struct asset_entry;
     struct asset_process_info;
     struct asset_repository;
+    struct artifact_override_descriptor;
     struct file_importer_info;
     struct native_asset_descriptor;
     struct import_process;
@@ -57,8 +58,10 @@ namespace oblo
     public:
         unordered_map<type_id, file_importer_info> importers;
         unordered_map<uuid, native_asset_descriptor> nativeAssetTypes;
+        unordered_map<uuid, artifact_override_descriptor> artifactOverrideAppliers;
         unordered_map<uuid, asset_entry> assets;
         unordered_map<uuid, artifact_entry> artifactsMap;
+        bool bakeOverrides{};
 
         std::unordered_map<string, uuid, transparent_string_hash, std::equal_to<>> assetFileMap;
 
@@ -79,12 +82,20 @@ namespace oblo
         string_builder& make_asset_path(string_builder& out, string_view directory, h32<asset_repository> source) const;
 
         string_builder& make_artifact_path(string_builder& out, uuid assetId, uuid processId, uuid artifactId) const;
+        string_builder& make_override_artifact_path(string_builder& out, uuid assetId, uuid artifactId) const;
         string_builder& make_artifacts_process_path(string_builder& out, uuid assetId) const;
         string_builder& make_artifacts_directory_path(string_builder& out, uuid assetId, uuid processId) const;
+
+        bool materialize_override_artifact(
+            uuid assetId, uuid processId, uuid artifactId, const data_document& patch) const;
+        string_builder& resolve_effective_artifact_path(
+            string_builder& out, uuid assetId, uuid processId, uuid artifactId) const;
+        const artifact_override_descriptor* find_override_applier(const uuid& artifactType) const;
 
         void push_import_process(asset_entry* optEntry,
             importer&& importer,
             data_document&& settings,
+            data_document&& overrides,
             string_view destination,
             h32<asset_repository> assetSource);
 
@@ -97,7 +108,8 @@ namespace oblo
             const uuid& processId,
             const deque<uuid>& artifacts,
             write_policy policy,
-            const data_document* optSettings = nullptr);
+            const data_document* optSettings = nullptr,
+            const data_document* optOverrides = nullptr);
 
         [[nodiscard]] unique_ptr<file_importer> create_file_importer(string_view sourceFile) const;
 

@@ -43,4 +43,28 @@ namespace oblo
             }
         }
     }
+
+    void register_artifact_override_appliers(
+        asset_registry& registry, span<const resource_types_provider* const> providers)
+    {
+        deque<resource_type_descriptor> resourceTypes;
+
+        for (auto* const provider : providers)
+        {
+            resourceTypes.clear();
+            provider->fetch_resource_types(resourceTypes);
+
+            for (auto& desc : resourceTypes)
+            {
+                if (desc.applyOverride)
+                {
+                    registry.register_artifact_override_applier({
+                        .artifactType = desc.typeUuid,
+                        .apply = desc.applyOverride,
+                        .userdata = std::move(desc.userdata),
+                    });
+                }
+            }
+        }
+    }
 }
