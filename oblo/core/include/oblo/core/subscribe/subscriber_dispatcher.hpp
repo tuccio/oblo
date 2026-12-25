@@ -1,5 +1,6 @@
 #pragma once
 
+#include <oblo/core/buffered_array.hpp>
 #include <oblo/core/subscribe/subscriber_list.hpp>
 
 namespace oblo
@@ -23,13 +24,17 @@ namespace oblo
     {
         OBLO_ASSERT(!m_lock);
 
-        m_lock = true;
+        buffered_array<Callback, 16> snapshot;
+        snapshot.reserve(m_subscribers.size());
 
         for (auto& subscriber : m_subscribers.values())
         {
-            subscriber.callback();
+            snapshot.push_back(subscriber.callback);
         }
 
-        m_lock = false;
+        for (auto& callback : snapshot)
+        {
+            callback();
+        }
     }
 }

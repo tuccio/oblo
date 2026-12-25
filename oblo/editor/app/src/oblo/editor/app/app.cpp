@@ -1043,6 +1043,7 @@ namespace oblo::editor
 
         auto& globalRegistry = m_windowManager.get_global_service_registry();
 
+        globalRegistry.add<window_manager>().externally_owned(&m_windowManager);
         globalRegistry.add<ui_shell>().externally_owned(&uiShell);
 
         globalRegistry.add<gpu::gpu_instance>().externally_owned(&m_vkEngine->get_gpu_instance());
