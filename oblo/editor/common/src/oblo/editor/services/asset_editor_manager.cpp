@@ -1,4 +1,6 @@
-﻿#include <oblo/editor/services/asset_editor_manager.hpp>
+﻿#include <oblo/asset/asset_meta.hpp>
+#include <oblo/asset/asset_registry.hpp>
+#include <oblo/editor/services/asset_editor_manager.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 
 #include <oblo/editor/providers/asset_editor_provider.hpp>
@@ -397,5 +399,28 @@ namespace oblo::editor
         }
 
         return it->second->get_window();
+    }
+
+    bool asset_editor_manager::has_artifact(const uuid& artifactId) const
+    {
+        if (artifactId.is_nil())
+        {
+            return false;
+        }
+
+        artifact_meta meta;
+        return m_assetRegistry.find_artifact_by_id(artifactId, meta);
+    }
+
+    void asset_editor_manager::request_reveal_artifact(const uuid& artifactId)
+    {
+        m_pendingRevealArtifact = artifactId;
+    }
+
+    uuid asset_editor_manager::consume_reveal_artifact()
+    {
+        const uuid id = m_pendingRevealArtifact;
+        m_pendingRevealArtifact = {};
+        return id;
     }
 }

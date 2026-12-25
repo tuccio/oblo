@@ -55,6 +55,10 @@ namespace oblo::editor
         window_handle get_asset_window(const uuid& assetId) const;
         window_handle get_resource_window(const uuid& resourceId) const;
 
+        bool has_artifact(const uuid& artifactId) const;
+        void request_reveal_artifact(const uuid& artifactId);
+        uuid consume_reveal_artifact();
+
     private:
         asset_registry& m_assetRegistry;
         const resource_registry& m_resourceRegistry;
@@ -64,5 +68,6 @@ namespace oblo::editor
         deque<asset_editor_descriptor> m_editorDescriptors;
         deque<resource_viewer_descriptor> m_viewerDescriptors;
         window_handle m_root{};
+        uuid m_pendingRevealArtifact{};
     };
 }

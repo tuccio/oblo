@@ -2,6 +2,7 @@
 
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/uuid.hpp>
+#include <oblo/math/vec2.hpp>
 
 namespace oblo
 {
@@ -38,8 +39,9 @@ namespace oblo::editor
         asset_registry* m_assetRegistry{};
         const resource_registry* m_resourceRegistry{};
         window_manager* m_windowManager{};
-        [[maybe_unused]] asset_editor_manager* m_assetEditors{};
+        asset_editor_manager* m_assetEditors{};
         uuid m_currentRef{};
+        vec2 m_contextMenuPos{};
         char m_filterBuf[256]{};
         u32 m_uiFilterLen{};
     };

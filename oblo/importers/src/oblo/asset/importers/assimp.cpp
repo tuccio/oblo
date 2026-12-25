@@ -57,6 +57,8 @@ namespace oblo::importers
             string key;
             usize subImportIndex;
             uuid id;
+            bool isCutout{};
+            bool checkedCutout{};
         };
 
         struct assimp_import_merged_mr_texture
@@ -1221,18 +1223,45 @@ namespace oblo::importers
                 ior = factor;
             }
 
-            if (!get_material_texture_path(aiMaterial, aiTextureType_OPACITY).empty())
             {
-                loaded_image_r8 opacityImg{};
                 const string opacityPath = get_material_texture_path(aiMaterial, aiTextureType_OPACITY);
 
-                if (load_grayscale_source(scene, m_impl->sourceFileDir, opacityPath, opacityImg) &&
-                    image_processing::is_cutout_opacity_map(opacityImg.pixels.get(),
-                        opacityImg.width,
-                        opacityImg.height,
-                        opacityImg.channels))
+                if (!opacityPath.empty())
                 {
-                    outMaterial.set_property(pbr::AlphaCutoff, 0.5f);
+                    loaded_image_r8 opacityImg{};
+
+                    if (load_grayscale_source(scene, m_impl->sourceFileDir, opacityPath, opacityImg) &&
+                        image_processing::is_cutout_opacity_map(opacityImg.pixels.get(),
+                            opacityImg.width,
+                            opacityImg.height,
+                            opacityImg.channels))
+                    {
+                        outMaterial.set_property(pbr::AlphaCutoff, 0.5f);
+                    }
+                }
+                else if (importMaterial.albedoSubTexture != InvalidTextureIndex)
+                {
+                    auto& subTex = m_impl->importSubTextures[importMaterial.albedoSubTexture];
+
+                    if (!subTex.checkedCutout && !subTex.id.is_nil())
+                    {
+                        subTex.checkedCutout = true;
+
+                        string_builder texPath;
+                        const cstring_view ktxPath = ctx.get_output_path(subTex.id, texPath, ".ktx");
+
+                        texture loadedTex;
+
+                        if (loadedTex.load(ktxPath))
+                        {
+                            subTex.isCutout = is_cutout_texture(loadedTex);
+                        }
+                    }
+
+                    if (subTex.isCutout)
+                    {
+                        outMaterial.set_property(pbr::AlphaCutoff, 0.5f);
+                    }
                 }
             }
 
