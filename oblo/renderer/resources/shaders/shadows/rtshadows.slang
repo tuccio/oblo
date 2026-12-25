@@ -1,3 +1,4 @@
+import renderer.alpha_mask;
 import renderer.camera;
 import renderer.lights;
 import renderer.math;
@@ -153,12 +154,22 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     ray.Direction = direction;
     ray.TMax = tMax;
 
-    static const uint c_ShadowRayFlags = RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER |
+    static const uint c_ShadowRayFlags = RAY_FLAG_SKIP_CLOSEST_HIT_SHADER |
         ((SHADOW_HARD != 0) ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0u);
 
     RayQuery<c_ShadowRayFlags> query;
     query.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, ray);
-    query.Proceed();
+
+    while (query.Proceed())
+    {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+            alpha_mask_accept_hit(query.CandidateInstanceID(),
+                query.CandidatePrimitiveIndex(),
+                query.CandidateTriangleBarycentrics()))
+        {
+            query.CommitNonOpaqueTriangleHit();
+        }
+    }
 
     const bool isHit = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     const float visibility = isHit ? 0.0f : 1.0f;

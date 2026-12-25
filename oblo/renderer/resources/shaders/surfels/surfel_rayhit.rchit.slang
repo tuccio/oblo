@@ -1,3 +1,4 @@
+import renderer.alpha_mask;
 import renderer.geometry.barycentric;
 import renderer.geometry.ray_cone;
 import renderer.instance_id;
@@ -126,10 +127,19 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         ray.TMin = 1e-2f;
         ray.TMax = light.type != uint(light_type.directional) ? length(light.position - positionWS) : 1e6f;
 
-        RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
-            query;
+        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> query;
         query.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, ray);
-        query.Proceed();
+
+        while (query.Proceed())
+        {
+            if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+                alpha_mask_accept_hit(query.CandidateInstanceID(),
+                    query.CandidatePrimitiveIndex(),
+                    query.CandidateTriangleBarycentrics()))
+            {
+                query.CommitNonOpaqueTriangleHit();
+            }
+        }
 
         const bool isShadowed = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 

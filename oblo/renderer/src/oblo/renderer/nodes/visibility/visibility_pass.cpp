@@ -317,37 +317,13 @@ namespace oblo
                 .depthAttachment = loadDepthAttachment,
             };
 
-            const bool began = bool(ctx.begin_pass(alphaMaskedPassInstance, loadCfg));
-
-            if (isPickingInstance)
-            {
-                u32 alphaMaskedBatchCount{};
-
-                for (const auto& culledDraw : drawDataSpan)
-                {
-                    if (alphaMaskedTag && culledDraw.sourceData.componentsAndTags.tags.contains(alphaMaskedTag) &&
-                        !(pickingExcludedTag &&
-                            culledDraw.sourceData.componentsAndTags.tags.contains(pickingExcludedTag)))
-                    {
-                        ++alphaMaskedBatchCount;
-                    }
-                }
-            }
-
-            if (began)
+            if (ctx.begin_pass(alphaMaskedPassInstance, loadCfg))
             {
                 ctx.set_viewport(loadCfg.renderResolution.x, loadCfg.renderResolution.y);
                 ctx.set_scissor(0, 0, loadCfg.renderResolution.x, loadCfg.renderResolution.y);
                 drawBatches(true);
                 ctx.end_pass();
             }
-        }
-        else if (isPickingInstance)
-        {
-            log::info("Picking skipped alphaMaskedPassInstance: hasAlphaMaskedDraws=false alphaMaskedTagValid={} "
-                      "totalDraws={}",
-                bool(alphaMaskedTag),
-                drawDataSpan.size());
         }
     }
 }

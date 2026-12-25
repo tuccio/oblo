@@ -107,7 +107,7 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         shadow.isShadowed = true;
 
         TraceRay(u_SceneTLAS,
-            RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+            RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
             0xff,
             0,
             0,

@@ -944,7 +944,11 @@ namespace oblo
                 {
                     {
                         .type = gpu::raytracing_hit_type::triangle,
-                        .shaders = {"./vulkan/shaders/surfels/surfel_rayhit.rchit.slang"},
+                        .shaders =
+                            {
+                                "./vulkan/shaders/surfels/surfel_rayhit.rchit.slang",
+                                "./vulkan/shaders/renderer/alpha_mask.rahit.slang",
+                            },
                     },
                 },
         });

@@ -64,6 +64,8 @@ namespace oblo
 
         ctx.acquire(inDisocclusionMask, texture_usage::storage_read);
         ctx.acquire(inMotionVectors, texture_usage::storage_read);
+        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         randomSeed = ctx.get_random_generator().generate();
     }
@@ -74,6 +76,8 @@ namespace oblo
 
         bindingTable.bind_buffers({
             {"b_CameraBuffer"_hsv, inCameraBuffer},
+            {"b_MeshTables"_hsv, inMeshDatabase},
+            {"b_InstanceTables"_hsv, inInstanceTables},
         });
 
         bindingTable.bind_textures({

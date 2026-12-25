@@ -551,6 +551,9 @@ namespace oblo::main_view
                 &rtao::inMotionVectors);
 
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
+            graph.connect(viewBuffers, &view_buffers_node::inMeshDatabase, rtaoNode, &rtao::inMeshDatabase);
+            graph.connect(viewBuffers, &view_buffers_node::inInstanceTables, rtaoNode, &rtao::inInstanceTables);
+            graph.connect(viewBuffers, &view_buffers_node::inInstanceBuffers, rtaoNode, &rtao::inInstanceBuffers);
 
             const auto reblurAo = graph.add_node<nrd_reblur_ao>();
 
@@ -843,6 +846,9 @@ namespace oblo::raytraced_shadow_view
         graph.make_input(shadows, &raytraced_shadows::inNormalRoughness, InNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inHalfNormalRoughness, InHalfNormalRoughness);
         graph.make_input(shadows, &raytraced_shadows::inSceneTlas, InSceneTlas);
+        graph.make_input(shadows, &raytraced_shadows::inMeshDatabase, InMeshDatabase);
+        graph.make_input(shadows, &raytraced_shadows::inInstanceTables, InInstanceTables);
+        graph.make_input(shadows, &raytraced_shadows::inInstanceBuffers, InInstanceBuffers);
 
         graph.connect(shadows, &raytraced_shadows::inResolution, sigma, &nrd_sigma_shadow::inResolution);
         graph.connect(shadows, &raytraced_shadows::inConfig, sigma, &nrd_sigma_shadow::inShadowConfig);

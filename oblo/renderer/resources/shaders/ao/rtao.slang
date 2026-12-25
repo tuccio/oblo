@@ -1,4 +1,5 @@
 import deferred.gbuffer;
+import renderer.alpha_mask;
 import renderer.camera;
 import renderer.quad;
 import renderer.random.random;
@@ -90,9 +91,19 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     rayDesc.Direction = direction;
     rayDesc.TMax = tMax;
 
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> query;
+    RayQuery<RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> query;
     query.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, rayDesc);
-    query.Proceed();
+
+    while (query.Proceed())
+    {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+            alpha_mask_accept_hit(query.CandidateInstanceID(),
+                query.CandidatePrimitiveIndex(),
+                query.CandidateTriangleBarycentrics()))
+        {
+            query.CommitNonOpaqueTriangleHit();
+        }
+    }
 
     const float hitDist = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? query.CommittedRayT() : tMax;
     write_ao_output(outputCoord, clamp(hitDist / max(tMax, 1e-4f), 0.0f, 1.0f));

@@ -61,7 +61,7 @@ void main()
     payload.coneWidth = 0.0f;
     payload.coneSpreadAngle = surfelConeSpread;
 
-    TraceRay(u_SceneTLAS, RAY_FLAG_FORCE_OPAQUE, 0xff, 0, 0, 0, ray, payload);
+    TraceRay(u_SceneTLAS, RAY_FLAG_NONE, 0xff, 0, 0, 0, ray, payload);
 
     // Cosine-weighted hemisphere sampling has pdf = cos(theta) / pi, so multiply by pi to store true irradiance E.
     b_RayResults[rayId] = float4(c_PushConstants.giMultiplier * FLOAT_PI * payload.hitColor, 0.0f);

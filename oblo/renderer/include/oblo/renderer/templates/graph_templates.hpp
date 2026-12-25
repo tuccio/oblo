@@ -143,6 +143,9 @@ namespace oblo::raytraced_shadow_view
     constexpr string_view InHalfMotionVectors{"HalfMotionVectors"};
     constexpr string_view InHalfViewZ{"HalfViewZ"};
     constexpr string_view InHalfNormalRoughness{"HalfNormalRoughness"};
+    constexpr string_view InMeshDatabase{"MeshDatabase"};
+    constexpr string_view InInstanceTables{"InstanceTables"};
+    constexpr string_view InInstanceBuffers{"InstanceBuffers"};
 
     constexpr string_view OutShadow{"Shadow"};
     constexpr string_view OutShadowSink{"ShadowSink"};

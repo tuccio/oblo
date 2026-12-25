@@ -274,6 +274,21 @@ namespace oblo
                             shadowMappingGraph,
                             raytraced_shadow_view::InSceneTlas);
 
+                        frameGraph.connect(sceneDataProvider,
+                            scene_data::OutMeshDatabase,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InMeshDatabase);
+
+                        frameGraph.connect(sceneDataProvider,
+                            scene_data::OutInstanceTables,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InInstanceTables);
+
+                        frameGraph.connect(sceneDataProvider,
+                            scene_data::OutInstanceBuffers,
+                            shadowMappingGraph,
+                            raytraced_shadow_view::InInstanceBuffers);
+
                         const auto [it, ok] = shadow.shadowGraphs.emplace(sceneView, shadowMappingGraph);
 
                         v = &*it;

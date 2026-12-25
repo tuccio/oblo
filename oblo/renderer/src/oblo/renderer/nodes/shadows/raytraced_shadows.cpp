@@ -67,6 +67,8 @@ namespace oblo
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
+        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         randomSeed = ctx.get_random_generator().generate();
     }
@@ -80,6 +82,8 @@ namespace oblo
         bindingTable.bind_buffers({
             {"b_CameraBuffer", inCameraBuffer},
             {"b_LightData", inLightBuffer},
+            {"b_MeshTables", inMeshDatabase},
+            {"b_InstanceTables", inInstanceTables},
         });
 
         bindingTable.bind_textures({

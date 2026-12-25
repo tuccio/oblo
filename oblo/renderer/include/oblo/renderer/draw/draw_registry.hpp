@@ -123,6 +123,7 @@ namespace oblo
         ecs::tag_type m_indexU8Tag{};
         ecs::tag_type m_indexU16Tag{};
         ecs::tag_type m_indexU32Tag{};
+        ecs::tag_type m_alphaMaskedTag{};
 
         const batch_draw_data* m_drawData{};
         u32 m_drawDataCount{};
