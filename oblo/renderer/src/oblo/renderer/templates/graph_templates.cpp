@@ -785,6 +785,35 @@ namespace oblo::main_view
                     reflectionsNode,
                     &rt_reflections::inOutSurfelsLastUsage);
 
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    refractNode,
+                    &rt_refraction::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    refractNode,
+                    &rt_refraction::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    refractNode,
+                    &rt_refraction::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    refractNode,
+                    &rt_refraction::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    refractNode,
+                    &rt_refraction::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    refractNode,
+                    &rt_refraction::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    refractNode,
+                    &rt_refraction::inOutSurfelsLastUsage);
+
                 const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
                 graph.connect(viewBuffers,
                     &view_buffers_node::inResolution,

@@ -28,6 +28,14 @@ namespace oblo
         ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
         acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
+        ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
+        ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+        ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
+        ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+        ctx.acquire(inSurfelsData, buffer_usage::storage_read);
+        ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
+        ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
@@ -54,6 +62,13 @@ namespace oblo
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
             {"b_MeshTables"_hsv, inMeshDatabase},
             {"b_InstanceTables"_hsv, inInstanceTables},
+            {"b_SurfelsGrid"_hsv, inSurfelsGrid},
+            {"b_SurfelsGridHeader"_hsv, inSurfelsGridHeader},
+            {"b_SurfelsGridData"_hsv, inSurfelsGridData},
+            {"b_SurfelsGridHashMap"_hsv, inSurfelsGridHashMap},
+            {"b_SurfelsData"_hsv, inSurfelsData},
+            {"b_InSurfelsLighting"_hsv, inSurfelsLightingData},
+            {"b_SurfelsLastUsage"_hsv, inOutSurfelsLastUsage},
         });
 
         bindingTable.bind_textures({

@@ -20,6 +20,14 @@ namespace oblo
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
         pin::acceleration_structure inSceneTlas;
 
+        pin::buffer inSurfelsGrid;
+        pin::buffer inSurfelsGridHeader;
+        pin::buffer inSurfelsGridData;
+        pin::buffer inSurfelsGridHashMap;
+        pin::buffer inSurfelsData;
+        pin::buffer inSurfelsLightingData;
+        pin::buffer inOutSurfelsLastUsage;
+
         pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
         pin::texture inVisibilityBuffer;
