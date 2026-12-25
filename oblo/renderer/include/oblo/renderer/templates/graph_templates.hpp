@@ -6,6 +6,7 @@
 namespace oblo::main_view
 {
     constexpr string_view InPickingConfiguration{"Picking Configuration"};
+    constexpr string_view InSelectionConfiguration{"Selection Configuration"};
     constexpr string_view InResolution{"Resolution"};
     constexpr string_view InCamera{"Camera"};
     constexpr string_view InTime{"Time"};

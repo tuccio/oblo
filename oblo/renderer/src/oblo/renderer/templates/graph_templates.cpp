@@ -12,6 +12,7 @@
 #include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
 #include <oblo/renderer/nodes/pathtracing/pathtracing.hpp>
 #include <oblo/renderer/nodes/postprocess/blur_nodes.hpp>
+#include <oblo/renderer/nodes/postprocess/selection_outline.hpp>
 #include <oblo/renderer/nodes/postprocess/tone_mapping_node.hpp>
 #include <oblo/renderer/nodes/providers/ecs_entity_set_provider.hpp>
 #include <oblo/renderer/nodes/providers/instance_table_node.hpp>
@@ -234,7 +235,32 @@ namespace oblo::main_view
         graph.connect(deferredLighting, &deferred_lighting::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
 
         // Copies to the output textures
-        graph.make_output(toneMapping, &tone_mapping_node::outLDR, OutLitImage);
+        if (cfg.withPicking)
+        {
+            const auto selectionOutline = graph.add_node<selection_outline>();
+            graph.connect(toneMapping, &tone_mapping_node::outLDR, selectionOutline, &selection_outline::inImage);
+            graph.connect(visibilityPass,
+                &visibility_pass::outVisibilityBuffer,
+                selectionOutline,
+                &selection_outline::inVisibilityBuffer);
+            graph.connect(viewBuffers,
+                &view_buffers_node::inInstanceTables,
+                selectionOutline,
+                &selection_outline::inInstanceTables);
+            graph.connect(viewBuffers,
+                &view_buffers_node::inInstanceBuffers,
+                selectionOutline,
+                &selection_outline::inInstanceBuffers);
+            graph.make_input(selectionOutline,
+                &selection_outline::inSelectionConfiguration,
+                InSelectionConfiguration);
+            graph.make_output(selectionOutline, &selection_outline::outImage, OutLitImage);
+        }
+        else
+        {
+            graph.make_output(toneMapping, &tone_mapping_node::outLDR, OutLitImage);
+        }
+
         graph.make_output(visibilityDebug, &visibility_debug::outShadedImage, OutDebugImage);
 
         {
@@ -1139,6 +1165,7 @@ namespace oblo
         registry.register_node<nrd_reblur_diffuse>();
         registry.register_node<pathtracing>();
         registry.register_node<raytracing_debug>();
+        registry.register_node<selection_outline>();
         registry.register_node<tone_mapping_node>();
         registry.register_node<visibility_extra_buffers>();
         registry.register_node<nrd_reblur_ao>();

@@ -159,6 +159,42 @@ namespace oblo::editor
             v.height = max(1u, u32(windowSize.y * dpiScale));
             v.graph = m_viewGraph;
 
+            v.selection.selectedEntityCount = 0;
+
+            if (m_selection)
+            {
+                const auto appendEntityAndChildren = [&](const auto& self, ecs::entity e) -> void
+                {
+                    if (!e || v.selection.selectedEntityCount >= MaxSelectedOutlineEntities)
+                    {
+                        return;
+                    }
+
+                    for (u32 i = 0; i < v.selection.selectedEntityCount; ++i)
+                    {
+                        if (v.selection.selectedEntityIds[i] == e.value)
+                        {
+                            return;
+                        }
+                    }
+
+                    v.selection.selectedEntityIds[v.selection.selectedEntityCount++] = e.value;
+
+                    if (const auto* children = m_entities->try_get<children_component>(e))
+                    {
+                        for (const ecs::entity child : children->children)
+                        {
+                            self(self, child);
+                        }
+                    }
+                };
+
+                for (const ecs::entity selectedEntity : m_selection->get())
+                {
+                    appendEntityAndChildren(appendEntityAndChildren, selectedEntity);
+                }
+            }
+
             if (auto const viewportGraph = m_viewGraph)
             {
                 const bool hovered = uiCtx.is_current_container_hovered() && !uiCtx.is_any_popup_open();
@@ -378,10 +414,10 @@ namespace oblo::editor
                     }
                 }
 
-                const auto getMouseCoordinates = [panelRect, &uiCtx]() -> vec2
+                const auto getMouseCoordinates = [panelRect, dpiScale, &uiCtx]() -> vec2
                 {
                     const vec2 mp = uiCtx.mouse_position();
-                    return {mp.x - panelRect.x, mp.y - panelRect.y};
+                    return {(mp.x - panelRect.x) * dpiScale, (mp.y - panelRect.y) * dpiScale};
                 };
 
                 switch (v.picking.state)
