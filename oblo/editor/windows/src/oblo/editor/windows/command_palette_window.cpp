@@ -4,7 +4,9 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
+#include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -174,6 +176,16 @@ namespace oblo::editor
                                         ctx.windowManager.get_parent(ctx.windowHandle)))
                                 {
                                     p->value = v->get_spawn_location();
+                                }
+                            }
+
+                            if (auto* undoStack = ctx.services.find<undo_stack>())
+                            {
+                                if (auto* undoCtx = ctx.services.find<scene_undo_context>())
+                                {
+                                    undoStack->push_executed(allocate_unique<create_entity_command>(*undoCtx,
+                                        e,
+                                        spawnCmd.name ? string_view{spawnCmd.name} : string_view{"Spawn Entity"}));
                                 }
                             }
 

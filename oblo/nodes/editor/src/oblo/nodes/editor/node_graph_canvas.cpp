@@ -246,6 +246,229 @@ namespace oblo
         m_pendingWireIn = {};
     }
 
+    namespace
+    {
+        h32<node_graph_node> resolve_node(
+            const unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap, h32<node_graph_node> id)
+        {
+            h32<node_graph_node> cur = id;
+            for (u32 i = 0; i < 32; ++i)
+            {
+                const auto it = remap.find(cur);
+                if (it == remap.end() || it->second == cur)
+                {
+                    break;
+                }
+                cur = it->second;
+            }
+            return cur;
+        }
+
+        class move_nodes_command final : public editor::undo_command
+        {
+        public:
+            struct entry
+            {
+                h32<node_graph_node> node;
+                vec2 before;
+                vec2 after;
+            };
+
+            move_nodes_command(node_graph& g,
+                unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
+                dynamic_array<entry> entries) :
+                m_graph{g}, m_remap{remap}, m_entries{std::move(entries)}
+            {
+            }
+
+            void execute() override
+            {
+                for (const auto& e : m_entries)
+                {
+                    m_graph.set_ui_position(resolve_node(m_remap, e.node), e.after);
+                }
+            }
+
+            void undo() override
+            {
+                for (const auto& e : m_entries)
+                {
+                    m_graph.set_ui_position(resolve_node(m_remap, e.node), e.before);
+                }
+            }
+
+            string_view description() const override
+            {
+                return m_entries.size() == 1 ? "Move Node" : "Move Nodes";
+            }
+
+        private:
+            node_graph& m_graph;
+            unordered_map<h32<node_graph_node>, h32<node_graph_node>>& m_remap;
+            dynamic_array<entry> m_entries;
+        };
+
+        class connect_pins_command final : public editor::undo_command
+        {
+        public:
+            connect_pins_command(node_graph& g,
+                h32<node_graph_out_pin> prevOut,
+                h32<node_graph_out_pin> newOut,
+                h32<node_graph_in_pin> inPin) :
+                m_graph{g}, m_prevOut{prevOut}, m_newOut{newOut}, m_inPin{inPin}
+            {
+            }
+
+            void execute() override
+            {
+                if (m_newOut)
+                {
+                    m_graph.connect(m_newOut, m_inPin);
+                }
+                else
+                {
+                    m_graph.clear_connected_output(m_inPin);
+                }
+            }
+
+            void undo() override
+            {
+                if (m_prevOut)
+                {
+                    m_graph.connect(m_prevOut, m_inPin);
+                }
+                else
+                {
+                    m_graph.clear_connected_output(m_inPin);
+                }
+            }
+
+            string_view description() const override
+            {
+                return m_newOut ? "Connect Pins" : "Disconnect Pin";
+            }
+
+        private:
+            node_graph& m_graph;
+            h32<node_graph_out_pin> m_prevOut;
+            h32<node_graph_out_pin> m_newOut;
+            h32<node_graph_in_pin> m_inPin;
+        };
+
+        class add_node_command final : public editor::undo_command
+        {
+        public:
+            add_node_command(node_graph& g,
+                unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
+                h32<node_graph_node> created,
+                uuid typeId,
+                vec2 pos) :
+                m_graph{g}, m_remap{remap}, m_logicalNode{created}, m_typeId{typeId}, m_pos{pos}
+            {
+            }
+
+            void execute() override {}
+
+            void undo() override
+            {
+                const auto live = resolve_node(m_remap, m_logicalNode);
+                if (live)
+                {
+                    m_pos = m_graph.get_ui_position(live);
+                    m_graph.remove_node(live);
+                }
+            }
+
+            void redo() override
+            {
+                const auto recreated = m_graph.add_node(m_typeId);
+                if (recreated)
+                {
+                    m_graph.set_ui_position(recreated, m_pos);
+                    m_remap.emplace(m_logicalNode, recreated);
+                }
+            }
+
+            string_view description() const override
+            {
+                return "Add Node";
+            }
+
+        private:
+            node_graph& m_graph;
+            unordered_map<h32<node_graph_node>, h32<node_graph_node>>& m_remap;
+            h32<node_graph_node> m_logicalNode;
+            uuid m_typeId;
+            vec2 m_pos;
+        };
+
+        class remove_nodes_command final : public editor::undo_command
+        {
+        public:
+            struct saved_node
+            {
+                h32<node_graph_node> logicalId;
+                uuid typeId;
+                vec2 pos;
+            };
+
+            remove_nodes_command(node_graph& g,
+                unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
+                dynamic_array<h32<node_graph_node>> nodes) :
+                m_graph{g}, m_remap{remap}
+            {
+                m_nodes.reserve(nodes.size());
+                for (const auto n : nodes)
+                {
+                    const auto live = resolve_node(m_remap, n);
+                    if (live)
+                    {
+                        m_nodes.push_back({
+                            .logicalId = n,
+                            .typeId = m_graph.get_type(live),
+                            .pos = m_graph.get_ui_position(live),
+                        });
+                    }
+                }
+            }
+
+            void execute() override
+            {
+                for (const auto& sn : m_nodes)
+                {
+                    const auto live = resolve_node(m_remap, sn.logicalId);
+                    if (live)
+                    {
+                        m_graph.remove_node(live);
+                    }
+                }
+            }
+
+            void undo() override
+            {
+                for (const auto& sn : m_nodes)
+                {
+                    const auto recreated = m_graph.add_node(sn.typeId);
+                    if (recreated)
+                    {
+                        m_graph.set_ui_position(recreated, sn.pos);
+                        m_remap.emplace(sn.logicalId, recreated);
+                    }
+                }
+            }
+
+            string_view description() const override
+            {
+                return m_nodes.size() == 1 ? "Delete Node" : "Delete Nodes";
+            }
+
+        private:
+            node_graph& m_graph;
+            unordered_map<h32<node_graph_node>, h32<node_graph_node>>& m_remap;
+            dynamic_array<saved_node> m_nodes;
+        };
+    }
+
     bool node_graph_canvas::update(ui::context& ctx, ui::rect bounds)
     {
         if (!m_graph || bounds.width <= 1.f || bounds.height <= 1.f)
@@ -315,15 +538,37 @@ namespace oblo
             }
         }
 
+        // Undo / Redo shortcuts when canvas is hovered
+        if (hoveredCanvas && !ctx.want_capture_keyboard())
+        {
+            const bool ctrlDown = ctx.key_down(keyboard_key::left_ctrl) || ctx.key_down(keyboard_key::right_ctrl);
+            const bool shiftDown = ctx.key_down(keyboard_key::left_shift) || ctx.key_down(keyboard_key::right_shift);
+            if (ctrlDown && ctx.key_pressed_this_frame(keyboard_key::z))
+            {
+                if (shiftDown ? m_undoStack.redo() : m_undoStack.undo())
+                {
+                    clear_selection();
+                    modified = true;
+                }
+            }
+            else if (ctrlDown && ctx.key_pressed_this_frame(keyboard_key::y))
+            {
+                if (m_undoStack.redo())
+                {
+                    clear_selection();
+                    modified = true;
+                }
+            }
+        }
+
         // Delete selected node(s)
         if (hoveredCanvas && !ctx.want_capture_keyboard() && ctx.key_pressed_this_frame(keyboard_key::del))
         {
             if (!m_multiSelected.empty())
             {
-                for (const auto n : m_multiSelected)
-                {
-                    m_graph->remove_node(n);
-                }
+                m_undoStack.push_and_execute(allocate_unique<remove_nodes_command>(*m_graph,
+                    m_nodeRemap,
+                    m_multiSelected));
                 m_multiSelected.clear();
                 m_selectedNode = {};
                 m_draggingNode = {};
@@ -335,7 +580,10 @@ namespace oblo
             }
             else if (m_selectedNode)
             {
-                m_graph->remove_node(m_selectedNode);
+                dynamic_array<h32<node_graph_node>> single;
+                single.push_back(m_selectedNode);
+                m_undoStack.push_and_execute(
+                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, std::move(single)));
                 m_selectedNode = {};
                 m_draggingNode = {};
                 m_wiringFromOut = {};
@@ -582,8 +830,13 @@ namespace oblo
         // Right-click on an input pin disconnects its wire
         if (hoveredCanvas && hoveredInPin && ctx.mouse_clicked_this_frame(mouse_key::right))
         {
-            m_graph->clear_connected_output(hoveredInPin);
-            modified = true;
+            const auto prevOut = m_graph->get_connected_output(hoveredInPin);
+            if (prevOut)
+            {
+                m_undoStack.push_and_execute(
+                    allocate_unique<connect_pins_command>(*m_graph, prevOut, h32<node_graph_out_pin>{}, hoveredInPin));
+                modified = true;
+            }
         }
 
         // Handle pin wiring, node dragging, and marquee box selection
@@ -606,6 +859,21 @@ namespace oblo
                 }
                 m_draggingNode = hoveredNode;
                 m_dragLastGraphPos = screen_to_graph(bounds, mp);
+                m_dragNodes.clear();
+                m_dragStartPositions.clear();
+                if (!m_multiSelected.empty())
+                {
+                    for (const auto n : m_multiSelected)
+                    {
+                        m_dragNodes.push_back(n);
+                        m_dragStartPositions.push_back(m_graph->get_ui_position(n));
+                    }
+                }
+                else
+                {
+                    m_dragNodes.push_back(m_draggingNode);
+                    m_dragStartPositions.push_back(m_graph->get_ui_position(m_draggingNode));
+                }
             }
             else
             {
@@ -642,6 +910,26 @@ namespace oblo
             }
             else
             {
+                dynamic_array<move_nodes_command::entry> entries;
+                for (usize i = 0; i < m_dragNodes.size(); ++i)
+                {
+                    const vec2 after = m_graph->get_ui_position(m_dragNodes[i]);
+                    if (after.x != m_dragStartPositions[i].x || after.y != m_dragStartPositions[i].y)
+                    {
+                        entries.push_back({
+                            .node = m_dragNodes[i],
+                            .before = m_dragStartPositions[i],
+                            .after = after,
+                        });
+                    }
+                }
+                if (!entries.empty())
+                {
+                    m_undoStack.push_executed(
+                        allocate_unique<move_nodes_command>(*m_graph, m_nodeRemap, std::move(entries)));
+                }
+                m_dragNodes.clear();
+                m_dragStartPositions.clear();
                 m_draggingNode = {};
             }
         }
@@ -715,7 +1003,11 @@ namespace oblo
                             m_graph->get_deduced_type(m_wiringFromOut),
                             m_graph->get_deduced_type(hoveredInPin)))
                     {
-                        m_graph->connect(m_wiringFromOut, hoveredInPin);
+                        const auto prevOut = m_graph->get_connected_output(hoveredInPin);
+                        m_undoStack.push_and_execute(allocate_unique<connect_pins_command>(*m_graph,
+                            prevOut,
+                            m_wiringFromOut,
+                            hoveredInPin));
                         modified = true;
                     }
                 }
@@ -725,7 +1017,11 @@ namespace oblo
                             m_graph->get_deduced_type(hoveredOutPin),
                             m_graph->get_deduced_type(m_wiringFromIn)))
                     {
-                        m_graph->connect(hoveredOutPin, m_wiringFromIn);
+                        const auto prevOut = m_graph->get_connected_output(m_wiringFromIn);
+                        m_undoStack.push_and_execute(allocate_unique<connect_pins_command>(*m_graph,
+                            prevOut,
+                            hoveredOutPin,
+                            m_wiringFromIn));
                         modified = true;
                     }
                 }
@@ -920,6 +1216,12 @@ namespace oblo
                                     }
                                 }
                             }
+
+                            m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                                m_nodeRemap,
+                                newNode,
+                                desc->id,
+                                m_addPopupGraphPos));
 
                             modified = true;
                         }

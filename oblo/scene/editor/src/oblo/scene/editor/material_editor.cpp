@@ -8,6 +8,7 @@
 #include <oblo/core/struct_apply.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
@@ -51,7 +52,15 @@ namespace oblo::editor
         resource_ptr<material> m_resource;
         std::unordered_map<hashed_string_view, material_property_descriptor, hash<hashed_string_view>> m_propertyEditor;
         unique_ptr<artifact_picker> m_artifactPicker;
+        undo_stack m_undoStack;
+        bool m_hasPendingEdit{};
+        hashed_string_view m_pendingName{};
+        material_property_type m_pendingType{};
+        variant<f32, vec2, vec3, resource_ref<texture>> m_pendingBefore{};
+        variant<f32, vec2, vec3, resource_ref<texture>> m_pendingAfter{};
         bool m_isResourceOnly{};
+
+        void flush_pending_edit(material* mat);
     };
 
     material_editor_window::material_editor_window(asset_registry& assetRegistry, uuid assetId) :
@@ -169,6 +178,54 @@ namespace oblo::editor
             {
                 ui::context& uiCtx = shell->ui();
 
+                if (mutableMaterial && shell->current_panel_rect().contains(uiCtx.mouse_position()) &&
+                    !uiCtx.want_capture_keyboard())
+                {
+                    const bool ctrlDown =
+                        uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
+                    const bool shiftDown =
+                        uiCtx.key_down(keyboard_key::left_shift) || uiCtx.key_down(keyboard_key::right_shift);
+                    if (ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::z))
+                    {
+                        flush_pending_edit(mutableMaterial);
+                        const bool changed = shiftDown ? m_undoStack.redo() : m_undoStack.undo();
+                        if (changed && !save_asset(*m_assetRegistry))
+                        {
+                            log::error("Failed to save material {}", m_assetId);
+                        }
+                    }
+                    else if (ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::y))
+                    {
+                        flush_pending_edit(mutableMaterial);
+                        if (m_undoStack.redo() && !save_asset(*m_assetRegistry))
+                        {
+                            log::error("Failed to save material {}", m_assetId);
+                        }
+                    }
+                }
+
+                auto recordMatEdit = [&](hashed_string_view propName,
+                                         material_property_type propType,
+                                         variant<f32, vec2, vec3, resource_ref<texture>> before,
+                                         variant<f32, vec2, vec3, resource_ref<texture>> after)
+                {
+                    if (m_hasPendingEdit && m_pendingName == propName)
+                    {
+                        m_pendingAfter = after;
+                        return;
+                    }
+                    flush_pending_edit(mutableMaterial);
+                    m_hasPendingEdit = true;
+                    m_pendingName = propName;
+                    m_pendingType = propType;
+                    m_pendingBefore = before;
+                    m_pendingAfter = after;
+                    if (!uiCtx.mouse_down_this_frame(mouse_key::left))
+                    {
+                        flush_pending_edit(mutableMaterial);
+                    }
+                };
+
                 {
                     auto root = ui::scroll_area(uiCtx,
                         uiCtx.make_id("mat_scroll"),
@@ -217,10 +274,12 @@ namespace oblo::editor
 
                                     if (r)
                                     {
+                                        const f32 before = *r;
                                         if (property_table::add(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
                                         isCorrectType = true;
@@ -233,12 +292,14 @@ namespace oblo::editor
 
                                     if (r)
                                     {
+                                        const vec3 before = *r;
                                         if (property_table::add_color(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::linear_color>(
                                                 property.name,
                                                 *r);
+                                            recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
                                         isCorrectType = true;
@@ -251,10 +312,12 @@ namespace oblo::editor
 
                                     if (r)
                                     {
+                                        const vec2 before = *r;
                                         if (property_table::add(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
                                         isCorrectType = true;
@@ -267,10 +330,12 @@ namespace oblo::editor
 
                                     if (r)
                                     {
+                                        const vec3 before = *r;
                                         if (property_table::add(id, propertyName, *r) && mutableMaterial)
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
                                         isCorrectType = true;
@@ -283,6 +348,7 @@ namespace oblo::editor
 
                                     if (r)
                                     {
+                                        const resource_ref<texture> before = *r;
                                         if (property_table::add(id,
                                                 propertyName,
                                                 r->id,
@@ -292,6 +358,7 @@ namespace oblo::editor
                                         {
                                             modified = true;
                                             mutableMaterial->set_property<material_type_tag::none>(property.name, *r);
+                                            recordMatEdit(property.name, propertyIt->second.type, before, *r);
                                         }
 
                                         isCorrectType = true;
@@ -312,6 +379,11 @@ namespace oblo::editor
                         if (!mutableMaterial)
                         {
                             uiCtx.end_disabled();
+                        }
+
+                        if (m_hasPendingEdit && !uiCtx.mouse_down_this_frame(mouse_key::left))
+                        {
+                            flush_pending_edit(mutableMaterial);
                         }
 
                         if (modified)
@@ -336,6 +408,105 @@ namespace oblo::editor
         }
 
         return isOpen;
+    }
+
+    void material_editor_window::flush_pending_edit(material* mat)
+    {
+        if (!m_hasPendingEdit || !mat)
+        {
+            m_hasPendingEdit = false;
+            return;
+        }
+
+        class material_property_command final : public undo_command
+        {
+        public:
+            using value_type = variant<f32, vec2, vec3, resource_ref<texture>>;
+
+            material_property_command(material& mat,
+                hashed_string_view name,
+                material_property_type type,
+                const value_type& before,
+                const value_type& after) :
+                m_material{mat}, m_name{name}, m_type{type}, m_before{before}, m_after{after}
+            {
+                string_builder sb;
+                sb.format("Edit Material {}", name);
+                m_description = sb.view();
+            }
+
+            void execute() override
+            {
+                apply(m_after);
+            }
+
+            void undo() override
+            {
+                apply(m_before);
+            }
+
+            string_view description() const override
+            {
+                return m_description;
+            }
+
+        private:
+            void apply(const value_type& v)
+            {
+                switch (m_type)
+                {
+                case material_property_type::f32:
+                    if (v.is<f32>())
+                    {
+                        m_material.set_property<material_type_tag::none>(m_name, v.as<f32>());
+                    }
+                    break;
+                case material_property_type::linear_color_rgb_f32:
+                    if (v.is<vec3>())
+                    {
+                        m_material.set_property<material_type_tag::linear_color>(m_name, v.as<vec3>());
+                    }
+                    break;
+                case material_property_type::vec2:
+                    if (v.is<vec2>())
+                    {
+                        m_material.set_property<material_type_tag::none>(m_name, v.as<vec2>());
+                    }
+                    break;
+                case material_property_type::vec3:
+                    if (v.is<vec3>())
+                    {
+                        m_material.set_property<material_type_tag::none>(m_name, v.as<vec3>());
+                    }
+                    break;
+                case material_property_type::texture:
+                    if (v.is<resource_ref<texture>>())
+                    {
+                        m_material.set_property<material_type_tag::none>(m_name, v.as<resource_ref<texture>>());
+                    }
+                    break;
+                default:
+                    break;
+                }
+            }
+
+        private:
+            material& m_material;
+            hashed_string_view m_name;
+            material_property_type m_type;
+            value_type m_before;
+            value_type m_after;
+            string m_description;
+        };
+
+        m_undoStack.push_executed(allocate_unique<material_property_command>(*mat,
+            m_pendingName,
+            m_pendingType,
+            m_pendingBefore,
+            m_pendingAfter));
+
+        m_hasPendingEdit = false;
+        m_pendingName = {};
     }
 
     expected<> material_editor_window::save_asset(asset_registry& assetRegistry) const

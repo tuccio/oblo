@@ -249,6 +249,12 @@ namespace oblo::editor
         return entry->ptr;
     }
 
+    service_registry* window_manager::get_window_services(window_handle handle) const
+    {
+        auto* const entry = reinterpret_cast<window_entry*>(handle.value);
+        return entry ? entry->services.get_local_registry() : nullptr;
+    }
+
     window_handle window_manager::get_parent(window_handle handle) const
     {
         auto* const entry = reinterpret_cast<window_entry*>(handle.value);

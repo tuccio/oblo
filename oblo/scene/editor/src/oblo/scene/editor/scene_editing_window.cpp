@@ -134,11 +134,16 @@ namespace oblo::editor
         }
 
         m_editorWorld.switch_world(m_scene.get_entity_registry(), m_scene.get_service_registry());
+        m_sceneUndoContext.set_world(&m_scene.get_entity_registry(),
+            m_editorWorld.get_selected_entities(),
+            m_propertyRegistry);
 
         auto* const registry = ctx.services.get_local_registry();
         OBLO_ASSERT(registry);
 
         registry->add<editor_world>().externally_owned(&m_editorWorld);
+        registry->add<undo_stack>().externally_owned(&m_undoStack);
+        registry->add<scene_undo_context>().externally_owned(&m_sceneUndoContext);
 
         ctx.windowManager.create_child_window<inspector>(ctx.windowHandle);
         ctx.windowManager.create_child_window<scene_hierarchy>(ctx.windowHandle);
@@ -161,6 +166,9 @@ namespace oblo::editor
         const ui::theme& t = uiCtx.get_theme();
 
         const bool ctrlDown = uiCtx.key_down(keyboard_key::left_ctrl) || uiCtx.key_down(keyboard_key::right_ctrl);
+        const bool shiftDown = uiCtx.key_down(keyboard_key::left_shift) || uiCtx.key_down(keyboard_key::right_shift);
+        const bool canEditHistory = m_editorMode == editor_mode::editing;
+
         if (!uiCtx.want_capture_keyboard() && ctrlDown && uiCtx.key_pressed_this_frame(keyboard_key::p))
         {
             ctx.windowManager.create_child_window<command_palette_window>(ctx.windowHandle,
@@ -168,12 +176,35 @@ namespace oblo::editor
                 {});
         }
 
+        if (!uiCtx.want_capture_keyboard() && canEditHistory && ctrlDown)
+        {
+            if (uiCtx.key_pressed_this_frame(keyboard_key::z))
+            {
+                if (shiftDown)
+                {
+                    m_undoStack.redo();
+                }
+                else
+                {
+                    m_undoStack.undo();
+                }
+            }
+            else if (uiCtx.key_pressed_this_frame(keyboard_key::y))
+            {
+                m_undoStack.redo();
+            }
+        }
+
         constexpr f32 height = 28.f;
         const ui::layout_id saveId = uiCtx.make_id("tb_save");
+        const ui::layout_id undoId = uiCtx.make_id("tb_undo");
+        const ui::layout_id redoId = uiCtx.make_id("tb_redo");
         const ui::layout_id playId = uiCtx.make_id("tb_play");
         const ui::layout_id stopId = uiCtx.make_id("tb_stop");
 
         const bool saveDisabled = m_assetId.is_nil();
+        const bool undoDisabled = !canEditHistory || !m_undoStack.can_undo();
+        const bool redoDisabled = !canEditHistory || !m_undoStack.can_redo();
         const bool playDisabled = m_editorMode != editor_mode::editing;
         const bool stopDisabled = m_editorMode == editor_mode::editing;
 
@@ -230,6 +261,17 @@ namespace oblo::editor
                                .build(uiCtx.get_layout());
             }
 
+            makeBtn(undoId, undoDisabled, hashed_string_view{ICON_FA_ROTATE_LEFT}, t.text);
+            makeBtn(redoId, redoDisabled, hashed_string_view{ICON_FA_ROTATE_RIGHT}, t.text);
+
+            {
+                auto sep = ui::container_builder{}
+                               .width(ui::fixed_size(1.f))
+                               .height(ui::fixed_size(16.f))
+                               .background_color(t.border)
+                               .build(uiCtx.get_layout());
+            }
+
             makeBtn(playId, playDisabled, hashed_string_view{ICON_FA_PLAY}, g_editorTheme.play);
             makeBtn(stopId, stopDisabled, hashed_string_view{ICON_FA_STOP}, g_editorTheme.stop);
         }
@@ -241,6 +283,16 @@ namespace oblo::editor
             {
                 log::error("Failed to save asset {}", m_assetId);
             }
+        }
+
+        if (!undoDisabled && uiCtx.was_clicked(undoId))
+        {
+            m_undoStack.undo();
+        }
+
+        if (!redoDisabled && uiCtx.was_clicked(redoId))
+        {
+            m_undoStack.redo();
         }
 
         if (!playDisabled && uiCtx.was_clicked(playId))
@@ -294,6 +346,8 @@ namespace oblo::editor
         }
 
         m_assetId = assetId;
+        m_undoStack.clear();
+        m_undoStack.mark_saved();
         return no_error;
     }
 
@@ -312,6 +366,7 @@ namespace oblo::editor
 
     expected<> scene_editing_window::copy_current_from(const entity_hierarchy& source, editor_mode newMode)
     {
+        m_sceneUndoContext.detach_world();
         m_editorWorld.detach_world();
 
         runtime newScene;
@@ -328,6 +383,9 @@ namespace oblo::editor
 
         // This lets the viewports know they have to detach and recreate their entities
         m_editorWorld.switch_world(m_scene.get_entity_registry(), m_scene.get_service_registry());
+        m_sceneUndoContext.set_world(&m_scene.get_entity_registry(),
+            m_editorWorld.get_selected_entities(),
+            m_propertyRegistry);
 
         entity_hierarchy_serialization_context serializationCtx;
 
@@ -405,6 +463,7 @@ namespace oblo::editor
             log::error("Failed to serialize scene back");
         }
 
+        m_undoStack.clear();
         m_editorMode = editor_mode::editing;
     }
 }

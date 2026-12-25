@@ -4,12 +4,14 @@
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor_manager.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/editor_theme.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/editor/windows/frame_capture_window.hpp>
 #include <oblo/editor/windows/frame_graph_window.hpp>
+#include <oblo/editor/windows/history_window.hpp>
 #include <oblo/editor/windows/options_editor.hpp>
 #include <oblo/editor/windows/viewport.hpp>
 #include <oblo/log/log.hpp>
@@ -136,6 +138,7 @@ namespace oblo::editor
             }
 
             const ui::layout_id fileId = uiCtx.make_id("menu_file");
+            const ui::layout_id editId = uiCtx.make_id("menu_edit");
             const ui::layout_id windowsId = uiCtx.make_id("menu_windows");
             const ui::layout_id devId = uiCtx.make_id("menu_dev");
 
@@ -156,6 +159,55 @@ namespace oblo::editor
                 ui::end_menu(uiCtx);
             }
 
+            if (ui::begin_menu(uiCtx, editId, "Edit"_hsv))
+            {
+                undo_stack* sceneUndo{};
+                const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+                if (!sceneAssetId.is_nil())
+                {
+                    if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
+                    {
+                        if (auto* const localServices = ctx.windowManager.get_window_services(h))
+                        {
+                            sceneUndo = localServices->find<undo_stack>();
+                        }
+                    }
+                }
+
+                const bool canUndo = sceneUndo && sceneUndo->can_undo();
+                const bool canRedo = sceneUndo && sceneUndo->can_redo();
+
+                if (!canUndo)
+                {
+                    uiCtx.begin_disabled();
+                }
+                if (ui::menu_item(uiCtx, uiCtx.make_id("e_undo"), "Undo"_hsv, "Ctrl+Z"_hsv) && canUndo)
+                {
+                    sceneUndo->undo();
+                    ui::close_popup(uiCtx, editId);
+                }
+                if (!canUndo)
+                {
+                    uiCtx.end_disabled();
+                }
+
+                if (!canRedo)
+                {
+                    uiCtx.begin_disabled();
+                }
+                if (ui::menu_item(uiCtx, uiCtx.make_id("e_redo"), "Redo"_hsv, "Ctrl+Y"_hsv) && canRedo)
+                {
+                    sceneUndo->redo();
+                    ui::close_popup(uiCtx, editId);
+                }
+                if (!canRedo)
+                {
+                    uiCtx.end_disabled();
+                }
+
+                ui::end_menu(uiCtx);
+            }
+
             if (ui::begin_menu(uiCtx, windowsId, "Windows"_hsv))
             {
                 if (ui::menu_item(uiCtx, uiCtx.make_id("w_viewport"), "Viewport"_hsv))
@@ -167,6 +219,23 @@ namespace oblo::editor
                         if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
                         {
                             ctx.windowManager.create_child_window<viewport>(h);
+                        }
+                    }
+
+                    ui::close_popup(uiCtx, windowsId);
+                }
+
+                if (ui::menu_item(uiCtx, uiCtx.make_id("w_history"), "History"_hsv))
+                {
+                    const uuid sceneAssetId = find_scene_asset(m_assetEditorManager);
+
+                    if (!sceneAssetId.is_nil())
+                    {
+                        if (const auto h = m_assetEditorManager->get_asset_window(sceneAssetId))
+                        {
+                            ctx.windowManager.create_child_window<history_window>(h,
+                                window_flags::unique_sibling,
+                                {});
                         }
                     }
 

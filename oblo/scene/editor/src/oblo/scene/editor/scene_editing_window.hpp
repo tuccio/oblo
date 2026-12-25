@@ -3,7 +3,9 @@
 #include <oblo/core/uuid.hpp>
 #include <oblo/ecs/forward.hpp>
 #include <oblo/editor/services/editor_world.hpp>
+#include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/runtime/runtime.hpp>
 #include <oblo/scene/resources/entity_hierarchy.hpp>
@@ -55,6 +57,8 @@ namespace oblo::editor
         runtime m_scene;
         entity_hierarchy m_sceneBackup;
         editor_world m_editorWorld;
+        undo_stack m_undoStack;
+        scene_undo_context m_sceneUndoContext;
 
         const property_registry* m_propertyRegistry{};
         const resource_registry* m_resourceRegistry{};

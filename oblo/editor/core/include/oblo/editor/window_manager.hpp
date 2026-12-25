@@ -74,6 +74,8 @@ namespace oblo::editor
 
         u8* get_window_pointer(window_handle handle) const;
 
+        service_registry* get_window_services(window_handle handle) const;
+
         window_handle get_parent(window_handle handle) const;
 
     private:

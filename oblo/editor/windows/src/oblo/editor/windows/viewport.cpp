@@ -15,7 +15,9 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/graphics/components/camera_component.hpp>
@@ -29,6 +31,7 @@
 #include <oblo/renderer/templates/graph_templates.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
+#include <oblo/scene/components/children_component.hpp>
 #include <oblo/scene/components/entity_hierarchy_component.hpp>
 #include <oblo/scene/components/parent_component.hpp>
 #include <oblo/scene/components/position_component.hpp>
@@ -234,13 +237,54 @@ namespace oblo::editor
                     m_gizmoHandler.set_id(m_viewportId);
                     m_gizmoHandler.set_ui_context(&uiCtx);
 
+                    gizmo_handler::transform_commit commit{};
                     gizmoActive = m_gizmoHandler.handle(*m_resources,
                         *m_entities,
                         m_selection->get(),
                         {panelRect.x, panelRect.y},
                         windowSize,
                         m_entity,
-                        &v);
+                        &v,
+                        &commit);
+
+                    if (commit.entity)
+                    {
+                        if (auto* undoStack = ctx.services.find<undo_stack>())
+                        {
+                            if (auto* undoCtx = ctx.services.find<scene_undo_context>())
+                            {
+                                string_view desc = "Transform Entity";
+                                switch (commit.op)
+                                {
+                                case gizmo_handler::operation::translation:
+                                    desc = commit.isJoint ? "Move Joint" : "Move Entity";
+                                    break;
+                                case gizmo_handler::operation::rotation:
+                                    desc = commit.isJoint ? "Rotate Joint" : "Rotate Entity";
+                                    break;
+                                case gizmo_handler::operation::scale:
+                                    desc = commit.isJoint ? "Scale Joint" : "Scale Entity";
+                                    break;
+                                }
+
+                                undoStack->push_executed(allocate_unique<transform_command>(*undoCtx,
+                                    commit.entity,
+                                    transform_command::trs{
+                                        .position = commit.beforePosition,
+                                        .rotation = commit.beforeRotation,
+                                        .scale = commit.beforeScale,
+                                    },
+                                    transform_command::trs{
+                                        .position = commit.afterPosition,
+                                        .rotation = commit.afterRotation,
+                                        .scale = commit.afterScale,
+                                    },
+                                    commit.isJoint,
+                                    commit.jointIndex,
+                                    desc));
+                            }
+                        }
+                    }
 
                     m_gizmoHandler.set_ui_context(nullptr);
 
