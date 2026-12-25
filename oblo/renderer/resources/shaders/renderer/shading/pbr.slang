@@ -28,6 +28,33 @@ public struct pbr_material
     public float transmissionWeight;
 };
 
+public interface pbr_features_interface
+{
+    static const bool kHasCoat;
+    static const bool kHasFuzz;
+    static const bool kHasThinFilm;
+    static const bool kHasSSS;
+    static const bool kHasTransmission;
+};
+
+public struct standard_pbr_features : pbr_features_interface
+{
+    public static const bool kHasCoat = false;
+    public static const bool kHasFuzz = false;
+    public static const bool kHasThinFilm = false;
+    public static const bool kHasSSS = false;
+    public static const bool kHasTransmission = false;
+};
+
+public struct layered_pbr_features : pbr_features_interface
+{
+    public static const bool kHasCoat = true;
+    public static const bool kHasFuzz = true;
+    public static const bool kHasThinFilm = true;
+    public static const bool kHasSSS = true;
+    public static const bool kHasTransmission = true;
+};
+
 public float pbr_distribution_ggx(float NdotH, float alpha2)
 {
     if (NdotH <= 0.0f)
@@ -150,7 +177,7 @@ public float3 pbr_fresnel_thin_film(float cosTheta, float3 baseF, float filmIOR,
     return lerp(baseF, thinFilmF, saturate(weight));
 }
 
-public void pbr_brdf_split(float3 N,
+public void pbr_brdf_split<Features : pbr_features_interface>(float3 N,
     float3 V,
     float3 L,
     pbr_material m,
@@ -166,7 +193,8 @@ public void pbr_brdf_split(float3 N,
     const float NdotH = max(dot(N, H), 0.0f);
     const float LdotH = max(dot(L, H), 0.0f);
 
-    const float3 effectiveAlbedo = pbr_coat_darkening(m.albedo, m.coatWeight, m.coatIOR, m.coatDarkening);
+    const float3 effectiveAlbedo =
+        Features.kHasCoat ? pbr_coat_darkening(m.albedo, m.coatWeight, m.coatIOR, m.coatDarkening) : m.albedo;
 
     const float F90 = pbr_f90(LdotH, m.roughness);
     const float Fd = pbr_fresnel_diffuse_disney(NdotL, F90) * pbr_fresnel_diffuse_disney(NdotV, F90);
@@ -176,14 +204,17 @@ public void pbr_brdf_split(float3 N,
     const float D = pbr_distribution_ggx(NdotH, alpha2);
     const float Vis = pbr_visibility_smith_ggx_correlated(NdotV, NdotL, alpha2);
     const float3 baseF = pbr_fresnel_schlick(LdotH, F0);
-    const float3 F = pbr_fresnel_thin_film(LdotH, baseF, m.thinFilmIOR, m.thinFilmThickness, m.thinFilmWeight);
+    const float3 F =
+        Features.kHasThinFilm ? pbr_fresnel_thin_film(LdotH, baseF, m.thinFilmIOR, m.thinFilmThickness, m.thinFilmWeight)
+                              : baseF;
     const float3 specular = D * Vis * F * NdotL;
 
-    outDiffuse = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F) * (1.0f - saturate(m.transmissionWeight));
+    const float transAtten = Features.kHasTransmission ? (1.0f - saturate(m.transmissionWeight)) : 1.0f;
+    outDiffuse = diffuse * effectiveAlbedo * (1.0f - m.metalness) * (1.0f - F) * transAtten;
     outSpecular = specular;
 
     // OpenPBR dielectric clearcoat slab layered on top of the base BRDF.
-    if (m.coatWeight > 0.0f)
+    if (Features.kHasCoat && m.coatWeight > 0.0f)
     {
         const float coatAlpha = max(m.coatRoughness * m.coatRoughness, 1e-3f);
         const float coatAlpha2 = coatAlpha * coatAlpha;
@@ -200,7 +231,7 @@ public void pbr_brdf_split(float3 N,
     }
 
     // OpenPBR microfiber fuzz / sheen layered on top (Conty & Kulla 2017 Charlie NDF).
-    if (m.fuzzWeight > 0.0f)
+    if (Features.kHasFuzz && m.fuzzWeight > 0.0f)
     {
         const float sheenD = pbr_distribution_charlie(NdotH, m.fuzzRoughness);
         const float sheenVis = pbr_visibility_ashikhmin(NdotV, NdotL);
@@ -211,12 +242,27 @@ public void pbr_brdf_split(float3 N,
     }
 }
 
-public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
+public void pbr_brdf_split(float3 N,
+    float3 V,
+    float3 L,
+    pbr_material m,
+    out float3 outDiffuse,
+    out float3 outSpecular)
+{
+    pbr_brdf_split<layered_pbr_features>(N, V, L, m, outDiffuse, outSpecular);
+}
+
+public float3 pbr_brdf<F : pbr_features_interface>(float3 N, float3 V, float3 L, pbr_material m)
 {
     float3 diffuse;
     float3 specular;
-    pbr_brdf_split(N, V, L, m, diffuse, specular);
+    pbr_brdf_split<F>(N, V, L, m, diffuse, specular);
     return diffuse + specular;
+}
+
+public float3 pbr_brdf(float3 N, float3 V, float3 L, pbr_material m)
+{
+    return pbr_brdf<layered_pbr_features>(N, V, L, m);
 }
 
 public float3 pbr_brdf_diffuse(float3 N, float3 V, float3 L, pbr_material m)

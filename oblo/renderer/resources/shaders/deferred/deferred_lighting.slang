@@ -57,7 +57,7 @@ Texture2D<float4> t_InSurfelGI;
 Texture2D<float4> t_InReflections;
 #endif
 
-void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
+void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 groupId, uint groupIndex)
 {
     const uint packedTile = b_TileList[groupId.x];
     const uint2 tileCoord = uint2(packedTile & 0xffffu, packedTile >> 16u);
@@ -109,7 +109,6 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.roughness = g1.roughness;
     pbr.ior = g2.ior;
     pbr.emissive = g2.emissive;
-#if USE_LAYERED
     pbr.coatWeight = mat.coatWeight;
     pbr.coatRoughness = mat.coatRoughness;
     pbr.coatIOR = mat.coatIOR;
@@ -126,33 +125,10 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.subsurfaceRadius = mat.subsurfaceRadius;
     pbr.subsurfaceThickness = mat.subsurfaceThickness;
     pbr.transmissionWeight = mat.transmissionWeight;
-#else
-    pbr.coatWeight = 0.0f;
-    pbr.coatRoughness = 0.0f;
-    pbr.coatIOR = 1.5f;
-    pbr.coatDarkening = 0.0f;
-    pbr.coatColor = float3(1.0f);
-    pbr.fuzzWeight = 0.0f;
-    pbr.fuzzColor = float3(1.0f);
-    pbr.fuzzRoughness = 0.5f;
-    pbr.thinFilmWeight = 0.0f;
-    pbr.thinFilmThickness = 0.5f;
-    pbr.thinFilmIOR = 1.5f;
-    pbr.subsurfaceWeight = 0.0f;
-    pbr.subsurfaceColor = float3(1.0f);
-    pbr.subsurfaceRadius = 0.02f;
-    pbr.subsurfaceThickness = 0.5f;
-    pbr.transmissionWeight = 0.0f;
-#endif
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
     float3 sssDiffuse = float3(0.0f, 0.0f, 0.0f);
-    const bool hasSSS =
-#if USE_LAYERED
-        pbr.subsurfaceWeight > 0.0f;
-#else
-        false;
-#endif
+    const bool hasSSS = F.kHasSSS && pbr.subsurfaceWeight > 0.0f;
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
     const float2 screenUV = (float2(screenPos) + 0.5f) / float2(resolution);
 
@@ -174,7 +150,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         {
             float3 diffuseOut;
             float3 specularOut;
-            pbr_brdf_split(g1.normal, viewWS, L, pbr, diffuseOut, specularOut);
+            pbr_brdf_split<F>(g1.normal, viewWS, L, pbr, diffuseOut, specularOut);
             // Back-lit SSS transmission approximation (light wrapping through thin wax/skin/edges).
             const float3 backH = normalize(L + g1.normal * 0.35f);
             const float backDot = pow(saturate(dot(viewWS, -backH)), 4.0f);
@@ -185,7 +161,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         }
         else
         {
-            reflected += visibility * contribution * pbr_brdf(g1.normal, viewWS, L, pbr);
+            reflected += visibility * contribution * pbr_brdf<F>(g1.normal, viewWS, L, pbr);
         }
     }
 
@@ -202,10 +178,12 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         const float3 reflRadiance = nrd_reblur_unpack_radiance_and_norm_hit_dist(reflPacked).xyz;
         const float NdotV = max(dot(g1.normal, viewWS), 1e-5f);
         const float3 effectiveAlbedo =
-            pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening);
+            F.kHasCoat ? pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening) : pbr.albedo;
         const float3 baseF0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
         const float3 F0 =
-            pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight);
+            F.kHasThinFilm
+                ? pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight)
+                : baseF0;
         const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
         const float3 baseSpecWeight = pbr_env_brdf_multiscatter(F0, dfg);
         const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
@@ -218,12 +196,12 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
         float3 indirectSpecular = specAO * reflRadiance * baseSpecWeight;
 
         // Transmissive glass pixels receive their refracted background in the rt_refraction pass.
-        if (pbr.transmissionWeight > 0.0f)
+        if (F.kHasTransmission && pbr.transmissionWeight > 0.0f)
         {
             indirectDiffuse *= (1.0f - saturate(pbr.transmissionWeight));
         }
 
-        if (pbr.coatWeight > 0.0f)
+        if (F.kHasCoat && pbr.coatWeight > 0.0f)
         {
             // Attenuate the base layer by coat Fresnel + tint; the sharp clearcoat reflection lobe
             // itself is traced and added in-place by rt_coat_reflections.
@@ -234,7 +212,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
             indirectSpecular *= coatAtten;
         }
 
-        if (pbr.fuzzWeight > 0.0f)
+        if (F.kHasFuzz && pbr.fuzzWeight > 0.0f)
         {
             const float sheenTerm = pbr.fuzzWeight * (0.25f + 0.75f * pow5(1.0f - NdotV));
             const float sheenAtten = saturate(1.0f - pbr.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
@@ -282,12 +260,20 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 [numthreads(8, 8, 1)]
 void main_direct(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    shade_pixel<false>(groupId, groupIndex);
+#if USE_LAYERED
+    shade_pixel<false, layered_pbr_features>(groupId, groupIndex);
+#else
+    shade_pixel<false, standard_pbr_features>(groupId, groupIndex);
+#endif
 }
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main_surfels_gi(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    shade_pixel<true>(groupId, groupIndex);
+#if USE_LAYERED
+    shade_pixel<true, layered_pbr_features>(groupId, groupIndex);
+#else
+    shade_pixel<true, standard_pbr_features>(groupId, groupIndex);
+#endif
 }
