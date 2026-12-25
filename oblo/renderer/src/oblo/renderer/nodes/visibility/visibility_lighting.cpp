@@ -10,6 +10,7 @@
 #include <oblo/renderer/data/picking_configuration.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 
 namespace oblo
 {
@@ -112,31 +113,46 @@ namespace oblo
     {
         const bool withGI = ctx.has_source(inSurfelGI);
         const bool withReflections = withGI && ctx.has_source(inReflections);
+        const bool isLayered = ctx.access(inLayered);
 
         const hashed_string_view defines[] = {
             withReflections ? "USE_REFLECTIONS 1"_hsv : "USE_REFLECTIONS 0"_hsv,
+            isLayered ? "USE_LAYERED 1"_hsv : "USE_LAYERED 0"_hsv,
         };
 
         lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {.defines = defines});
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.create(outShadedImage,
-            {
-                .width = resolution.x,
-                .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
-            },
-            texture_usage::storage_write);
+        if (isLayered && ctx.has_source(inShadedImage) && ctx.has_source(inDiffuseSSS))
+        {
+            ctx.acquire(inShadedImage, texture_usage::storage_write);
+            ctx.acquire(inDiffuseSSS, texture_usage::storage_write);
+            ctx.reroute(inShadedImage, outShadedImage);
+            ctx.reroute(inDiffuseSSS, outDiffuseSSS);
+        }
+        else
+        {
+            ctx.create(outShadedImage,
+                {
+                    .width = resolution.x,
+                    .height = resolution.y,
+                    .format = gpu::image_format::r16g16b16a16_sfloat,
+                },
+                texture_usage::storage_write);
 
-        ctx.create(outDiffuseSSS,
-            {
-                .width = resolution.x,
-                .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
-                .debugLabel = "Diffuse SSS",
-            },
-            texture_usage::storage_write);
+            ctx.create(outDiffuseSSS,
+                {
+                    .width = resolution.x,
+                    .height = resolution.y,
+                    .format = gpu::image_format::r16g16b16a16_sfloat,
+                    .debugLabel = "Diffuse SSS",
+                },
+                texture_usage::storage_write);
+        }
+
+        ctx.acquire(inTileList, buffer_usage::storage_read);
+        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightConfig, buffer_usage::uniform);
@@ -192,6 +208,7 @@ namespace oblo
             {"b_ShadowMaps"_hsv, outShadowMaps},
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
             {"b_InstanceTables"_hsv, inInstanceTables},
+            {"b_TileList"_hsv, inTileList},
         });
 
         bindingTable.bind_textures({
@@ -221,12 +238,10 @@ namespace oblo
 
         if (const auto pass = ctx.begin_pass(lightingPassInstance))
         {
-            const auto resolution = ctx.access(inResolution);
-
+            const bool isLayered = ctx.access(inLayered);
             ctx.bind_descriptor_sets(bindingTable);
-
-            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
-
+            ctx.dispatch_compute_indirect(inIndirectArgs,
+                isLayered ? material_classify::kOffsetLayered : material_classify::kOffsetStandard);
             ctx.end_pass();
         }
     }

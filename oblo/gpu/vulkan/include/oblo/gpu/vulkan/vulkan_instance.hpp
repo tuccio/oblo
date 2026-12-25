@@ -207,6 +207,8 @@ namespace oblo::gpu::vk
 
         void cmd_dispatch_compute(hptr<command_buffer> cmd, u32 groupX, u32 groupY, u32 groupZ) override;
 
+        void cmd_dispatch_compute_indirect(hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset) override;
+
         void cmd_trace_rays(hptr<command_buffer> cmd,
             h32<raytracing_pipeline> currentPipeline,
             u32 width,

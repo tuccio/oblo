@@ -44,9 +44,9 @@ RWTexture2D<float4> t_InGBuffer1;
 [[vk::binding(12, 0), vk::image_format("rg32ui")]]
 RWTexture2D<uint2> t_InVisibilityBuffer;
 [[vk::binding(13, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_InShadedImage;
-[[vk::binding(14, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_OutShadedImage;
+RWTexture2D<float4> t_InOutShadedImage;
+[[vk::binding(14, 0)]]
+StructuredBuffer<uint> b_GlassTiles;
 
 [[vk::binding(16, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
@@ -267,37 +267,34 @@ float3 trace_refract_ray(float3 origin, float3 dir, float ior, out float outDist
 [numthreads(8, 8, 1)]
 void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    const uint2 screenPos = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
+    const uint packedTile = b_GlassTiles[groupId.x];
+    const uint2 tileCoord = uint2(packedTile & 0xffffu, packedTile >> 16u);
+    const uint2 screenPos = tileCoord * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 resolution;
-    t_InShadedImage.GetDimensions(resolution.x, resolution.y);
+    t_InOutShadedImage.GetDimensions(resolution.x, resolution.y);
 
     if (screenPos.x >= resolution.x || screenPos.y >= resolution.y)
     {
         return;
     }
 
-    const float4 baseShaded = t_InShadedImage[screenPos];
-
     const uint2 visData = t_InVisibilityBuffer[screenPos];
     visibility_buffer_data vb;
     if (!visibility_buffer_parse(visData, vb))
     {
-        t_OutShadedImage[screenPos] = baseShaded;
         return;
     }
 
     const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
     if (mat.transmissionWeight <= 0.0f)
     {
-        t_OutShadedImage[screenPos] = baseShaded;
         return;
     }
 
     float3 positionWS;
     if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))
     {
-        t_OutShadedImage[screenPos] = baseShaded;
         return;
     }
 
@@ -360,5 +357,6 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float3 transmittance = exp(-absorption * opticalDist * 2.5f);
     const float3 glassColor = transmitted * transmittance * (1.0f - F) * saturate(mat.transmissionWeight);
 
-    t_OutShadedImage[screenPos] = float4(baseShaded.rgb + glassColor, baseShaded.a);
+    const float4 baseShaded = t_InOutShadedImage[screenPos];
+    t_InOutShadedImage[screenPos] = float4(baseShaded.rgb + glassColor, baseShaded.a);
 }

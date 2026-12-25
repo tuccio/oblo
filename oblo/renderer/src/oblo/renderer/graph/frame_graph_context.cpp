@@ -1229,6 +1229,13 @@ namespace oblo
         m_state.gpu->cmd_dispatch_compute(m_state.commandBuffer, groupsX, groupsY, groupsZ);
     }
 
+    void frame_graph_execute_context::dispatch_compute_indirect(pin::buffer indirectBuffer, u64 offset) const
+    {
+        OBLO_ASSERT(m_state.passKind == pass_kind::compute);
+        const frame_graph_buffer_impl& buf = access_storage_resource(m_frameGraph, indirectBuffer);
+        m_state.gpu->cmd_dispatch_compute_indirect(m_state.commandBuffer, buf.handle, buf.offset + offset);
+    }
+
     void frame_graph_execute_context::trace_rays(u32 x, u32 y, u32 z) const
     {
         OBLO_ASSERT(m_state.passKind == pass_kind::raytracing);

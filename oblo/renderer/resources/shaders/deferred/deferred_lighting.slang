@@ -45,6 +45,8 @@ Texture2D<float> t_InDepthBuffer;
 RWTexture2D<float4> t_OutShadedImage;
 [[vk::binding(18, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutDiffuseSSS;
+[[vk::binding(19, 0)]]
+StructuredBuffer<uint> b_TileList;
 
 [[vk::binding(5, 0)]]
 Texture2D<float4> t_InAmbientOcclusion;
@@ -57,8 +59,10 @@ Texture2D<float4> t_InReflections;
 
 void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
 {
+    const uint packedTile = b_TileList[groupId.x];
+    const uint2 tileCoord = uint2(packedTile & 0xffffu, packedTile >> 16u);
     const uint2 localGroupId = quad_remap_lane_8x8(groupIndex);
-    const uint2 screenPos = groupId.xy * 8u + localGroupId;
+    const uint2 screenPos = tileCoord * 8u + localGroupId;
 
     uint2 resolution;
     t_InGBuffer0.GetDimensions(resolution.x, resolution.y);
@@ -105,6 +109,7 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.roughness = g1.roughness;
     pbr.ior = g2.ior;
     pbr.emissive = g2.emissive;
+#if USE_LAYERED
     pbr.coatWeight = mat.coatWeight;
     pbr.coatRoughness = mat.coatRoughness;
     pbr.coatIOR = mat.coatIOR;
@@ -121,10 +126,33 @@ void shade_pixel<let UseSurfelsGI : bool>(uint3 groupId, uint groupIndex)
     pbr.subsurfaceRadius = mat.subsurfaceRadius;
     pbr.subsurfaceThickness = mat.subsurfaceThickness;
     pbr.transmissionWeight = mat.transmissionWeight;
+#else
+    pbr.coatWeight = 0.0f;
+    pbr.coatRoughness = 0.0f;
+    pbr.coatIOR = 1.5f;
+    pbr.coatDarkening = 0.0f;
+    pbr.coatColor = float3(1.0f);
+    pbr.fuzzWeight = 0.0f;
+    pbr.fuzzColor = float3(1.0f);
+    pbr.fuzzRoughness = 0.5f;
+    pbr.thinFilmWeight = 0.0f;
+    pbr.thinFilmThickness = 0.5f;
+    pbr.thinFilmIOR = 1.5f;
+    pbr.subsurfaceWeight = 0.0f;
+    pbr.subsurfaceColor = float3(1.0f);
+    pbr.subsurfaceRadius = 0.02f;
+    pbr.subsurfaceThickness = 0.5f;
+    pbr.transmissionWeight = 0.0f;
+#endif
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
     float3 sssDiffuse = float3(0.0f, 0.0f, 0.0f);
-    const bool hasSSS = pbr.subsurfaceWeight > 0.0f;
+    const bool hasSSS =
+#if USE_LAYERED
+        pbr.subsurfaceWeight > 0.0f;
+#else
+        false;
+#endif
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
     const float2 screenUV = (float2(screenPos) + 0.5f) / float2(resolution);
 

@@ -16,11 +16,13 @@ namespace oblo
         pin::buffer inCameraBuffer;
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::buffer inTileList;
+        pin::buffer inIndirectArgs;
 
         pin::texture inDepthBuffer;
         pin::texture inVisibilityBuffer;
         pin::texture inDiffuseSSS;
-        pin::texture inShadedImage;
+        pin::texture inOutShadedImage;
 
         pin::texture outDiffuseSSS;
         pin::texture outShadedImage;

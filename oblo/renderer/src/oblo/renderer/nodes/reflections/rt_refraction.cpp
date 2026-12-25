@@ -4,6 +4,7 @@
 #include <oblo/renderer/draw/binding_table.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 
 namespace oblo
 {
@@ -20,7 +21,7 @@ namespace oblo
         if (!ctx.access(inEnabled))
         {
             passInstance = {};
-            ctx.reroute(inShadedImage, outShadedImage);
+            ctx.reroute(inOutShadedImage, outShadedImage);
             return;
         }
 
@@ -34,14 +35,14 @@ namespace oblo
 
         passInstance = ctx.compute_pass(refractPass, {.defines = defines});
 
-        const auto resolution = ctx.access(inResolution);
-
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inLightConfig, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
         ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
         ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
         acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        ctx.acquire(inTileList, buffer_usage::storage_read);
+        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
 
         if (useSurfelGI)
         {
@@ -57,16 +58,8 @@ namespace oblo
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inGBuffer1, texture_usage::storage_read);
         ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-        ctx.acquire(inShadedImage, texture_usage::storage_read);
-
-        ctx.create(outShadedImage,
-            {
-                .width = resolution.x,
-                .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
-                .debugLabel = "Shaded Image (Refraction)",
-            },
-            texture_usage::storage_write);
+        ctx.acquire(inOutShadedImage, texture_usage::storage_write);
+        ctx.reroute(inOutShadedImage, outShadedImage);
     }
 
     void rt_refraction::execute(const frame_graph_execute_context& ctx)
@@ -85,6 +78,7 @@ namespace oblo
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
             {"b_MeshTables"_hsv, inMeshDatabase},
             {"b_InstanceTables"_hsv, inInstanceTables},
+            {"b_GlassTiles"_hsv, inTileList},
         });
 
         if (ctx.access(inSurfelGI))
@@ -104,17 +98,15 @@ namespace oblo
             {"t_InDepthBuffer"_hsv, inDepthBuffer},
             {"t_InGBuffer1"_hsv, inGBuffer1},
             {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
-            {"t_InShadedImage"_hsv, inShadedImage},
-            {"t_OutShadedImage"_hsv, outShadedImage},
+            {"t_InOutShadedImage"_hsv, inOutShadedImage},
         });
 
         bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
 
         if (const auto pass = ctx.begin_pass(passInstance))
         {
-            const auto resolution = ctx.access(inResolution);
             ctx.bind_descriptor_sets(bindingTable);
-            ctx.dispatch_compute(round_up_div(resolution.x, 8u), round_up_div(resolution.y, 8u), 1);
+            ctx.dispatch_compute_indirect(inIndirectArgs, material_classify::kOffsetGlass);
             ctx.end_pass();
         }
     }

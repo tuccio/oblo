@@ -285,6 +285,7 @@ namespace oblo
 
         void push_constants(flags<gpu::shader_stage, 14> stages, u32 offset, span<const byte> bytes) const;
         void dispatch_compute(u32 groupsX, u32 groupsY, u32 groupsZ) const;
+        void dispatch_compute_indirect(pin::buffer indirectBuffer, u64 offset = 0) const;
         void trace_rays(u32 x, u32 y, u32 z) const;
         void trace_rays_indirect(pin::buffer indirectBuffer, u64 offset = 0) const;
 

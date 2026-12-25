@@ -4,6 +4,7 @@
 #include <oblo/renderer/draw/binding_table.hpp>
 #include <oblo/renderer/draw/compute_pass_initializer.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 
 namespace oblo
 {
@@ -28,7 +29,7 @@ namespace oblo
             }
             else
             {
-                ctx.reroute(inShadedImage, outShadedImage);
+                ctx.reroute(inOutShadedImage, outShadedImage);
             }
             return;
         }
@@ -43,6 +44,8 @@ namespace oblo
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        ctx.acquire(inTileList, buffer_usage::storage_read);
+        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
 
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
         ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
@@ -61,15 +64,8 @@ namespace oblo
         }
         else
         {
-            ctx.acquire(inShadedImage, texture_usage::storage_read);
-            ctx.create(outShadedImage,
-                {
-                    .width = resolution.x,
-                    .height = resolution.y,
-                    .format = gpu::image_format::r16g16b16a16_sfloat,
-                    .debugLabel = "Shaded Image (SSS)",
-                },
-                texture_usage::storage_write);
+            ctx.acquire(inOutShadedImage, texture_usage::storage_write);
+            ctx.reroute(inOutShadedImage, outShadedImage);
         }
     }
 
@@ -80,15 +76,12 @@ namespace oblo
             return;
         }
 
-        const auto resolution = ctx.access(inResolution);
-        const u32 gx = round_up_div(resolution.x, 8u);
-        const u32 gy = round_up_div(resolution.y, 8u);
-
         binding_table bindingTable;
 
         bindingTable.bind_buffers({
             {"b_CameraBuffer"_hsv, inCameraBuffer},
             {"b_InstanceTables"_hsv, inInstanceTables},
+            {"b_SSSTiles"_hsv, inTileList},
         });
 
         bindingTable.bind_textures({
@@ -106,15 +99,14 @@ namespace oblo
         else
         {
             bindingTable.bind_textures({
-                {"t_InShadedImage"_hsv, inShadedImage},
-                {"t_OutShadedImage"_hsv, outShadedImage},
+                {"t_InOutShadedImage"_hsv, inOutShadedImage},
             });
         }
 
         if (const auto pass = ctx.begin_pass(passInstance))
         {
             ctx.bind_descriptor_sets(bindingTable);
-            ctx.dispatch_compute(gx, gy, 1);
+            ctx.dispatch_compute_indirect(inIndirectArgs, material_classify::kOffsetSSS);
             ctx.end_pass();
         }
     }

@@ -21,6 +21,8 @@ namespace oblo
         pin::buffer inMeshDatabase;
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
+        pin::buffer inTileList;
+        pin::buffer inIndirectArgs;
         pin::acceleration_structure inSceneTlas;
 
         pin::buffer inSurfelsGrid;
@@ -34,7 +36,7 @@ namespace oblo
         pin::texture inDepthBuffer;
         pin::texture inGBuffer1;
         pin::texture inVisibilityBuffer;
-        pin::texture inShadedImage;
+        pin::texture inOutShadedImage;
 
         pin::texture outShadedImage;
 

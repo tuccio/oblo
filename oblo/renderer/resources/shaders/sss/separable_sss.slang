@@ -14,18 +14,19 @@ Texture2D<float> t_InDepthBuffer;
 RWTexture2D<float4> t_InDiffuseSSS;
 [[vk::binding(2, 0), vk::image_format("rg32ui")]]
 RWTexture2D<uint2> t_InVisibilityBuffer;
+[[vk::binding(5, 0)]]
+StructuredBuffer<uint> b_SSSTiles;
 
 #if HORIZONTAL != 0
 [[vk::binding(3, 0), vk::image_format("rgba16f")]]
 RWTexture2D<float4> t_OutDiffuseSSS;
 #else
 [[vk::binding(3, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_InShadedImage;
-[[vk::binding(4, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_OutShadedImage;
+RWTexture2D<float4> t_InOutShadedImage;
 #endif
 
 // Separable Subsurface Scattering with Burley Normalized Diffusion weights.
+// Dispatched indirectly over only the 8x8 tiles containing SSS pixels, and composited in-place.
 //
 // References:
 // - J. Jimenez et al. (2015), "Separable Subsurface Scattering", Computer Graphics Forum (EGSR).
@@ -36,7 +37,6 @@ static const float kOffsets[7] = { -1.0f, -0.666f, -0.333f, 0.0f, 0.333f, 0.666f
 
 float3 burley_diffusion_weight(float rNorm)
 {
-    // Relative RGB mean free path multipliers so red scatters farthest, green moderately, blue shortest.
     const float3 d = float3(1.0f, 0.45f, 0.25f);
     const float r = max(rNorm, 0.08f);
     return (exp(-r / d) + exp(-r / (3.0f * d))) / (d * r);
@@ -56,7 +56,9 @@ float load_view_z(uint2 coord, uint2 resolution)
 [numthreads(8, 8, 1)]
 void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 {
-    const uint2 screenPos = groupId.xy * 8u + quad_remap_lane_8x8(groupIndex);
+    const uint packedTile = b_SSSTiles[groupId.x];
+    const uint2 tileCoord = uint2(packedTile & 0xffffu, packedTile >> 16u);
+    const uint2 screenPos = tileCoord * 8u + quad_remap_lane_8x8(groupIndex);
 
     uint2 resolution;
     t_InDiffuseSSS.GetDimensions(resolution.x, resolution.y);
@@ -72,8 +74,6 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     {
 #if HORIZONTAL != 0
         t_OutDiffuseSSS[screenPos] = float4(0.0f);
-#else
-        t_OutShadedImage[screenPos] = t_InShadedImage[screenPos];
 #endif
         return;
     }
@@ -131,7 +131,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 #if HORIZONTAL != 0
     t_OutDiffuseSSS[screenPos] = float4(blurred, centerSample.a);
 #else
-    const float4 baseShaded = t_InShadedImage[screenPos];
-    t_OutShadedImage[screenPos] = float4(baseShaded.rgb + blurred, baseShaded.a);
+    const float4 baseShaded = t_InOutShadedImage[screenPos];
+    t_InOutShadedImage[screenPos] = float4(baseShaded.rgb + blurred, baseShaded.a);
 #endif
 }

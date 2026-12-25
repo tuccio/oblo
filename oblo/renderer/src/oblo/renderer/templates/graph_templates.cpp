@@ -26,6 +26,7 @@
 #include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
 #include <oblo/renderer/nodes/reflections/rt_refraction.hpp>
 #include <oblo/renderer/nodes/sss/separable_sss.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
@@ -223,8 +224,32 @@ namespace oblo::main_view
         connectVisibilityShadingPass(visibilityGBuffer, h32<visibility_gbuffer>{});
         connectVisibilityShadingPass(visibilityDebug, h32<visibility_debug>{});
 
-        // Connect visibility_gbuffer to deferred_lighting
+        // Connect visibility_gbuffer to deferred_lighting (Standard + Layered indirect tile passes)
+        const auto materialClassify = graph.add_node<material_classify>();
+        graph.connect(viewBuffers, &view_buffers_node::inResolution, materialClassify, &material_classify::inResolution);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceTables,
+            materialClassify,
+            &material_classify::inInstanceTables);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inInstanceBuffers,
+            materialClassify,
+            &material_classify::inInstanceBuffers);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            materialClassify,
+            &material_classify::inVisibilityBuffer);
+
         connectVisibilityShadingPass(deferredLighting, h32<deferred_lighting>{});
+        graph.bind(deferredLighting, &deferred_lighting::inLayered, false);
+        graph.connect(materialClassify,
+            &material_classify::outStandardTiles,
+            deferredLighting,
+            &deferred_lighting::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            deferredLighting,
+            &deferred_lighting::inIndirectArgs);
 
         graph.connect(visibilityGBuffer,
             &visibility_gbuffer::outGBuffer0,
@@ -246,17 +271,65 @@ namespace oblo::main_view
             deferredLighting,
             &deferred_lighting::inDepthBuffer);
 
-        // Separable Subsurface Scattering (Horizontal + Vertical)
+        const auto deferredLightingLayered = graph.add_node<deferred_lighting>();
+        connectVisibilityShadingPass(deferredLightingLayered, h32<deferred_lighting>{});
+        graph.bind(deferredLightingLayered, &deferred_lighting::inLayered, true);
+        graph.connect(deferredLighting,
+            &deferred_lighting::inShadowSink,
+            deferredLightingLayered,
+            &deferred_lighting::inShadowSink);
+        graph.connect(materialClassify,
+            &material_classify::outLayeredTiles,
+            deferredLightingLayered,
+            &deferred_lighting::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            deferredLightingLayered,
+            &deferred_lighting::inIndirectArgs);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer0,
+            deferredLightingLayered,
+            &deferred_lighting::inGBuffer0);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer1,
+            deferredLightingLayered,
+            &deferred_lighting::inGBuffer1);
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outGBuffer2,
+            deferredLightingLayered,
+            &deferred_lighting::inGBuffer2);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            deferredLightingLayered,
+            &deferred_lighting::inDepthBuffer);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outShadedImage,
+            deferredLightingLayered,
+            &deferred_lighting::inShadedImage);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outDiffuseSSS,
+            deferredLightingLayered,
+            &deferred_lighting::inDiffuseSSS);
+
+        // Separable Subsurface Scattering (Horizontal + Vertical, indirect over SSS tiles, V is in-place)
         const auto sssHoriz = graph.add_node<separable_sss>();
         connectVisibilityShadingPass(sssHoriz, h32<separable_sss>{});
         graph.bind(sssHoriz, &separable_sss::inHorizontal, true);
         graph.bind(sssHoriz, &separable_sss::inEnabled, true);
         graph.make_input(sssHoriz, &separable_sss::inEnabled, InSSSEnabled);
+        graph.connect(materialClassify,
+            &material_classify::outSSSTiles,
+            sssHoriz,
+            &separable_sss::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            sssHoriz,
+            &separable_sss::inIndirectArgs);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             sssHoriz,
             &separable_sss::inDepthBuffer);
-        graph.connect(deferredLighting,
+        graph.connect(deferredLightingLayered,
             &deferred_lighting::outDiffuseSSS,
             sssHoriz,
             &separable_sss::inDiffuseSSS);
@@ -268,6 +341,14 @@ namespace oblo::main_view
             &separable_sss::inEnabled,
             sssVert,
             &separable_sss::inEnabled);
+        graph.connect(materialClassify,
+            &material_classify::outSSSTiles,
+            sssVert,
+            &separable_sss::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            sssVert,
+            &separable_sss::inIndirectArgs);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             sssVert,
@@ -276,11 +357,12 @@ namespace oblo::main_view
             &separable_sss::outDiffuseSSS,
             sssVert,
             &separable_sss::inDiffuseSSS);
-        graph.connect(deferredLighting,
+        graph.connect(deferredLightingLayered,
             &deferred_lighting::outShadedImage,
             sssVert,
-            &separable_sss::inShadedImage);
+            &separable_sss::inOutShadedImage);
 
+        // Ray-Traced Refraction (indirect over Glass tiles, in-place)
         const auto refractNode = graph.add_node<rt_refraction>();
         connectVisibilityShadingPass(refractNode, h32<rt_refraction>{});
         graph.bind(refractNode, &rt_refraction::inEnabled, true);
@@ -289,6 +371,14 @@ namespace oblo::main_view
         graph.make_input(refractNode, &rt_refraction::inEnabled, InRefractionEnabled);
         graph.make_input(refractNode, &rt_refraction::inDispersion, InRefractionDispersion);
         graph.make_input(refractNode, &rt_refraction::inSurfelGI, InRefractionSurfelGI);
+        graph.connect(materialClassify,
+            &material_classify::outGlassTiles,
+            refractNode,
+            &rt_refraction::inTileList);
+        graph.connect(materialClassify,
+            &material_classify::outIndirectArgs,
+            refractNode,
+            &rt_refraction::inIndirectArgs);
         graph.connect(visibilityPass,
             &visibility_pass::outDepthBuffer,
             refractNode,
@@ -300,7 +390,7 @@ namespace oblo::main_view
         graph.connect(sssVert,
             &separable_sss::outShadedImage,
             refractNode,
-            &rt_refraction::inShadedImage);
+            &rt_refraction::inOutShadedImage);
 
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
@@ -660,6 +750,10 @@ namespace oblo::main_view
                 &nrd_reblur_ao::inHalfMotionVectors);
 
             graph.connect(reblurAo, &nrd_reblur_ao::outAO, deferredLighting, &deferred_lighting::inAmbientOcclusion);
+            graph.connect(reblurAo,
+                &nrd_reblur_ao::outAO,
+                deferredLightingLayered,
+                &deferred_lighting::inAmbientOcclusion);
         }
 
         // Surfels GI
@@ -745,6 +839,10 @@ namespace oblo::main_view
             graph.connect(reblurSurfels,
                 &nrd_reblur_surfels::outSurfelGI,
                 deferredLighting,
+                &deferred_lighting::inSurfelGI);
+            graph.connect(reblurSurfels,
+                &nrd_reblur_surfels::outSurfelGI,
+                deferredLightingLayered,
                 &deferred_lighting::inSurfelGI);
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
             graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
@@ -878,6 +976,10 @@ namespace oblo::main_view
                 graph.connect(reblurSpecular,
                     &nrd_reblur_specular::outReflections,
                     deferredLighting,
+                    &deferred_lighting::inReflections);
+                graph.connect(reblurSpecular,
+                    &nrd_reblur_specular::outReflections,
+                    deferredLightingLayered,
                     &deferred_lighting::inReflections);
 
                 graph.make_output(reflectionsNode, &rt_reflections::outReflections, OutRTReflections);
@@ -1376,6 +1478,7 @@ namespace oblo
         registry.register_node<visibility_pass>();
         registry.register_node<visibility_debug>();
         registry.register_node<visibility_gbuffer>();
+        registry.register_node<material_classify>();
         registry.register_node<deferred_lighting>();
         registry.register_node<draw_call_generator>();
         registry.register_node<entity_picking>();
