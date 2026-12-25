@@ -878,6 +878,18 @@ namespace oblo::editor
             return false;
         };
 
+        string_builder uuidSearchBuf;
+        auto matchesUuid = [&](const uuid& id) -> bool
+        {
+            if (!hasTextFilter || id.is_nil())
+            {
+                return false;
+            }
+
+            uuidSearchBuf.clear().format("{}", id);
+            return contains_icase(uuidSearchBuf.view(), {searchBuf, searchLen});
+        };
+
         auto matchesArtifact = [&](const artifact_meta& art) -> bool
         {
             if (!matchesArtifactType(art.type))
@@ -888,7 +900,7 @@ namespace oblo::editor
             if (hasTextFilter)
             {
                 const string_view artName = art.name.empty() ? string_view{"Unnamed"} : string_view{art.name};
-                if (!matchesSearch(artName))
+                if (!matchesSearch(artName) && !matchesUuid(art.artifactId))
                 {
                     return false;
                 }
@@ -1255,7 +1267,8 @@ namespace oblo::editor
                         }
                         else
                         {
-                            const bool assetNameMatches = matchesSearch(entry.name.view());
+                            const bool assetNameMatches =
+                                matchesSearch(entry.name.view()) || matchesUuid(entry.meta.assetId);
                             bool assetTypeMatches = !hasTypeFilter;
 
                             if (hasTypeFilter)
