@@ -80,13 +80,21 @@ namespace oblo
                 prevProjection = cam.projection;
             }
 
+            const u32 frameIndex = ctx.get_current_frames_count();
+            const vec2 jitter = make_nrd_half_res_jitter(frameIndex, halfRes);
+            const vec2 jitterPrev =
+                hasPrevCamera ? make_nrd_half_res_jitter(frameIndex - 1u, halfRes) : jitter;
+
             const nrd::CommonSettings common = make_nrd_common_settings(resolution,
                 cam.view,
                 cam.projection,
                 prevView,
                 prevProjection,
-                ctx.get_current_frames_count(),
-                !hasPrevCamera);
+                frameIndex,
+                !hasPrevCamera,
+                0.f,
+                jitter,
+                jitterPrev);
 
             runner.set_common_settings(common);
 
@@ -97,9 +105,9 @@ namespace oblo
                         .B = 0.f,
                         .C = 1.f,
                     },
-                .maxStabilizedFrameNum = 0,
+                .maxStabilizedFrameNum = nrd::REBLUR_MAX_HISTORY_FRAME_NUM,
                 .fastHistoryClampingSigmaScale = 1.1f,
-                .diffusePrepassBlurRadius = 0.f,
+                .diffusePrepassBlurRadius = 30.f,
                 .checkerboardMode = nrd::CheckerboardMode::OFF,
                 .enableAntiFirefly = false,
             };

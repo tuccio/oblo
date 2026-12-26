@@ -55,8 +55,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
-    const uint2 screenPos = min(giPos * 2u + jitterOffset, fullResolution - 1u);
+    const uint2 screenPos = min(giPos * 2u, fullResolution - 1u);
 #else
     const uint2 outputSize = uint2((fullResolution.x + 1u) >> 1u, fullResolution.y);
 

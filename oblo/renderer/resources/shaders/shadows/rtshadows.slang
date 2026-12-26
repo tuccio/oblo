@@ -106,11 +106,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const uint2 jitterOffset = (HALF_RES != 0)
-        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
-        : uint2(0u, 0u);
     const uint2 outputCoord = (HALF_RES != 0) ? threadCoord : blockOrigin;
-    const uint2 launchId = min(blockOrigin + jitterOffset, launchSize - 1u);
+    const uint2 launchId = min(blockOrigin, launchSize - 1u);
 
     float3 positionWS;
     if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, launchId, launchSize, positionWS))
@@ -132,7 +129,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const float2 rand = random_r2_2d(launchId, c_PushConstants.frameIndex);
+    const float2 rand = random_r2_2d(outputCoord, c_PushConstants.frameIndex);
 
     const float tMin = light.shadowBias;
 

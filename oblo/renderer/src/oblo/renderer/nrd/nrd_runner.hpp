@@ -7,6 +7,7 @@
 #include <oblo/gpu/enums.hpp>
 #include <oblo/gpu/forward.hpp>
 #include <oblo/math/forward.hpp>
+#include <oblo/math/vec2.hpp>
 #include <oblo/math/vec2u.hpp>
 
 #include <NRD.h>
@@ -20,6 +21,8 @@ namespace oblo
         gpu::image_resource_state state;
     };
 
+    vec2 make_nrd_half_res_jitter(u32 frameIndex, bool halfRes);
+
     nrd::CommonSettings make_nrd_common_settings(vec2u resolution,
         const mat4& view,
         const mat4& projection,
@@ -27,7 +30,9 @@ namespace oblo
         const mat4& prevProjection,
         u32 frameIndex,
         bool resetHistory,
-        f32 splitScreen = 0.f);
+        f32 splitScreen = 0.f,
+        vec2 cameraJitter = {},
+        vec2 cameraJitterPrev = {});
 
     class nrd_runner
     {

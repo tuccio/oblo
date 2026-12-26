@@ -82,13 +82,21 @@ namespace oblo
                 prevProjection = cam.projection;
             }
 
+            const u32 frameIndex = ctx.get_current_frames_count();
+            const vec2 jitter = make_nrd_half_res_jitter(frameIndex, shadowCfg.halfRes);
+            const vec2 jitterPrev =
+                hasPrevCamera ? make_nrd_half_res_jitter(frameIndex - 1u, shadowCfg.halfRes) : jitter;
+
             const nrd::CommonSettings common = make_nrd_common_settings(resolution,
                 cam.view,
                 cam.projection,
                 prevView,
                 prevProjection,
-                ctx.get_current_frames_count(),
-                !hasPrevCamera);
+                frameIndex,
+                !hasPrevCamera,
+                0.f,
+                jitter,
+                jitterPrev);
 
             runner.set_common_settings(common);
 

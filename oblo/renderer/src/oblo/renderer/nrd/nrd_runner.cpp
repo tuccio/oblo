@@ -129,6 +129,13 @@ namespace oblo
         }
     }
 
+    vec2 make_nrd_half_res_jitter(u32 /*frameIndex*/, bool /*halfRes*/)
+    {
+        // Half-res passes sample a fixed top-left pixel per 2x2 block so depths, normals,
+        // and motion vectors do not strobe on silhouettes/foliage when the camera is still.
+        return {};
+    }
+
     nrd::CommonSettings make_nrd_common_settings(vec2u resolution,
         const mat4& view,
         const mat4& projection,
@@ -136,10 +143,14 @@ namespace oblo
         const mat4& prevProjection,
         u32 frameIndex,
         bool resetHistory,
-        f32 splitScreen)
+        f32 splitScreen,
+        vec2 cameraJitter,
+        vec2 cameraJitterPrev)
     {
         nrd::CommonSettings common{
             .motionVectorScale = {-0.5f, -0.5f, 0.0f},
+            .cameraJitter = {cameraJitter.x, cameraJitter.y},
+            .cameraJitterPrev = {cameraJitterPrev.x, cameraJitterPrev.y},
             .resourceSize = {u16(resolution.x), u16(resolution.y)},
             .resourceSizePrev = {u16(resolution.x), u16(resolution.y)},
             .rectSize = {u16(resolution.x), u16(resolution.y)},
