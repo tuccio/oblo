@@ -3,6 +3,8 @@
 #include <oblo/core/service_registry.hpp>
 #include <oblo/graphics/systems/graphics_options.hpp>
 #include <oblo/math/aabb.hpp>
+#include <oblo/renderer/data/fog_settings.hpp>
+#include <oblo/renderer/data/fog_volume_data.hpp>
 #include <oblo/renderer/data/render_world.hpp>
 #include <oblo/renderer/data/skybox_settings.hpp>
 #include <oblo/renderer/templates/graph_templates.hpp>
@@ -32,6 +34,10 @@ namespace oblo
                 scene_data::OutSkyboxSettingsBuffer,
                 mainView,
                 main_view::InSkyboxSettingsBuffer);
+
+            g.connect(sceneDataProvider, scene_data::OutFogSettings, mainView, main_view::InFogSettings);
+            g.connect(sceneDataProvider, scene_data::OutFogSettingsBuffer, mainView, main_view::InFogSettingsBuffer);
+            g.connect(sceneDataProvider, scene_data::OutFogVolumesBuffer, mainView, main_view::InFogVolumesBuffer);
         }
 
         void connect_scene_data_provider_to_surfels_gi(
@@ -213,6 +219,16 @@ namespace oblo
         m_frameGraph.set_input(m_sceneDataProvider, scene_data::InSkyboxSettings, settings).assert_value();
     }
 
+    void scene_renderer::setup_fog(const fog_settings& settings)
+    {
+        m_frameGraph.set_input(m_sceneDataProvider, scene_data::InFogSettings, settings).assert_value();
+    }
+
+    void scene_renderer::setup_fog_volumes(span<const fog_volume_data> volumes)
+    {
+        m_frameGraph.set_input(m_sceneDataProvider, scene_data::InFogVolumes, volumes).assert_value();
+    }
+
     void scene_renderer::setup_surfels_gi(const surfels_gi_config& giConfig)
     {
         const vec3 gridSize{giConfig.gridSizeX, giConfig.gridSizeY, giConfig.gridSizeZ};
@@ -288,6 +304,16 @@ namespace oblo
             m_frameGraph.set_input(view, main_view::InRefractionEnabled, enabled).assert_value();
             m_frameGraph.set_input(view, main_view::InRefractionDispersion, dispersion).assert_value();
             m_frameGraph.set_input(view, main_view::InRefractionSurfelGI, surfelGI).assert_value();
+        }
+    }
+
+    void scene_renderer::setup_fog_quality(bool surfelGI, bool shadows, f32 historyWeight)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InFogSurfelGI, surfelGI).assert_value();
+            m_frameGraph.set_input(view, main_view::InFogShadows, shadows).assert_value();
+            m_frameGraph.set_input(view, main_view::InFogHistoryWeight, historyWeight).assert_value();
         }
     }
 

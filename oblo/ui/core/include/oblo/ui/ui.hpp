@@ -645,7 +645,8 @@ namespace oblo::ui
         f32 speed = 1.f,
         i64 minVal = 0,
         i64 maxVal = 0,
-        sizing width = fixed_size(72.f));
+        sizing width = fixed_size(72.f),
+        color accent = {});
 
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
 

@@ -70,6 +70,7 @@ namespace oblo
         m_reflectionsOptions.init(*m_optionsManager);
         m_refractionOptions.init(*m_optionsManager);
         m_sssOptions.init(*m_optionsManager);
+        m_fogOptions.init(*m_optionsManager);
 
         m_sceneRenderer->ensure_setup(*ctx.entities);
 
@@ -106,6 +107,10 @@ namespace oblo
         sss_config sssConfig;
         m_sssOptions.read(*m_optionsManager, sssConfig);
         m_sceneRenderer->setup_sss(sssConfig.enabled);
+
+        fog_config fogConfig;
+        m_fogOptions.read(*m_optionsManager, fogConfig);
+        m_sceneRenderer->setup_fog_quality(fogConfig.surfelGI, fogConfig.shadows, fogConfig.historyWeight);
 
         nrd_config nrdConfig;
         m_nrdOptions.read(*m_optionsManager, nrdConfig);

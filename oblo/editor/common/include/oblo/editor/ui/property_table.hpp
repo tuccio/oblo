@@ -14,6 +14,7 @@ namespace oblo
     struct quaternion;
     struct vec2;
     struct vec3;
+    struct vec3u;
     struct vec4;
     struct uuid;
 
@@ -63,6 +64,7 @@ namespace oblo::editor
 
         bool add(id_t id, string_view name, vec2& v);
         bool add(id_t id, string_view name, vec3& v);
+        bool add(id_t id, string_view name, vec3u& v);
         bool add(id_t id, string_view name, vec4& v);
 
         bool add(id_t id, string_view name, mat4& v);

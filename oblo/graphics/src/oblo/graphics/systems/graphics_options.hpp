@@ -516,4 +516,62 @@ namespace oblo
     {
         bool enabled;
     };
+
+    template <>
+    struct option_traits<"r.fog.surfelGI">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "9b2d4f51-3c68-4a72-8e14-5d7a9c3b1e20"_uuid,
+            .name = "Surfel GI",
+            .category = "Graphics/Fog",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.fog.shadows">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "4e7c1a83-5f29-4b64-9d32-8a6e2c4f7b15"_uuid,
+            .name = "Shadows",
+            .category = "Graphics/Fog",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.fog.historyWeight">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "2a6f8c39-7d41-4e95-b103-6c4d8e2a9f57"_uuid,
+            .name = "Temporal Blend",
+            .category = "Graphics/Fog",
+            .defaultValue = property_value_wrapper{0.8f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{0.98f},
+        };
+    };
+
+    struct fog_options
+    {
+        option_proxy<"r.fog.surfelGI"> surfelGI;
+        option_proxy<"r.fog.shadows"> shadows;
+        option_proxy<"r.fog.historyWeight"> historyWeight;
+    };
+
+    struct fog_config
+    {
+        bool surfelGI;
+        bool shadows;
+        f32 historyWeight;
+    };
 }

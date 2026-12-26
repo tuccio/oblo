@@ -15,9 +15,12 @@ import renderer.transform;
 import visibility.visibility_buffer;
 import visibility.visibility_utils;
 
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(11, 0)]] [[vk::image_format("rg32ui")]] RWTexture2D<uint2> t_InVisibilityBuffer;
-[[vk::binding(12, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> t_OutShadedImage;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(11, 0), vk::image_format("rg32ui")]]
+RWTexture2D<uint2> t_InVisibilityBuffer;
+[[vk::binding(12, 0), vk::image_format("rgba8")]]
+RWTexture2D<float4> t_OutShadedImage;
 
 enum visibility_debug_mode : uint
 {
@@ -70,8 +73,14 @@ float4 visibility_shade<let Mode : visibility_debug_mode>(uint2 screenPos, uint2
     barycentric_coords bcDDY;
     float3 positionWS;
 
-    if (!visibility_calculate_position_and_barycentric_coords(
-            screenPos, resolution, b_CameraBuffer, triangleWS, positionWS, bc, bcDDX, bcDDY))
+    if (!visibility_calculate_position_and_barycentric_coords(screenPos,
+            resolution,
+            b_CameraBuffer,
+            triangleWS,
+            positionWS,
+            bc,
+            bcDDX,
+            bcDDY))
     {
         return float4(0.0f);
     }
@@ -97,12 +106,12 @@ float4 visibility_shade<let Mode : visibility_debug_mode>(uint2 screenPos, uint2
             const float3 T = normalize(barycentric_interpolate(bc, triangleTangent));
             const float3 B = normalize(barycentric_interpolate(bc, triangleBitangent));
             const float3 N = normalize(barycentric_interpolate(bc, triangleNormal));
-            normalWS = normal_map_apply(sampledNormal, T, B, N, (float3x3)xform.normalMatrix);
+            normalWS = normal_map_apply(sampledNormal, T, B, N, (float3x3) xform.normalMatrix);
         }
         else
         {
             const float3 N = barycentric_interpolate(bc, triangleNormal);
-            normalWS = normalize(mul((float3x3)xform.normalMatrix, N));
+            normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
         }
 
         return float4(normalWS * 0.5f + 0.5f, 1.0f);
@@ -110,19 +119,19 @@ float4 visibility_shade<let Mode : visibility_debug_mode>(uint2 screenPos, uint2
     else if (Mode == visibility_debug_mode.normals)
     {
         const float3 N = barycentric_interpolate(bc, triangleNormal);
-        const float3 normalWS = normalize(mul((float3x3)xform.normalMatrix, N));
+        const float3 normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
         return float4(normalWS * 0.5f + 0.5f, 1.0f);
     }
     else if (Mode == visibility_debug_mode.tangents)
     {
         const float3 T = normalize(barycentric_interpolate(bc, triangleTangent));
-        const float3 tangentWS = normalize(mul((float3x3)xform.normalMatrix, T));
+        const float3 tangentWS = normalize(mul((float3x3) xform.normalMatrix, T));
         return float4(tangentWS * 0.5f + 0.5f, 1.0f);
     }
     else if (Mode == visibility_debug_mode.bitangents)
     {
         const float3 B = normalize(barycentric_interpolate(bc, triangleBitangent));
-        const float3 bitangentWS = normalize(mul((float3x3)xform.normalMatrix, B));
+        const float3 bitangentWS = normalize(mul((float3x3) xform.normalMatrix, B));
         return float4(bitangentWS * 0.5f + 0.5f, 1.0f);
     }
     else if (Mode == visibility_debug_mode.albedo)
@@ -131,7 +140,7 @@ float4 visibility_shade<let Mode : visibility_debug_mode>(uint2 screenPos, uint2
 
         if (material.albedoTexture != 0u)
         {
-            outAlbedo *= texture_sample_2d_grad(material.albedoTexture, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY).xyz;
+            outAlbedo *= texture_sample_2d_grad(material.albedoTexture, sampler_id.user, uv0, uv0DDX, uv0DDY).xyz;
         }
 
         return float4(outAlbedo, 1.0f);
@@ -143,13 +152,17 @@ float4 visibility_shade<let Mode : visibility_debug_mode>(uint2 screenPos, uint2
 
         if (material.metalnessRoughnessTexture != 0u)
         {
-            const float4 mr =
-                texture_sample_2d_grad(material.metalnessRoughnessTexture, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY);
+            const float4 mr = texture_sample_2d_grad(material.metalnessRoughnessTexture,
+                sampler_id.linear_repeat,
+                uv0,
+                uv0DDX,
+                uv0DDY);
             metalness *= mr.x;
             roughness *= mr.y;
         }
 
-        return Mode == visibility_debug_mode.roughness ? float4(float3(roughness), 1.0f) : float4(float3(metalness), 1.0f);
+        return Mode == visibility_debug_mode.roughness ? float4(float3(roughness), 1.0f)
+                                                       : float4(float3(metalness), 1.0f);
     }
     else if (Mode == visibility_debug_mode.emissive)
     {
@@ -157,7 +170,8 @@ float4 visibility_shade<let Mode : visibility_debug_mode>(uint2 screenPos, uint2
 
         if (material.emissiveTexture != 0u)
         {
-            emitted *= texture_sample_2d_grad(material.emissiveTexture, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY).xyz;
+            emitted *=
+                texture_sample_2d_grad(material.emissiveTexture, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY).xyz;
         }
 
         return float4(emitted / (emitted + 1.0f), 1.0f);
@@ -196,32 +210,72 @@ void visibility_debug_dispatch<let Mode : visibility_debug_mode>(uint3 groupId, 
     t_OutShadedImage[screenPos] = color;
 }
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_albedo(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.albedo>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_albedo(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.albedo>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_normal_map(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.normal_map>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_normal_map(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.normal_map>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_normals(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.normals>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_normals(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.normals>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_tangents(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.tangents>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_tangents(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.tangents>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_bitangents(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.bitangents>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_bitangents(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.bitangents>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_uv0(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.uv0>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_uv0(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.uv0>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_meshlet(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.meshlet>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_meshlet(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.meshlet>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_metalness(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.metalness>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_metalness(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.metalness>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_roughness(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.roughness>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_roughness(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.roughness>(g, i);
+}
 
-[shader("compute")] [numthreads(8, 8, 1)]
-void out_emissive(uint3 g : SV_GroupID, uint i : SV_GroupIndex) { visibility_debug_dispatch<visibility_debug_mode.emissive>(g, i); }
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void out_emissive(uint3 g: SV_GroupID, uint i: SV_GroupIndex)
+{
+    visibility_debug_dispatch<visibility_debug_mode.emissive>(g, i);
+}

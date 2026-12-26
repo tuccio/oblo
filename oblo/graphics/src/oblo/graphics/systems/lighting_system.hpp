@@ -50,5 +50,6 @@ namespace oblo
         option_proxy_struct<reflections_options> m_reflectionsOptions;
         option_proxy_struct<refraction_options> m_refractionOptions;
         option_proxy_struct<sss_options> m_sssOptions;
+        option_proxy_struct<fog_options> m_fogOptions;
     };
 };

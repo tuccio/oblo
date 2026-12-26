@@ -152,6 +152,7 @@ namespace oblo
             storage_buffer,
             sampled_image,
             separate_image,
+            separate_sampler,
             storage_image,
             acceleration_structure,
         };
@@ -714,6 +715,10 @@ namespace oblo
                 descriptorType = gpu::resource_binding_kind::sampled_image;
                 break;
 
+            case resource_kind::separate_sampler:
+                descriptorType = gpu::resource_binding_kind::sampler;
+                break;
+
             case resource_kind::storage_image:
                 descriptorType = gpu::resource_binding_kind::storage_image;
                 break;
@@ -999,6 +1004,36 @@ namespace oblo
             collisionChecker.check(binding, image.name.c_str(), newPipeline.label);
         }
 
+        for (const auto& sampler : shaderResources.separate_samplers)
+        {
+            const auto set = compiler.get_decoration(sampler.id, spv::DecorationDescriptorSet);
+
+            if (set == TextureSamplerDescriptorSet)
+            {
+                newPipeline.requiresTextures2D = true;
+                continue;
+            }
+
+            if (set != 0)
+            {
+                continue;
+            }
+
+            const auto name = interner->get_or_add(sampler.name);
+            const auto location = compiler.get_decoration(sampler.id, spv::DecorationLocation);
+            const auto binding = compiler.get_decoration(sampler.id, spv::DecorationBinding);
+
+            newPipeline.resources.push_back({
+                .name = name,
+                .location = location,
+                .binding = binding,
+                .kind = resource_kind::separate_sampler,
+                .stageFlags = stage,
+            });
+
+            collisionChecker.check(binding, sampler.name.c_str(), newPipeline.label);
+        }
+
         for (const auto& pushConstant : shaderResources.push_constant_buffers)
         {
             const auto name = interner->get_or_add(pushConstant.name);
@@ -1205,6 +1240,24 @@ namespace oblo
                 {
                     log::debug("[{}] A binding for {} was found, but it's not an acceleration structure as "
                                "expected",
+                        pipeline.label,
+                        interner->str(binding.name));
+                }
+
+                break;
+
+            case gpu::bindable_resource_kind::sampler:
+                if (binding.kind == gpu::resource_binding_kind::sampler && bindableObject.sampler)
+                {
+                    bindGroupData.push_back({
+                        .binding = binding.binding,
+                        .bindingKind = binding.kind,
+                        .object = gpu::make_bindable_object(bindableObject.sampler),
+                    });
+                }
+                else
+                {
+                    log::debug("[{}] A binding for {} was found, but it's not a sampler as expected",
                         pipeline.label,
                         interner->str(binding.name));
                 }

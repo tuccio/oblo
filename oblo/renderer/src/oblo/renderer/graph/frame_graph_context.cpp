@@ -99,10 +99,10 @@ namespace oblo
                 .format = initializer.format,
                 .width = initializer.width,
                 .height = initializer.height,
-                .depth = 1,
+                .depth = initializer.depth ? initializer.depth : 1u,
                 .mipLevels = 1,
                 .arrayLayers = 1,
-                .type = gpu::image_type::plain_2d,
+                .type = initializer.depth > 1 ? gpu::image_type::plain_3d : gpu::image_type::plain_2d,
                 .samples = gpu::samples_count::one,
                 .memoryUsage = gpu::memory_usage::gpu_only,
                 .usages = usageFlags,
@@ -371,6 +371,11 @@ namespace oblo
                         return true;
                     }
 
+                    case gpu::bindable_resource_kind::sampler: {
+                        result = gpu::make_bindable_object(r->sampler);
+                        return true;
+                    }
+
                     default:
                         unreachable();
                     }
@@ -396,7 +401,8 @@ namespace oblo
         OBLO_ASSERT(m_state.currentPass);
 
         const gpu::image_descriptor imageInitializer = create_image_initializer(initializer,
-            convert_texture_access(usage) | gpu::image_usage::shader_sample | gpu::image_usage::transfer_source);
+            convert_texture_access(usage) | gpu::image_usage::shader_sample | gpu::image_usage::transfer_source |
+                initializer.extraUsages);
 
         // TODO: (#29) Reuse and alias texture memory
         constexpr lifetime_range range{0, 0};

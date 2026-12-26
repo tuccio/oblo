@@ -21,6 +21,8 @@ namespace oblo
     class texture;
     struct light_config;
     struct light_data;
+    struct fog_settings;
+    struct fog_volume_data;
     struct skybox_settings;
     struct nrd_config;
     struct rtao_config;
@@ -56,6 +58,9 @@ namespace oblo
 
         void setup_lights(const scene_lights& lights);
         void setup_skybox(const resource_ptr<texture>& skybox, const skybox_settings& settings);
+        void setup_fog(const fog_settings& settings);
+        void setup_fog_volumes(span<const fog_volume_data> volumes);
+        void setup_fog_quality(bool surfelGI, bool shadows, f32 historyWeight);
         void setup_surfels_gi(const surfels_gi_config& giConfig);
         void setup_rtao(const rtao_config& rtaoConfig);
         void setup_nrd(const nrd_config& nrdConfig);

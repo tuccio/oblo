@@ -456,7 +456,12 @@ namespace oblo::ecs_serializer
 
                                     if (valueNode != data_node::Invalid)
                                     {
-                                        OBLO_ASSERT(doc.is_value(valueNode));
+                                        if (!doc.is_value(valueNode))
+                                        {
+                                            log::debug("Unexpected node type for property {}, a value was expected",
+                                                property.name);
+                                            return visit_result::sibling;
+                                        }
 
                                         switch (property.kind)
                                         {

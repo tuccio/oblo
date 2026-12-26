@@ -13,6 +13,7 @@
 #include <oblo/math/mat4.hpp>
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/math/vec3u.hpp>
 #include <oblo/properties/property_kind.hpp>
 #include <oblo/properties/property_value_wrapper.hpp>
 
@@ -311,6 +312,7 @@ namespace oblo::editor
             leaf,
             string_value,
             vec3_value,
+            vec3u_value,
             quaternion_value,
             mat4_value,
             raw_enum,
@@ -323,6 +325,7 @@ namespace oblo::editor
             property_value_wrapper leaf{};
             string str{};
             vec3 v3{};
+            vec3u v3u{};
             quaternion q{};
             mat4 m4{};
             u64 enumBytes{};

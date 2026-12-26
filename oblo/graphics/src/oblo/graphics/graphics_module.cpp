@@ -8,10 +8,10 @@
 #include <oblo/graphics/services/scene_renderer.hpp>
 #include <oblo/graphics/systems/animation_system.hpp>
 #include <oblo/graphics/systems/draw_registry_system.hpp>
+#include <oblo/graphics/systems/environment_system.hpp>
 #include <oblo/graphics/systems/graphics_options.hpp>
 #include <oblo/graphics/systems/lighting_system.hpp>
 #include <oblo/graphics/systems/mesh_system.hpp>
-#include <oblo/graphics/systems/skybox_system.hpp>
 #include <oblo/graphics/systems/viewport_system.hpp>
 #include <oblo/math/color.hpp>
 #include <oblo/modules/module_initializer.hpp>
@@ -92,7 +92,7 @@ namespace oblo
                     .after<barriers::renderer_extract>()
                     .before<barriers::renderer_update>();
 
-                builder.add_system<skybox_system>()
+                builder.add_system<environment_system>()
                     .after<barriers::renderer_extract>()
                     .before<barriers::renderer_update>();
 
@@ -107,7 +107,8 @@ namespace oblo
             tone_mapping_options,
             reflections_options,
             refraction_options,
-            sss_options>::register_options(*initializer.services);
+            sss_options,
+            fog_options>::register_options(*initializer.services);
 
         return true;
     }

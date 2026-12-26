@@ -4,6 +4,8 @@
 #include <oblo/core/string/fixed_string.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/graphics/components/light_component.hpp>
+#include <oblo/graphics/components/fog_component.hpp>
+#include <oblo/graphics/components/fog_volume_component.hpp>
 #include <oblo/graphics/components/skybox_component.hpp>
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec3.hpp>
@@ -99,6 +101,32 @@ namespace oblo
 
         using SkyboxInit = decltype([](ecs::entity_registry& reg, ecs::entity e) { auto& skybox = reg.get<skybox_component>(e); skybox.tint = vec3::splat(1.f); skybox.multiplier = 1.f; } );
 
+        using FogInit = decltype(
+            [](ecs::entity_registry& reg, ecs::entity e)
+            {
+                auto& fog = reg.get<fog_component>(e);
+                fog.albedo = vec3::splat(1.f);
+                fog.density = .02f;
+                fog.absorption = 0.f;
+                fog.heightFalloff = .1f;
+                fog.anisotropy = .3f;
+                fog.maxDistance = 100.f;
+                fog.grid = {160u, 90u, 128u};
+            }
+        );
+
+        using FogVolumeInit = decltype(
+            [](ecs::entity_registry& reg, ecs::entity e)
+            {
+                auto& vol = reg.get<fog_volume_component>(e);
+                vol.albedo = vec3::splat(1.f);
+                vol.density = .2f;
+                vol.absorption = 0.f;
+                vol.edgeFalloff = .3f;
+                vol.shape = fog_volume_shape::box;
+            }
+        );
+
         auto* commands = registry.find<editor::registered_commands>();
 
         if (!commands)
@@ -117,5 +145,11 @@ namespace oblo
 
         commands->spawnEntityCommands.push_back(
             make_spawn_command<skybox_component, SkyboxInit, "Skybox">(ICON_FA_CLOUD_MOON));
+
+        commands->spawnEntityCommands.push_back(
+            make_spawn_command<fog_component, FogInit, "Fog">(ICON_FA_CLOUD));
+
+        commands->spawnEntityCommands.push_back(
+            make_spawn_command<fog_volume_component, FogVolumeInit, "Fog Volume">(ICON_FA_CLOUD));
     }
 }

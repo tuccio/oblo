@@ -10,6 +10,7 @@
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/math/vec3u.hpp>
 #include <oblo/math/vec4.hpp>
 #include <oblo/reflection/reflection_registry.hpp>
 #include <oblo/ui/ui.hpp>
@@ -298,6 +299,49 @@ namespace oblo::editor
             0.f,
             ui::percent_size(0.334f),
             colors::blue);
+        g_uiCtx->pop_id();
+
+        return modified;
+    }
+
+    bool property_table::add(id_t id, string_view name, vec3u& v)
+    {
+        if (!g_uiCtx)
+        {
+            return false;
+        }
+
+        ui_setup_property(name);
+        bool modified = false;
+        g_uiCtx->push_id(u32(id));
+        auto row = ui::container_builder{}
+                       .direction(ui::layout_direction::left_to_right)
+                       .width(ui::percent_size(1.f))
+                       .height(ui::fit_size())
+                       .gap(4.f)
+                       .build(g_uiCtx->get_layout());
+
+        constexpr i64 maxU32 = i64(std::numeric_limits<u32>::max());
+        auto dragAxis = [&](const char* axis, u32& component, f32 widthPct, ui::color accent)
+        {
+            i64 val = i64(component);
+            if (ui::drag_int(*g_uiCtx,
+                    g_uiCtx->make_id(axis),
+                    val,
+                    0.5f,
+                    0,
+                    maxU32,
+                    ui::percent_size(widthPct),
+                    accent))
+            {
+                component = u32(max(i64(0), val));
+                modified = true;
+            }
+        };
+
+        dragAxis("x", v.x, 0.333f, colors::red);
+        dragAxis("y", v.y, 0.333f, colors::green);
+        dragAxis("z", v.z, 0.334f, colors::blue);
         g_uiCtx->pop_id();
 
         return modified;
