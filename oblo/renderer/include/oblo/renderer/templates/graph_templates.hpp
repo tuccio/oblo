@@ -56,6 +56,9 @@ namespace oblo::main_view
     constexpr string_view InRefractionEnabled{"RefractionEnabled"};
     constexpr string_view InRefractionDispersion{"RefractionDispersion"};
     constexpr string_view InRefractionSurfelGI{"RefractionSurfelGI"};
+    constexpr string_view InFogSurfelGI{"FogSurfelGI"};
+    constexpr string_view InFogShadows{"FogShadows"};
+    constexpr string_view InFogHistoryWeight{"FogHistoryWeight"};
     constexpr string_view InSSSEnabled{"SSSEnabled"};
 
     constexpr string_view InDebugMode{"Debug Mode"};

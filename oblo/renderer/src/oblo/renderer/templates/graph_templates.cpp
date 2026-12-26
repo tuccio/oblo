@@ -437,6 +437,12 @@ namespace oblo::main_view
         // Volumetric Fog (froxel inject + temporal reprojection -> integrate -> composite)
         const auto fogInject = graph.add_node<volumetric_fog_inject>();
         graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, fogInject, &volumetric_fog_inject::inCameraBuffer);
+        graph.bind(fogInject, &volumetric_fog_inject::inSurfelGI, true);
+        graph.bind(fogInject, &volumetric_fog_inject::inShadows, true);
+        graph.bind(fogInject, &volumetric_fog_inject::inHistoryWeight, 0.8f);
+        graph.make_input(fogInject, &volumetric_fog_inject::inSurfelGI, InFogSurfelGI);
+        graph.make_input(fogInject, &volumetric_fog_inject::inShadows, InFogShadows);
+        graph.make_input(fogInject, &volumetric_fog_inject::inHistoryWeight, InFogHistoryWeight);
         graph.connect(viewBuffers, &view_buffers_node::outTimeBuffer, fogInject, &volumetric_fog_inject::inTimeBuffer);
         graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, fogInject, &volumetric_fog_inject::inSceneTlas);
         graph.connect(viewLightData,
@@ -1079,6 +1085,35 @@ namespace oblo::main_view
                     &surfel_gi::inOutSurfelsLastUsage,
                     coatReflNode,
                     &rt_coat_reflections::inOutSurfelsLastUsage);
+
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGrid,
+                    fogInject,
+                    &volumetric_fog_inject::inSurfelsGrid);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHeader,
+                    fogInject,
+                    &volumetric_fog_inject::inSurfelsGridHeader);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridData,
+                    fogInject,
+                    &volumetric_fog_inject::inSurfelsGridData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsGridHashMap,
+                    fogInject,
+                    &volumetric_fog_inject::inSurfelsGridHashMap);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsData,
+                    fogInject,
+                    &volumetric_fog_inject::inSurfelsData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inSurfelsLightingData,
+                    fogInject,
+                    &volumetric_fog_inject::inSurfelsLightingData);
+                graph.connect(surfelsGI,
+                    &surfel_gi::inOutSurfelsLastUsage,
+                    fogInject,
+                    &volumetric_fog_inject::inOutSurfelsLastUsage);
 
                 const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
                 graph.connect(viewBuffers,

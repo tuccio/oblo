@@ -307,6 +307,16 @@ namespace oblo
         }
     }
 
+    void scene_renderer::setup_fog_quality(bool surfelGI, bool shadows, f32 historyWeight)
+    {
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph.set_input(view, main_view::InFogSurfelGI, surfelGI).assert_value();
+            m_frameGraph.set_input(view, main_view::InFogShadows, shadows).assert_value();
+            m_frameGraph.set_input(view, main_view::InFogHistoryWeight, historyWeight).assert_value();
+        }
+    }
+
     void scene_renderer::setup_sss(bool enabled)
     {
         for (h32<frame_graph_subgraph> view : m_sceneViews.keys())

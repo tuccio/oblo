@@ -19,6 +19,17 @@ namespace oblo
         pin::texture inDepthBuffer;
         pin::acceleration_structure inSceneTlas;
 
+        pin::data<bool> inSurfelGI;
+        pin::data<bool> inShadows;
+        pin::data<f32> inHistoryWeight;
+        pin::buffer inSurfelsGrid;
+        pin::buffer inSurfelsGridHeader;
+        pin::buffer inSurfelsGridData;
+        pin::buffer inSurfelsGridHashMap;
+        pin::buffer inSurfelsData;
+        pin::buffer inSurfelsLightingData;
+        pin::buffer inOutSurfelsLastUsage;
+
         pin::texture outScatteringVolume;
 
         pin::texture historyVolume0;

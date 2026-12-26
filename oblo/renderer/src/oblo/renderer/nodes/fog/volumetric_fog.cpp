@@ -21,7 +21,8 @@ namespace oblo
         struct fog_inject_params
         {
             u32 historyValid;
-            u32 _padding[3];
+            f32 historyWeight;
+            u32 _padding[2];
         };
 
         fog_grid_size get_clamped_grid_size(const fog_settings& settings)
@@ -44,7 +45,15 @@ namespace oblo
 
     void volumetric_fog_inject::build(const frame_graph_build_context& ctx)
     {
-        passInstance = ctx.compute_pass(injectPass, {});
+        const bool useSurfelGI = ctx.has_source(inSurfelsGrid) && ctx.access(inSurfelGI);
+        const bool useShadows = ctx.access(inShadows);
+
+        const hashed_string_view defines[] = {
+            useSurfelGI ? "USE_SURFEL_GI 1"_hsv : "USE_SURFEL_GI 0"_hsv,
+            useShadows ? "USE_SHADOWS 1"_hsv : "USE_SHADOWS 0"_hsv,
+        };
+
+        passInstance = ctx.compute_pass(injectPass, {.defines = defines});
 
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inTimeBuffer, buffer_usage::uniform);
@@ -54,6 +63,17 @@ namespace oblo
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
         ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
         ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+
+        if (useSurfelGI)
+        {
+            ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
+            ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+            ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
+            ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+            ctx.acquire(inSurfelsData, buffer_usage::storage_read);
+            ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
+            ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+        }
 
         const fog_grid_size grid = get_clamped_grid_size(ctx.access(inFogSettings));
 
@@ -70,6 +90,7 @@ namespace oblo
 
         const fog_inject_params params{
             .historyValid = historyValid ? 1u : 0u,
+            .historyWeight = std::clamp(ctx.access(inHistoryWeight), 0.f, 0.98f),
             ._padding = {},
         };
 
@@ -125,6 +146,19 @@ namespace oblo
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
             {"b_FogInjectParams"_hsv, historyParamsBuffer},
         });
+
+        if (ctx.has_source(inSurfelsGrid) && ctx.access(inSurfelGI))
+        {
+            bindingTable.bind_buffers({
+                {"b_SurfelsGrid"_hsv, inSurfelsGrid},
+                {"b_SurfelsGridHeader"_hsv, inSurfelsGridHeader},
+                {"b_SurfelsGridData"_hsv, inSurfelsGridData},
+                {"b_SurfelsGridHashMap"_hsv, inSurfelsGridHashMap},
+                {"b_SurfelsData"_hsv, inSurfelsData},
+                {"b_InSurfelsLighting"_hsv, inSurfelsLightingData},
+                {"b_SurfelsLastUsage"_hsv, inOutSurfelsLastUsage},
+            });
+        }
 
         bindingTable.bind_textures({
             {"t_InDepthBuffer"_hsv, inDepthBuffer},

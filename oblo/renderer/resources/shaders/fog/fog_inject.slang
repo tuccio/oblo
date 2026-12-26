@@ -5,6 +5,12 @@ import renderer.lights;
 import renderer.textures;
 import skybox.skybox_utility;
 
+#if USE_SURFEL_GI
+import renderer.utility.hash_map;
+import surfels.contribution;
+import surfels.surfel_data;
+#endif
+
 struct skybox_settings
 {
     float3 g_SkyboxMultiplier;
@@ -20,7 +26,8 @@ struct time_buffer
 struct fog_inject_params
 {
     uint historyValid;
-    uint3 _padding;
+    float historyWeight;
+    uint2 _padding;
 };
 
 [[vk::binding(0, 0)]]
@@ -47,6 +54,23 @@ Texture2D<float> t_InDepthBuffer;
 Texture3D<float4> t_InHistoryScatteringVolume;
 [[vk::binding(11, 0)]]
 StructuredBuffer<fog_volume_data> b_FogVolumes;
+
+#if USE_SURFEL_GI
+[[vk::binding(SURFEL_DATA_BINDING, 0)]]
+StructuredBuffer<surfel_data> b_SurfelsData;
+[[vk::binding(SURFEL_GRID_BINDING, 0)]]
+StructuredBuffer<surfel_grid_cell> b_SurfelsGrid;
+[[vk::binding(SURFEL_GRID_HEADER_BINDING, 0)]]
+StructuredBuffer<surfel_grid_header> b_SurfelsGridHeader;
+[[vk::binding(SURFEL_GRID_HASH_BINDING, 0)]]
+StructuredBuffer<hash_map_entry> b_SurfelsGridHashMap;
+[[vk::binding(SURFEL_GRID_DATA_BINDING, 0)]]
+StructuredBuffer<uint> b_SurfelsGridData;
+[[vk::binding(SURFEL_LIGHTING_DATA_IN_BINDING, 0)]]
+StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
+[[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
+RWStructuredBuffer<uint> b_SurfelsLastUsage;
+#endif
 
 float3 sample_skybox_ambient(float3 dir)
 {
@@ -124,7 +148,7 @@ bool is_froxel_occluded(uint3 froxelId, float3 gridSizeF, float nearPlane, float
 
 [shader("compute")]
 [numthreads(4, 4, 4)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     if (any(dispatchThreadId >= b_FogSettings.gridSize))
     {
@@ -192,6 +216,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
             continue;
         }
 
+#if USE_SHADOWS
         if ((light.flags & uint(light_flags.shadow_caster)) != 0u)
         {
             float tMax = 1e6f;
@@ -205,15 +230,37 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
                 continue;
             }
         }
+#endif
 
         const float cosTheta = dot(L, rayDirWS);
         const float phase = fog_henyey_greenstein(cosTheta, b_FogSettings.anisotropy);
         radiance += contribution * phase;
     }
 
-    // Approximate isotropic ambient in-scattering from skybox (hoisted single sample)
-    const float3 skyAmbient = sample_skybox_ambient(float3(0.0f, 1.0f, 0.0f));
-    radiance += skyAmbient * (0.25f * FLOAT_INV_PI);
+    // Approximate isotropic ambient in-scattering from Surfels GI when possible.
+    // Fallback to skybox otherwise.
+    float3 ambient = sample_skybox_ambient(float3(0.0f, 1.0f, 0.0f));
+
+#if USE_SURFEL_GI
+    const float3 giIrradiance = surfel_calculate_contribution(samplePosWS,
+        float3(0.0f, 1.0f, 0.0f),
+        SURFEL_SECONDARY_USAGE_PRIORITY_PENALTY,
+        b_SurfelsData,
+        b_SurfelsGrid,
+        b_SurfelsGridHeader,
+        b_SurfelsGridHashMap,
+        b_SurfelsGridData,
+        b_InSurfelsLighting,
+        b_SurfelsLastUsage,
+        false);
+
+    if (max(giIrradiance.x, max(giIrradiance.y, giIrradiance.z)) > 1e-5f)
+    {
+        ambient = giIrradiance;
+    }
+#endif
+
+    radiance += ambient * (0.25f * FLOAT_INV_PI);
 
     // Sanitize and clamp scattering radiance so NaN/Inf/garbage never poisons the volume
     if (any(isnan(radiance)) || any(isinf(radiance)))
@@ -225,24 +272,24 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     float4 currentValue = float4(radiance * scattering, max(extinction, 0.0f));
 
     // Temporal reprojection using un-jittered froxel center
-    if (b_FogInjectParams.historyValid != 0u)
+    if (b_FogInjectParams.historyValid != 0u && b_FogInjectParams.historyWeight > 0.0f)
     {
         const float3 centerUVW = (float3(dispatchThreadId) + 0.5f) / gridSizeF;
         float3 centerRayDirWS;
-        const float3 centerPosWS = fog_froxel_to_world_pos(centerUVW, b_CameraBuffer, nearPlane, farPlane, centerRayDirWS);
+        const float3 centerPosWS =
+            fog_froxel_to_world_pos(centerUVW, b_CameraBuffer, nearPlane, farPlane, centerRayDirWS);
 
         float3 prevUVW;
         if (fog_world_pos_to_prev_uvw(centerPosWS, b_CameraBuffer, nearPlane, farPlane, prevUVW))
         {
-            const float4 history = t_InHistoryScatteringVolume.SampleLevel(
-                g_Samplers[uint(sampler_id.linear_clamp_edge)], prevUVW, 0.0f);
+            const float4 history =
+                t_InHistoryScatteringVolume.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], prevUVW, 0.0f);
+
             if (!any(isnan(history)) && !any(isinf(history)))
             {
-                const float4 safeHistory = float4(
-                    clamp(history.rgb, float3(0.0f), float3(64.0f)),
-                    clamp(history.a, 0.0f, 64.0f));
-                const float historyWeight = 0.8f;
-                currentValue = lerp(currentValue, safeHistory, historyWeight);
+                const float4 safeHistory =
+                    float4(clamp(history.rgb, float3(0.0f), float3(64.0f)), clamp(history.a, 0.0f, 64.0f));
+                currentValue = lerp(currentValue, safeHistory, saturate(b_FogInjectParams.historyWeight));
             }
         }
     }
