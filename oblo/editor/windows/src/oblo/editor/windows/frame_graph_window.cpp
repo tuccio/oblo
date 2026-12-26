@@ -179,7 +179,7 @@ namespace oblo::editor
 
                     for (h32 sg : m_impl->subgraphs)
                     {
-                        u.push_id(sg.value);
+                        const ui::id_scope sgIdScope{u, sg.value};
                         const ui::layout_id sgId = u.make_id("sg");
 
                         m_impl->frameGraph->fetch_name(sg, builder.clear()).assert_value();
@@ -188,6 +188,12 @@ namespace oblo::editor
                             builder.format("Subgraph #{}", sg.value);
                         }
                         const string sgName{builder.view()};
+
+                        // Skip ephemeral/sink subgraphs
+                        if (sgName == "Swapchain" || sgName == "Push image")
+                        {
+                            continue;
+                        }
 
                         m_impl->subgraphOutputs.clear();
                         m_impl->frameGraph->fetch_outputs(sg, m_impl->subgraphOutputs).assert_value();
@@ -208,7 +214,6 @@ namespace oblo::editor
 
                         if (!sgMatches && !anyOutputMatches)
                         {
-                            u.pop_id();
                             continue;
                         }
 
@@ -262,8 +267,6 @@ namespace oblo::editor
 
                             ui::tree_pop(u);
                         }
-
-                        u.pop_id();
                     }
                 }
             }
