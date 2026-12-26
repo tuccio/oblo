@@ -647,72 +647,13 @@ namespace oblo::editor
             return;
         }
 
-#ifdef _WIN32
         dynamic_array<char> clipboardScratch;
         uiShell.set_clipboard_callbacks({
             .get = [](void* user) -> string_view
-            {
-                auto& scratch = *static_cast<dynamic_array<char>*>(user);
-                scratch.clear();
-                if (!OpenClipboard(nullptr))
-                {
-                    return {};
-                }
-                HANDLE data = GetClipboardData(CF_UNICODETEXT);
-                if (data)
-                {
-                    if (const auto* wstr = static_cast<const wchar_t*>(GlobalLock(data)))
-                    {
-                        const int needed = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
-                        if (needed > 1)
-                        {
-                            scratch.resize(usize(needed - 1));
-                            WideCharToMultiByte(CP_UTF8, 0, wstr, -1, scratch.data(), needed - 1, nullptr, nullptr);
-                        }
-                        GlobalUnlock(data);
-                    }
-                }
-                CloseClipboard();
-                return {scratch.data(), scratch.size()};
-            },
-            .set =
-                [](void*, string_view text)
-            {
-                if (!OpenClipboard(nullptr))
-                {
-                    return;
-                }
-                EmptyClipboard();
-                const int wlen =
-                    text.empty() ? 1 : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
-                if (wlen > 0)
-                {
-                    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, usize(wlen) * sizeof(wchar_t)))
-                    {
-                        if (auto* dst = static_cast<wchar_t*>(GlobalLock(mem)))
-                        {
-                            if (!text.empty())
-                            {
-                                MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), dst, wlen - 1);
-                            }
-                            dst[wlen - 1] = L'\0';
-                            GlobalUnlock(mem);
-                            if (!SetClipboardData(CF_UNICODETEXT, mem))
-                            {
-                                GlobalFree(mem);
-                            }
-                        }
-                        else
-                        {
-                            GlobalFree(mem);
-                        }
-                    }
-                }
-                CloseClipboard();
-            },
+            { return graphics_window::get_clipboard_text(*static_cast<dynamic_array<char>*>(user)); },
+            .set = [](void*, string_view text) { graphics_window::set_clipboard_text(text); },
             .user = &clipboardScratch,
         });
-#endif
 
         string_builder layoutPath;
         layoutPath.assign(m_impl->m_runConfig.appDir).append_path("ui");

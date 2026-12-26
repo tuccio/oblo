@@ -142,6 +142,8 @@ namespace oblo
         static bool is_left_mouse_down();
         static void clamp_to_visible_monitor(
             vec2i& screenPos, vec2u& size, u32 titleBarHeight, vec2i fallbackScreenPos);
+        static string_view get_clipboard_text(dynamic_array<char>& outBuffer);
+        static void set_clipboard_text(string_view text);
 
         void set_output(h32<frame_graph_subgraph> sg, string_view output);
 

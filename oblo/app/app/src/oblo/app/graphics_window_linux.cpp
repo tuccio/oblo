@@ -358,6 +358,25 @@ namespace oblo
 
     void graphics_window::clamp_to_visible_monitor(vec2i&, vec2u&, u32, vec2i) {}
 
+    string_view graphics_window::get_clipboard_text(dynamic_array<char>& outBuffer)
+    {
+        outBuffer.clear();
+        if (char* text = SDL_GetClipboardText())
+        {
+            const string_view sv{text};
+            outBuffer.assign(sv.begin(), sv.end());
+            SDL_free(text);
+        }
+        return {outBuffer.data(), outBuffer.size()};
+    }
+
+    void graphics_window::set_clipboard_text(string_view text)
+    {
+        string z;
+        z.assign(text);
+        SDL_SetClipboardText(z.c_str());
+    }
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)

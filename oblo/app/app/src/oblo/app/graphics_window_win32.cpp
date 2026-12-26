@@ -1120,6 +1120,69 @@ namespace oblo
         }
     }
 
+    string_view graphics_window::get_clipboard_text(dynamic_array<char>& outBuffer)
+    {
+        outBuffer.clear();
+        if (!OpenClipboard(nullptr))
+        {
+            return {};
+        }
+
+        if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
+        {
+            if (const auto* wstr = static_cast<const wchar_t*>(GlobalLock(data)))
+            {
+                const int needed = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
+                if (needed > 1)
+                {
+                    outBuffer.resize(usize(needed - 1));
+                    WideCharToMultiByte(CP_UTF8, 0, wstr, -1, outBuffer.data(), needed - 1, nullptr, nullptr);
+                }
+                GlobalUnlock(data);
+            }
+        }
+
+        CloseClipboard();
+        return {outBuffer.data(), outBuffer.size()};
+    }
+
+    void graphics_window::set_clipboard_text(string_view text)
+    {
+        if (!OpenClipboard(nullptr))
+        {
+            return;
+        }
+
+        EmptyClipboard();
+        const int wlen =
+            text.empty() ? 1 : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
+        if (wlen > 0)
+        {
+            if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, usize(wlen) * sizeof(wchar_t)))
+            {
+                if (auto* dst = static_cast<wchar_t*>(GlobalLock(mem)))
+                {
+                    if (!text.empty())
+                    {
+                        MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), dst, wlen - 1);
+                    }
+                    dst[wlen - 1] = L'\0';
+                    GlobalUnlock(mem);
+                    if (!SetClipboardData(CF_UNICODETEXT, mem))
+                    {
+                        GlobalFree(mem);
+                    }
+                }
+                else
+                {
+                    GlobalFree(mem);
+                }
+            }
+        }
+
+        CloseClipboard();
+    }
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)
