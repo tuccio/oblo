@@ -126,7 +126,8 @@ namespace oblo
 
     void surfel_initializer::build(const frame_graph_build_context& ctx)
     {
-        initPassInstance = ctx.compute_pass(initStackPass, {});
+        const auto pass = ctx.compute_pass(initStackPass, {});
+        initPassInstance = pass.get();
 
         const auto gridBounds = ctx.access(inGridBounds);
         const auto gridCellSize = ctx.access(inGridCellSize);
@@ -153,35 +154,35 @@ namespace oblo
         const u64 surfelsLastUsageBufferSize = (maxSurfels) * sizeof(u32);
 
         // TODO: After creation and initialization happened, the usage could be none to avoid any useless memory barrier
-        ctx.create(outSurfelsStack,
+        pass.create(outSurfelsStack,
             buffer_resource_initializer{
                 .size = surfelsStackSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsStackCounter,
+        pass.create(outSurfelsStackCounter,
             buffer_resource_initializer{
                 .size = sizeof(i32),
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsSpawnData,
+        pass.create(outSurfelsSpawnData,
             buffer_resource_initializer{
                 .size = SurfelsSpawnDataSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsData,
+        pass.create(outSurfelsData,
             buffer_resource_initializer{
                 .size = surfelsDataSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsLastUsage,
+        pass.create(outSurfelsLastUsage,
             buffer_resource_initializer{
                 .size = surfelsLastUsageBufferSize,
                 .isStable = true,
@@ -189,21 +190,21 @@ namespace oblo
             buffer_usage::storage_write);
 
         // Probably only one of the two really needs to be stable at a given time
-        ctx.create(outSurfelsLightingData0,
+        pass.create(outSurfelsLightingData0,
             buffer_resource_initializer{
                 .size = surfelsLightingDataSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsLightingData1,
+        pass.create(outSurfelsLightingData1,
             buffer_resource_initializer{
                 .size = surfelsLightingDataSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsLightEstimatorData,
+        pass.create(outSurfelsLightEstimatorData,
             buffer_resource_initializer{
                 .size = surfelsLightEstimatorgDataSize,
                 .isStable = true,
@@ -211,28 +212,28 @@ namespace oblo
             buffer_usage::storage_write);
 
         // The grid has to be stable because it goes out as last frame output from here
-        ctx.create(outSurfelsGrid,
+        pass.create(outSurfelsGrid,
             buffer_resource_initializer{
                 .size = surfelsGridSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsGridHeader,
+        pass.create(outSurfelsGridHeader,
             buffer_resource_initializer{
                 .size = sizeof(surfel_grid_header),
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsGridData,
+        pass.create(outSurfelsGridData,
             buffer_resource_initializer{
                 .size = surfelsGridDataSize,
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.create(outSurfelsGridHashMap,
+        pass.create(outSurfelsGridHashMap,
             buffer_resource_initializer{
                 .size = surfelsGridHashMapSize,
                 .isStable = true,
@@ -255,7 +256,7 @@ namespace oblo
         {
             const surfel_metrics initMetrics{};
 
-            ctx.create(outSurfelsMetrics,
+            pass.create(outSurfelsMetrics,
                 buffer_resource_initializer{
                     .size = sizeof(surfel_metrics),
                     .data = as_bytes(span{&initMetrics, 1}),
@@ -340,29 +341,30 @@ namespace oblo
 
         const hashed_string_view defines[] = {sb.as<hashed_string_view>()};
 
-        tilingPassInstance = ctx.compute_pass(tilingPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(tilingPass, {.defines = defines});
+        tilingPassInstance = pass.get();
 
-        ctx.create(outFullTileCoverage,
+        pass.create(outFullTileCoverage,
             buffer_resource_initializer{
                 .size = tilesBufferSize,
             },
             buffer_usage::storage_write);
 
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         if (ctx.has_source(inSurfelsGrid))
         {
-            ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
-            ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGrid, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+            pass.acquire(inSurfelsData, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridData, buffer_usage::storage_read);
+            pass.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
         }
 
         ctx.push(outTileCoverageSink,
@@ -425,7 +427,8 @@ namespace oblo
 
     void surfel_spawner::build(const frame_graph_build_context& ctx)
     {
-        spawnPassInstance = ctx.compute_pass(spawnPass, {});
+        const auto pass = ctx.compute_pass(spawnPass, {});
+        spawnPassInstance = pass.get();
 
         const auto tileCoverageSpan = ctx.access(inTileCoverageSink);
 
@@ -436,15 +439,15 @@ namespace oblo
 
         for (const auto& tileCoverage : tileCoverageSpan)
         {
-            ctx.acquire(tileCoverage.buffer, buffer_usage::storage_read);
+            pass.acquire(tileCoverage.buffer, buffer_usage::storage_read);
         }
 
-        ctx.acquire(inOutSurfelsSpawnData, buffer_usage::storage_write);
-        ctx.acquire(inOutSurfelsData, buffer_usage::storage_write);
-        ctx.acquire(inOutSurfelsStack, buffer_usage::storage_write);
-        ctx.acquire(inOutSurfelsStackCounter, buffer_usage::storage_write);
-        ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
-        ctx.acquire(inOutLastFrameSurfelsLightingData, buffer_usage::storage_write);
+        pass.acquire(inOutSurfelsSpawnData, buffer_usage::storage_write);
+        pass.acquire(inOutSurfelsData, buffer_usage::storage_write);
+        pass.acquire(inOutSurfelsStack, buffer_usage::storage_write);
+        pass.acquire(inOutSurfelsStackCounter, buffer_usage::storage_write);
+        pass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+        pass.acquire(inOutLastFrameSurfelsLightingData, buffer_usage::storage_write);
 
         randomSeed = ctx.get_random_generator().generate();
     }
@@ -573,25 +576,27 @@ namespace oblo
         defines.emplace_back(multiplicityDefine.as<hashed_string_view>());
 
         {
-            overcoverageFgPass = ctx.compute_pass(overcoveragePass, {});
-            ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+            const auto pass = ctx.compute_pass(overcoveragePass, {});
+            overcoverageFgPass = pass.get();
+            pass.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsData, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
         }
 
         {
-            clearFgPass = ctx.compute_pass(clearPass, {});
-            ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
+            const auto pass = ctx.compute_pass(clearPass, {});
+            clearFgPass = pass.get();
+            pass.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
 
             // TODO (#71) Support for filling buffers on initialization
             const u32 surfelsHashMapEntries = ctx.access(inGridHashMapEntries);
 
-            ctx.create(outGridFillBuffer,
+            pass.create(outGridFillBuffer,
                 buffer_resource_initializer{
                     .size = sizeof(u32) * surfelsHashMapEntries,
                     .isStable = true, // It doesn't need to be stable, but this might exceed the chunk size of the
@@ -599,7 +604,7 @@ namespace oblo
                 },
                 buffer_usage::storage_write);
 
-            ctx.create(outGridDataCounterBuffer,
+            pass.create(outGridDataCounterBuffer,
                 buffer_resource_initializer{
                     .size = sizeof(u32),
                 },
@@ -607,55 +612,58 @@ namespace oblo
         }
 
         {
-            updateFgPass = ctx.compute_pass(withMetrics ? updateMetricsPass : updatePass,
+            const auto pass = ctx.compute_pass(withMetrics ? updateMetricsPass : updatePass,
                 {
                     .defines = defines,
                 });
+            updateFgPass = pass.get();
 
-            ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsSpawnData, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsData, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsStack, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsStackCounter, buffer_usage::storage_write);
-            ctx.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsSpawnData, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsData, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsStack, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsStackCounter, buffer_usage::storage_write);
+            pass.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
 
-            ctx.acquire(inEntitySetBuffer, buffer_usage::storage_read);
+            pass.acquire(inEntitySetBuffer, buffer_usage::storage_read);
 
-            ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-            acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+            pass.acquire(inMeshDatabase, buffer_usage::storage_read);
+            acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
             if (withMetrics)
             {
-                ctx.acquire(inSurfelsMetrics, buffer_usage::storage_write);
+                pass.acquire(inSurfelsMetrics, buffer_usage::storage_write);
             }
         }
 
         {
-            allocateFgPass = ctx.compute_pass(withMetrics ? allocateMetricsPass : allocatePass, {.defines = defines});
+            const auto pass = ctx.compute_pass(withMetrics ? allocateMetricsPass : allocatePass, {.defines = defines});
+            allocateFgPass = pass.get();
 
-            ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
-            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(outGridDataCounterBuffer, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsGrid, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(outGridDataCounterBuffer, buffer_usage::storage_write);
 
             if (withMetrics)
             {
-                ctx.acquire(inSurfelsMetrics, buffer_usage::storage_write);
+                pass.acquire(inSurfelsMetrics, buffer_usage::storage_write);
             }
         }
 
         {
-            fillFgPass = ctx.compute_pass(fillPass, {});
+            const auto pass = ctx.compute_pass(fillPass, {});
+            fillFgPass = pass.get();
 
-            ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
-            ctx.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
-            ctx.acquire(outGridFillBuffer, buffer_usage::storage_write);
+            pass.acquire(inOutSurfelsData, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsGridData, buffer_usage::storage_write);
+            pass.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
+            pass.acquire(outGridFillBuffer, buffer_usage::storage_write);
         }
     }
 
@@ -819,23 +827,23 @@ namespace oblo
 
         for (u32 i = 0; i < reductionPassesCount; ++i)
         {
-            const auto subpassId = ctx.compute_pass(i == 0 ? reducePass : reduceUintsPass, {});
+            const auto pass = ctx.compute_pass(i == 0 ? reducePass : reduceUintsPass, {});
 
             const auto inputBuffer = i == 0 ? inSurfelsData : subpasses[i - 1].outputBuffer;
 
-            ctx.acquire(inputBuffer, buffer_usage::storage_read);
+            pass.acquire(inputBuffer, buffer_usage::storage_read);
 
             const u32 outputSurfels = max(inputSurfels / reductionGroupSize, 1u);
             OBLO_ASSERT(inputSurfels > 1 || i == reductionPassesCount - 1);
 
-            const auto outputBuffer = ctx.create_dynamic_buffer(
+            const auto outputBuffer = pass.create_dynamic_buffer(
                 {
                     .size = u32(sizeof(u32) * outputSurfels),
                 },
                 buffer_usage::storage_write);
 
             subpasses[i] = {
-                .id = subpassId,
+                .id = pass.get(),
                 .inputSurfels = inputSurfels,
                 .outputBuffer = outputBuffer,
             };
@@ -970,28 +978,30 @@ namespace oblo
         const u32 maxRayPaths = ctx.access(inMaxRayPaths);
 
         // Pass 1: Clear ray counter
-        clearRayCounterPassInstance = ctx.compute_pass(clearRayCounterPass, {});
-        rayCounterBuffer = ctx.create_dynamic_buffer(
+        const auto clearPass = ctx.compute_pass(clearRayCounterPass, {});
+        clearRayCounterPassInstance = clearPass.get();
+        rayCounterBuffer = clearPass.create_dynamic_buffer(
             {
                 .size = u32(sizeof(u32) * 3u),
             },
             buffer_usage::storage_write);
 
         // Pass 2: Build compact flat ray list (1 ray entry per emitted ray)
-        buildRayListPassInstance = ctx.compute_pass(buildRayListPass,
+        const auto buildPass = ctx.compute_pass(buildRayListPass,
             {
                 .defines = defines,
             });
-        ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
-        ctx.acquire(ctx.access(inTotalRayCount), buffer_usage::storage_read);
-        ctx.acquire(rayCounterBuffer, buffer_usage::storage_write);
-        ctx.create(rayToSurfelBuffer,
+        buildRayListPassInstance = buildPass.get();
+        buildPass.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        buildPass.acquire(ctx.access(inTotalRayCount), buffer_usage::storage_read);
+        buildPass.acquire(rayCounterBuffer, buffer_usage::storage_write);
+        buildPass.create(rayToSurfelBuffer,
             buffer_resource_initializer{
                 .size = sizeof(u32) * max(1u, maxRayPaths),
                 .isStable = true,
             },
             buffer_usage::storage_write);
-        ctx.create(surfelRayRangesBuffer,
+        buildPass.create(surfelRayRangesBuffer,
             buffer_resource_initializer{
                 .size = sizeof(u32) * 2u * max(1u, maxSurfels),
                 .isStable = true,
@@ -1000,61 +1010,63 @@ namespace oblo
 
         if (withMetrics)
         {
-            ctx.acquire(inSurfelsMetrics, buffer_usage::storage_write);
+            buildPass.acquire(inSurfelsMetrics, buffer_usage::storage_write);
         }
 
         // Pass 3: Trace 1 ray per thread
-        rtPassInstance = ctx.raytracing_pass(rtPass,
+        const auto tracePass = ctx.raytracing_pass(rtPass,
             {
                 .maxPipelineRayRecursionDepth = 1u,
                 .defines = defines,
             });
+        rtPassInstance = tracePass.get();
 
-        ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
-        ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
-        ctx.acquire(rayCounterBuffer, buffer_usage::storage_read);
-        ctx.acquire(rayCounterBuffer, buffer_usage::indirect);
-        ctx.acquire(rayToSurfelBuffer, buffer_usage::storage_read);
-        ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
-        ctx.create(rayResultsBuffer,
+        tracePass.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+        tracePass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+        tracePass.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+        tracePass.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
+        tracePass.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        tracePass.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
+        tracePass.acquire(rayCounterBuffer, buffer_usage::storage_read);
+        tracePass.acquire(rayCounterBuffer, buffer_usage::indirect);
+        tracePass.acquire(rayToSurfelBuffer, buffer_usage::storage_read);
+        tracePass.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
+        tracePass.create(rayResultsBuffer,
             buffer_resource_initializer{
                 .size = u32(sizeof(f32) * 4u * max(1u, maxRayPaths)),
                 .isStable = true,
             },
             buffer_usage::storage_write);
 
-        ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+        tracePass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
 
-        ctx.acquire(inLightConfig, buffer_usage::uniform);
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
+        tracePass.acquire(inLightConfig, buffer_usage::uniform);
+        tracePass.acquire(inLightBuffer, buffer_usage::storage_read);
 
-        ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
+        tracePass.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
 
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        tracePass.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, tracePass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         if (withMetrics)
         {
-            ctx.acquire(inSurfelsMetrics, buffer_usage::storage_write);
+            tracePass.acquire(inSurfelsMetrics, buffer_usage::storage_write);
         }
 
         // Pass 4: Resolve per-surfel lighting and run multiscale mean estimator
-        resolveLightingPassInstance = ctx.compute_pass(resolveLightingPass, {});
-        ctx.acquire(inOutSurfelsData, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
-        ctx.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
-        ctx.acquire(rayResultsBuffer, buffer_usage::storage_read);
-        ctx.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsLightingData, buffer_usage::storage_write);
-        ctx.acquire(inOutSurfelsLightEstimatorData, buffer_usage::storage_write);
+        const auto resolvePass = ctx.compute_pass(resolveLightingPass, {});
+        resolveLightingPassInstance = resolvePass.get();
+        resolvePass.acquire(inOutSurfelsData, buffer_usage::storage_read);
+        resolvePass.acquire(inOutSurfelsGrid, buffer_usage::storage_read);
+        resolvePass.acquire(inOutSurfelsGridHeader, buffer_usage::storage_read);
+        resolvePass.acquire(inOutSurfelsGridHashMap, buffer_usage::storage_read);
+        resolvePass.acquire(inOutSurfelsGridData, buffer_usage::storage_read);
+        resolvePass.acquire(surfelRayRangesBuffer, buffer_usage::storage_read);
+        resolvePass.acquire(rayResultsBuffer, buffer_usage::storage_read);
+        resolvePass.acquire(inLastFrameSurfelsLightingData, buffer_usage::storage_read);
+        resolvePass.acquire(inOutSurfelsLightingData, buffer_usage::storage_write);
+        resolvePass.acquire(inOutSurfelsLightEstimatorData, buffer_usage::storage_write);
 
         randomSeed = ctx.get_random_generator().generate();
     }

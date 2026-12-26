@@ -48,14 +48,15 @@ namespace oblo
         const h32<compute_pass> pass =
             (outMV && outDisocc) ? extraBuffersPassBoth : (outMV ? extraBuffersPassMV : extraBuffersPassDisocc);
 
-        extraBuffersPassInstance = ctx.compute_pass(pass, {});
+        const auto passBuilder = ctx.compute_pass(pass, {});
+        extraBuffersPassInstance = passBuilder.get();
 
         const auto imageInitializer = ctx.get_current_initializer(inVisibilityBuffer);
         imageInitializer.assert_value();
 
         if (enabledBuffers.contains(enabled_buffers::motion_vectors))
         {
-            ctx.create(outMotionVectors,
+            passBuilder.create(outMotionVectors,
                 {
                     .width = imageInitializer->width,
                     .height = imageInitializer->height,
@@ -66,7 +67,7 @@ namespace oblo
 
         if (enabledBuffers.contains(enabled_buffers::disocclusion_mask))
         {
-            ctx.create(outDisocclusionMask,
+            passBuilder.create(outDisocclusionMask,
                 {
                     .width = imageInitializer->width,
                     .height = imageInitializer->height,
@@ -75,17 +76,17 @@ namespace oblo
                 texture_usage::storage_write);
         }
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        passBuilder.acquire(inCameraBuffer, buffer_usage::uniform);
+        passBuilder.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        passBuilder.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, passBuilder, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         if (enabledBuffers.contains_all(enabled_buffers::disocclusion_mask | enabled_buffers::motion_vectors))
         {
-            ctx.acquire(inLastFrameDepth, texture_usage::shader_read);
-            ctx.acquire(inCurrentDepth, texture_usage::shader_read);
+            passBuilder.acquire(inLastFrameDepth, texture_usage::shader_read);
+            passBuilder.acquire(inCurrentDepth, texture_usage::shader_read);
         }
     }
 

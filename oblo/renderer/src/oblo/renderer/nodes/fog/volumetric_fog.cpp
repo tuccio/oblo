@@ -53,26 +53,27 @@ namespace oblo
             useShadows ? "USE_SHADOWS 1"_hsv : "USE_SHADOWS 0"_hsv,
         };
 
-        passInstance = ctx.compute_pass(injectPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(injectPass, {.defines = defines});
+        passInstance = pass.get();
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inTimeBuffer, buffer_usage::uniform);
-        ctx.acquire(inFogSettingsBuffer, buffer_usage::uniform);
-        ctx.acquire(inFogVolumesBuffer, buffer_usage::storage_read);
-        ctx.acquire(inLightConfig, buffer_usage::uniform);
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
-        ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inTimeBuffer, buffer_usage::uniform);
+        pass.acquire(inFogSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inFogVolumesBuffer, buffer_usage::storage_read);
+        pass.acquire(inLightConfig, buffer_usage::uniform);
+        pass.acquire(inLightBuffer, buffer_usage::storage_read);
+        pass.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
 
         if (useSurfelGI)
         {
-            ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+            pass.acquire(inSurfelsGrid, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridData, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+            pass.acquire(inSurfelsData, buffer_usage::storage_read);
+            pass.acquire(inSurfelsLightingData, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
         }
 
         const fog_grid_size grid = get_clamped_grid_size(ctx.access(inFogSettings));
@@ -94,7 +95,7 @@ namespace oblo
             ._padding = {},
         };
 
-        historyParamsBuffer = ctx.create_dynamic_buffer(
+        historyParamsBuffer = pass.create_dynamic_buffer(
             buffer_resource_initializer{
                 .size = sizeof(fog_inject_params),
                 .data = as_bytes(span{&params, 1}),
@@ -122,8 +123,8 @@ namespace oblo
             .extraUsages = gpu::image_usage::storage,
         };
 
-        ctx.create(currHistoryPin, volumeInit, texture_usage::storage_write);
-        ctx.create(prevHistoryPin, volumeInit, texture_usage::shader_read);
+        pass.create(currHistoryPin, volumeInit, texture_usage::storage_write);
+        pass.create(prevHistoryPin, volumeInit, texture_usage::shader_read);
         ctx.reroute(currHistoryPin, outScatteringVolume);
 
         outputIndex = readIdx;
@@ -188,15 +189,16 @@ namespace oblo
 
     void volumetric_fog_integrate::build(const frame_graph_build_context& ctx)
     {
-        passInstance = ctx.compute_pass(integratePass, {});
+        const auto pass = ctx.compute_pass(integratePass, {});
+        passInstance = pass.get();
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inFogSettingsBuffer, buffer_usage::uniform);
-        ctx.acquire(inScatteringVolume, texture_usage::shader_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inFogSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inScatteringVolume, texture_usage::shader_read);
 
         const fog_grid_size grid = get_clamped_grid_size(ctx.access(inFogSettings));
 
-        ctx.create(outIntegratedVolume,
+        pass.create(outIntegratedVolume,
             {
                 .width = grid.width,
                 .height = grid.height,
@@ -241,13 +243,14 @@ namespace oblo
 
     void volumetric_fog_composite::build(const frame_graph_build_context& ctx)
     {
-        passInstance = ctx.compute_pass(compositePass, {});
+        const auto pass = ctx.compute_pass(compositePass, {});
+        passInstance = pass.get();
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inFogSettingsBuffer, buffer_usage::uniform);
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inIntegratedVolume, texture_usage::shader_read);
-        ctx.acquire(inOutShadedImage, texture_usage::storage_write);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inFogSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inIntegratedVolume, texture_usage::shader_read);
+        pass.acquire(inOutShadedImage, texture_usage::storage_write);
         ctx.reroute(inOutShadedImage, outShadedImage);
     }
 

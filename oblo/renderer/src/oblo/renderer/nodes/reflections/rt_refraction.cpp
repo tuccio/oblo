@@ -33,32 +33,33 @@ namespace oblo
             useSurfelGI ? "USE_SURFEL_GI 1"_hsv : "USE_SURFEL_GI 0"_hsv,
         };
 
-        passInstance = ctx.compute_pass(refractPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(refractPass, {.defines = defines});
+        passInstance = pass.get();
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inLightConfig, buffer_usage::uniform);
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
-        ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
-        ctx.acquire(inTileList, buffer_usage::storage_read);
-        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inLightConfig, buffer_usage::uniform);
+        pass.acquire(inLightBuffer, buffer_usage::storage_read);
+        pass.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        pass.acquire(inTileList, buffer_usage::storage_read);
+        pass.acquire(inIndirectArgs, buffer_usage::indirect);
 
         if (useSurfelGI)
         {
-            ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsData, buffer_usage::storage_read);
-            ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
-            ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+            pass.acquire(inSurfelsGrid, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridData, buffer_usage::storage_read);
+            pass.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+            pass.acquire(inSurfelsData, buffer_usage::storage_read);
+            pass.acquire(inSurfelsLightingData, buffer_usage::storage_read);
+            pass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
         }
 
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inGBuffer1, texture_usage::storage_read);
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-        ctx.acquire(inOutShadedImage, texture_usage::storage_write);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inGBuffer1, texture_usage::storage_read);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        pass.acquire(inOutShadedImage, texture_usage::storage_write);
         ctx.reroute(inOutShadedImage, outShadedImage);
     }
 

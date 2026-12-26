@@ -35,7 +35,7 @@ namespace oblo
 {
     namespace
     {
-        constexpr u32 FramesBeforeDeletingStableResources{1};
+        constexpr u32 FramesBeforeDeletingStableResources{8};
     }
 
     struct resource_pool::texture_resource
@@ -69,6 +69,9 @@ namespace oblo
         h32<gpu::image> allocatedImage{};
         u32 creationTime;
         u32 lastUsedTime;
+
+        flags<gpu::pipeline_sync_stage> previousStages{gpu::pipeline_sync_stage::top_of_pipeline};
+        gpu::image_resource_state previousState{gpu::image_resource_state::undefined};
     };
 
     struct resource_pool::stable_buffer
@@ -272,6 +275,13 @@ namespace oblo
         };
     }
 
+    bool resource_pool::is_stable(h32<transient_texture_resource> id) const
+    {
+        OBLO_ASSERT(id);
+        auto& resource = m_textureResources[id.value - 1];
+        return bool{resource.stableId};
+    }
+
     bool resource_pool::is_stable(h32<transient_buffer_resource> id) const
     {
         OBLO_ASSERT(id);
@@ -298,6 +308,40 @@ namespace oblo
         OBLO_ASSERT(id);
         auto& resource = m_textureResources[id.value - 1];
         return resource.descriptor;
+    }
+
+    void resource_pool::fetch_texture_tracking(h32<transient_texture_resource> id,
+        flags<gpu::pipeline_sync_stage>* stages,
+        gpu::image_resource_state* state) const
+    {
+        OBLO_ASSERT(id);
+        auto& resource = m_textureResources[id.value - 1];
+        OBLO_ASSERT(resource.stableId);
+
+        const auto& stableTexture = m_stableTextures.at(stable_texture_key{
+            .stableId = resource.stableId,
+            .descriptor = resource.descriptor,
+        });
+
+        *stages = stableTexture.previousStages;
+        *state = stableTexture.previousState;
+    }
+
+    void resource_pool::store_texture_tracking(h32<transient_texture_resource> id,
+        flags<gpu::pipeline_sync_stage> stages,
+        gpu::image_resource_state state)
+    {
+        OBLO_ASSERT(id);
+        auto& resource = m_textureResources[id.value - 1];
+        OBLO_ASSERT(resource.stableId);
+
+        auto& stableTexture = m_stableTextures.at(stable_texture_key{
+            .stableId = resource.stableId,
+            .descriptor = resource.descriptor,
+        });
+
+        stableTexture.previousStages = stages;
+        stableTexture.previousState = state;
     }
 
     void resource_pool::fetch_buffer_tracking(h32<transient_buffer_resource> id,
@@ -344,7 +388,7 @@ namespace oblo
     {
         if (m_currentFramePool)
         {
-            // TODO: Next frame is incorrect, rather we should when the previous frame is done
+            // Queued via gpu_instance::flush_deferred_disposal and destroyed once the frame's submit completes.
             ctx.destroy_next_frame(m_currentFramePool);
             m_currentFramePool = {};
             m_currentFramePoolDescriptors.clear();

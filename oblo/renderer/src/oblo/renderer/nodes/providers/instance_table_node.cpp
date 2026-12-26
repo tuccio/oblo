@@ -15,13 +15,14 @@ namespace oblo
 
     void instance_table_node::build(const frame_graph_build_context& ctx)
     {
-        uploadPass = ctx.transfer_pass();
+        const auto pass = ctx.transfer_pass();
+        uploadPass = pass.get();
 
         const auto& drawRegistry = *ctx.access(inRenderWorld).drawRegistry;
 
         const span meshDatabaseData = drawRegistry.get_mesh_database_data();
 
-        ctx.create(outMeshDatabase,
+        pass.create(outMeshDatabase,
             {
                 .size = meshDatabaseData.size(),
                 .data = meshDatabaseData,
@@ -38,7 +39,7 @@ namespace oblo
             instanceBuffers = {};
 
             // Still create a dummy table, just not to upset anyone down the line
-            ctx.create(outInstanceTables,
+            pass.create(outInstanceTables,
                 buffer_resource_initializer{.size = sizeof(instance_data_table)},
                 buffer_usage::storage_upload);
 
@@ -57,7 +58,7 @@ namespace oblo
             for (u32 i = 0; i < srcInstanceBuffer.count; ++i)
             {
                 bufferResources[i] =
-                    ctx.create_dynamic_buffer(srcInstanceBuffer.buffersData[i], buffer_usage::storage_upload);
+                    pass.create_dynamic_buffer(srcInstanceBuffer.buffersData[i], buffer_usage::storage_upload);
             }
 
             instanceBuffers[drawIndex] = {
@@ -66,7 +67,7 @@ namespace oblo
             };
         }
 
-        ctx.create(outInstanceTables,
+        pass.create(outInstanceTables,
             buffer_resource_initializer{.size = u32(numTables * sizeof(instance_data_table))},
             buffer_usage::storage_upload);
 
@@ -103,21 +104,5 @@ namespace oblo
         ctx.upload(outInstanceTables, as_bytes(instanceTableArray));
 
         ctx.end_pass();
-    }
-
-    void acquire_instance_tables(const frame_graph_build_context& ctx,
-        pin::buffer instanceTables,
-        pin::data<instance_data_table_buffers_span> instanceBuffers,
-        buffer_usage usage)
-    {
-        ctx.acquire(instanceTables, usage);
-
-        for (const auto& instanceBuffer : ctx.access(instanceBuffers))
-        {
-            for (const auto& r : instanceBuffer.bufferResources)
-            {
-                ctx.acquire(r, usage);
-            }
-        }
     }
 }

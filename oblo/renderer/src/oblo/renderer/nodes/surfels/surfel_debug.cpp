@@ -36,17 +36,18 @@ namespace oblo
         const h32<compute_pass> pass = debugPasses[u32(viewMode)];
         OBLO_ASSERT(pass);
 
-        debugPassInstance = ctx.compute_pass(pass, {});
+        const auto passBuilder = ctx.compute_pass(pass, {});
+        debugPassInstance = passBuilder.get();
 
         const auto& visBufferInit = ctx.get_current_initializer(inVisibilityBuffer).value();
         const vec2u resolution = {visBufferInit.width, visBufferInit.height};
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        passBuilder.acquire(inCameraBuffer, buffer_usage::uniform);
 
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-        ctx.acquire(inImage, texture_usage::storage_read);
+        passBuilder.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        passBuilder.acquire(inImage, texture_usage::storage_read);
 
-        ctx.create(outDebugImage,
+        passBuilder.create(outDebugImage,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -54,23 +55,23 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.acquire(inSurfelsData, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsSpawnData, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsData, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsSpawnData, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsGrid, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsGridData, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsLightingData, buffer_usage::storage_read);
+        passBuilder.acquire(inSurfelsLightEstimatorData, buffer_usage::storage_read);
 
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        passBuilder.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, passBuilder, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         switch (viewMode)
         {
         case mode::surfel_tile_coverage:
-            ctx.acquire(inSurfelsTileCoverage, buffer_usage::storage_read);
+            passBuilder.acquire(inSurfelsTileCoverage, buffer_usage::storage_read);
             break;
 
         default:

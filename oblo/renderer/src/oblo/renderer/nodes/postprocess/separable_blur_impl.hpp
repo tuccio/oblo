@@ -96,10 +96,11 @@ namespace oblo
         };
 
         {
-            passInstanceH = ctx.compute_pass(passH, {.defines = defines});
-            ctx.acquire(inSource, texture_usage::storage_read);
+            const auto pass = ctx.compute_pass(passH, {.defines = defines});
+            passInstanceH = pass.get();
+            pass.acquire(inSource, texture_usage::storage_read);
 
-            ctx.create(inOutIntermediate,
+            pass.create(inOutIntermediate,
                 {
                     .width = sourceInitializer->width,
                     .height = sourceInitializer->height,
@@ -109,13 +110,14 @@ namespace oblo
         }
 
         {
-            passInstanceV = ctx.compute_pass(passV, {.defines = defines});
+            const auto pass = ctx.compute_pass(passV, {.defines = defines});
+            passInstanceV = pass.get();
 
-            ctx.acquire(inOutIntermediate, texture_usage::storage_read);
+            pass.acquire(inOutIntermediate, texture_usage::storage_read);
 
             if (!ctx.has_source(outBlurred))
             {
-                ctx.create(outBlurred,
+                pass.create(outBlurred,
                     {
                         .width = sourceInitializer->width,
                         .height = sourceInitializer->height,
@@ -125,7 +127,7 @@ namespace oblo
             }
             else
             {
-                ctx.acquire(outBlurred, texture_usage::storage_write);
+                pass.acquire(outBlurred, texture_usage::storage_write);
             }
         }
     }

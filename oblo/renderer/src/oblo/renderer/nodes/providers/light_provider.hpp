@@ -15,14 +15,14 @@ namespace oblo
 
         void build(const frame_graph_build_context& ctx)
         {
-            ctx.empty_pass();
+            const auto pass = ctx.empty_pass();
 
             const span lights = ctx.access(inOutLights);
             const u32 lightsCount = u32(lights.size());
 
             // TODO: We need a way of creating buffers without using them, and possibly discard them if they are not
             // used by anyone after
-            ctx.create(outLightData,
+            pass.create(outLightData,
                 {
                     .size = u32(lightsCount * sizeof(light_data)),
                     .data = as_bytes(lights),
@@ -33,7 +33,7 @@ namespace oblo
                 .lightsCount = lightsCount,
             };
 
-            ctx.create(outLightConfig,
+            pass.create(outLightConfig,
                 {
                     .size = sizeof(light_config),
                     .data = as_bytes(span{&config, 1}),

@@ -29,7 +29,8 @@ namespace oblo
 
     void draw_call_generator::build(const frame_graph_build_context& ctx)
     {
-        drawCallGeneratorPassInstance = ctx.compute_pass(drawCallGeneratorPass, {});
+        const auto pass = ctx.compute_pass(drawCallGeneratorPass, {});
+        drawCallGeneratorPassInstance = pass.get();
 
         auto& drawBufferData = ctx.access(inDrawBufferData);
         auto& drawCallBuffer = ctx.access(outDrawCallBuffer);
@@ -49,10 +50,10 @@ namespace oblo
         {
             auto& draw = drawBufferData[i];
 
-            ctx.acquire(draw.preCullingIdMap, buffer_usage::storage_read);
-            ctx.acquire(draw.drawCallCountBuffer, buffer_usage::storage_read);
+            pass.acquire(draw.preCullingIdMap, buffer_usage::storage_read);
+            pass.acquire(draw.drawCallCountBuffer, buffer_usage::storage_read);
 
-            drawCallBuffer[i] = ctx.create_dynamic_buffer(
+            drawCallBuffer[i] = pass.create_dynamic_buffer(
                 {
                     .size = u32(draw.sourceData.numInstances * sizeof(gpu::draw_mesh_tasks_indirect_command)),
                 },
@@ -60,9 +61,9 @@ namespace oblo
                 buffer_usage::storage_write);
         }
 
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void draw_call_generator::execute(const frame_graph_execute_context& ctx)

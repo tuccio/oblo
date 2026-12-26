@@ -25,25 +25,26 @@ namespace oblo
 
         const hashed_string_view defines[] = {halfResDefine.as<hashed_string_view>()};
 
-        giPassInstance = ctx.compute_pass(giPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(giPass, {.defines = defines});
+        giPassInstance = pass.get();
 
         const auto resolution = ctx.access(inResolution);
         const vec2u outRes =
             halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inGBuffer1, texture_usage::storage_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inGBuffer1, texture_usage::storage_read);
 
-        ctx.acquire(inSurfelsGrid, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGridData, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsData, buffer_usage::storage_read);
-        ctx.acquire(inSurfelsLightingData, buffer_usage::storage_read);
-        ctx.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
+        pass.acquire(inSurfelsGrid, buffer_usage::storage_read);
+        pass.acquire(inSurfelsGridHeader, buffer_usage::storage_read);
+        pass.acquire(inSurfelsGridData, buffer_usage::storage_read);
+        pass.acquire(inSurfelsGridHashMap, buffer_usage::storage_read);
+        pass.acquire(inSurfelsData, buffer_usage::storage_read);
+        pass.acquire(inSurfelsLightingData, buffer_usage::storage_read);
+        pass.acquire(inOutSurfelsLastUsage, buffer_usage::storage_write);
 
-        ctx.create(outSurfelGI,
+        pass.create(outSurfelGI,
             {
                 .width = outRes.x,
                 .height = outRes.y,
@@ -143,10 +144,11 @@ namespace oblo
 
         const hashed_string_view packDefines[] = {halfResDefine.as<hashed_string_view>()};
 
-        packPassInstance = ctx.compute_pass(packPass, {.defines = packDefines});
-        ctx.acquire(inSurfelGI, texture_usage::storage_read);
+        const auto pack = ctx.compute_pass(packPass, {.defines = packDefines});
+        packPassInstance = pack.get();
+        pack.acquire(inSurfelGI, texture_usage::storage_read);
 
-        ctx.create(packedRadianceHitDist,
+        pack.create(packedRadianceHitDist,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -155,13 +157,14 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        denoisePassInstance = ctx.empty_pass();
-        ctx.acquire(packedRadianceHitDist, texture_usage::shader_read);
-        ctx.acquire(inViewZ, texture_usage::shader_read);
-        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-        ctx.acquire(inMotionVectors, texture_usage::shader_read);
+        const auto denoise = ctx.empty_pass();
+        denoisePassInstance = denoise.get();
+        denoise.acquire(packedRadianceHitDist, texture_usage::shader_read);
+        denoise.acquire(inViewZ, texture_usage::shader_read);
+        denoise.acquire(inNormalRoughness, texture_usage::shader_read);
+        denoise.acquire(inMotionVectors, texture_usage::shader_read);
 
-        ctx.create(denoisedRadiance,
+        denoise.create(denoisedRadiance,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -170,7 +173,7 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.create(outValidation,
+        denoise.create(outValidation,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -179,10 +182,11 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        unpackPassInstance = ctx.compute_pass(unpackPass, {});
-        ctx.acquire(denoisedRadiance, texture_usage::storage_read);
+        const auto unpack = ctx.compute_pass(unpackPass, {});
+        unpackPassInstance = unpack.get();
+        unpack.acquire(denoisedRadiance, texture_usage::storage_read);
 
-        ctx.create(outSurfelGI,
+        unpack.create(outSurfelGI,
             {
                 .width = resolution.x,
                 .height = resolution.y,

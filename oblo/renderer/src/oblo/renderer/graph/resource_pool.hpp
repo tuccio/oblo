@@ -57,12 +57,21 @@ namespace oblo
         frame_graph_texture_impl get_transient_texture(h32<transient_texture_resource> id) const;
         frame_graph_buffer_impl get_transient_buffer(h32<transient_buffer_resource> id) const;
 
+        bool is_stable(h32<transient_texture_resource> id) const;
         bool is_stable(h32<transient_buffer_resource> id) const;
 
         u32 get_frames_alive_count(h32<transient_texture_resource> id) const;
         u32 get_frames_alive_count(h32<transient_buffer_resource> id) const;
 
         const gpu::image_descriptor& get_initializer(h32<transient_texture_resource> id) const;
+
+        void fetch_texture_tracking(h32<transient_texture_resource> id,
+            flags<gpu::pipeline_sync_stage>* stages,
+            gpu::image_resource_state* state) const;
+
+        void store_texture_tracking(h32<transient_texture_resource> id,
+            flags<gpu::pipeline_sync_stage> stages,
+            gpu::image_resource_state state);
 
         void fetch_buffer_tracking(h32<transient_buffer_resource> id,
             flags<gpu::pipeline_sync_stage>* stages,
@@ -126,8 +135,8 @@ namespace oblo
         struct stable_texture;
         struct stable_buffer;
 
-        using stable_textures_map = std::unordered_map<stable_texture_key, stable_texture, stable_texture_key_hash>;
-        using stable_buffers_map = std::unordered_map<stable_buffer_key, stable_buffer, stable_buffer_key_hash>;
+        using stable_textures_map = unordered_map<stable_texture_key, stable_texture, stable_texture_key_hash>;
+        using stable_buffers_map = unordered_map<stable_buffer_key, stable_buffer, stable_buffer_key_hash>;
 
     private:
         dynamic_array<texture_resource> m_textureResources;

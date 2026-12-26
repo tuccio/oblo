@@ -37,27 +37,28 @@ namespace oblo
             return;
         }
 
-        passInstance = ctx.empty_pass();
+        const auto pass = ctx.empty_pass();
+        passInstance = pass.get();
 
         const bool halfRes = ctx.access(inHalfRes);
         const vec2u resolution = get_reflections_resolution(ctx.access(inResolution), halfRes);
 
-        ctx.acquire(inReflections, texture_usage::shader_read);
+        pass.acquire(inReflections, texture_usage::shader_read);
 
         if (halfRes)
         {
-            ctx.acquire(inHalfViewZ, texture_usage::shader_read);
-            ctx.acquire(inHalfNormalRoughness, texture_usage::shader_read);
-            ctx.acquire(inHalfMotionVectors, texture_usage::shader_read);
+            pass.acquire(inHalfViewZ, texture_usage::shader_read);
+            pass.acquire(inHalfNormalRoughness, texture_usage::shader_read);
+            pass.acquire(inHalfMotionVectors, texture_usage::shader_read);
         }
         else
         {
-            ctx.acquire(inViewZ, texture_usage::shader_read);
-            ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-            ctx.acquire(inMotionVectors, texture_usage::shader_read);
+            pass.acquire(inViewZ, texture_usage::shader_read);
+            pass.acquire(inNormalRoughness, texture_usage::shader_read);
+            pass.acquire(inMotionVectors, texture_usage::shader_read);
         }
 
-        ctx.create(outReflections,
+        pass.create(outReflections,
             {
                 .width = resolution.x,
                 .height = resolution.y,

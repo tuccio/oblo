@@ -30,27 +30,28 @@ namespace oblo
 
     void nrd_sigma_shadow::build(const frame_graph_build_context& ctx)
     {
-        passInstance = ctx.empty_pass();
+        const auto pass = ctx.empty_pass();
+        passInstance = pass.get();
 
         const raytraced_shadow_config& shadowCfg = ctx.access(inShadowConfig);
         const vec2u resolution = get_shadow_resolution(ctx.access(inResolution), shadowCfg.halfRes);
 
-        ctx.acquire(inPenumbra, texture_usage::shader_read);
+        pass.acquire(inPenumbra, texture_usage::shader_read);
 
         if (shadowCfg.halfRes)
         {
-            ctx.acquire(inHalfViewZ, texture_usage::shader_read);
-            ctx.acquire(inHalfNormalRoughness, texture_usage::shader_read);
-            ctx.acquire(inHalfMotionVectors, texture_usage::shader_read);
+            pass.acquire(inHalfViewZ, texture_usage::shader_read);
+            pass.acquire(inHalfNormalRoughness, texture_usage::shader_read);
+            pass.acquire(inHalfMotionVectors, texture_usage::shader_read);
         }
         else
         {
-            ctx.acquire(inViewZ, texture_usage::shader_read);
-            ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-            ctx.acquire(inMotionVectors, texture_usage::shader_read);
+            pass.acquire(inViewZ, texture_usage::shader_read);
+            pass.acquire(inNormalRoughness, texture_usage::shader_read);
+            pass.acquire(inMotionVectors, texture_usage::shader_read);
         }
 
-        ctx.create(outShadow,
+        pass.create(outShadow,
             {
                 .width = resolution.x,
                 .height = resolution.y,

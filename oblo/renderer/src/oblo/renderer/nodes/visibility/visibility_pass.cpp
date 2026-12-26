@@ -100,16 +100,16 @@ namespace oblo
                 });
         };
 
-        const auto acquireSharedBuffers = [&]
+        const auto acquireSharedBuffers = [&](const frame_graph_pass_builder<render_pass_instance>& pass)
         {
-            ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-            ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-            ctx.acquire(inEntitySetBuffer, buffer_usage::storage_read);
+            pass.acquire(inCameraBuffer, buffer_usage::uniform);
+            pass.acquire(inMeshDatabase, buffer_usage::storage_read);
+            pass.acquire(inEntitySetBuffer, buffer_usage::storage_read);
 
-            acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+            acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
         };
 
-        const auto acquireDrawBuffers = [&](bool alphaMasked)
+        const auto acquireDrawBuffers = [&](const frame_graph_pass_builder<render_pass_instance>& pass, bool alphaMasked)
         {
             for (usize drawCallIndex = 0; drawCallIndex < drawDataSpan.size(); ++drawCallIndex)
             {
@@ -122,17 +122,18 @@ namespace oblo
                     continue;
                 }
 
-                ctx.acquire(culledDraw.drawCallCountBuffer, buffer_usage::indirect);
-                ctx.acquire(culledDraw.preCullingIdMap, buffer_usage::storage_read);
-                ctx.acquire(drawCallBufferSpan[drawCallIndex], buffer_usage::indirect);
+                pass.acquire(culledDraw.drawCallCountBuffer, buffer_usage::indirect);
+                pass.acquire(culledDraw.preCullingIdMap, buffer_usage::storage_read);
+                pass.acquire(drawCallBufferSpan[drawCallIndex], buffer_usage::indirect);
             }
         };
 
-        passInstance = createPipeline({});
+        const auto basePass = createPipeline({});
+        passInstance = basePass.get();
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.create(outVisibilityBuffer,
+        basePass.create(outVisibilityBuffer,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -151,7 +152,7 @@ namespace oblo
                 depthBuffer1,
             };
 
-            ctx.create(depthBuffers[writeDepthIndex],
+            basePass.create(depthBuffers[writeDepthIndex],
                 {
                     .width = resolution.x,
                     .height = resolution.y,
@@ -164,7 +165,7 @@ namespace oblo
 
             if (!isPickingInstance)
             {
-                ctx.create(depthBuffers[readDepthIndex],
+                basePass.create(depthBuffers[readDepthIndex],
                     {
                         .width = resolution.x,
                         .height = resolution.y,
@@ -179,21 +180,22 @@ namespace oblo
             outputIndex = readDepthIndex;
         }
 
-        acquireDrawBuffers(false);
-        acquireSharedBuffers();
+        acquireDrawBuffers(basePass, false);
+        acquireSharedBuffers(basePass);
 
         alphaMaskedPassInstance = {};
 
         if (hasAlphaMaskedDraws)
         {
-            alphaMaskedPassInstance =
+            const auto alphaPass =
                 createPipeline(make_span_initializer<hashed_string_view>({"OBLO_ALPHA_MASK"_hsv}));
+            alphaMaskedPassInstance = alphaPass.get();
 
-            ctx.acquire(outVisibilityBuffer, texture_usage::render_target_write);
-            ctx.acquire(outDepthBuffer, texture_usage::depth_stencil_write);
+            alphaPass.acquire(outVisibilityBuffer, texture_usage::render_target_write);
+            alphaPass.acquire(outDepthBuffer, texture_usage::depth_stencil_write);
 
-            acquireDrawBuffers(true);
-            acquireSharedBuffers();
+            acquireDrawBuffers(alphaPass, true);
+            acquireSharedBuffers(alphaPass);
         }
     }
 

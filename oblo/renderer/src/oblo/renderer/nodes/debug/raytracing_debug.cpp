@@ -38,14 +38,15 @@ namespace oblo
 
     void raytracing_debug::build(const frame_graph_build_context& ctx)
     {
-        rtDebugPassInstance = ctx.raytracing_pass(rtDebugPass,
+        const auto pass = ctx.raytracing_pass(rtDebugPass,
             {
                 .maxPipelineRayRecursionDepth = 2u,
             });
+        rtDebugPassInstance = pass.get();
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.create(outShadedImage,
+        pass.create(outShadedImage,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -53,16 +54,16 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
 
-        ctx.acquire(inLightConfig, buffer_usage::uniform);
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
+        pass.acquire(inLightConfig, buffer_usage::uniform);
+        pass.acquire(inLightBuffer, buffer_usage::storage_read);
 
-        ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
 
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void raytracing_debug::execute(const frame_graph_execute_context& ctx)

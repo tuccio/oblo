@@ -182,7 +182,7 @@ namespace oblo
     template <typename R, typename Node>
     u32 frame_graph_template::calculate_offset(R(Node::* m))
     {
-        alignas(Node) u8 buffer[sizeof(Node)];
+        alignas(Node) u8 buffer[sizeof(Node)]{};
         R* const ptr = &(reinterpret_cast<Node*>(buffer)->*m);
         return calculate_offset(buffer, reinterpret_cast<const u8*>(ptr));
     }

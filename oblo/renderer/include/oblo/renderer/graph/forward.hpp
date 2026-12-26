@@ -16,6 +16,9 @@ namespace oblo
     class frame_graph_build_context;
     class frame_graph_execute_context;
 
+    template <typename PassInstance>
+    class frame_graph_pass_builder;
+
     struct compute_pass;
     struct render_pass;
     struct raytracing_pass;

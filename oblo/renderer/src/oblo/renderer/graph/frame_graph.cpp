@@ -45,17 +45,78 @@ namespace oblo
             return h32<frame_graph_pin_storage>{h.value};
         }
 
+        // Stable O(N) counting sort that groups per-pass entries into contiguous [begin, end) slices
+        // while preserving pass creation order and relative order within each pass.
+        template <typename Container, typename BeginMember, typename EndMember>
+        void regroup_by_pass(frame_allocator& allocator,
+            deque<frame_graph_pass>& passes,
+            Container& entries,
+            BeginMember beginMember,
+            EndMember endMember)
+        {
+            const u32 passCount = u32(passes.size());
+            const u32 entryCount = u32(entries.size());
+
+            if (passCount == 0)
+            {
+                return;
+            }
+
+            if (entryCount == 0)
+            {
+                for (auto& pass : passes)
+                {
+                    pass.*beginMember = 0;
+                    pass.*endMember = 0;
+                }
+                return;
+            }
+
+            dynamic_array<u32> counts{&allocator};
+            counts.assign(passCount, 0u);
+
+            for (const auto& entry : entries)
+            {
+                OBLO_ASSERT(entry.pass && entry.pass.value < passCount);
+                ++counts[entry.pass.value];
+            }
+
+            dynamic_array<u32> writeOffsets{&allocator};
+            writeOffsets.resize_default(passCount);
+
+            u32 offset = 0;
+            for (u32 i = 0; i < passCount; ++i)
+            {
+                passes[i].*beginMember = offset;
+                writeOffsets[i] = offset;
+                offset += counts[i];
+                passes[i].*endMember = offset;
+            }
+
+            using value_type = typename Container::value_type;
+            dynamic_array<value_type> sorted{&allocator};
+            sorted.resize_default(entryCount);
+
+            for (const auto& entry : entries)
+            {
+                const u32 dst = writeOffsets[entry.pass.value]++;
+                sorted[dst] = entry;
+            }
+
+            entries.assign(sorted.begin(), sorted.end());
+        }
+
         void build_pass_barriers(frame_graph_impl& impl, dynamic_array<gpu::buffer_memory_barrier>& memoryBarriers)
         {
             memoryBarriers.reserve(128);
 
             struct buffer_tracking
             {
-                flags<gpu::pipeline_sync_stage> previousStages;
-                flags<gpu::memory_access_type> previousAccess;
-                bool hasMemoryBarrier;
-                buffer_access_kind currentAccessKind;
-                usize currentBarrierIdx;
+                flags<gpu::pipeline_sync_stage> previousStages{};
+                flags<gpu::memory_access_type> previousAccess{};
+                bool hasMemoryBarrier{};
+                buffer_access_kind currentAccessKind{};
+                usize currentBarrierIdx{};
             };
 
             h32_flat_extpool_dense_map<transient_buffer_resource, buffer_tracking> bufferUsages{&impl.dynamicAllocator};
@@ -579,7 +640,7 @@ namespace oblo
         m_impl->gpuInfo.maxGroupsY = deviceInfo.maxGroupsY;
         m_impl->gpuInfo.maxGroupsZ = deviceInfo.maxGroupsZ;
 
-        return m_impl->dynamicAllocator.init(maxAllocationSize) && m_impl->resourcePool.init(gpu),
+        return m_impl->dynamicAllocator.init(maxAllocationSize) && m_impl->resourcePool.init(gpu) &&
                m_impl->downloadStaging.init(gpu, g_downloadStagingSize).has_value();
     }
 
@@ -690,7 +751,6 @@ namespace oblo
             auto* const node = m_impl->nodes.try_find(nodeHandle);
 
             m_impl->currentNode = node;
-            buildState.currentPass = {};
 
             m_impl->passesPerNode.push_back({
                 .passesBegin = u32(m_impl->passes.size()),
@@ -705,9 +765,6 @@ namespace oblo
                 OBLO_PROFILE_TAG(node->typeId.name);
 
                 node->build(ptr, buildCtx);
-
-                // Close the last pass build (if any)
-                m_impl->end_pass_build(buildState);
             }
         }
 
@@ -722,15 +779,32 @@ namespace oblo
                 .passesEnd = u32(m_impl->passes.size()),
             });
 
-            m_impl->pendingMetricsTransfer = buildCtx.transfer_pass();
+            const auto pass = buildCtx.transfer_pass();
+            m_impl->pendingMetricsTransfer = pass.get();
 
             for (const auto& pending : m_impl->pendingMetrics)
             {
-                buildCtx.acquire(pending.buffer, buffer_access::download);
+                pass.acquire(pending.buffer, buffer_access::download);
             }
-
-            m_impl->end_pass_build(buildState);
         }
+
+        regroup_by_pass(m_impl->dynamicAllocator,
+            m_impl->passes,
+            m_impl->textureTransitions,
+            &frame_graph_pass::textureTransitionBegin,
+            &frame_graph_pass::textureTransitionEnd);
+
+        regroup_by_pass(m_impl->dynamicAllocator,
+            m_impl->passes,
+            m_impl->bufferUsages,
+            &frame_graph_pass::bufferUsageBegin,
+            &frame_graph_pass::bufferUsageEnd);
+
+        regroup_by_pass(m_impl->dynamicAllocator,
+            m_impl->passes,
+            m_impl->bufferDownloads,
+            &frame_graph_pass::bufferDownloadBegin,
+            &frame_graph_pass::bufferDownloadEnd);
 
         m_impl->resourcePool.end_build(gpu);
 
@@ -811,10 +885,15 @@ namespace oblo
         {
             const auto t = resourcePool.get_transient_texture(transientTextureHandle);
 
-            // TODO: Need to figure out how to get the initial state
-            imageStateTracker.add_tracking(t.handle,
-                gpu::pipeline_sync_stage::top_of_pipeline,
-                gpu::image_resource_state::undefined);
+            flags<gpu::pipeline_sync_stage> initialStages = gpu::pipeline_sync_stage::top_of_pipeline;
+            gpu::image_resource_state initialState = gpu::image_resource_state::undefined;
+
+            if (resourcePool.is_stable(transientTextureHandle))
+            {
+                resourcePool.fetch_texture_tracking(transientTextureHandle, &initialStages, &initialState);
+            }
+
+            imageStateTracker.add_tracking(t.handle, initialStages, initialState);
 
             auto& storage = m_impl->pinStorage.at(resource);
 
@@ -825,19 +904,6 @@ namespace oblo
                 new (storage.data) frame_graph_texture_impl{t};
             }
         }
-
-        // Global memory barrier to cover all uploads we just flushed
-        gpu.cmd_apply_barriers(commandBuffer,
-            {
-                .memory = make_span_initializer<gpu::global_memory_barrier>({
-                    {
-                        .previousPipelines = gpu::pipeline_sync_stage::transfer,
-                        .previousAccesses = gpu::memory_access_type::any_write,
-                        .nextPipelines = gpu::pipeline_sync_stage::all_commands,
-                        .nextAccesses = gpu::memory_access_type::any_read,
-                    },
-                }),
-            });
 
         frame_graph_barriers barriers{
             .bufferBarriers{dynamic_array<gpu::buffer_memory_barrier>{&m_impl->dynamicAllocator}},
@@ -1008,6 +1074,24 @@ namespace oblo
                 }
             }
         }
+
+        for (const auto [resource, transientTextureHandle] : m_impl->transientTextures)
+        {
+            if (!resourcePool.is_stable(transientTextureHandle))
+            {
+                continue;
+            }
+
+            const auto t = resourcePool.get_transient_texture(transientTextureHandle);
+
+            flags<gpu::pipeline_sync_stage> finalStages{};
+            gpu::image_resource_state finalState{};
+
+            if (imageStateTracker.try_get_state(t.handle, finalStages, finalState))
+            {
+                resourcePool.store_texture_tracking(transientTextureHandle, finalStages, finalState);
+            }
+        }
     }
 
     void frame_graph::frame_submitted(gpu::gpu_instance& gpu, u64 submitIndex)
@@ -1052,39 +1136,18 @@ namespace oblo
         m_impl->finish_frame();
     }
 
-    h32<frame_graph_pass> frame_graph_impl::begin_pass_build(frame_graph_build_state& state, pass_kind passKind)
+    h32<frame_graph_pass> frame_graph_impl::begin_pass_build(pass_kind passKind)
     {
-        end_pass_build(state);
-
         const auto i = u32(passes.size());
         const h32<frame_graph_pass> passId{i};
 
         passes.push_back({
             .kind = passKind,
-            .textureTransitionBegin = textureTransitions.size32(),
-            .bufferUsageBegin = bufferUsages.size32(),
-            .bufferDownloadBegin = bufferDownloads.size32(),
         });
 
-        state.currentPass = passId;
         passesPerNode.back().passesEnd = i + 1;
 
         return passId;
-    }
-
-    void frame_graph_impl::end_pass_build(frame_graph_build_state& state)
-    {
-        if (!state.currentPass)
-        {
-            return;
-        }
-
-        auto& pass = passes[state.currentPass.value];
-        pass.textureTransitionEnd = textureTransitions.size32();
-        pass.bufferUsageEnd = bufferUsages.size32();
-        pass.bufferDownloadEnd = bufferDownloads.size32(),
-
-        state.currentPass = {};
     }
 
     void frame_graph_impl::begin_pass_execution(h32<frame_graph_pass> passId, frame_graph_execution_state& state) const
@@ -1335,10 +1398,11 @@ namespace oblo
         pinStorage.at(storage).transientTexture = transientTexture;
     }
 
-    void frame_graph_impl::add_resource_transition(pin::texture handle, gpu::image_resource_state newState)
+    void frame_graph_impl::add_resource_transition(
+        h32<frame_graph_pass> pass, pin::texture handle, gpu::image_resource_state newState)
     {
         const auto storage = to_storage_handle(handle);
-        textureTransitions.emplace_back(storage, newState);
+        textureTransitions.emplace_back(pass, storage, newState);
     }
 
     h32<transient_texture_resource> frame_graph_impl::find_pool_index(pin::texture handle) const
@@ -1366,7 +1430,8 @@ namespace oblo
         }
     }
 
-    void frame_graph_impl::set_buffer_access(pin::buffer handle,
+    void frame_graph_impl::set_buffer_access(h32<frame_graph_pass> pass,
+        pin::buffer handle,
         flags<gpu::pipeline_sync_stage> pipelineStage,
         flags<gpu::memory_access_type> access,
         buffer_access_kind accessKind,
@@ -1378,6 +1443,7 @@ namespace oblo
         OBLO_ASSERT(pinStorage.try_find(storage));
 
         bufferUsages.push_back({
+            .pass = pass,
             .pinStorage = storage,
             .stages = pipelineStage,
             .access = access,
@@ -1386,9 +1452,10 @@ namespace oblo
         });
     }
 
-    void frame_graph_impl::add_download(pin::buffer handle)
+    void frame_graph_impl::add_download(h32<frame_graph_pass> pass, pin::buffer handle)
     {
         auto& bufferDownload = bufferDownloads.emplace_back();
+        bufferDownload.pass = pass;
         bufferDownload.pinStorage = to_storage_handle(handle);
     }
 
@@ -1848,6 +1915,7 @@ namespace oblo
         }
 
         textureTransitions.clear();
+        bufferUsages.clear();
         transientTextures.clear();
         transientBuffers.clear();
         dynamicPins.clear();

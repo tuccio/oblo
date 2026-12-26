@@ -44,6 +44,7 @@ namespace oblo
 
     struct frame_graph_buffer_usage
     {
+        h32<frame_graph_pass> pass;
         h32<frame_graph_pin_storage> pinStorage;
         flags<gpu::pipeline_sync_stage> stages;
         flags<gpu::memory_access_type> access;
@@ -53,6 +54,7 @@ namespace oblo
 
     struct frame_graph_buffer_download
     {
+        h32<frame_graph_pass> pass;
         h32<frame_graph_pin_storage> pinStorage;
         u32 pendingDownloadId;
     };
@@ -133,6 +135,7 @@ namespace oblo
 
     struct frame_graph_texture_transition
     {
+        h32<frame_graph_pass> pass;
         h32<frame_graph_pin_storage> texture;
         gpu::image_resource_state newState;
     };
@@ -348,7 +351,8 @@ namespace oblo
         void* access_storage(h32<frame_graph_pin_storage> handle) const;
 
         void add_transient_resource(pin::texture handle, h32<transient_texture_resource> transientTexture);
-        void add_resource_transition(pin::texture handle, gpu::image_resource_state usage);
+        void add_resource_transition(
+            h32<frame_graph_pass> pass, pin::texture handle, gpu::image_resource_state usage);
 
         h32<transient_texture_resource> find_pool_index(pin::texture handle) const;
         h32<transient_buffer_resource> find_pool_index(pin::buffer handle) const;
@@ -356,13 +360,14 @@ namespace oblo
         void add_transient_buffer(
             pin::buffer handle, h32<transient_buffer_resource> transientBuffer, const gpu::staging_buffer_span* upload);
 
-        void set_buffer_access(pin::buffer handle,
+        void set_buffer_access(h32<frame_graph_pass> pass,
+            pin::buffer handle,
             flags<gpu::pipeline_sync_stage> pipelineStage,
             flags<gpu::memory_access_type> access,
             buffer_access_kind,
             bool uploadedTo);
 
-        void add_download(pin::buffer handle);
+        void add_download(h32<frame_graph_pass> pass, pin::buffer handle);
 
         h32<frame_graph_pin_storage> allocate_dynamic_resource_pin();
 
@@ -376,8 +381,7 @@ namespace oblo
 
         void reroute(h32<frame_graph_pin_storage> oldRoute, h32<frame_graph_pin_storage> newRoute);
 
-        h32<frame_graph_pass> begin_pass_build(frame_graph_build_state& state, pass_kind passKind);
-        void end_pass_build(frame_graph_build_state& state);
+        h32<frame_graph_pass> begin_pass_build(pass_kind passKind);
 
         void begin_pass_execution(h32<frame_graph_pass> pass, frame_graph_execution_state& state) const;
 
@@ -396,7 +400,6 @@ namespace oblo
     struct frame_graph_build_state
     {
         gpu::gpu_instance* gpu{};
-        h32<frame_graph_pass> currentPass;
     };
 
     struct frame_graph_execution_state

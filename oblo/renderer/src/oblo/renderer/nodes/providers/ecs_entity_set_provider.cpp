@@ -21,7 +21,8 @@ namespace oblo
 
     void ecs_entity_set_provider::build(const frame_graph_build_context& ctx)
     {
-        uploadPass = ctx.transfer_pass();
+        const auto pass = ctx.transfer_pass();
+        uploadPass = pass.get();
 
         ecs::entity_registry& reg = *ctx.access(inRenderWorld).entityRegistry;
 
@@ -70,7 +71,7 @@ namespace oblo
             ++nextStagedSpanIt;
         }
 
-        ctx.create(outEntitySet,
+        pass.create(outEntitySet,
             buffer_resource_initializer{
                 .size = u32(sizeof(ecs_entity_set_entry) * entities.size()),
             },

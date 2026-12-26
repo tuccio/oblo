@@ -53,24 +53,28 @@ namespace oblo
         const frame_graph_build_args& m_args;
     };
 
-    class frame_graph_build_context
+    class frame_graph_build_context;
+
+    template <typename PassInstance>
+    class frame_graph_pass_builder
     {
     public:
-        explicit frame_graph_build_context(
-            frame_graph_impl& frameGraph, frame_graph_build_state& state, const frame_graph_build_args& args);
+        frame_graph_pass_builder() = default;
 
-        [[nodiscard]] h32<compute_pass_instance> compute_pass(h32<compute_pass> pass,
-            const compute_pipeline_initializer& initializer) const;
+        frame_graph_pass_builder(const frame_graph_build_context& ctx, h32<PassInstance> handle) :
+            m_ctx{&ctx}, m_handle{handle}
+        {
+        }
 
-        [[nodiscard]] h32<render_pass_instance> render_pass(h32<render_pass> pass,
-            const render_pipeline_initializer& initializer) const;
+        h32<PassInstance> get() const noexcept
+        {
+            return m_handle;
+        }
 
-        [[nodiscard]] h32<raytracing_pass_instance> raytracing_pass(h32<raytracing_pass> pass,
-            const raytracing_pipeline_initializer& initializer) const;
-
-        [[nodiscard]] h32<transfer_pass_instance> transfer_pass() const;
-
-        h32<empty_pass_instance> empty_pass() const;
+        explicit operator bool() const noexcept
+        {
+            return bool{m_handle};
+        }
 
         void create(pin::texture texture,
             const texture_resource_initializer& initializer,
@@ -79,6 +83,45 @@ namespace oblo
         void create(pin::buffer buffer, const buffer_resource_initializer& initializer, buffer_access usage) const;
 
         void create(pin::buffer buffer, const staging_buffer_span& stagedData, buffer_access usage) const;
+
+        void acquire(pin::texture texture, gpu::image_resource_state usage) const;
+
+        void acquire(pin::buffer buffer, buffer_access usage) const;
+
+        h32<resident_texture> acquire_bindless(pin::texture texture, gpu::image_resource_state usage) const;
+
+        [[nodiscard]] pin::buffer create_dynamic_buffer(const buffer_resource_initializer& initializer,
+            buffer_access usage) const;
+
+        [[nodiscard]] pin::buffer create_dynamic_buffer(const staging_buffer_span& stagedData,
+            buffer_access usage) const;
+
+    private:
+        h32<frame_graph_pass> pass_handle() const noexcept;
+
+    private:
+        const frame_graph_build_context* m_ctx{};
+        h32<PassInstance> m_handle{};
+    };
+
+    class frame_graph_build_context
+    {
+    public:
+        explicit frame_graph_build_context(
+            frame_graph_impl& frameGraph, frame_graph_build_state& state, const frame_graph_build_args& args);
+
+        [[nodiscard]] frame_graph_pass_builder<compute_pass_instance> compute_pass(h32<compute_pass> pass,
+            const compute_pipeline_initializer& initializer) const;
+
+        [[nodiscard]] frame_graph_pass_builder<render_pass_instance> render_pass(h32<render_pass> pass,
+            const render_pipeline_initializer& initializer) const;
+
+        [[nodiscard]] frame_graph_pass_builder<raytracing_pass_instance> raytracing_pass(h32<raytracing_pass> pass,
+            const raytracing_pipeline_initializer& initializer) const;
+
+        [[nodiscard]] frame_graph_pass_builder<transfer_pass_instance> transfer_pass() const;
+
+        frame_graph_pass_builder<empty_pass_instance> empty_pass() const;
 
         h32<retained_texture> create_retained_texture(const texture_resource_initializer& initializer,
             flags<gpu::image_resource_state> usages) const;
@@ -92,13 +135,7 @@ namespace oblo
         void register_acceleration_structure(pin::acceleration_structure resource,
             h32<gpu::acceleration_structure> accelerationStructure) const;
 
-        void acquire(pin::texture texture, gpu::image_resource_state usage) const;
-
-        h32<resident_texture> acquire_bindless(pin::texture texture, gpu::image_resource_state usage) const;
-
         h32<resident_texture> load_resource(const resource_ptr<texture>& texture) const;
-
-        void acquire(pin::buffer buffer, buffer_access usage) const;
 
         void reroute(pin::buffer source, pin::buffer destination) const;
         void reroute(pin::texture source, pin::texture destination) const;
@@ -113,12 +150,6 @@ namespace oblo
 
         /// @brief Determines whether the pin has an incoming edge.
         bool has_source(pin::texture texture) const;
-
-        [[nodiscard]] pin::buffer create_dynamic_buffer(const buffer_resource_initializer& initializer,
-            buffer_access usage) const;
-
-        [[nodiscard]] pin::buffer create_dynamic_buffer(const staging_buffer_span& stagedData,
-            buffer_access usage) const;
 
         template <typename T>
         T& access(pin::data<T> data) const
@@ -179,6 +210,38 @@ namespace oblo
         }
 
     private:
+        template <typename PassInstance>
+        friend class frame_graph_pass_builder;
+
+        void create(h32<frame_graph_pass> pass,
+            pin::texture texture,
+            const texture_resource_initializer& initializer,
+            gpu::image_resource_state usage) const;
+
+        void create(h32<frame_graph_pass> pass,
+            pin::buffer buffer,
+            const buffer_resource_initializer& initializer,
+            buffer_access usage) const;
+
+        void create(h32<frame_graph_pass> pass,
+            pin::buffer buffer,
+            const staging_buffer_span& stagedData,
+            buffer_access usage) const;
+
+        void acquire(h32<frame_graph_pass> pass, pin::texture texture, gpu::image_resource_state usage) const;
+
+        h32<resident_texture> acquire_bindless(
+            h32<frame_graph_pass> pass, pin::texture texture, gpu::image_resource_state usage) const;
+
+        void acquire(h32<frame_graph_pass> pass, pin::buffer buffer, buffer_access usage) const;
+
+        [[nodiscard]] pin::buffer create_dynamic_buffer(h32<frame_graph_pass> pass,
+            const buffer_resource_initializer& initializer,
+            buffer_access usage) const;
+
+        [[nodiscard]] pin::buffer create_dynamic_buffer(
+            h32<frame_graph_pass> pass, const staging_buffer_span& stagedData, buffer_access usage) const;
+
         void* access_storage(h32<frame_graph_pin_storage> handle) const;
 
         bool has_event_impl(const type_id& type) const;
@@ -298,15 +361,47 @@ namespace oblo
             u32 drawCallCountBufferOffset,
             u32 maxDrawCount) const;
 
-        void blit_color(pin::texture dst, pin::texture dstTexture) const;
+        void blit_color(pin::texture srcTexture, pin::texture dstTexture) const;
 
-        void clear_color_image(pin::texture srcTexture, const gpu::clear_color_value& color) const;
+        void clear_color_image(pin::texture dstTexture, const gpu::clear_color_value& color) const;
 
         vec2u get_resolution(pin::texture h) const;
 
         bool is_recording_metrics() const;
 
     private:
+        template <typename PassInstance>
+        friend class frame_graph_pass_builder;
+
+        void create(h32<frame_graph_pass> pass,
+            pin::texture texture,
+            const texture_resource_initializer& initializer,
+            gpu::image_resource_state usage) const;
+
+        void create(h32<frame_graph_pass> pass,
+            pin::buffer buffer,
+            const buffer_resource_initializer& initializer,
+            buffer_access usage) const;
+
+        void create(h32<frame_graph_pass> pass,
+            pin::buffer buffer,
+            const staging_buffer_span& stagedData,
+            buffer_access usage) const;
+
+        void acquire(h32<frame_graph_pass> pass, pin::texture texture, gpu::image_resource_state usage) const;
+
+        h32<resident_texture> acquire_bindless(
+            h32<frame_graph_pass> pass, pin::texture texture, gpu::image_resource_state usage) const;
+
+        void acquire(h32<frame_graph_pass> pass, pin::buffer buffer, buffer_access usage) const;
+
+        [[nodiscard]] pin::buffer create_dynamic_buffer(h32<frame_graph_pass> pass,
+            const buffer_resource_initializer& initializer,
+            buffer_access usage) const;
+
+        [[nodiscard]] pin::buffer create_dynamic_buffer(
+            h32<frame_graph_pass> pass, const staging_buffer_span& stagedData, buffer_access usage) const;
+
         void* access_storage(h32<frame_graph_pin_storage> handle) const;
 
         bool has_event_impl(const type_id& type) const;
@@ -327,8 +422,70 @@ namespace oblo
 
     struct texture_init_desc
     {
-        u32 width;
-        u32 height;
-        gpu::image_format format;
+        u32 width{};
+        u32 height{};
+        gpu::image_format format{};
     };
+
+    template <typename PassInstance>
+    inline h32<frame_graph_pass> frame_graph_pass_builder<PassInstance>::pass_handle() const noexcept
+    {
+        OBLO_ASSERT(m_ctx && m_handle, "Pass builder is invalid");
+        return h32<frame_graph_pass>{m_handle.value};
+    }
+
+    template <typename PassInstance>
+    inline void frame_graph_pass_builder<PassInstance>::create(
+        pin::texture texture, const texture_resource_initializer& initializer, gpu::image_resource_state usage) const
+    {
+        m_ctx->create(pass_handle(), texture, initializer, usage);
+    }
+
+    template <typename PassInstance>
+    inline void frame_graph_pass_builder<PassInstance>::create(
+        pin::buffer buffer, const buffer_resource_initializer& initializer, buffer_access usage) const
+    {
+        m_ctx->create(pass_handle(), buffer, initializer, usage);
+    }
+
+    template <typename PassInstance>
+    inline void frame_graph_pass_builder<PassInstance>::create(
+        pin::buffer buffer, const staging_buffer_span& stagedData, buffer_access usage) const
+    {
+        m_ctx->create(pass_handle(), buffer, stagedData, usage);
+    }
+
+    template <typename PassInstance>
+    inline void frame_graph_pass_builder<PassInstance>::acquire(
+        pin::texture texture, gpu::image_resource_state usage) const
+    {
+        m_ctx->acquire(pass_handle(), texture, usage);
+    }
+
+    template <typename PassInstance>
+    inline void frame_graph_pass_builder<PassInstance>::acquire(pin::buffer buffer, buffer_access usage) const
+    {
+        m_ctx->acquire(pass_handle(), buffer, usage);
+    }
+
+    template <typename PassInstance>
+    inline h32<resident_texture> frame_graph_pass_builder<PassInstance>::acquire_bindless(
+        pin::texture texture, gpu::image_resource_state usage) const
+    {
+        return m_ctx->acquire_bindless(pass_handle(), texture, usage);
+    }
+
+    template <typename PassInstance>
+    inline pin::buffer frame_graph_pass_builder<PassInstance>::create_dynamic_buffer(
+        const buffer_resource_initializer& initializer, buffer_access usage) const
+    {
+        return m_ctx->create_dynamic_buffer(pass_handle(), initializer, usage);
+    }
+
+    template <typename PassInstance>
+    inline pin::buffer frame_graph_pass_builder<PassInstance>::create_dynamic_buffer(
+        const staging_buffer_span& stagedData, buffer_access usage) const
+    {
+        return m_ctx->create_dynamic_buffer(pass_handle(), stagedData, usage);
+    }
 }

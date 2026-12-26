@@ -26,17 +26,18 @@ namespace oblo
 
         const hashed_string_view defines[] = {halfResDefine.as<hashed_string_view>()};
 
-        rtPassInstance = ctx.compute_pass(rtPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(rtPass, {.defines = defines});
+        rtPassInstance = pass.get();
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inGBuffer1, texture_usage::storage_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inGBuffer1, texture_usage::storage_read);
 
         const auto gbufferInit = ctx.get_current_initializer(inDepthBuffer).value_or({});
         const vec2u outRes = halfRes ? vec2u{round_up_div(gbufferInit.width, 2u), round_up_div(gbufferInit.height, 2u)}
                                      : vec2u{gbufferInit.width, gbufferInit.height};
 
-        ctx.create(outRTAmbientOcclusion,
+        pass.create(outRTAmbientOcclusion,
             {
                 .width = outRes.x,
                 .height = outRes.y,
@@ -44,7 +45,7 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.create(inOutHistory,
+        pass.create(inOutHistory,
             {
                 .width = gbufferInit.width,
                 .height = gbufferInit.height,
@@ -53,7 +54,7 @@ namespace oblo
             },
             texture_usage::storage_read);
 
-        ctx.create(inOutHistorySamplesCount,
+        pass.create(inOutHistorySamplesCount,
             {
                 .width = gbufferInit.width,
                 .height = gbufferInit.height,
@@ -62,10 +63,10 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.acquire(inDisocclusionMask, texture_usage::storage_read);
-        ctx.acquire(inMotionVectors, texture_usage::storage_read);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        pass.acquire(inDisocclusionMask, texture_usage::storage_read);
+        pass.acquire(inMotionVectors, texture_usage::storage_read);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         randomSeed = ctx.get_random_generator().generate();
     }
