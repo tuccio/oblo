@@ -9,6 +9,7 @@
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/math/vec3u.hpp>
 #include <oblo/math/vec4.hpp>
 #include <oblo/properties/attributes.hpp>
 #include <oblo/properties/property_kind.hpp>
@@ -113,6 +114,26 @@ namespace oblo::editor
                                         property_edit_command::value_data{
                                             .kind = property_edit_command::value_kind::vec3_value,
                                             .v3 = *reinterpret_cast<vec3*>(ptr),
+                                        },
+                                        nameBuilder.view());
+                                }
+                                return visit_result::sibling;
+                            }
+
+                            if (node.type == get_type_id<vec3u>())
+                            {
+                                vec3u before = *reinterpret_cast<vec3u*>(ptr);
+                                if (build_vec3u_editor(node, ptr, nameBuilder.c_str()))
+                                {
+                                    modified = true;
+                                    record_edit(usize(ptr - data),
+                                        property_edit_command::value_data{
+                                            .kind = property_edit_command::value_kind::vec3u_value,
+                                            .v3u = before,
+                                        },
+                                        property_edit_command::value_data{
+                                            .kind = property_edit_command::value_kind::vec3u_value,
+                                            .v3u = *reinterpret_cast<vec3u*>(ptr),
                                         },
                                         nameBuilder.view());
                                 }
@@ -549,6 +570,12 @@ namespace oblo::editor
         bool build_vec3_editor(const property_node& node, std::byte* const data, const char* name)
         {
             auto* const v = new (data) vec3;
+            return property_table::add(int(hash_mix(node.offset, 0)), name, *v);
+        }
+
+        bool build_vec3u_editor(const property_node& node, std::byte* const data, const char* name)
+        {
+            auto* const v = new (data) vec3u;
             return property_table::add(int(hash_mix(node.offset, 0)), name, *v);
         }
 

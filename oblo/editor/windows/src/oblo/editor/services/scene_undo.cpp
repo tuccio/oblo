@@ -1171,6 +1171,10 @@ namespace oblo::editor
             *reinterpret_cast<vec3*>(fieldPtr) = data.v3;
             break;
 
+        case value_kind::vec3u_value:
+            *reinterpret_cast<vec3u*>(fieldPtr) = data.v3u;
+            break;
+
         case value_kind::quaternion_value:
             *reinterpret_cast<quaternion*>(fieldPtr) = data.q;
             break;

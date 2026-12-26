@@ -110,9 +110,7 @@ namespace oblo
                 fog.heightFalloff = .1f;
                 fog.anisotropy = .3f;
                 fog.maxDistance = 100.f;
-                fog.gridWidth = 160u;
-                fog.gridHeight = 90u;
-                fog.gridDepth = 128u;
+                fog.grid = {160u, 90u, 128u};
             }
         );
 

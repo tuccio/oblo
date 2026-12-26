@@ -6,6 +6,7 @@
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec2u.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/math/vec3u.hpp>
 #include <oblo/math/vec4.hpp>
 
 namespace oblo::reflection
@@ -51,6 +52,8 @@ namespace oblo::reflection
         reg.add_class<vec2>().add_field(&vec2::x, "x").add_field(&vec2::y, "y");
 
         reg.add_class<vec3>().add_field(&vec3::x, "x").add_field(&vec3::y, "y").add_field(&vec3::z, "z");
+
+        reg.add_class<vec3u>().add_field(&vec3u::x, "x").add_field(&vec3u::y, "y").add_field(&vec3u::z, "z");
 
         reg.add_class<vec4>()
             .add_field(&vec4::x, "x")

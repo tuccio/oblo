@@ -90,9 +90,9 @@ namespace oblo
                 .baseHeight = baseHeight,
                 .anisotropy = fogComponent->anisotropy,
                 .maxDistance = fogComponent->maxDistance,
-                .gridWidth = fogComponent->gridWidth,
-                .gridHeight = fogComponent->gridHeight,
-                .gridDepth = fogComponent->gridDepth,
+                .gridWidth = fogComponent->grid.x,
+                .gridHeight = fogComponent->grid.y,
+                .gridDepth = fogComponent->grid.z,
             };
         }
 

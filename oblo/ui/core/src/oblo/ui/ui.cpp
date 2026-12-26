@@ -2517,69 +2517,97 @@ namespace oblo::ui
         ui::end_container(ctx.get_layout());
     }
 
-    bool drag_float(
-        context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
+    namespace
     {
-        const theme& t = ctx.get_theme();
-        auto& edit = context_access::get(ctx).dragEdit;
-
-        if (!ctx.is_disabled() && edit.id != id && ctx.was_double_clicked(id))
+        template <typename T, typename FormatEditFn, typename ParseEditFn, typename FormatDisplayFn, typename ApplyDragFn>
+        bool drag_value(context& ctx,
+            layout_id id,
+            T& value,
+            f32 speed,
+            T minVal,
+            T maxVal,
+            sizing width,
+            color accent,
+            FormatEditFn&& formatEdit,
+            ParseEditFn&& parseEdit,
+            FormatDisplayFn&& formatDisplay,
+            ApplyDragFn&& applyDrag)
         {
-            auto [ptr, ec] = std::to_chars(edit.buffer,
-                edit.buffer + sizeof(edit.buffer) - 1,
-                double(value),
-                std::chars_format::general,
-                6);
-            if (ec == std::errc{})
-            {
-                edit.length = u32(ptr - edit.buffer);
-                *ptr = '\0';
-            }
-            else
-            {
-                edit.length = 0;
-                edit.buffer[0] = '\0';
-            }
-            edit.id = id;
-            ctx.focus_text_input(id, true);
-        }
+            const theme& t = ctx.get_theme();
+            auto& edit = context_access::get(ctx).dragEdit;
 
-        if (edit.id == id)
-        {
-            const bool escaped = ctx.key_pressed_this_frame(keyboard_key::escape);
-            const bool entered = ctx.key_pressed_this_frame(keyboard_key::enter);
+            if (!ctx.is_disabled() && edit.id != id && ctx.was_double_clicked(id))
+            {
+                edit.length = formatEdit(value, edit.buffer, u32(sizeof(edit.buffer) - 1));
+                edit.buffer[edit.length] = '\0';
+                edit.id = id;
+                ctx.focus_text_input(id, true);
+            }
 
-            text_input(ctx,
-                id,
-                edit.buffer,
-                edit.length,
-                u32(sizeof(edit.buffer) - 1),
-                {},
+            if (edit.id == id)
+            {
+                const bool escaped = ctx.key_pressed_this_frame(keyboard_key::escape);
+                const bool entered = ctx.key_pressed_this_frame(keyboard_key::enter);
+
+                text_input(ctx,
+                    id,
+                    edit.buffer,
+                    edit.length,
+                    u32(sizeof(edit.buffer) - 1),
+                    {},
+                    {
+                        .backgroundColor = t.frameBgActive,
+                        .focusedBackgroundColor = t.frameBgActive,
+                        .textColor = t.text,
+                        .cornerRadius = t.cornerRadius,
+                        .padding = {6.f, 6.f, 4.f, 4.f},
+                        .width = width,
+                        .centerText = true,
+                    });
+
+                if (escaped)
                 {
-                    .backgroundColor = t.frameBgActive,
-                    .focusedBackgroundColor = t.frameBgActive,
-                    .textColor = t.text,
-                    .cornerRadius = t.cornerRadius,
-                    .padding = {6.f, 6.f, 4.f, 4.f},
-                    .width = width,
-                    .centerText = true,
-                });
+                    edit.id = {};
+                    return false;
+                }
 
-            if (escaped)
-            {
-                edit.id = {};
+                if (entered || !ctx.is_text_input_focused(id))
+                {
+                    edit.buffer[edit.length] = '\0';
+                    T newVal{};
+                    edit.id = {};
+                    if (parseEdit(edit.buffer, edit.length, newVal))
+                    {
+                        if (minVal < maxVal)
+                        {
+                            newVal = min(max(newVal, minVal), maxVal);
+                        }
+                        if (newVal != value)
+                        {
+                            value = newVal;
+                            return true;
+                        }
+                    }
+                }
+
                 return false;
             }
 
-            if (entered || !ctx.is_text_input_focused(id))
+            const bool hovered = ctx.is_hovered(id);
+            const bool active = ctx.is_active(id);
+
+            if (hovered || active)
             {
-                edit.buffer[edit.length] = '\0';
-                double parsed = 0.0;
-                auto [ptr, ec] = std::from_chars(edit.buffer, edit.buffer + edit.length, parsed);
-                edit.id = {};
-                if (ec == std::errc{} && ptr != edit.buffer)
+                ctx.set_cursor(cursor_shape::resize_ew);
+            }
+
+            bool changed = false;
+            if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
+            {
+                const f32 dx = ctx.mouse_delta().x;
+                if (dx != 0.f)
                 {
-                    f32 newVal = f32(parsed);
+                    T newVal = applyDrag(value, dx, speed);
                     if (minVal < maxVal)
                     {
                         newVal = min(max(newVal, minVal), maxVal);
@@ -2587,153 +2615,131 @@ namespace oblo::ui
                     if (newVal != value)
                     {
                         value = newVal;
-                        return true;
+                        changed = true;
                     }
                 }
             }
 
-            return false;
-        }
+            char buf[32];
+            const u32 len = formatDisplay(value, buf, u32(sizeof(buf) - 1));
+            buf[len] = '\0';
 
-        const bool hovered = ctx.is_hovered(id);
-        const bool active = ctx.is_active(id);
-
-        if (hovered || active)
-        {
-            ctx.set_cursor(cursor_shape::resize_ew);
-        }
-
-        bool changed = false;
-        if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
-        {
-            const f32 dx = ctx.mouse_delta().x;
-            if (dx != 0.f)
-            {
-                value += dx * speed;
-                if (minVal < maxVal)
-                {
-                    value = min(max(value, minVal), maxVal);
-                }
-                changed = true;
-            }
-        }
-
-        char buf[32];
-
-        auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, double(value), std::chars_format::fixed, 2);
-
-        if (ec == std::errc{})
-        {
-            *ptr = '\0';
-        }
-        else
-        {
-            buf[0] = '\0';
-        }
-
-        const container_descriptor desc{
-            .elementId = id,
-            .direction = layout_direction::left_to_right,
-            .width = width,
-            .height = fit_size(),
-            .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
-            .cornerRadius = vec4::splat(t.cornerRadius),
-            .borderColor = active ? t.accent : t.border,
-            .borderWidth = 1.f,
-            .padding = {8.f, 8.f, 4.f, 4.f},
-            .alignment = alignment::center(),
-        };
-
-        ui::begin_container(ctx.get_layout(), desc);
-        if (accent.a > 0.f)
-        {
-            const container_descriptor accentDesc{
-                .width = fixed_size(3.f),
-                .height = percent_size(1.f),
-                .backgroundColor = accent,
-                .cornerRadius = vec4::splat(1.5f),
-                .floating =
-                    {
-                        .anchorPoint = alignment::center_left(),
-                        .selfPoint = alignment::center_left(),
-                        .offset = {4.f, 0.f},
-                    },
-                .isFloating = true,
+            const container_descriptor desc{
+                .elementId = id,
+                .direction = layout_direction::left_to_right,
+                .width = width,
+                .height = fit_size(),
+                .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
+                .cornerRadius = vec4::splat(t.cornerRadius),
+                .borderColor = active ? t.accent : t.border,
+                .borderWidth = 1.f,
+                .padding = {8.f, 8.f, 4.f, 4.f},
+                .alignment = alignment::center(),
             };
-            ui::begin_container(ctx.get_layout(), accentDesc);
-            ui::end_container(ctx.get_layout());
-        }
-        const font_state currentFont = resolve_font(ctx, {}, 0);
-        add_text(ctx.get_layout(),
-            {
-                .text = hashed_string_view{buf},
-                .color = ctx.is_disabled() ? t.textDisabled : t.text,
-                .font = currentFont.font,
-                .fontSize = currentFont.fontSize,
-            });
-        ui::end_container(ctx.get_layout());
 
-        return changed;
+            ui::begin_container(ctx.get_layout(), desc);
+            if (accent.a > 0.f)
+            {
+                const container_descriptor accentDesc{
+                    .width = fixed_size(3.f),
+                    .height = percent_size(1.f),
+                    .backgroundColor = accent,
+                    .cornerRadius = vec4::splat(1.5f),
+                    .floating =
+                        {
+                            .anchorPoint = alignment::center_left(),
+                            .selfPoint = alignment::center_left(),
+                            .offset = {4.f, 0.f},
+                        },
+                    .isFloating = true,
+                };
+                ui::begin_container(ctx.get_layout(), accentDesc);
+                ui::end_container(ctx.get_layout());
+            }
+            const font_state currentFont = resolve_font(ctx, {}, 0);
+            add_text(ctx.get_layout(),
+                {
+                    .text = hashed_string_view{buf},
+                    .color = ctx.is_disabled() ? t.textDisabled : t.text,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+            ui::end_container(ctx.get_layout());
+
+            return changed;
+        }
     }
 
-    bool drag_int(context& ctx, layout_id id, i64& value, f32 speed, i64 minVal, i64 maxVal, sizing width)
+    bool drag_float(
+        context& ctx, layout_id id, f32& value, f32 speed, f32 minVal, f32 maxVal, sizing width, color accent)
     {
-        const theme& t = ctx.get_theme();
-        const bool hovered = ctx.is_hovered(id);
-        const bool active = ctx.is_active(id);
-
-        if (hovered || active)
-        {
-            ctx.set_cursor(cursor_shape::resize_ew);
-        }
-
-        bool changed = false;
-
-        if (!ctx.is_disabled() && active && ctx.mouse_down_this_frame(mouse_key::left))
-        {
-            const f32 dx = ctx.mouse_delta().x;
-
-            if (dx != 0.f)
+        return drag_value(
+            ctx,
+            id,
+            value,
+            speed,
+            minVal,
+            maxVal,
+            width,
+            accent,
+            [](f32 v, char* buf, u32 cap) -> u32
             {
-                value += llround(double(dx) * double(speed));
-
-                if (minVal < maxVal)
+                auto [ptr, ec] = std::to_chars(buf, buf + cap, double(v), std::chars_format::general, 6);
+                return ec == std::errc{} ? u32(ptr - buf) : 0u;
+            },
+            [](const char* buf, u32 len, f32& out) -> bool
+            {
+                double parsed = 0.0;
+                auto [ptr, ec] = std::from_chars(buf, buf + len, parsed);
+                if (ec == std::errc{} && ptr != buf)
                 {
-                    value = min(max(value, minVal), maxVal);
+                    out = f32(parsed);
+                    return true;
                 }
-
-                changed = true;
-            }
-        }
-
-        char buf[32];
-        *std::to_chars(buf, buf + sizeof(buf) - 1, static_cast<long long>(value)).ptr = '\0';
-
-        const container_descriptor desc{
-            .elementId = id,
-            .direction = layout_direction::left_to_right,
-            .width = width,
-            .height = fit_size(),
-            .backgroundColor = active ? t.frameBgActive : (hovered ? t.frameBgHovered : t.frameBg),
-            .cornerRadius = vec4::splat(t.cornerRadius),
-            .borderColor = active ? t.accent : t.border,
-            .borderWidth = 1.f,
-            .padding = {8.f, 8.f, 4.f, 4.f},
-            .alignment = alignment::center(),
-        };
-
-        ui::begin_container(ctx.get_layout(), desc);
-        const font_state currentFont = resolve_font(ctx, {}, 0);
-        add_text(ctx.get_layout(),
+                return false;
+            },
+            [](f32 v, char* buf, u32 cap) -> u32
             {
-                .text = hashed_string_view{buf},
-                .color = ctx.is_disabled() ? t.textDisabled : t.text,
-                .font = currentFont.font,
-                .fontSize = currentFont.fontSize,
-            });
-        ui::end_container(ctx.get_layout());
+                auto [ptr, ec] = std::to_chars(buf, buf + cap, double(v), std::chars_format::fixed, 2);
+                return ec == std::errc{} ? u32(ptr - buf) : 0u;
+            },
+            [](f32 v, f32 dx, f32 spd) -> f32 { return v + dx * spd; });
+    }
 
-        return changed;
+    bool drag_int(
+        context& ctx, layout_id id, i64& value, f32 speed, i64 minVal, i64 maxVal, sizing width, color accent)
+    {
+        return drag_value(
+            ctx,
+            id,
+            value,
+            speed,
+            minVal,
+            maxVal,
+            width,
+            accent,
+            [](i64 v, char* buf, u32 cap) -> u32
+            {
+                auto [ptr, ec] = std::to_chars(buf, buf + cap, static_cast<long long>(v));
+                return ec == std::errc{} ? u32(ptr - buf) : 0u;
+            },
+            [](const char* buf, u32 len, i64& out) -> bool
+            {
+                long long parsed = 0;
+                auto [ptr, ec] = std::from_chars(buf, buf + len, parsed);
+                if (ec == std::errc{} && ptr != buf)
+                {
+                    out = i64(parsed);
+                    return true;
+                }
+                return false;
+            },
+            [](i64 v, char* buf, u32 cap) -> u32
+            {
+                auto [ptr, ec] = std::to_chars(buf, buf + cap, static_cast<long long>(v));
+                return ec == std::errc{} ? u32(ptr - buf) : 0u;
+            },
+            [](i64 v, f32 dx, f32 spd) -> i64 { return v + llround(double(dx) * double(spd)); });
     }
 
     namespace

@@ -2,6 +2,7 @@
 
 #include <oblo/reflection/codegen/annotations.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/math/vec3u.hpp>
 
 namespace oblo
 {
@@ -27,13 +28,7 @@ namespace oblo
         /// Maximum distance covered by the fog.
         f32 maxDistance;
 
-        /// Froxel grid horizontal resolution.
-        u32 gridWidth;
-
-        /// Froxel grid vertical resolution.
-        u32 gridHeight;
-
-        /// Froxel grid depth slice count.
-        u32 gridDepth;
+        /// Froxel grid resolution (width, height, depth).
+        vec3u grid;
     } OBLO_COMPONENT("5c0b7f0e-3a8c-4f4e-9a52-6b8d2f1e7c34", ScriptAPI);
 }
