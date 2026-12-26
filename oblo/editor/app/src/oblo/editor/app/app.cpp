@@ -1,6 +1,7 @@
 ﻿#include "app.hpp"
 
 #include <oblo/app/graphics_app.hpp>
+#include <oblo/asset/asset_meta.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/asset/descriptors/asset_repository_descriptor.hpp>
 #include <oblo/asset/importers/importers_module.hpp>
@@ -8,6 +9,7 @@
 #include <oblo/asset/utility/registration.hpp>
 #include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
+#include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/core/platform/core.hpp>
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/time/time.hpp>
@@ -18,6 +20,7 @@
 #include <oblo/editor/services/asset_editor_manager.hpp>
 #include <oblo/editor/services/component_factory.hpp>
 #include <oblo/editor/services/editor_directories.hpp>
+#include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
@@ -349,6 +352,8 @@ namespace oblo::editor
         input_queue m_inputQueue;
         runtime_registry m_runtimeRegistry;
         update_dispatcher m_updateDispatcher;
+        editor_state m_editorState;
+        string_builder m_editorStatePath;
         editor_window* m_mainWindow{};
 
         expected<> init(const run_config& cfg);
@@ -1032,6 +1037,15 @@ namespace oblo::editor
         uiShell.set_modal_loop_callback({});
         uiShell.save_layout_to_file(layoutPath);
         m_windowManager.shutdown();
+
+        if (!m_editorStatePath.empty())
+        {
+            if (const auto res = m_editorState.save(m_editorStatePath); !res)
+            {
+                log::error("Failed to save editor state to '{}'", m_editorStatePath.view());
+            }
+        }
+
         uiShell.shutdown(m_vkEngine->get_frame_graph());
     }
 
@@ -1065,6 +1079,18 @@ namespace oblo::editor
         auto* const assetEditorManager = globalRegistry.add<asset_editor_manager>().unique(m_assetRegistry,
             m_runtimeRegistry.get_resource_registry());
 
+        m_editorStatePath.clear();
+        m_editorStatePath.append(m_editorModule->get_project_directory())
+            .append_path(".oblo")
+            .append_path("editor_state.json");
+
+        if (const auto res = m_editorState.load(m_editorStatePath); !res)
+        {
+            log::error("Failed to load editor state from '{}'", m_editorStatePath.view());
+        }
+
+        globalRegistry.add<editor_state>().externally_owned(&m_editorState);
+
         string_builder temporaryDir;
         temporaryDir.append(m_editorModule->get_project_directory()).append_path(".oblo").append_path(".temp");
 
@@ -1090,6 +1116,34 @@ namespace oblo::editor
             for (const auto& serviceRegistrant : serviceRegistrants)
             {
                 serviceRegistrant.registerServices(globalRegistry);
+            }
+        }
+
+        bool reopenLastScene = true;
+        if (options)
+        {
+            auto& optMgr = options->manager();
+            if (const auto opt = optMgr.find_option(editor_options::ReopenLastScene))
+            {
+                if (const auto val = optMgr.get_option_value(opt))
+                {
+                    reopenLastScene = val->get_bool();
+                }
+            }
+        }
+
+        if (reopenLastScene)
+        {
+            const uuid lastScene = m_editorState.get_last_scene();
+            asset_meta meta{};
+
+            if (!lastScene.is_nil() && m_assetRegistry.find_asset_by_id(lastScene, meta) &&
+                !meta.nativeAssetType.is_nil())
+            {
+                if (!assetEditorManager->open_asset(m_windowManager, lastScene, meta.nativeAssetType))
+                {
+                    log::error("Failed to reopen last scene '{}'", lastScene);
+                }
             }
         }
     }

@@ -20,6 +20,7 @@ namespace oblo
 
 namespace oblo::editor
 {
+    class editor_state;
     struct window_update_context;
 
     class scene_editing_window final
@@ -63,6 +64,7 @@ namespace oblo::editor
         const property_registry* m_propertyRegistry{};
         const resource_registry* m_resourceRegistry{};
         update_subscriptions* m_updateSubscriptions{};
+        editor_state* m_editorState{};
 
         time m_lastFrameTime{};
         h32<update_subscriber> m_subscription{};

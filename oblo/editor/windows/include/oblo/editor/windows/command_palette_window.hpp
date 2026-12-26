@@ -5,6 +5,7 @@
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/uuid.hpp>
 #include <oblo/ecs/handles.hpp>
+#include <oblo/editor/window_handle.hpp>
 #include <oblo/ui/ui.hpp>
 
 namespace oblo

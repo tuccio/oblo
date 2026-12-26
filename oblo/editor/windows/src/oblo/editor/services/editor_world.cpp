@@ -26,6 +26,40 @@ namespace oblo::editor
         m_selectedEntities.push_refresh_event();
     }
 
+    const uuid& editor_world::get_scene_id() const
+    {
+        return m_sceneId;
+    }
+
+    void editor_world::set_scene_id(const uuid& sceneId)
+    {
+        m_sceneId = sceneId;
+    }
+
+    u32 editor_world::acquire_viewport_slot()
+    {
+        for (usize i = 0; i < m_viewportSlots.size(); ++i)
+        {
+            if (!m_viewportSlots[i])
+            {
+                m_viewportSlots[i] = true;
+                return u32(i);
+            }
+        }
+
+        const u32 slot = u32(m_viewportSlots.size());
+        m_viewportSlots.push_back(true);
+        return slot;
+    }
+
+    void editor_world::release_viewport_slot(u32 slot)
+    {
+        if (slot < m_viewportSlots.size())
+        {
+            m_viewportSlots[slot] = false;
+        }
+    }
+
     ecs::entity_registry* editor_world::get_entity_registry() const
     {
         return m_entityRegistry;

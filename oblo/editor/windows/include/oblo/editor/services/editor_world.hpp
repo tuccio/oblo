@@ -1,6 +1,8 @@
 #pragma once
 
+#include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/subscribe/subscriber_dispatcher.hpp>
+#include <oblo/core/uuid.hpp>
 #include <oblo/editor/data/time_stats.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 
@@ -30,6 +32,12 @@ namespace oblo::editor
         void switch_world(ecs::entity_registry& entityRegistry, const service_registry& services);
         void detach_world();
 
+        const uuid& get_scene_id() const;
+        void set_scene_id(const uuid& sceneId);
+
+        u32 acquire_viewport_slot();
+        void release_viewport_slot(u32 slot);
+
         ecs::entity_registry* get_entity_registry() const;
         scene_renderer* get_scene_renderer() const;
         const selected_entities* get_selected_entities() const;
@@ -52,6 +60,8 @@ namespace oblo::editor
     private:
         ecs::entity_registry* m_entityRegistry{};
         scene_renderer* m_sceneRenderer{};
+        uuid m_sceneId{};
+        dynamic_array<bool> m_viewportSlots;
         selected_entities m_selectedEntities;
         time_stats m_timeStats{};
         bool m_isPlaying{};
