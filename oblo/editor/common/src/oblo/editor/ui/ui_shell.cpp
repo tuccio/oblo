@@ -488,6 +488,27 @@ namespace oblo::editor
 
             if (win.window->is_ready() && !win.window->is_minimized())
             {
+                // Keep m_dockSpace's floating bounds in sync with the native OS window so save_layout()
+                // persists the user's moved/resized geometry.
+                if (m_windowHost && !win.window->is_maximized())
+                {
+                    ui_native_window* const mainWin = m_windowHost->get_main_window();
+                    const f32 scale = mainWin ? mainWin->get_dpi_scale() : 1.f;
+                    if (scale > 0.f)
+                    {
+                        const vec2i screenPos = win.window->client_to_screen({0, 0});
+                        const vec2i clientPos = mainWin ? mainWin->screen_to_client(screenPos) : screenPos;
+                        const vec2u physSize = win.window->get_size();
+                        m_dockSpace.set_floating_bounds(win.panelId,
+                            {
+                                f32(clientPos.x) / scale,
+                                f32(clientPos.y) / scale,
+                                f32(physSize.x) / scale,
+                                f32(physSize.y) / scale,
+                            });
+                    }
+                }
+
                 begin_native_window_frame(m_ui,
                     win.viewport,
                     *win.window,

@@ -140,6 +140,8 @@ namespace oblo
 
         static vec2i get_cursor_screen_position();
         static bool is_left_mouse_down();
+        static void clamp_to_visible_monitor(
+            vec2i& screenPos, vec2u& size, u32 titleBarHeight, vec2i fallbackScreenPos);
 
         void set_output(h32<frame_graph_subgraph> sg, string_view output);
 

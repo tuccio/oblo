@@ -1086,6 +1086,40 @@ namespace oblo
         return (GetAsyncKeyState(vk) & 0x8000) != 0;
     }
 
+    void graphics_window::clamp_to_visible_monitor(
+        vec2i& screenPos, vec2u& size, u32 titleBarHeight, vec2i fallbackScreenPos)
+    {
+        const i32 tbH = max(1, i32(titleBarHeight));
+        const RECT titleBarRect{
+            screenPos.x,
+            screenPos.y,
+            screenPos.x + max(1, i32(size.x)),
+            screenPos.y + tbH,
+        };
+
+        HMONITOR mon = MonitorFromRect(&titleBarRect, MONITOR_DEFAULTTONULL);
+        if (!mon)
+        {
+            const POINT pt{fallbackScreenPos.x, fallbackScreenPos.y};
+            mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+        }
+
+        MONITORINFO mi{.cbSize = sizeof(mi)};
+        if (mon && GetMonitorInfoW(mon, &mi))
+        {
+            const RECT& work = mi.rcWork;
+            const i32 workW = max(1, i32(work.right - work.left));
+            const i32 workH = max(1, i32(work.bottom - work.top));
+
+            const i32 clampedW = min(max(1, i32(size.x)), workW);
+            const i32 clampedH = min(max(1, i32(size.y)), workH);
+            size = {u32(clampedW), u32(clampedH)};
+
+            screenPos.x = min(max(screenPos.x, i32(work.left)), i32(work.right) - clampedW);
+            screenPos.y = min(max(screenPos.y, i32(work.top)), i32(work.bottom) - clampedH);
+        }
+    }
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)

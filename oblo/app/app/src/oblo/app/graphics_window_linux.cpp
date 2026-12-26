@@ -356,6 +356,8 @@ namespace oblo
         return (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
     }
 
+    void graphics_window::clamp_to_visible_monitor(vec2i&, vec2u&, u32, vec2i) {}
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)

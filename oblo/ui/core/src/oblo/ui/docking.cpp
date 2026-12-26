@@ -378,6 +378,18 @@ namespace oblo::ui
         m_floatingPanels.push_back({panelId, bounds});
     }
 
+    void dock_space::set_floating_bounds(layout_id panelId, rect bounds)
+    {
+        for (auto& fp : m_floatingPanels)
+        {
+            if (fp.panelId == panelId)
+            {
+                fp.bounds = bounds;
+                return;
+            }
+        }
+    }
+
     bool dock_space::move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone)
     {
         dock_node* const dstCheck = get_node_mut(targetLeaf);

@@ -602,6 +602,9 @@ namespace oblo::editor
             unique_ptr<ui_native_window> create_window(
                 cstring_view title, vec2i screenPos, vec2u size, f32 titleBarHeight, f32 rightButtonsWidth) override
             {
+                const u32 tbH = max(1u, u32(titleBarHeight * m_main.get_dpi_scale()));
+                graphics_window::clamp_to_visible_monitor(screenPos, size, tbH, m_main.client_to_screen({0, 0}));
+
                 auto win = allocate_unique<graphics_native_window>();
                 const graphics_window_initializer init{
                     .title = title,

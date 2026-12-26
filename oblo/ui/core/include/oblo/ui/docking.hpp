@@ -84,6 +84,8 @@ namespace oblo::ui
 
         void undock_panel(layout_id panelId, rect bounds);
 
+        void set_floating_bounds(layout_id panelId, rect bounds);
+
         bool is_floating(layout_id panelId) const;
 
         h32<dock_node> find_panel_leaf(layout_id panelId) const;
