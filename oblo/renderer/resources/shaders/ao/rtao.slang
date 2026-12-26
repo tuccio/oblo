@@ -61,10 +61,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const uint2 jitterOffset = (HALF_RES != 0)
-        ? uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u)
-        : uint2(0u, 0u);
-    const uint2 screenPos = min(blockOrigin + jitterOffset, resolution - 1u);
+    const uint2 screenPos = min(blockOrigin, resolution - 1u);
     const uint2 outputCoord = (HALF_RES != 0) ? threadCoord : blockOrigin;
 
     float3 positionWS;
@@ -80,10 +77,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float tMin = c_PushConstants.aoBias;
     const float tMax = c_PushConstants.aoMaxDistance;
 
-    uint seed = random_seed(screenPos.y * resolution.x + screenPos.x, c_PushConstants.randomSeed);
-
     const float3 normalWS = normalize(g1.normal);
-    const float3 direction = random_sample_cosine_hemisphere(normalWS, random_uniform_2d(seed));
+    const float2 rand = random_r2_2d(outputCoord, c_PushConstants.frameIndex);
+    const float3 direction = random_sample_cosine_hemisphere(normalWS, rand);
 
     RayDesc rayDesc;
     rayDesc.Origin = positionWS;

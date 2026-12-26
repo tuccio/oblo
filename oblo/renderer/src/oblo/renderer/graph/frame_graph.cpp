@@ -929,6 +929,12 @@ namespace oblo
                                 u32 bpp = 0;
                                 switch (desc.format)
                                 {
+                                case gpu::image_format::r8_unorm:
+                                    bpp = 1;
+                                    break;
+                                case gpu::image_format::r16_sfloat:
+                                    bpp = 2;
+                                    break;
                                 case gpu::image_format::r8g8b8a8_unorm:
                                 case gpu::image_format::r8g8b8a8_srgb:
                                 case gpu::image_format::b8g8r8a8_unorm:

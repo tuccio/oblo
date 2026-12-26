@@ -44,6 +44,14 @@ namespace oblo::editor
             asset,
         };
 
+        enum class context_menu_kind : u8
+        {
+            none,
+            grid,
+            entry,
+            artifact,
+        };
+
         struct asset_browser_entry
         {
             asset_browser_entry_kind kind;
@@ -185,8 +193,9 @@ namespace oblo::editor
         uuid expandedAsset{};
         deque<create_menu_item> createMenu;
         dynamic_array<type_filter_entry> artifactTypeFilters;
+        context_menu_kind contextMenuKind{context_menu_kind::none};
         h32<asset_browser_entry> contextMenuEntry{};
-        bool contextMenuGrid{};
+        uuid contextMenuArtifactId{};
         vec2 contextMenuPos{};
 
         dynamic_array<asset_source_entry> assetRepositories;
@@ -1258,8 +1267,7 @@ namespace oblo::editor
                     {
                         ++entryIdx;
                         const bool isDir = entry.kind == asset_browser_entry_kind::directory;
-                        const bool isExpanded =
-                            !isDir && expandedAsset == entry.meta.assetId && entry.artifacts.size() > 1;
+                        const bool isExpanded = !isDir && expandedAsset == entry.meta.assetId;
 
                         if (isDir)
                         {
@@ -1475,7 +1483,7 @@ namespace oblo::editor
                                     {.textColor = t.text, .padding = {0.f, 0.f, 8.f, 0.f}});
                             }
 
-                            if (!isDir && entry.artifacts.size() > 1)
+                            if (!isDir)
                             {
                                 const ui::id_scope badgeScope{uiCtx, entryIdx};
                                 const ui::layout_id badgeId = uiCtx.make_id("artifact_badge");
@@ -1618,8 +1626,9 @@ namespace oblo::editor
 
                         if (uiCtx.right_pressed_id() == cardId)
                         {
+                            contextMenuKind = context_menu_kind::entry;
                             contextMenuEntry = h32<asset_browser_entry>{entryIdx};
-                            contextMenuGrid = false;
+                            contextMenuArtifactId = {};
                             contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                             replace_selection(&entry);
                         }
@@ -1756,6 +1765,16 @@ namespace oblo::editor
                                     openResourceType = art.type;
                                 }
 
+                                if (uiCtx.right_pressed_id() == artCardId)
+                                {
+                                    contextMenuKind = context_menu_kind::artifact;
+                                    contextMenuEntry = {};
+                                    contextMenuArtifactId = art.artifactId;
+                                    contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
+                                    selectedEntryUuid = {};
+                                    selectedArtifactUuid = art.artifactId;
+                                }
+
                                 ++col;
                                 if (col >= cols)
                                 {
@@ -1797,20 +1816,22 @@ namespace oblo::editor
 
                     if (uiCtx.right_pressed_id() == gridScrollId)
                     {
-                        contextMenuGrid = true;
+                        contextMenuKind = context_menu_kind::grid;
                         contextMenuEntry = {};
+                        contextMenuArtifactId = {};
                         contextMenuPos = uiCtx.mouse_click_position(mouse_key::right);
                     }
 
                     {
                         const ui::layout_id ctxMenuId = uiCtx.make_id("ab_ctx_menu");
 
-                        if (contextMenuGrid || contextMenuEntry)
+                        if (contextMenuKind != context_menu_kind::none)
                         {
                             ui::open_popup(uiCtx, ctxMenuId);
                         }
 
-                        if (contextMenuEntry && contextMenuEntry.value - 1 < dir.entries.size())
+                        if (contextMenuKind == context_menu_kind::entry && contextMenuEntry &&
+                            contextMenuEntry.value - 1 < dir.entries.size())
                         {
                             auto& entry = dir.entries[contextMenuEntry.value - 1];
                             const bool isDir = entry.kind == asset_browser_entry_kind::directory;
@@ -1843,6 +1864,15 @@ namespace oblo::editor
                                         ui::close_popup(uiCtx, ctxMenuId);
                                     }
 
+                                    if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_uuid"), "Copy UUID"_hsv))
+                                    {
+                                        string_builder idStr;
+                                        idStr.format("{}", entry.meta.assetId);
+                                        uiCtx.set_clipboard_text(idStr.view());
+
+                                        ui::close_popup(uiCtx, ctxMenuId);
+                                    }
+
                                     if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_src"), "Open Source in Explorer"_hsv))
                                     {
                                         string_builder sourcePath;
@@ -1850,31 +1880,6 @@ namespace oblo::editor
                                         if (registry->get_source_directory(entry.meta.assetId, sourcePath))
                                         {
                                             platform::open_folder(sourcePath.view());
-                                        }
-
-                                        ui::close_popup(uiCtx, ctxMenuId);
-                                    }
-
-                                    if (ui::menu_item(uiCtx,
-                                            uiCtx.make_id("ctx_art"),
-                                            "Open Artifact Directory in Explorer"_hsv))
-                                    {
-                                        buffered_array<uuid, 16> artifacts;
-
-                                        if (!registry->find_asset_artifacts(entry.meta.assetId, artifacts) ||
-                                            artifacts.empty())
-                                        {
-                                            log::error("Can't open artifact directory: no artifact found");
-                                        }
-                                        else
-                                        {
-                                            string_builder artifactPath;
-
-                                            if (registry->get_artifact_path(artifacts.front(), artifactPath))
-                                            {
-                                                artifactPath.parent_path();
-                                                platform::open_folder(artifactPath.view());
-                                            }
                                         }
 
                                         ui::close_popup(uiCtx, ctxMenuId);
@@ -1894,7 +1899,7 @@ namespace oblo::editor
                                 ui::end_popup(uiCtx);
                             }
                         }
-                        else if (contextMenuGrid)
+                        else if (contextMenuKind == context_menu_kind::grid)
                         {
                             if (ui::begin_popup(uiCtx, ctxMenuId, contextMenuPos))
                             {
@@ -1993,11 +1998,43 @@ namespace oblo::editor
                                 ui::end_popup(uiCtx);
                             }
                         }
+                        else if (contextMenuKind == context_menu_kind::artifact && !contextMenuArtifactId.is_nil())
+                        {
+                            if (ui::begin_popup(uiCtx, ctxMenuId, contextMenuPos))
+                            {
+                                if (ui::menu_item(uiCtx, uiCtx.make_id("ctx_uuid"), "Copy UUID"_hsv))
+                                {
+                                    string_builder idStr;
+                                    idStr.format("{}", contextMenuArtifactId);
+                                    uiCtx.set_clipboard_text(idStr.view());
+
+                                    ui::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                if (ui::menu_item(uiCtx,
+                                        uiCtx.make_id("ctx_art"),
+                                        "Open Artifact Directory in Explorer"_hsv))
+                                {
+                                    string_builder artifactPath;
+
+                                    if (registry->get_artifact_path(contextMenuArtifactId, artifactPath))
+                                    {
+                                        artifactPath.parent_path();
+                                        platform::open_folder(artifactPath.view());
+                                    }
+
+                                    ui::close_popup(uiCtx, ctxMenuId);
+                                }
+
+                                ui::end_popup(uiCtx);
+                            }
+                        }
 
                         if (!uiCtx.is_popup_open(ctxMenuId))
                         {
-                            contextMenuGrid = false;
+                            contextMenuKind = context_menu_kind::none;
                             contextMenuEntry = {};
+                            contextMenuArtifactId = {};
                         }
                     }
                 }

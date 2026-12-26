@@ -81,9 +81,8 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     }
 
 #if NEED_HALF
-    const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
     const uint2 halfPos = screenPos >> 1u;
-    const uint2 targetPos = min(halfPos * 2u + jitterOffset, resolution - 1u);
+    const uint2 targetPos = min(halfPos * 2u, resolution - 1u);
     const bool isHalfSample = all(screenPos == targetPos);
 #endif
 

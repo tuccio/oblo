@@ -214,8 +214,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const uint2 jitterOffset = uint2(c_PushConstants.frameIndex & 1u, (c_PushConstants.frameIndex >> 1u) & 1u);
-    const uint2 screenPos = min(blockOrigin + jitterOffset, resolution - 1u);
+    const uint2 screenPos = min(blockOrigin, resolution - 1u);
     const uint2 outputCoord = threadCoord;
 #else
     const uint2 screenPos = threadCoord;
@@ -254,10 +253,11 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    uint seed = random_seed(screenPos.y * resolution.x + screenPos.x,
+    uint seed = random_seed(outputCoord.y * resolution.x + outputCoord.x,
         c_PushConstants.randomSeed ^ (c_PushConstants.frameIndex * 1664525u + 1013904223u));
 
-    const float3 H = random_sample_ggx_vndf_normal(normalWS, viewWS, roughness, random_uniform_2d(seed));
+    const float2 vndfRand = random_r2_2d(outputCoord, c_PushConstants.frameIndex);
+    const float3 H = random_sample_ggx_vndf_normal(normalWS, viewWS, roughness, vndfRand);
     float3 reflectDir = reflect(-viewWS, H);
 
     if (dot(reflectDir, normalWS) <= 0.0f)

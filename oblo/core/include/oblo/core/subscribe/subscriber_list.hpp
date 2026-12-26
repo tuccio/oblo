@@ -30,6 +30,8 @@ namespace oblo
         subscriber_handle_type subscribe(callback_fn f);
         void unsubscribe(subscriber_handle_type h);
 
+        void clear();
+
     protected:
         h32_flat_pool_dense_map<Tag, subscriber_type> m_subscribers;
         bool m_lock{};
@@ -48,5 +50,12 @@ namespace oblo
     {
         OBLO_ASSERT(!m_lock);
         m_subscribers.erase(h);
+    }
+
+    template <typename Tag, typename Callback>
+    void subscriber_list<Tag, Callback>::clear()
+    {
+        OBLO_ASSERT(!m_lock);
+        m_subscribers.clear();
     }
 }

@@ -171,9 +171,15 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
         return;
     }
 
-    // Purely temporal R3 low-discrepancy jitter inside the froxel (no spatial checkerboard pattern).
+    // Per-froxel R3 low-discrepancy jitter (plastic constant phi_3 ~= 1.2207440846)
+    // with a spatial Cranley-Patterson offset so the whole volume does not wobble in unison.
     const float t = float(b_TimeBuffer.frameIndex & 1023u);
-    const float3 jitter = frac(float3(0.7548776662f, 0.5698402909f, 0.4301597090f) * t);
+    const float3 r3 = float3(0.8191725134f, 0.6710436067f, 0.5497004779f);
+    const float3 spatialOffset = float3(
+        fog_interleaved_gradient_noise(float2(dispatchThreadId.xy) + float(dispatchThreadId.z) * 1.6180339f, 0u),
+        fog_interleaved_gradient_noise(float2(dispatchThreadId.yz) + float(dispatchThreadId.x) * 2.4142135f, 1u),
+        fog_interleaved_gradient_noise(float2(dispatchThreadId.zx) + float(dispatchThreadId.y) * 1.7320508f, 2u));
+    const float3 jitter = frac(spatialOffset + r3 * t);
     const float3 sampleUVW = (float3(dispatchThreadId) + jitter) / gridSizeF;
 
     float3 rayDirWS;

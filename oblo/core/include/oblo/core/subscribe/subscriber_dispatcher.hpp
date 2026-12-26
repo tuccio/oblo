@@ -14,6 +14,8 @@ namespace oblo
     public:
         void dispatch() noexcept;
 
+        void shutdown() noexcept;
+
     private:
         using subscriber_list<Tag, Callback>::m_lock;
         using subscriber_list<Tag, Callback>::m_subscribers;
@@ -36,5 +38,11 @@ namespace oblo
         {
             callback();
         }
+    }
+
+    template <typename Tag, typename Callback>
+    void subscriber_dispatcher<Tag, Callback>::shutdown() noexcept
+    {
+        m_subscribers.clear();
     }
 }
