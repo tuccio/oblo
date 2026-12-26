@@ -68,7 +68,7 @@ namespace oblo::editor
         {
             if (auto* const resources = ctx.services.find<const resource_registry>())
             {
-                constexpr resource_ref<texture> logo16{"a4bd2040-ab3e-13d5-a632-a5165705279d"_uuid};
+                constexpr resource_ref<texture> logo16{"188581c2-b8ee-be14-620a-5a90267594de"_uuid};
                 if (auto tex = resources->get_resource(logo16))
                 {
                     tex.load_sync();

@@ -397,7 +397,7 @@ namespace oblo::editor
     {
         void setup_icon(const resource_registry& registry, graphics_window& window)
         {
-            constexpr resource_ref<texture> icon{"4130f5a7-12c2-e913-ac2c-c0bc8228dbec"_uuid};
+            constexpr resource_ref<texture> icon{"65b8f408-03c2-9718-fc50-e947873c856d"_uuid};
 
             const resource_ptr ptr = registry.get_resource(icon);
             OBLO_ASSERT(ptr);
