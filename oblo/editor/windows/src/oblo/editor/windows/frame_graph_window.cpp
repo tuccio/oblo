@@ -93,10 +93,7 @@ namespace oblo::editor
             return nullptr;
         }
 
-        void open_or_focus_tab(h32<frame_graph_subgraph> sg,
-            const string& sgName,
-            string_view outputName,
-            bool pinTab)
+        void open_or_focus_tab(h32<frame_graph_subgraph> sg, const string& sgName, string_view outputName, bool pinTab)
         {
             string_builder builder;
 
@@ -198,33 +195,23 @@ namespace oblo::editor
                             .direction(ui::layout_direction::left_to_right)
                             .width(ui::percent_size(1.f))
                             .height(ui::percent_size(1.f))
+                            .padding({6.f, 4.f, 6.f, 6.f})
                             .gap(4.f)
                             .build(u.get_layout());
 
             // Left collapsible tray
             if (m_impl->sidebarOpen)
             {
-                constexpr f32 sidebarWidth = 280.f;
-                constexpr f32 collapseBtnWidth = 28.f;
-                constexpr f32 headerGap = 4.f;
+                constexpr f32 sidebarWidth = 260.f;
 
                 auto sidebar = ui::container_builder{}
                                    .direction(ui::layout_direction::top_to_bottom)
                                    .width(ui::fixed_size(sidebarWidth))
                                    .height(ui::percent_size(1.f))
                                    .gap(4.f)
-                                   .clip_children(true)
                                    .build(u.get_layout());
 
                 {
-                    auto header = ui::container_builder{}
-                                      .direction(ui::layout_direction::left_to_right)
-                                      .width(ui::percent_size(1.f))
-                                      .height(ui::fit_size())
-                                      .gap(headerGap)
-                                      .align_y(ui::alignment_y::center)
-                                      .build(u.get_layout());
-
                     const ui::layout_id filterId = u.make_id("fg_filter");
                     if (m_impl->focusFilter)
                     {
@@ -238,15 +225,7 @@ namespace oblo::editor
                         m_impl->filterLen,
                         array_size32(m_impl->filterBuf) - 1,
                         "Filter subgraphs / outputs..."_hsv,
-                        {.width = ui::fixed_size(sidebarWidth - collapseBtnWidth - headerGap)});
-
-                    if (ui::button(u,
-                            u.make_id("fg_collapse"),
-                            hashed_string_view{ICON_FA_ANGLES_LEFT},
-                            {.width = ui::fixed_size(collapseBtnWidth)}))
-                    {
-                        m_impl->sidebarOpen = false;
-                    }
+                        {.width = ui::percent_size(1.f)});
                 }
 
                 {
@@ -337,18 +316,35 @@ namespace oblo::editor
                     }
                 }
             }
-            else
+            // Tall, narrow tray toggle handle along the right edge of the tray
             {
-                auto collapsedStrip = ui::container_builder{}
-                                          .direction(ui::layout_direction::top_to_bottom)
-                                          .width(ui::fit_size())
-                                          .height(ui::percent_size(1.f))
-                                          .padding({2.f, 2.f, 2.f, 2.f})
-                                          .build(u.get_layout());
-
-                if (ui::button(u, u.make_id("fg_expand"), hashed_string_view{ICON_FA_ANGLES_RIGHT}))
+                const ui::layout_id toggleId = u.make_id("fg_tray_toggle");
+                const bool hovered = u.is_hovered(toggleId);
                 {
-                    m_impl->sidebarOpen = true;
+                    auto handle = ui::container_builder{}
+                                      .id(toggleId)
+                                      .width(ui::fit_sizing())
+                                      .height(ui::percent_size(1.f))
+                                      .background_color(hovered ? t.frameBgHovered : t.panelBg)
+                                      .border_color(t.border)
+                                      .border_width(1.f)
+                                      .corner_radius(t.cornerRadius)
+                                      .align(ui::alignment::center())
+                                      .build(u.get_layout());
+
+                    ui::label(u,
+                        {},
+                        hashed_string_view{m_impl->sidebarOpen ? ICON_FA_ANGLES_LEFT : ICON_FA_ANGLES_RIGHT},
+                        {
+                            .textColor = hovered ? t.text : t.textDisabled,
+                            .padding = {},
+                            .fontSize = 8u,
+                        });
+                }
+
+                if (u.was_clicked(toggleId))
+                {
+                    m_impl->sidebarOpen = !m_impl->sidebarOpen;
                 }
             }
 
