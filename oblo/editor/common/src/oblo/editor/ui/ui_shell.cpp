@@ -558,13 +558,18 @@ namespace oblo::editor
             auto [it, _] = m_panelTitles.emplace(id, allocate_unique<string>(title));
             if (defaultZone == ui::dock_zone::none)
             {
-                const f32 scale = m_ui.dpi_scale();
-                const f32 logicalW = f32(m_resolution.x) / scale;
-                const f32 logicalH = f32(m_resolution.y) / scale;
-                const f32 w = min(defaultSize.x, max(320.f, logicalW - 64.f));
-                const f32 h = min(defaultSize.y, max(240.f, logicalH - 80.f));
+                ui::rect initialBounds{};
+                if (!m_dockSpace.try_get_last_floating_bounds(id, initialBounds))
+                {
+                    const f32 scale = m_ui.dpi_scale();
+                    const f32 logicalW = f32(m_resolution.x) / scale;
+                    const f32 logicalH = f32(m_resolution.y) / scale;
+                    const f32 w = min(defaultSize.x, max(320.f, logicalW - 64.f));
+                    const f32 h = min(defaultSize.y, max(240.f, logicalH - 80.f));
+                    initialBounds = {(logicalW - w) * 0.5f, max(32.f, (logicalH - h) * 0.5f), w, h};
+                }
                 m_dockSpace.set_panel_info(id, hashed_string_view{string_view{*it->second}}, pOpen != nullptr);
-                m_dockSpace.undock_panel(id, {(logicalW - w) * 0.5f, max(32.f, (logicalH - h) * 0.5f), w, h});
+                m_dockSpace.undock_panel(id, initialBounds);
             }
             else
             {

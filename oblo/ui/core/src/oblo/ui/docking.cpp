@@ -275,6 +275,7 @@ namespace oblo::ui
         {
             if (m_floatingPanels[i].panelId == panelId)
             {
+                m_lastFloatingBounds[panelId] = m_floatingPanels[i].bounds;
                 m_floatingPanels.erase(m_floatingPanels.begin() + i);
                 m_panels.erase(panelId);
                 return true;
@@ -380,6 +381,8 @@ namespace oblo::ui
 
     void dock_space::set_floating_bounds(layout_id panelId, rect bounds)
     {
+        m_lastFloatingBounds[panelId] = bounds;
+
         for (auto& fp : m_floatingPanels)
         {
             if (fp.panelId == panelId)
@@ -388,6 +391,16 @@ namespace oblo::ui
                 return;
             }
         }
+    }
+
+    bool dock_space::try_get_last_floating_bounds(layout_id panelId, rect& outBounds) const
+    {
+        if (const auto it = m_lastFloatingBounds.find(panelId); it != m_lastFloatingBounds.end())
+        {
+            outBounds = it->second;
+            return true;
+        }
+        return false;
     }
 
     bool dock_space::move_panel(layout_id panelId, h32<dock_node> targetLeaf, dock_zone zone)
@@ -1142,7 +1155,7 @@ namespace oblo::ui
 
     void dock_space::save_layout(string_builder& out) const
     {
-        constexpr u32 layout_version = 3;
+        constexpr u32 layout_version = 4;
         out.format("oblo_dock {} {} {}\n", layout_version, m_root.value, m_nodes.size());
         for (const auto& n : m_nodes)
         {
@@ -1169,6 +1182,10 @@ namespace oblo::ui
                 fp.bounds.y,
                 fp.bounds.width,
                 fp.bounds.height);
+        }
+        for (const auto& [panelId, r] : m_lastFloatingBounds)
+        {
+            out.format("L {} {:.1f} {:.1f} {:.1f} {:.1f}\n", panelId.value, r.x, r.y, r.width, r.height);
         }
     }
 
@@ -1232,8 +1249,8 @@ namespace oblo::ui
         u32 version = 0;
         u32 rootVal = 0;
         u32 nodeCount = 0;
-        if (!parseU32(version) || (version != 2 && version != 3) || !parseU32(rootVal) || !parseU32(nodeCount) ||
-            nodeCount == 0 || nodeCount > 1024)
+        if (!parseU32(version) || (version != 2 && version != 3 && version != 4) || !parseU32(rootVal) ||
+            !parseU32(nodeCount) || nodeCount == 0 || nodeCount > 1024)
         {
             return false;
         }
@@ -1336,6 +1353,7 @@ namespace oblo::ui
         }
 
         dynamic_array<floating_panel> loadedFloating;
+        flat_hash_map<layout_id, rect> loadedLastFloating;
         while (version >= 3)
         {
             const string_view tag = nextToken(data);
@@ -1343,7 +1361,7 @@ namespace oblo::ui
             {
                 break;
             }
-            if (tag != "F")
+            if (tag != "F" && (version < 4 || tag != "L"))
             {
                 return false;
             }
@@ -1353,11 +1371,19 @@ namespace oblo::ui
             {
                 return false;
             }
-            loadedFloating.push_back({layout_id{panelVal}, r});
+            if (tag == "F")
+            {
+                loadedFloating.push_back({layout_id{panelVal}, r});
+            }
+            else
+            {
+                loadedLastFloating[layout_id{panelVal}] = r;
+            }
         }
 
         m_nodes = std::move(loaded);
         m_floatingPanels = std::move(loadedFloating);
+        m_lastFloatingBounds = std::move(loadedLastFloating);
         m_root = h32<dock_node>{rootVal};
         m_draggingSplitter = {};
         m_draggingTab = {};
