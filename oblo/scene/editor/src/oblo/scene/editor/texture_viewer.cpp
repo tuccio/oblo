@@ -6,6 +6,7 @@
 #include <oblo/core/utility.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/ui/image_canvas.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
@@ -370,8 +371,7 @@ namespace oblo::editor
         uuid m_resourceId{};
         resource_ptr<texture> m_texturePtr{};
         u32 m_selectedMip{};
-        vec2 m_panOffset{};
-        bool m_isPanning{};
+        image_canvas_state m_canvas{};
         dynamic_array<h32<ui::texture>> m_mipPreviewTextures;
     };
 
@@ -511,7 +511,7 @@ namespace oblo::editor
                             if (ui::button(uiCtx, uiCtx.make_id("mip_btn"), mipLabel.as<hashed_string_view>(), style))
                             {
                                 m_selectedMip = level;
-                                m_panOffset = {};
+                                m_canvas.reset();
                             }
                             uiCtx.pop_id();
                         }
@@ -558,33 +558,12 @@ namespace oblo::editor
                         ui::rect previewRect{};
                         if (uiCtx.get_last_frame_rect(previewId, previewRect))
                         {
-                            if (uiCtx.pressed_id() == previewId && uiCtx.mouse_down_this_frame(mouse_key::left))
-                            {
-                                m_isPanning = true;
-                            }
-                            else if (!uiCtx.mouse_down_this_frame(mouse_key::left))
-                            {
-                                m_isPanning = false;
-                            }
-
-                            if (m_isPanning)
-                            {
-                                m_panOffset.x += uiCtx.mouse_delta().x;
-                                m_panOffset.y += uiCtx.mouse_delta().y;
-                            }
-
-                            const f32 drawW = f32(mipW);
-                            const f32 drawH = f32(mipH);
-
-                            ui::draw_command cmd{};
-                            cmd.kind = ui::draw_command_kind::textured_rect;
-                            cmd.fill = {1.f, 1.f, 1.f, 1.f};
-                            cmd.texturedRect = {
-                                .bounds = {previewRect.x + m_panOffset.x, previewRect.y + m_panOffset.y, drawW, drawH},
-                                .uvRect = {0.f, 0.f, 1.f, 1.f},
-                                .texture = previewTex,
-                            };
-                            uiCtx.add_draw_command(cmd, &previewRect);
+                            update_and_draw_image_canvas(uiCtx,
+                                previewId,
+                                previewRect,
+                                previewTex,
+                                {f32(mipW), f32(mipH)},
+                                m_canvas);
                         }
                     }
                     else
