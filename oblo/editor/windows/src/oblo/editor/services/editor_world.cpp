@@ -60,6 +60,19 @@ namespace oblo::editor
         }
     }
 
+    u32 editor_world::get_active_viewport_count() const
+    {
+        u32 count = 0;
+        for (const bool active : m_viewportSlots)
+        {
+            if (active)
+            {
+                ++count;
+            }
+        }
+        return count;
+    }
+
     ecs::entity_registry* editor_world::get_entity_registry() const
     {
         return m_entityRegistry;

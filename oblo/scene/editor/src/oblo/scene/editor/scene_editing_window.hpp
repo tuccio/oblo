@@ -7,6 +7,7 @@
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
+#include <oblo/editor/window_handle.hpp>
 #include <oblo/runtime/runtime.hpp>
 #include <oblo/scene/resources/entity_hierarchy.hpp>
 
@@ -21,6 +22,7 @@ namespace oblo
 namespace oblo::editor
 {
     class editor_state;
+    class window_manager;
     struct window_update_context;
 
     class scene_editing_window final
@@ -65,6 +67,8 @@ namespace oblo::editor
         const resource_registry* m_resourceRegistry{};
         update_subscriptions* m_updateSubscriptions{};
         editor_state* m_editorState{};
+        window_manager* m_windowManager{};
+        window_handle m_windowHandle{};
 
         time m_lastFrameTime{};
         h32<update_subscriber> m_subscription{};

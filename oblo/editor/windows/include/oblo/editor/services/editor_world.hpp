@@ -37,6 +37,7 @@ namespace oblo::editor
 
         u32 acquire_viewport_slot();
         void release_viewport_slot(u32 slot);
+        u32 get_active_viewport_count() const;
 
         ecs::entity_registry* get_entity_registry() const;
         scene_renderer* get_scene_renderer() const;

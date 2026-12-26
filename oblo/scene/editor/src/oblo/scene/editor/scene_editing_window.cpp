@@ -43,6 +43,8 @@ namespace oblo::editor
 
     namespace
     {
+        constexpr string_view SceneEditorStateKey{"scene_editor"};
+
         bool create_world(runtime& world,
             const property_registry& propertyRegistry,
             const resource_registry& resourceRegistry,
@@ -114,6 +116,8 @@ namespace oblo::editor
         OBLO_ASSERT(m_updateSubscriptions);
 
         m_editorState = ctx.services.find<editor_state>();
+        m_windowManager = &ctx.windowManager;
+        m_windowHandle = ctx.windowHandle;
 
         if (!m_propertyRegistry || !m_resourceRegistry || !m_updateSubscriptions)
         {
@@ -304,6 +308,11 @@ namespace oblo::editor
 
         m_editorWorld.set_playing(m_editorMode == editor_mode::simulating);
 
+        if (m_editorState)
+        {
+            m_editorState->set_viewport_count(SceneEditorStateKey, m_editorWorld.get_active_viewport_count());
+        }
+
         return true;
     }
 
@@ -355,6 +364,15 @@ namespace oblo::editor
         if (m_editorState)
         {
             m_editorState->set_last_scene(assetId);
+
+            if (m_windowManager && m_windowHandle)
+            {
+                const u32 desiredViewports = m_editorState->get_viewport_count(SceneEditorStateKey);
+                while (m_editorWorld.get_active_viewport_count() < desiredViewports)
+                {
+                    m_windowManager->create_child_window<viewport>(m_windowHandle);
+                }
+            }
         }
 
         return no_error;

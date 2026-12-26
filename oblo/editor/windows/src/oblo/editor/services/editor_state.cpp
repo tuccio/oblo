@@ -90,6 +90,7 @@ namespace oblo::editor
     expected<> editor_state::load(cstring_view filePath)
     {
         m_lastScene = {};
+        m_viewportCounts.clear();
         m_scenes.clear();
 
         if (!filesystem::exists(filePath).value_or(false))
@@ -118,6 +119,18 @@ namespace oblo::editor
                 if (parsed.parse_from(lastSceneStr->str()))
                 {
                     m_lastScene = parsed;
+                }
+            }
+        }
+
+        const u32 countsNode = doc.find_child(root, "viewportCounts"_hsv);
+        if (countsNode != data_node::Invalid && doc.is_object(countsNode))
+        {
+            for (const u32 countNode : doc.children(countsNode))
+            {
+                if (const auto countVal = doc.read_u32(countNode))
+                {
+                    m_viewportCounts[string{doc.get_node_name(countNode)}] = *countVal;
                 }
             }
         }
@@ -185,6 +198,18 @@ namespace oblo::editor
         if (!m_lastScene.is_nil())
         {
             doc.child_value(root, "lastScene"_hsv, property_value_wrapper{m_lastScene});
+        }
+
+        if (!m_viewportCounts.empty())
+        {
+            const u32 countsNode = doc.child_object(root, "viewportCounts"_hsv);
+            for (const auto& [editorKey, count] : m_viewportCounts)
+            {
+                if (count > 0)
+                {
+                    doc.child_value(countsNode, hashed_string_view{editorKey}, property_value_wrapper{count});
+                }
+            }
         }
 
         const u32 scenesNode = doc.child_object(root, "scenes"_hsv);
@@ -265,5 +290,26 @@ namespace oblo::editor
         }
 
         m_scenes[sceneId].viewports[slot] = state;
+    }
+
+    u32 editor_state::get_viewport_count(string_view editorKey) const
+    {
+        const auto it = m_viewportCounts.find(string{editorKey});
+        if (it == m_viewportCounts.end())
+        {
+            return 0;
+        }
+
+        return it->second;
+    }
+
+    void editor_state::set_viewport_count(string_view editorKey, u32 count)
+    {
+        if (editorKey.empty())
+        {
+            return;
+        }
+
+        m_viewportCounts[string{editorKey}] = count;
     }
 }

@@ -2,6 +2,8 @@
 
 #include <oblo/core/expected.hpp>
 #include <oblo/core/string/cstring_view.hpp>
+#include <oblo/core/string/string.hpp>
+#include <oblo/core/string/string_view.hpp>
 #include <oblo/core/unordered_map.hpp>
 #include <oblo/core/uuid.hpp>
 #include <oblo/math/quaternion.hpp>
@@ -32,6 +34,9 @@ namespace oblo::editor
         bool try_get_viewport_camera(const uuid& sceneId, u32 slot, viewport_camera_state& outState) const;
         void set_viewport_camera(const uuid& sceneId, u32 slot, const viewport_camera_state& state);
 
+        u32 get_viewport_count(string_view editorKey) const;
+        void set_viewport_count(string_view editorKey, u32 count);
+
     private:
         struct scene_state
         {
@@ -40,6 +45,7 @@ namespace oblo::editor
 
     private:
         uuid m_lastScene{};
+        unordered_map<string, u32> m_viewportCounts;
         unordered_map<uuid, scene_state> m_scenes;
     };
 }
