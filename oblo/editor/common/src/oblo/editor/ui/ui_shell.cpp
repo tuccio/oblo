@@ -619,9 +619,15 @@ namespace oblo::editor
             if (vis.panelId == id)
             {
                 m_currentPanelRect = vis.contentRect;
-                const ui::id_scope panelBodyScope{m_ui, "panel_body"};
+                ui::layout_id panelElementId{};
+
+                {
+                    const ui::id_scope panelBodyScope{m_ui, "panel_body"};
+                    panelElementId = m_ui.make_id(id.value);
+                }
+
                 const ui::container_descriptor desc{
-                    .elementId = m_ui.make_id(id.value),
+                    .elementId = panelElementId,
                     .direction = ui::layout_direction::top_to_bottom,
                     .width = ui::fixed_size(max(vis.contentRect.width, 1.f)),
                     .height = ui::fixed_size(max(vis.contentRect.height, 1.f)),
