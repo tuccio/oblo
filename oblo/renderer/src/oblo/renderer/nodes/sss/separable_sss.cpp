@@ -38,22 +38,23 @@ namespace oblo
             isHorizontal ? "HORIZONTAL 1"_hsv : "HORIZONTAL 0"_hsv,
         };
 
-        passInstance = ctx.compute_pass(sssPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(sssPass, {.defines = defines});
+        passInstance = pass.get();
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
-        ctx.acquire(inTileList, buffer_usage::storage_read);
-        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        pass.acquire(inTileList, buffer_usage::storage_read);
+        pass.acquire(inIndirectArgs, buffer_usage::indirect);
 
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-        ctx.acquire(inDiffuseSSS, texture_usage::storage_read);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        pass.acquire(inDiffuseSSS, texture_usage::storage_read);
 
         if (isHorizontal)
         {
-            ctx.create(outDiffuseSSS,
+            pass.create(outDiffuseSSS,
                 {
                     .width = resolution.x,
                     .height = resolution.y,
@@ -64,7 +65,7 @@ namespace oblo
         }
         else
         {
-            ctx.acquire(inOutShadedImage, texture_usage::storage_write);
+            pass.acquire(inOutShadedImage, texture_usage::storage_write);
             ctx.reroute(inOutShadedImage, outShadedImage);
         }
     }

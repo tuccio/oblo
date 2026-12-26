@@ -72,6 +72,7 @@ namespace oblo
 
         m_transferPass = {};
         m_uploads.clear();
+        frame_graph_pass_builder<transfer_pass_instance> transferPass{};
 
         for (const auto& cmd : commands)
         {
@@ -124,14 +125,15 @@ namespace oblo
                     break;
                 }
 
-                if (!m_transferPass)
+                if (!transferPass)
                 {
-                    m_transferPass = ctx.transfer_pass();
+                    transferPass = ctx.transfer_pass();
+                    m_transferPass = transferPass.get();
                 }
 
                 const pin::texture resource = ctx.get_resource(it->second.texture);
 
-                ctx.acquire(resource, texture_usage::transfer_destination);
+                transferPass.acquire(resource, texture_usage::transfer_destination);
 
                 const u32 bpp = bytes_per_pixel(texturePtr->format);
                 const u32 rowPitch = texturePtr->rowPitch;
@@ -176,7 +178,9 @@ namespace oblo
         }
     }
 
-    h32<resident_texture> ui_atlas_cache::get_resident(const frame_graph_build_context& ctx, h32<ui::texture> id)
+    h32<resident_texture> ui_atlas_cache::get_resident(const frame_graph_build_context& ctx,
+        const frame_graph_pass_builder<render_pass_instance>& pass,
+        h32<ui::texture> id)
     {
         if (!id)
         {
@@ -198,7 +202,7 @@ namespace oblo
         }
 
         const h32 t = ctx.get_resource(it->second.texture);
-        const h32 resident = ctx.acquire_bindless(t, texture_usage::shader_read);
+        const h32 resident = pass.acquire_bindless(t, texture_usage::shader_read);
         m_resident.emplace(id, resident);
 
         return resident;

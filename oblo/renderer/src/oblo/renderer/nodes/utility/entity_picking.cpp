@@ -21,23 +21,25 @@ namespace oblo
 
     void entity_picking::build(const frame_graph_build_context& ctx)
     {
-        pickingPassInstance = ctx.compute_pass(pickingPass, {});
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        const auto picking = ctx.compute_pass(pickingPass, {});
+        pickingPassInstance = picking.get();
+        picking.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(inGBuffer1, texture_usage::storage_read);
+        picking.acquire(inCameraBuffer, buffer_usage::uniform);
+        picking.acquire(inDepthBuffer, texture_usage::shader_read);
+        picking.acquire(inGBuffer1, texture_usage::storage_read);
 
-        ctx.create(outPickingId,
+        picking.create(outPickingId,
             {
                 .size = u32(sizeof(picking_result)),
             },
             buffer_usage::storage_write);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, picking, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
-        downloadInstance = ctx.transfer_pass();
-        ctx.acquire(outPickingId, buffer_usage::download);
+        const auto download = ctx.transfer_pass();
+        downloadInstance = download.get();
+        download.acquire(outPickingId, buffer_usage::download);
     }
 
     void entity_picking::execute(const frame_graph_execute_context& ctx)

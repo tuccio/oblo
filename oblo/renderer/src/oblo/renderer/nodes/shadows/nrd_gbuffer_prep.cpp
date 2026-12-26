@@ -80,24 +80,25 @@ namespace oblo
             outHalfMvDefine.as<hashed_string_view>(),
         };
 
-        prepPassInstance = ctx.compute_pass(prepPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(prepPass, {.defines = defines});
+        prepPassInstance = pass.get();
 
         if (needViewZ)
         {
-            ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-            ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+            pass.acquire(inDepthBuffer, texture_usage::shader_read);
+            pass.acquire(inCameraBuffer, buffer_usage::uniform);
         }
 
         if (needNormalRoughness)
         {
-            ctx.acquire(inGBuffer1, texture_usage::storage_read);
-            ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-            acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+            pass.acquire(inGBuffer1, texture_usage::storage_read);
+            pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
+            acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
         }
 
         if (writeHalfMotionVectors)
         {
-            ctx.acquire(inMotionVectors, texture_usage::shader_read);
+            pass.acquire(inMotionVectors, texture_usage::shader_read);
         }
 
         const auto refInitializer = ctx.get_current_initializer(
@@ -109,7 +110,7 @@ namespace oblo
 
         if (writeViewZ)
         {
-            ctx.create(outViewZ,
+            pass.create(outViewZ,
                 {
                     .width = width,
                     .height = height,
@@ -120,7 +121,7 @@ namespace oblo
 
         if (writeNormalRoughness)
         {
-            ctx.create(outNormalRoughness,
+            pass.create(outNormalRoughness,
                 {
                     .width = width,
                     .height = height,
@@ -136,7 +137,7 @@ namespace oblo
 
             if (writeHalfViewZ)
             {
-                ctx.create(outHalfViewZ,
+                pass.create(outHalfViewZ,
                     {
                         .width = halfWidth,
                         .height = halfHeight,
@@ -147,7 +148,7 @@ namespace oblo
 
             if (writeHalfNormalRoughness)
             {
-                ctx.create(outHalfNormalRoughness,
+                pass.create(outHalfNormalRoughness,
                     {
                         .width = halfWidth,
                         .height = halfHeight,
@@ -158,7 +159,7 @@ namespace oblo
 
             if (writeHalfMotionVectors)
             {
-                ctx.create(outHalfMotionVectors,
+                pass.create(outHalfMotionVectors,
                     {
                         .width = halfWidth,
                         .height = halfHeight,

@@ -34,7 +34,7 @@ namespace oblo
 
     void environment_provider::build(const frame_graph_build_context& ctx)
     {
-        ctx.empty_pass();
+        const auto pass = ctx.empty_pass();
 
         // Skybox
         const auto& texturePtr = ctx.access(inSkyboxResource);
@@ -45,7 +45,7 @@ namespace oblo
             .texture = ctx.load_resource(texturePtr),
         };
 
-        ctx.create(outSkyboxSettingsBuffer,
+        pass.create(outSkyboxSettingsBuffer,
             buffer_resource_initializer{
                 .size = sizeof(skybox_settings_buffer),
                 .data = as_bytes(span{&skyboxContent, 1}),
@@ -79,7 +79,7 @@ namespace oblo
             .volumeCount = u32(volumes.size()),
         };
 
-        ctx.create(outFogSettingsBuffer,
+        pass.create(outFogSettingsBuffer,
             buffer_resource_initializer{
                 .size = sizeof(fog_settings_buffer),
                 .data = as_bytes(span{&fogContent, 1}),
@@ -88,7 +88,7 @@ namespace oblo
 
         if (!volumes.empty())
         {
-            ctx.create(outFogVolumesBuffer,
+            pass.create(outFogVolumesBuffer,
                 buffer_resource_initializer{
                     .size = volumes.size_bytes(),
                     .data = as_bytes(volumes),
@@ -98,7 +98,7 @@ namespace oblo
         else
         {
             const fog_volume_data dummy{};
-            ctx.create(outFogVolumesBuffer,
+            pass.create(outFogVolumesBuffer,
                 buffer_resource_initializer{
                     .size = sizeof(fog_volume_data),
                     .data = as_bytes(span{&dummy, 1}),

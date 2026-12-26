@@ -17,7 +17,8 @@ namespace oblo
 
     void material_classify::build(const frame_graph_build_context& ctx)
     {
-        passInstance = ctx.compute_pass(classifyPass, {});
+        const auto pass = ctx.compute_pass(classifyPass, {});
+        passInstance = pass.get();
 
         const auto resolution = ctx.access(inResolution);
         const u32 tilesX = round_up_div(resolution.x, 8u);
@@ -25,8 +26,8 @@ namespace oblo
         const u32 maxTiles = max(tilesX * tilesY, 1u);
         const u32 tileBufferSize = maxTiles * sizeof(u32);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
         static constexpr u32 kInitialIndirectArgs[] = {
             0u, 1u, 1u, // Standard
@@ -36,18 +37,18 @@ namespace oblo
             0u, 1u, 1u, // Coat
         };
 
-        ctx.create(outIndirectArgs,
+        pass.create(outIndirectArgs,
             {
                 .size = sizeof(kInitialIndirectArgs),
                 .data = as_bytes(span{kInitialIndirectArgs}),
             },
             buffer_usage::storage_write);
 
-        ctx.create(outStandardTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
-        ctx.create(outLayeredTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
-        ctx.create(outSSSTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
-        ctx.create(outGlassTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
-        ctx.create(outCoatTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
+        pass.create(outStandardTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
+        pass.create(outLayeredTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
+        pass.create(outSSSTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
+        pass.create(outGlassTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
+        pass.create(outCoatTiles, {.size = tileBufferSize}, buffer_usage::storage_write);
     }
 
     void material_classify::execute(const frame_graph_execute_context& ctx)

@@ -1408,17 +1408,19 @@ namespace oblo::swapchain_graph
         {
             if (ctx.has_source(inRenderedImage) && inRenderedImage != inSwapchainImage)
             {
-                blitPass = ctx.transfer_pass();
-                ctx.acquire(inRenderedImage, texture_usage::transfer_source);
-                ctx.acquire(inSwapchainImage, texture_usage::transfer_destination);
+                const auto pass = ctx.transfer_pass();
+                blitPass = pass.get();
+                pass.acquire(inRenderedImage, texture_usage::transfer_source);
+                pass.acquire(inSwapchainImage, texture_usage::transfer_destination);
             }
             else
             {
                 blitPass = {};
             }
 
-            emptyPass = ctx.empty_pass();
-            ctx.acquire(inSwapchainImage, texture_usage::present);
+            const auto pass = ctx.empty_pass();
+            emptyPass = pass.get();
+            pass.acquire(inSwapchainImage, texture_usage::present);
         }
 
         void execute(const frame_graph_execute_context& ctx)

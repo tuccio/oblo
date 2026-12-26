@@ -33,14 +33,15 @@ namespace oblo
     {
         const vec2u resolution = ctx.access(inResolution);
 
-        denoisePassInstance = ctx.empty_pass();
+        const auto denoisePass = ctx.empty_pass();
+        denoisePassInstance = denoisePass.get();
 
-        ctx.acquire(inRadianceHitDist, texture_usage::shader_read);
-        ctx.acquire(inViewZ, texture_usage::shader_read);
-        ctx.acquire(inNormalRoughness, texture_usage::shader_read);
-        ctx.acquire(inMotionVectors, texture_usage::shader_read);
+        denoisePass.acquire(inRadianceHitDist, texture_usage::shader_read);
+        denoisePass.acquire(inViewZ, texture_usage::shader_read);
+        denoisePass.acquire(inNormalRoughness, texture_usage::shader_read);
+        denoisePass.acquire(inMotionVectors, texture_usage::shader_read);
 
-        ctx.create(denoisedRadiance,
+        denoisePass.create(denoisedRadiance,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -48,13 +49,14 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        compositePassInstance = ctx.compute_pass(compositePass, {});
+        const auto compPass = ctx.compute_pass(compositePass, {});
+        compositePassInstance = compPass.get();
 
-        ctx.acquire(denoisedRadiance, texture_usage::storage_read);
-        ctx.acquire(inAlbedo, texture_usage::storage_read);
-        ctx.acquire(inEmissive, texture_usage::storage_read);
+        compPass.acquire(denoisedRadiance, texture_usage::storage_read);
+        compPass.acquire(inAlbedo, texture_usage::storage_read);
+        compPass.acquire(inEmissive, texture_usage::storage_read);
 
-        ctx.create(outShadedImage,
+        compPass.create(outShadedImage,
             {
                 .width = resolution.x,
                 .height = resolution.y,

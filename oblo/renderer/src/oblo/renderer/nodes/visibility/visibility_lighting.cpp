@@ -24,13 +24,14 @@ namespace oblo
 
     void visibility_gbuffer::build(const frame_graph_build_context& ctx)
     {
-        gbufferPassInstance = ctx.compute_pass(gbufferPass, {});
+        const auto pass = ctx.compute_pass(gbufferPass, {});
+        gbufferPassInstance = pass.get();
 
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.create(outGBuffer0,
+        pass.create(outGBuffer0,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -39,7 +40,7 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.create(outGBuffer1,
+        pass.create(outGBuffer1,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -48,7 +49,7 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.create(outGBuffer2,
+        pass.create(outGBuffer2,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -57,11 +58,11 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-        ctx.acquire(inEntitySetBuffer, buffer_usage::storage_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
+        pass.acquire(inEntitySetBuffer, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void visibility_gbuffer::execute(const frame_graph_execute_context& ctx)
@@ -120,20 +121,21 @@ namespace oblo
             isLayered ? "USE_LAYERED 1"_hsv : "USE_LAYERED 0"_hsv,
         };
 
-        lightingPassInstance = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {.defines = defines});
+        lightingPassInstance = pass.get();
 
         const auto resolution = ctx.access(inResolution);
 
         if (isLayered && ctx.has_source(inShadedImage) && ctx.has_source(inDiffuseSSS))
         {
-            ctx.acquire(inShadedImage, texture_usage::storage_write);
-            ctx.acquire(inDiffuseSSS, texture_usage::storage_write);
+            pass.acquire(inShadedImage, texture_usage::storage_write);
+            pass.acquire(inDiffuseSSS, texture_usage::storage_write);
             ctx.reroute(inShadedImage, outShadedImage);
             ctx.reroute(inDiffuseSSS, outDiffuseSSS);
         }
         else
         {
-            ctx.create(outShadedImage,
+            pass.create(outShadedImage,
                 {
                     .width = resolution.x,
                     .height = resolution.y,
@@ -141,7 +143,7 @@ namespace oblo
                 },
                 texture_usage::storage_write);
 
-            ctx.create(outDiffuseSSS,
+            pass.create(outDiffuseSSS,
                 {
                     .width = resolution.x,
                     .height = resolution.y,
@@ -151,23 +153,23 @@ namespace oblo
                 texture_usage::storage_write);
         }
 
-        ctx.acquire(inTileList, buffer_usage::storage_read);
-        ctx.acquire(inIndirectArgs, buffer_usage::indirect);
+        pass.acquire(inTileList, buffer_usage::storage_read);
+        pass.acquire(inIndirectArgs, buffer_usage::indirect);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inLightConfig, buffer_usage::uniform);
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
-        ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inLightConfig, buffer_usage::uniform);
+        pass.acquire(inLightBuffer, buffer_usage::storage_read);
+        pass.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
 
         if (withGI)
         {
-            ctx.acquire(inSurfelGI, texture_usage::shader_read);
-            ctx.acquire(inAmbientOcclusion, texture_usage::shader_read);
+            pass.acquire(inSurfelGI, texture_usage::shader_read);
+            pass.acquire(inAmbientOcclusion, texture_usage::shader_read);
         }
 
         if (withReflections)
         {
-            ctx.acquire(inReflections, texture_usage::shader_read);
+            pass.acquire(inReflections, texture_usage::shader_read);
         }
 
         const auto lights = ctx.access(inLights);
@@ -178,23 +180,23 @@ namespace oblo
         // We register all shadow maps
         for (const auto& e : ctx.access(inShadowSink))
         {
-            shadowMaps[e.lightIndex] = ctx.acquire_bindless(e.resource, texture_usage::shader_read);
+            shadowMaps[e.lightIndex] = pass.acquire_bindless(e.resource, texture_usage::shader_read);
         }
 
-        ctx.create(outShadowMaps,
+        pass.create(outShadowMaps,
             {
                 .size = narrow_cast<u32>(shadowMaps.size_bytes()),
                 .data = as_bytes(shadowMaps),
             },
             buffer_usage::storage_read);
 
-        ctx.acquire(inGBuffer0, texture_usage::storage_read);
-        ctx.acquire(inGBuffer1, texture_usage::storage_read);
-        ctx.acquire(inGBuffer2, texture_usage::storage_read);
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(inGBuffer0, texture_usage::storage_read);
+        pass.acquire(inGBuffer1, texture_usage::storage_read);
+        pass.acquire(inGBuffer2, texture_usage::storage_read);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void deferred_lighting::execute(const frame_graph_execute_context& ctx)
@@ -275,13 +277,14 @@ namespace oblo
         const h32<compute_pass> pass = debugPasses.passes[u32(debugMode)];
         OBLO_ASSERT(pass);
 
-        debugPassInstance = ctx.compute_pass(pass, {});
+        const auto passBuilder = ctx.compute_pass(pass, {});
+        debugPassInstance = passBuilder.get();
 
         const auto resolution = ctx.access(inResolution);
 
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        passBuilder.acquire(inVisibilityBuffer, texture_usage::storage_read);
 
-        ctx.create(outShadedImage,
+        passBuilder.create(outShadedImage,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -289,11 +292,11 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
+        passBuilder.acquire(inCameraBuffer, buffer_usage::uniform);
 
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        passBuilder.acquire(inMeshDatabase, buffer_usage::storage_read);
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, passBuilder, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void visibility_debug::execute(const frame_graph_execute_context& ctx)

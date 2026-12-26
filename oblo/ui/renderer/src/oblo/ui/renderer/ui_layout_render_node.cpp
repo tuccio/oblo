@@ -57,7 +57,7 @@ namespace oblo
         // resident GPU textures in sync with the CPU-side atlases.
         atlasCache->sync(ctx, textures, textureCommands);
 
-        rasterizePassInstance =
+        const auto pass =
             ctx
                 .render_pass(rasterizePass,
                     {
@@ -91,6 +91,7 @@ namespace oblo
                             },
                         .primitiveTopology = gpu::primitive_topology::triangle_fan,
                     });
+        rasterizePassInstance = pass.get();
 
         // Acquire any external frame-graph textures (e.g. 3D viewports) pushed this frame.
         externalTextures.clear();
@@ -100,7 +101,7 @@ namespace oblo
             {
                 externalTextures.resize(ext.slot + 1);
             }
-            externalTextures[ext.slot] = ctx.acquire_bindless(ext.texture, texture_usage::shader_read);
+            externalTextures[ext.slot] = pass.acquire_bindless(ext.texture, texture_usage::shader_read);
         }
 
         // Build the per-draw instance data and scissor batches.
@@ -230,7 +231,7 @@ namespace oblo
                 }
                 else if (cmd.texturedRect.texture)
                 {
-                    textureId = atlasCache->get_resident(ctx, cmd.texturedRect.texture);
+                    textureId = atlasCache->get_resident(ctx, pass, cmd.texturedRect.texture);
                     if (atlasCache->is_rgba(cmd.texturedRect.texture))
                     {
                         flags = flag_rgba;
@@ -316,10 +317,10 @@ namespace oblo
         if (instanceCount > 0)
         {
             const auto staged = ctx.stage_upload(as_bytes(span<const ui_instance>{instances.data(), instances.size()}));
-            ctx.create(instanceBuffer, staged, buffer_usage::storage_read);
+            pass.create(instanceBuffer, staged, buffer_usage::storage_read);
         }
 
-        ctx.create(outImage,
+        pass.create(outImage,
             texture_resource_initializer{
                 .width = width,
                 .height = height,

@@ -24,7 +24,9 @@ namespace oblo
             span<const ui::texture> textures,
             span<const ui::texture_command> commands);
 
-        h32<resident_texture> get_resident(const frame_graph_build_context& ctx, h32<ui::texture> id);
+        h32<resident_texture> get_resident(const frame_graph_build_context& ctx,
+            const frame_graph_pass_builder<render_pass_instance>& pass,
+            h32<ui::texture> id);
 
         bool is_rgba(h32<ui::texture> id) const;
 

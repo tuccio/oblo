@@ -395,10 +395,12 @@ namespace oblo
         };
     }
 
-    void frame_graph_build_context::create(
-        pin::texture texture, const texture_resource_initializer& initializer, gpu::image_resource_state usage) const
+    void frame_graph_build_context::create(h32<frame_graph_pass> pass,
+        pin::texture texture,
+        const texture_resource_initializer& initializer,
+        gpu::image_resource_state usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
         const gpu::image_descriptor imageInitializer = create_image_initializer(initializer,
             convert_texture_access(usage) | gpu::image_usage::shader_sample | gpu::image_usage::transfer_source |
@@ -418,15 +420,17 @@ namespace oblo
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_texture(imageInitializer, range, stableId);
 
         m_frameGraph.add_transient_resource(texture, poolIndex);
-        m_frameGraph.add_resource_transition(texture, usage);
+        m_frameGraph.add_resource_transition(pass, texture, usage);
 
         add_texture_accesss(m_frameGraph.resourcePool, m_frameGraph, texture, usage);
     }
 
-    void frame_graph_build_context::create(
-        pin::buffer buffer, const buffer_resource_initializer& initializer, buffer_access usage) const
+    void frame_graph_build_context::create(h32<frame_graph_pass> pass,
+        pin::buffer buffer,
+        const buffer_resource_initializer& initializer,
+        buffer_access usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
         flags allUsages = convert_buffer_usage(usage);
 
@@ -467,22 +471,24 @@ namespace oblo
 
         m_frameGraph.add_transient_buffer(buffer, poolIndex, stagedDataPtr);
 
-        const auto& currentPass = m_frameGraph.passes[m_state.currentPass.value];
+        const auto& currentPass = m_frameGraph.passes[pass.value];
 
         const auto [pipelineStage, access, accessKind] = convert_for_sync2(currentPass.kind, usage);
-        m_frameGraph.set_buffer_access(buffer, pipelineStage, access, accessKind, upload);
+        m_frameGraph.set_buffer_access(pass, buffer, pipelineStage, access, accessKind, upload);
 
         if (usage == buffer_access::download)
         {
             OBLO_ASSERT(currentPass.kind == pass_kind::transfer);
-            m_frameGraph.add_download(buffer);
+            m_frameGraph.add_download(pass, buffer);
         }
     }
 
-    void frame_graph_build_context::create(
-        pin::buffer buffer, const staging_buffer_span& stagedData, buffer_access usage) const
+    void frame_graph_build_context::create(h32<frame_graph_pass> pass,
+        pin::buffer buffer,
+        const staging_buffer_span& stagedData,
+        buffer_access usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
         flags allUsages = convert_buffer_usage(usage);
 
@@ -501,15 +507,15 @@ namespace oblo
 
         m_frameGraph.add_transient_buffer(buffer, poolIndex, &stagedData);
 
-        const auto& currentPass = m_frameGraph.passes[m_state.currentPass.value];
+        const auto& currentPass = m_frameGraph.passes[pass.value];
 
         const auto [pipelineStage, access, accessKind] = convert_for_sync2(currentPass.kind, usage);
-        m_frameGraph.set_buffer_access(buffer, pipelineStage, access, accessKind, stagedDataSize != 0);
+        m_frameGraph.set_buffer_access(pass, buffer, pipelineStage, access, accessKind, stagedDataSize != 0);
 
         if (usage == buffer_access::download)
         {
             OBLO_ASSERT(currentPass.kind == pass_kind::transfer);
-            m_frameGraph.add_download(buffer);
+            m_frameGraph.add_download(pass, buffer);
         }
     }
 
@@ -546,20 +552,21 @@ namespace oblo
         m_frameGraph.pinStorage.at(storageHandle).accelerationStructure = accelerationStructure;
     }
 
-    void frame_graph_build_context::acquire(pin::texture texture, gpu::image_resource_state usage) const
+    void frame_graph_build_context::acquire(
+        h32<frame_graph_pass> pass, pin::texture texture, gpu::image_resource_state usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
-        m_frameGraph.add_resource_transition(texture, usage);
+        m_frameGraph.add_resource_transition(pass, texture, usage);
         add_texture_accesss(m_frameGraph.resourcePool, m_frameGraph, texture, usage);
     }
 
-    h32<resident_texture> frame_graph_build_context::acquire_bindless(pin::texture texture,
-        gpu::image_resource_state usage) const
+    h32<resident_texture> frame_graph_build_context::acquire_bindless(
+        h32<frame_graph_pass> pass, pin::texture texture, gpu::image_resource_state usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
-        m_frameGraph.add_resource_transition(texture, usage);
+        m_frameGraph.add_resource_transition(pass, texture, usage);
         add_texture_accesss(m_frameGraph.resourcePool, m_frameGraph, texture, usage);
 
         const auto bindlessHandle = m_args.rendererPlatform.textureRegistry.acquire();
@@ -573,23 +580,23 @@ namespace oblo
         return m_args.rendererPlatform.resourceCache.get_or_add(texture);
     }
 
-    void frame_graph_build_context::acquire(pin::buffer buffer, buffer_access usage) const
+    void frame_graph_build_context::acquire(h32<frame_graph_pass> pass, pin::buffer buffer, buffer_access usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
         const auto poolIndex = m_frameGraph.find_pool_index(buffer);
         OBLO_ASSERT(poolIndex, "The buffer might not have an input connected, or needs to be created");
         m_frameGraph.resourcePool.add_transient_buffer_usage(poolIndex, convert_buffer_usage(usage));
 
-        const auto& currentPass = m_frameGraph.passes[m_state.currentPass.value];
+        const auto& currentPass = m_frameGraph.passes[pass.value];
         const auto [pipelineStage, access, accessKind] = convert_for_sync2(currentPass.kind, usage);
 
-        m_frameGraph.set_buffer_access(buffer, pipelineStage, access, accessKind, false);
+        m_frameGraph.set_buffer_access(pass, buffer, pipelineStage, access, accessKind, false);
 
         if (usage == buffer_access::download)
         {
             OBLO_ASSERT(currentPass.kind == pass_kind::transfer);
-            m_frameGraph.add_download(buffer);
+            m_frameGraph.add_download(pass, buffer);
         }
     }
 
@@ -638,28 +645,28 @@ namespace oblo
         return m_frameGraph.currentNode != owner;
     }
 
-    pin::buffer frame_graph_build_context::create_dynamic_buffer(const buffer_resource_initializer& initializer,
-        buffer_access usage) const
+    pin::buffer frame_graph_build_context::create_dynamic_buffer(
+        h32<frame_graph_pass> pass, const buffer_resource_initializer& initializer, buffer_access usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
         const auto pinHandle = m_frameGraph.allocate_dynamic_resource_pin();
 
         const pin::buffer resource{pinHandle.value};
-        create(resource, initializer, usage);
+        create(pass, resource, initializer, usage);
 
         return resource;
     }
 
-    pin::buffer frame_graph_build_context::create_dynamic_buffer(const staging_buffer_span& stagedData,
-        buffer_access usage) const
+    pin::buffer frame_graph_build_context::create_dynamic_buffer(
+        h32<frame_graph_pass> pass, const staging_buffer_span& stagedData, buffer_access usage) const
     {
-        OBLO_ASSERT(m_state.currentPass);
+        OBLO_ASSERT(pass);
 
         const auto pinHandle = m_frameGraph.allocate_dynamic_resource_pin();
 
         const pin::buffer resource{pinHandle.value};
-        create(resource, stagedData, usage);
+        create(pass, resource, stagedData, usage);
 
         return resource;
     }
@@ -713,46 +720,46 @@ namespace oblo
     {
     }
 
-    h32<compute_pass_instance> frame_graph_build_context::compute_pass(h32<oblo::compute_pass> pass,
+    frame_graph_pass_builder<compute_pass_instance> frame_graph_build_context::compute_pass(h32<oblo::compute_pass> pass,
         const compute_pipeline_initializer& initializer) const
     {
-        const auto h = m_frameGraph.begin_pass_build(m_state, pass_kind::compute);
+        const auto h = m_frameGraph.begin_pass_build(pass_kind::compute);
         auto& pm = m_args.rendererPlatform.passManager;
         m_frameGraph.passes[h.value].computePipeline = pm.get_or_create_pipeline(pass, initializer);
 
-        return h32<compute_pass_instance>{h.value};
+        return {*this, h32<compute_pass_instance>{h.value}};
     }
 
-    h32<render_pass_instance> frame_graph_build_context::render_pass(h32<oblo::render_pass> pass,
+    frame_graph_pass_builder<render_pass_instance> frame_graph_build_context::render_pass(h32<oblo::render_pass> pass,
         const render_pipeline_initializer& initializer) const
     {
-        const auto h = m_frameGraph.begin_pass_build(m_state, pass_kind::graphics);
+        const auto h = m_frameGraph.begin_pass_build(pass_kind::graphics);
         auto& pm = m_args.rendererPlatform.passManager;
         m_frameGraph.passes[h.value].renderPipeline = pm.get_or_create_pipeline(pass, initializer);
 
-        return h32<render_pass_instance>{h.value};
+        return {*this, h32<render_pass_instance>{h.value}};
     }
 
-    h32<raytracing_pass_instance> frame_graph_build_context::raytracing_pass(h32<oblo::raytracing_pass> pass,
-        const raytracing_pipeline_initializer& initializer) const
+    frame_graph_pass_builder<raytracing_pass_instance> frame_graph_build_context::raytracing_pass(
+        h32<oblo::raytracing_pass> pass, const raytracing_pipeline_initializer& initializer) const
     {
-        const auto h = m_frameGraph.begin_pass_build(m_state, pass_kind::raytracing);
+        const auto h = m_frameGraph.begin_pass_build(pass_kind::raytracing);
         auto& pm = m_args.rendererPlatform.passManager;
         m_frameGraph.passes[h.value].raytracingPipeline = pm.get_or_create_pipeline(pass, initializer);
 
-        return h32<raytracing_pass_instance>{h.value};
+        return {*this, h32<raytracing_pass_instance>{h.value}};
     }
 
-    h32<transfer_pass_instance> frame_graph_build_context::transfer_pass() const
+    frame_graph_pass_builder<transfer_pass_instance> frame_graph_build_context::transfer_pass() const
     {
-        const auto h = m_frameGraph.begin_pass_build(m_state, pass_kind::transfer);
-        return h32<transfer_pass_instance>{h.value};
+        const auto h = m_frameGraph.begin_pass_build(pass_kind::transfer);
+        return {*this, h32<transfer_pass_instance>{h.value}};
     }
 
-    h32<empty_pass_instance> frame_graph_build_context::empty_pass() const
+    frame_graph_pass_builder<empty_pass_instance> frame_graph_build_context::empty_pass() const
     {
-        const auto h = m_frameGraph.begin_pass_build(m_state, pass_kind::none);
-        return h32<empty_pass_instance>{h.value};
+        const auto h = m_frameGraph.begin_pass_build(pass_kind::none);
+        return {*this, h32<empty_pass_instance>{h.value}};
     }
 
     const gpu_info& frame_graph_build_context::get_gpu_info() const

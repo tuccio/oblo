@@ -17,13 +17,14 @@ namespace oblo
 
     void tone_mapping_node::build(const frame_graph_build_context& ctx)
     {
-        toneMappingPassInstance = ctx.compute_pass(toneMappingPass, {});
+        const auto pass = ctx.compute_pass(toneMappingPass, {});
+        toneMappingPassInstance = pass.get();
 
         const auto hdrInit = ctx.get_current_initializer(inHDR).value_or(texture_init_desc{});
 
-        ctx.acquire(inHDR, texture_usage::storage_read);
+        pass.acquire(inHDR, texture_usage::storage_read);
 
-        ctx.create(outLDR,
+        pass.create(outLDR,
             texture_resource_initializer{
                 .width = hdrInit.width,
                 .height = hdrInit.height,

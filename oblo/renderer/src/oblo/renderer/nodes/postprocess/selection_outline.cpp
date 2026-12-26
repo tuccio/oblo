@@ -30,19 +30,21 @@ namespace oblo
             return;
         }
 
-        uploadPassInstance = ctx.transfer_pass();
-        ctx.create(selectedIdsBuffer,
+        const auto uploadPass = ctx.transfer_pass();
+        uploadPassInstance = uploadPass.get();
+        uploadPass.create(selectedIdsBuffer,
             {
                 .size = selection.selectedEntityCount * u32(sizeof(u32)),
             },
             buffer_usage::storage_upload);
 
-        outlinePassInstance = ctx.compute_pass(outlinePass, {});
+        const auto pass = ctx.compute_pass(outlinePass, {});
+        outlinePassInstance = pass.get();
 
-        ctx.acquire(outImage, texture_usage::storage_write);
-        ctx.acquire(inVisibilityBuffer, texture_usage::storage_read);
-        ctx.acquire(selectedIdsBuffer, buffer_usage::storage_read);
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        pass.acquire(outImage, texture_usage::storage_write);
+        pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
+        pass.acquire(selectedIdsBuffer, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
     }
 
     void selection_outline::execute(const frame_graph_execute_context& ctx)

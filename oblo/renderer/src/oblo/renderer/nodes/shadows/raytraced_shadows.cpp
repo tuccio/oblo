@@ -40,13 +40,14 @@ namespace oblo
             halfRes.as<hashed_string_view>(),
         };
 
-        shadowPassInstance = ctx.compute_pass(shadowPass, {.defines = defines});
+        const auto pass = ctx.compute_pass(shadowPass, {.defines = defines});
+        shadowPassInstance = pass.get();
 
         const auto resolution = ctx.access(inResolution);
         const vec2u outRes =
             cfg.halfRes ? vec2u{round_up_div(resolution.x, 2u), round_up_div(resolution.y, 2u)} : resolution;
 
-        ctx.create(outShadow,
+        pass.create(outShadow,
             {
                 .width = outRes.x,
                 .height = outRes.y,
@@ -54,7 +55,7 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.create(outPenumbra,
+        pass.create(outPenumbra,
             {
                 .width = outRes.x,
                 .height = outRes.y,
@@ -62,13 +63,13 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
-        ctx.acquire(cfg.halfRes ? inHalfNormalRoughness : inNormalRoughness, texture_usage::shader_read);
+        pass.acquire(inDepthBuffer, texture_usage::shader_read);
+        pass.acquire(cfg.halfRes ? inHalfNormalRoughness : inNormalRoughness, texture_usage::shader_read);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inLightBuffer, buffer_usage::storage_read);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inLightBuffer, buffer_usage::storage_read);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         randomSeed = ctx.get_random_generator().generate();
     }

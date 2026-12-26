@@ -66,4 +66,19 @@ namespace oblo::gpu
         state = tracked->state;
         return true;
     }
+
+    bool image_state_tracker::try_get_state(
+        h32<image> handle, flags<pipeline_sync_stage>& pipeline, image_resource_state& state) const
+    {
+        auto* const tracked = m_state.try_find(handle);
+
+        if (!tracked)
+        {
+            return false;
+        }
+
+        pipeline = tracked->pipeline;
+        state = tracked->state;
+        return true;
+    }
 }

@@ -36,7 +36,8 @@ namespace oblo
 
     void frustum_culling::build(const frame_graph_build_context& ctx)
     {
-        cullPassInstance = ctx.compute_pass(cullPass, {});
+        const auto pass = ctx.compute_pass(cullPass, {});
+        cullPassInstance = pass.get();
 
         auto& allocator = ctx.get_frame_allocator();
         auto& drawBufferData = ctx.access(outDrawBufferData);
@@ -68,13 +69,13 @@ namespace oblo
             draw_buffer_data& drawBuffer = drawBufferData[actualDrawsCount];
 
             drawBuffer = {
-                .drawCallCountBuffer = ctx.create_dynamic_buffer(
+                .drawCallCountBuffer = pass.create_dynamic_buffer(
                     {
                         .size = sizeof(u32),
                         .data = {as_bytes(span{&zero, 1})},
                     },
                     buffer_usage::storage_write),
-                .preCullingIdMap = ctx.create_dynamic_buffer(
+                .preCullingIdMap = pass.create_dynamic_buffer(
                     {
                         .size = u32(draw.numInstances * sizeof(u32)),
                     },
@@ -92,10 +93,10 @@ namespace oblo
             return;
         }
 
-        acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+        acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
-        ctx.acquire(inCameraBuffer, buffer_usage::uniform);
-        ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+        pass.acquire(inCameraBuffer, buffer_usage::uniform);
+        pass.acquire(inMeshDatabase, buffer_usage::storage_read);
     }
 
     void frustum_culling::execute(const frame_graph_execute_context& ctx)

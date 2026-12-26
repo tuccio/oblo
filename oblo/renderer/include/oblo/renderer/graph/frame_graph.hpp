@@ -112,7 +112,7 @@ namespace oblo
             return no_error;
         }
 
-        return "Output type mismatch: requested type does not match frame graph output"_err;
+        return "Input type mismatch: requested type does not match frame graph input"_err;
     }
 
     template <typename T>

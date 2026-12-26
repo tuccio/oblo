@@ -13,7 +13,7 @@ namespace oblo
             return;
         }
 
-        buildPass = ctx.transfer_pass();
+        buildPass = ctx.transfer_pass().get();
         frameAllocator = &ctx.get_frame_allocator();
 
         auto& drawRegistry = *ctx.access(inRenderWorld).drawRegistry;

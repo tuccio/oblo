@@ -10,10 +10,10 @@ namespace oblo
 {
     struct texture_resource_initializer
     {
-        u32 width;
-        u32 height;
-        gpu::image_format format;
-        bool isStable;
+        u32 width{};
+        u32 height{};
+        gpu::image_format format{};
+        bool isStable{};
         debug_label debugLabel{std::source_location::current()};
         u32 depth{1};
         flags<gpu::image_usage> extraUsages{};

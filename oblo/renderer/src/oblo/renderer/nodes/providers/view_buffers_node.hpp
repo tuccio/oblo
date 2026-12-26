@@ -32,25 +32,25 @@ namespace oblo
             const auto& cameraBuffer = ctx.access(inCameraData);
             const auto& timeBuffer = ctx.access(inTimeData);
 
-            ctx.empty_pass();
+            const auto pass = ctx.empty_pass();
 
-            ctx.create(outCameraBuffer,
+            pass.create(outCameraBuffer,
                 {
                     .size = sizeof(camera_buffer),
                     .data = as_bytes(span{&cameraBuffer, 1}),
                 },
                 buffer_access::uniform);
 
-            ctx.create(outTimeBuffer,
+            pass.create(outTimeBuffer,
                 {
                     .size = sizeof(time_buffer),
                     .data = as_bytes(span{&timeBuffer, 1}),
                 },
                 buffer_access::uniform);
 
-            acquire_instance_tables(ctx, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
+            acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
-            ctx.acquire(inMeshDatabase, buffer_usage::storage_read);
+            pass.acquire(inMeshDatabase, buffer_usage::storage_read);
 
             ctx.push(outCameraDataSink, ctx.access(inCameraData));
         }
