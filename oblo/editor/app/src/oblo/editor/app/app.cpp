@@ -1101,6 +1101,8 @@ namespace oblo::editor
         m_assetRegistry.shutdown();
         m_runtimeRegistry.shutdown();
 
+        m_updateDispatcher.shutdown();
+
         module_manager::get().shutdown();
 
         m_jobManager.shutdown();
