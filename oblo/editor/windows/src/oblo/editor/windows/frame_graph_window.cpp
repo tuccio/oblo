@@ -282,7 +282,7 @@ namespace oblo::editor
                             continue;
                         }
 
-                        if (ui::tree_node(u, sgId, hashed_string_view{sgName}, {.defaultOpen = isFiltering}))
+                        if (ui::tree_node(u, sgId, hashed_string_view{sgName}, {.defaultOpen = true}))
                         {
                             for (u32 outputIndex = 0; outputIndex < m_impl->subgraphOutputs.size32(); ++outputIndex)
                             {
