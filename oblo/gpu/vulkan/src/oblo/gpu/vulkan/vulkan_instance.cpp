@@ -1821,8 +1821,9 @@ namespace oblo::gpu::vk
 
             const auto& descriptor = descriptors[descriptorIdx];
 
-            const expected imageView = gpu::vk::image_utils::create_image_view_2d(m_device,
+            const expected imageView = gpu::vk::image_utils::create_image_view(m_device,
                 t.image,
+                convert_image_view_type(descriptor.type),
                 convert_enum(descriptor.format),
                 descriptor.mipLevels,
                 allocationCbs);

@@ -99,10 +99,10 @@ namespace oblo
                 .format = initializer.format,
                 .width = initializer.width,
                 .height = initializer.height,
-                .depth = 1,
+                .depth = initializer.depth ? initializer.depth : 1u,
                 .mipLevels = 1,
                 .arrayLayers = 1,
-                .type = gpu::image_type::plain_2d,
+                .type = initializer.depth > 1 ? gpu::image_type::plain_3d : gpu::image_type::plain_2d,
                 .samples = gpu::samples_count::one,
                 .memoryUsage = gpu::memory_usage::gpu_only,
                 .usages = usageFlags,
@@ -368,6 +368,11 @@ namespace oblo
                             .state = state,
                         });
 
+                        return true;
+                    }
+
+                    case gpu::bindable_resource_kind::sampler: {
+                        result = gpu::make_bindable_object(r->sampler);
                         return true;
                     }
 

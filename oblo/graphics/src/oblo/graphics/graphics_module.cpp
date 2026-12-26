@@ -11,7 +11,7 @@
 #include <oblo/graphics/systems/graphics_options.hpp>
 #include <oblo/graphics/systems/lighting_system.hpp>
 #include <oblo/graphics/systems/mesh_system.hpp>
-#include <oblo/graphics/systems/skybox_system.hpp>
+#include <oblo/graphics/systems/environment_system.hpp>
 #include <oblo/graphics/systems/viewport_system.hpp>
 #include <oblo/math/color.hpp>
 #include <oblo/modules/module_initializer.hpp>
@@ -92,7 +92,7 @@ namespace oblo
                     .after<barriers::renderer_extract>()
                     .before<barriers::renderer_update>();
 
-                builder.add_system<skybox_system>()
+                builder.add_system<environment_system>()
                     .after<barriers::renderer_extract>()
                     .before<barriers::renderer_update>();
 

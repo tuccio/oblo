@@ -37,6 +37,8 @@ namespace oblo::main_view
     constexpr string_view InSurfelsLastUsage{"SurfelsLastUsage"};
     constexpr string_view InShadowSink{"ShadowSink"};
     constexpr string_view InSkyboxSettingsBuffer{"SkyboxSettingsBuffer"};
+    constexpr string_view InFogSettings{"FogSettings"};
+    constexpr string_view InFogSettingsBuffer{"FogSettingsBuffer"};
 
     constexpr string_view InRTAOBias{"RTAOBias"};
     constexpr string_view InRTAOMaxDistance{"RTAOMaxDistance"};
@@ -123,6 +125,7 @@ namespace oblo::scene_data
     constexpr string_view InLights{"LightData"};
     constexpr string_view InSkyboxResource{"InSkyboxResource"};
     constexpr string_view InSkyboxSettings{"SkyboxSettings"};
+    constexpr string_view InFogSettings{"FogSettings"};
 
     constexpr string_view OutRenderWorld{"RenderWorld"};
     constexpr string_view OutLights{"LightData"};
@@ -134,6 +137,8 @@ namespace oblo::scene_data
     constexpr string_view OutSceneTlas{"SceneTlas"};
     constexpr string_view OutEcsEntitySetBuffer{"EcsEntitySetBuffer"};
     constexpr string_view OutSkyboxSettingsBuffer{"OutSkyboxSettingsBuffer"};
+    constexpr string_view OutFogSettings{"FogSettings"};
+    constexpr string_view OutFogSettingsBuffer{"OutFogSettingsBuffer"};
 
     frame_graph_template create(const frame_graph_registry& registry);
 }

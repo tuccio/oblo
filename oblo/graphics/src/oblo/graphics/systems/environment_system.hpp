@@ -12,7 +12,8 @@ namespace oblo
     class resource_registry;
     class scene_renderer;
 
-    class skybox_system
+    /// @brief Gathers the environment components (skybox, fog) and forwards them to the scene renderer.
+    class environment_system
     {
     public:
         void first_update(const ecs::system_update_context& ctx);

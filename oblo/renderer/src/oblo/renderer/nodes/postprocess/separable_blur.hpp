@@ -4,6 +4,8 @@
 #include <oblo/core/span.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/types.hpp>
+#include <oblo/gpu/enums.hpp>
+#include <oblo/gpu/forward.hpp>
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
 

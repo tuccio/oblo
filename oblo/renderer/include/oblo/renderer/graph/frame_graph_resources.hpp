@@ -14,6 +14,7 @@ namespace oblo
         gpu::image_format format;
         bool isStable;
         debug_label debugLabel{std::source_location::current()};
+        u32 depth{1};
     };
 
     struct buffer_resource_initializer

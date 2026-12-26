@@ -10,6 +10,7 @@
 #include <oblo/editor/ui/constants.hpp>
 #include <oblo/editor/utility/placement_collision.hpp>
 #include <oblo/graphics/components/camera_component.hpp>
+#include <oblo/graphics/components/fog_component.hpp>
 #include <oblo/graphics/components/gpu_components.hpp>
 #include <oblo/graphics/components/mesh_internal.hpp>
 #include <oblo/graphics/components/skin_component.hpp>
@@ -303,6 +304,148 @@ namespace oblo::editor
             const vec2 halfWidth = p * headSize * .5f;
 
             canvas.add_triangle_filled(tip, base + halfWidth, base - halfWidth, color);
+        }
+
+        vec2 clip_to_screen(vec2 origin, vec2 size, const vec4& clip)
+        {
+            const vec2 ndc = vec2{clip.x, clip.y} / clip.w;
+
+            return {
+                origin.x + (ndc.x + 1.f) * .5f * size.x,
+                origin.y + (1.f - ndc.y) * .5f * size.y,
+            };
+        }
+
+        bool clip_line_to_frustum(vec4& a, vec4& b)
+        {
+            // Reverse-Z clip space frustum: -w <= x <= w, -w <= y <= w, 0 <= z <= w.
+            const vec4 d = b - a;
+
+            f32 t0 = 0.f;
+            f32 t1 = 1.f;
+
+            const auto clip = [&t0, &t1](f32 p, f32 q) -> bool
+            {
+                if (std::abs(p) < 1e-8f)
+                {
+                    return q >= 0.f;
+                }
+
+                const f32 r = q / p;
+
+                if (p < 0.f)
+                {
+                    if (r > t1)
+                    {
+                        return false;
+                    }
+
+                    t0 = max(t0, r);
+                }
+                else
+                {
+                    if (r < t0)
+                    {
+                        return false;
+                    }
+
+                    t1 = min(t1, r);
+                }
+
+                return true;
+            };
+
+            if (!clip(-(d.x + d.w), a.x + a.w) || // left:   x + w >= 0
+                !clip(d.x - d.w, a.w - a.x) ||    // right:  w - x >= 0
+                !clip(-(d.y + d.w), a.y + a.w) || // bottom: y + w >= 0
+                !clip(d.y - d.w, a.w - a.y) ||    // top:    w - y >= 0
+                !clip(-d.z, a.z) ||               // far:    z >= 0
+                !clip(d.z - d.w, a.w - a.z))      // near:   w - z >= 0
+            {
+                return false;
+            }
+
+            const vec4 newA = a + d * t0;
+            const vec4 newB = a + d * t1;
+            a = newA;
+            b = newB;
+
+            return a.w > 1e-5f && b.w > 1e-5f;
+        }
+
+        void draw_fog_bounds(const gizmo_canvas& canvas,
+            const mat4& viewProj,
+            vec2 origin,
+            vec2 size,
+            const fog_component& fog,
+            const vec3& worldPosition)
+        {
+            const f32 halfExtent = std::clamp(fog.maxDistance, 1.f, 20.f);
+            const f32 scaleHeight = fog.heightFalloff > 1e-4f ? std::min(1.f / fog.heightFalloff, 20.f) : 5.f;
+            const f32 minY = worldPosition.y;
+            const f32 maxY = worldPosition.y + scaleHeight;
+
+            const vec3 bmin{worldPosition.x - halfExtent, minY, worldPosition.z - halfExtent};
+            const vec3 bmax{worldPosition.x + halfExtent, maxY, worldPosition.z + halfExtent};
+
+            const vec3 corners[8] = {
+                {bmin.x, bmin.y, bmin.z},
+                {bmax.x, bmin.y, bmin.z},
+                {bmax.x, bmin.y, bmax.z},
+                {bmin.x, bmin.y, bmax.z},
+                {bmin.x, bmax.y, bmin.z},
+                {bmax.x, bmax.y, bmin.z},
+                {bmax.x, bmax.y, bmax.z},
+                {bmin.x, bmax.y, bmax.z},
+            };
+
+            constexpr u32 edges[12][2] = {
+                {0, 1},
+                {1, 2},
+                {2, 3},
+                {3, 0},
+                {4, 5},
+                {5, 6},
+                {6, 7},
+                {7, 4},
+                {0, 4},
+                {1, 5},
+                {2, 6},
+                {3, 7},
+            };
+
+            const ui::color boxColor{
+                std::clamp(fog.albedo.x, 0.2f, 1.f),
+                std::clamp(fog.albedo.y, 0.2f, 1.f),
+                std::clamp(fog.albedo.z, 0.2f, 1.f),
+                0.8f,
+            };
+
+            for (const auto& edge : edges)
+            {
+                const vec3 a = corners[edge[0]];
+                const vec3 b = corners[edge[1]];
+
+                vec4 clipA = viewProj * vec4{a.x, a.y, a.z, 1.f};
+                vec4 clipB = viewProj * vec4{b.x, b.y, b.z, 1.f};
+
+                if (!clip_line_to_frustum(clipA, clipB))
+                {
+                    continue;
+                }
+
+                const vec2 screenA = clip_to_screen(origin, size, clipA);
+                const vec2 screenB = clip_to_screen(origin, size, clipB);
+
+                const vec2 d = screenA - screenB;
+
+                if (dot(d, d) < 1e-3f)
+                {
+                    continue;
+                }
+
+                canvas.add_line(screenA, screenB, boxColor, 1.5f);
+            }
         }
 
         void draw_ring(const gizmo_canvas& canvas,
@@ -1347,10 +1490,9 @@ namespace oblo::editor
                     afterScale = s.value;
                 }
 
-                const bool changed = afterPos != d.startLocalPosition ||
-                    afterRot.x != d.startLocalRotation.x || afterRot.y != d.startLocalRotation.y ||
-                    afterRot.z != d.startLocalRotation.z || afterRot.w != d.startLocalRotation.w ||
-                    afterScale != d.startLocalScale;
+                const bool changed = afterPos != d.startLocalPosition || afterRot.x != d.startLocalRotation.x ||
+                    afterRot.y != d.startLocalRotation.y || afterRot.z != d.startLocalRotation.z ||
+                    afterRot.w != d.startLocalRotation.w || afterScale != d.startLocalScale;
 
                 if (changed)
                 {
@@ -1519,6 +1661,11 @@ namespace oblo::editor
 
             const vec3 pivot = worldPosition;
             const bool pivotVisible = is_in_front_of_camera(viewProj, pivot);
+
+            if (const auto* fog = reg.try_get<fog_component>(e))
+            {
+                draw_fog_bounds(drawList, viewProj, origin, size, *fog, worldPosition);
+            }
 
             if (pivotVisible || (m_impl->drag.active && !m_impl->drag.isJoint))
             {

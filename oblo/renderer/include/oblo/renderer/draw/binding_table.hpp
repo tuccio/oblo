@@ -5,6 +5,7 @@
 #include <oblo/core/pair.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/gpu/enums.hpp>
+#include <oblo/gpu/forward.hpp>
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
 
@@ -21,6 +22,7 @@ namespace oblo
             pin::buffer buffer;
             pin::texture texture;
             pin::acceleration_structure accelerationStructure;
+            h32<gpu::sampler> sampler;
         };
     };
 
@@ -42,6 +44,11 @@ namespace oblo
             m_kv.emplace_back(name,
                 bindable_resource{.kind = gpu::bindable_resource_kind::acceleration_structure,
                     .accelerationStructure = r});
+        }
+
+        void bind(hashed_string_view name, h32<gpu::sampler> s)
+        {
+            m_kv.emplace_back(name, bindable_resource{.kind = gpu::bindable_resource_kind::sampler, .sampler = s});
         }
 
         void bind_buffers(std::initializer_list<pair<hashed_string_view, pin::buffer>> list)

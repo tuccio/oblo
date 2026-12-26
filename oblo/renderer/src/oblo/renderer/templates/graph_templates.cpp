@@ -19,7 +19,8 @@
 #include <oblo/renderer/nodes/providers/light_provider.hpp>
 #include <oblo/renderer/nodes/providers/render_world_provider.hpp>
 #include <oblo/renderer/nodes/providers/scene_tlas_node.hpp>
-#include <oblo/renderer/nodes/providers/skybox_provider.hpp>
+#include <oblo/renderer/nodes/fog/volumetric_fog.hpp>
+#include <oblo/renderer/nodes/providers/environment_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
 #include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
@@ -73,6 +74,8 @@ namespace oblo::main_view
         graph.make_input(viewLightData, &view_light_data_provider::inLightConfig, InLightConfig);
         graph.make_input(viewLightData, &view_light_data_provider::inLightBuffer, InLightBuffer);
         graph.make_input(viewLightData, &view_light_data_provider::inSkyboxSettingsBuffer, InSkyboxSettingsBuffer);
+        graph.make_input(viewLightData, &view_light_data_provider::inFogSettings, InFogSettings);
+        graph.make_input(viewLightData, &view_light_data_provider::inFogSettingsBuffer, InFogSettingsBuffer);
 
         graph.make_output(viewBuffers, &view_buffers_node::inResolution, OutResolution);
         graph.make_output(viewBuffers, &view_buffers_node::inCameraData, OutCamera);
@@ -205,6 +208,19 @@ namespace oblo::main_view
                     &view_light_data_provider::inSkyboxSettingsBuffer,
                     shadingPass,
                     &T::inSkyboxSettingsBuffer);
+            }
+
+            if constexpr (requires { &T::inFogSettingsBuffer; })
+            {
+                graph.connect(viewLightData,
+                    &view_light_data_provider::inFogSettingsBuffer,
+                    shadingPass,
+                    &T::inFogSettingsBuffer);
+            }
+
+            if constexpr (requires { &T::inTimeBuffer; })
+            {
+                graph.connect(viewBuffers, &view_buffers_node::outTimeBuffer, shadingPass, &T::inTimeBuffer);
             }
         };
 
@@ -417,9 +433,75 @@ namespace oblo::main_view
             coatReflNode,
             &rt_coat_reflections::inOutShadedImage);
 
+        // Volumetric Fog (froxel inject + temporal reprojection -> integrate -> composite)
+        const auto fogInject = graph.add_node<volumetric_fog_inject>();
+        graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, fogInject, &volumetric_fog_inject::inCameraBuffer);
+        graph.connect(viewBuffers, &view_buffers_node::outTimeBuffer, fogInject, &volumetric_fog_inject::inTimeBuffer);
+        graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, fogInject, &volumetric_fog_inject::inSceneTlas);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettings,
+            fogInject,
+            &volumetric_fog_inject::inFogSettings);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettingsBuffer,
+            fogInject,
+            &volumetric_fog_inject::inFogSettingsBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inLightConfig,
+            fogInject,
+            &volumetric_fog_inject::inLightConfig);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inLightBuffer,
+            fogInject,
+            &volumetric_fog_inject::inLightBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inSkyboxSettingsBuffer,
+            fogInject,
+            &volumetric_fog_inject::inSkyboxSettingsBuffer);
+
+        const auto fogIntegrate = graph.add_node<volumetric_fog_integrate>();
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            fogIntegrate,
+            &volumetric_fog_integrate::inCameraBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettings,
+            fogIntegrate,
+            &volumetric_fog_integrate::inFogSettings);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettingsBuffer,
+            fogIntegrate,
+            &volumetric_fog_integrate::inFogSettingsBuffer);
+        graph.connect(fogInject,
+            &volumetric_fog_inject::outScatteringVolume,
+            fogIntegrate,
+            &volumetric_fog_integrate::inScatteringVolume);
+
+        const auto fogComposite = graph.add_node<volumetric_fog_composite>();
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            fogComposite,
+            &volumetric_fog_composite::inCameraBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettingsBuffer,
+            fogComposite,
+            &volumetric_fog_composite::inFogSettingsBuffer);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            fogComposite,
+            &volumetric_fog_composite::inDepthBuffer);
+        graph.connect(fogIntegrate,
+            &volumetric_fog_integrate::outIntegratedVolume,
+            fogComposite,
+            &volumetric_fog_composite::inIntegratedVolume);
+        graph.connect(coatReflNode,
+            &rt_coat_reflections::outShadedImage,
+            fogComposite,
+            &volumetric_fog_composite::inOutShadedImage);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(coatReflNode, &rt_coat_reflections::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(fogComposite, &volumetric_fog_composite::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
         graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
         graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
@@ -1186,10 +1268,13 @@ namespace oblo::scene_data
             ecsEntitySetProvider,
             &ecs_entity_set_provider::inRenderWorld);
 
-        const auto skyboxProvider = graph.add_node<skybox_provider>();
-        graph.make_input(skyboxProvider, &skybox_provider::inSkyboxResource, InSkyboxResource);
-        graph.make_input(skyboxProvider, &skybox_provider::inSkyboxSettings, InSkyboxSettings);
-        graph.make_output(skyboxProvider, &skybox_provider::outSkyboxSettingsBuffer, OutSkyboxSettingsBuffer);
+        const auto envProvider = graph.add_node<environment_provider>();
+        graph.make_input(envProvider, &environment_provider::inSkyboxResource, InSkyboxResource);
+        graph.make_input(envProvider, &environment_provider::inSkyboxSettings, InSkyboxSettings);
+        graph.make_input(envProvider, &environment_provider::inFogSettings, InFogSettings);
+        graph.make_output(envProvider, &environment_provider::outSkyboxSettingsBuffer, OutSkyboxSettingsBuffer);
+        graph.make_output(envProvider, &environment_provider::inFogSettings, OutFogSettings);
+        graph.make_output(envProvider, &environment_provider::outFogSettingsBuffer, OutFogSettingsBuffer);
 
         return graph;
     }
@@ -1553,13 +1638,16 @@ namespace oblo
         registry.register_node<rt_refraction>();
         registry.register_node<nrd_reblur_specular>();
         registry.register_node<separable_sss>();
+        registry.register_node<volumetric_fog_inject>();
+        registry.register_node<volumetric_fog_integrate>();
+        registry.register_node<volumetric_fog_composite>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();
         registry.register_node<light_provider>();
         registry.register_node<instance_table_node>();
         registry.register_node<scene_tlas_node>();
-        registry.register_node<skybox_provider>();
+        registry.register_node<environment_provider>();
 
         // Ray-traced shadows
         registry.register_node<nrd_gbuffer_prep>();
