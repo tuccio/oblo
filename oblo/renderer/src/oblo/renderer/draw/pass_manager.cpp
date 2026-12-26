@@ -1008,6 +1008,12 @@ namespace oblo
         {
             const auto set = compiler.get_decoration(sampler.id, spv::DecorationDescriptorSet);
 
+            if (set == TextureSamplerDescriptorSet)
+            {
+                newPipeline.requiresTextures2D = true;
+                continue;
+            }
+
             if (set != 0)
             {
                 continue;
