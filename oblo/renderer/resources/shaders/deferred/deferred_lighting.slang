@@ -139,8 +139,8 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
 
         if (visibilityMap != 0u)
         {
-            visibility =
-                nrd_sigma_unpack_shadow(texture_sample_2d_lod(visibilityMap, sampler_id.linear_clamp_edge, screenUV, 0.0f).r);
+            visibility = nrd_sigma_unpack_shadow(
+                texture_sample_2d_lod(visibilityMap, sampler_id.linear_clamp_edge, screenUV, 0.0f).r);
         }
 
         float3 L;
@@ -180,10 +180,9 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
         const float3 effectiveAlbedo =
             F.kHasCoat ? pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening) : pbr.albedo;
         const float3 baseF0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
-        const float3 F0 =
-            F.kHasThinFilm
-                ? pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight)
-                : baseF0;
+        const float3 F0 = F.kHasThinFilm
+            ? pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight)
+            : baseF0;
         const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
         const float3 baseSpecWeight = pbr_env_brdf_multiscatter(F0, dfg);
         const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
