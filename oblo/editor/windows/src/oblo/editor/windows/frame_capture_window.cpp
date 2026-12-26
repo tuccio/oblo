@@ -115,6 +115,7 @@ namespace oblo::editor
         bool awaitingCapture{false};
         bool metricsDownloading{false};
         bool keepRecording{false};
+        bool captureMetrics{false};
         active_tab currentTab{active_tab::profiling};
         dynamic_array<async_metrics> pendingMetrics;
 
@@ -148,7 +149,7 @@ namespace oblo::editor
             gpu->request_frame_capture();
             awaitingCapture = true;
 
-            if (metricsModule)
+            if (captureMetrics && metricsModule)
             {
                 pendingMetrics.clear();
                 metricsModule->stop_collecting();
@@ -203,7 +204,7 @@ namespace oblo::editor
 
                     awaitingCapture = false;
 
-                    if (metricsModule)
+                    if (captureMetrics && metricsModule)
                     {
                         pendingMetrics.clear();
                         metricsModule->stop_collecting();
@@ -391,6 +392,7 @@ namespace oblo::editor
                 }
 
                 ui::checkbox(ctx, ctx.make_id("cont"), keepRecording, "Continuous"_hsv);
+                ui::checkbox(ctx, ctx.make_id("capture_metrics"), captureMetrics, "Metrics"_hsv);
 
                 const bool noPassTimings = passTimings.empty();
 
