@@ -51,6 +51,8 @@ namespace oblo::editor
         deque<frame_graph_output_desc> subgraphOutputs;
 
         bool sidebarOpen{true};
+        bool focusFilter{true};
+        bool focused{};
         char filterBuf[256]{};
         u32 filterLen{};
 
@@ -114,6 +116,19 @@ namespace oblo::editor
         {
             ui::context& u = m_impl->shell->ui();
             const ui::theme& t = u.get_theme();
+            const ui::rect panelRect = m_impl->shell->current_panel_rect();
+
+            if (u.mouse_clicked_this_frame(mouse_key::left) || u.mouse_clicked_this_frame(mouse_key::right))
+            {
+                m_impl->focused = panelRect.contains(u.mouse_position());
+            }
+
+            if ((m_impl->focused || panelRect.contains(u.mouse_position())) && u.primary_mod_down() &&
+                u.key_pressed_this_frame(keyboard_key::f))
+            {
+                m_impl->sidebarOpen = true;
+                m_impl->focusFilter = true;
+            }
 
             auto root = ui::container_builder{}
                             .direction(ui::layout_direction::left_to_right)
@@ -146,8 +161,15 @@ namespace oblo::editor
                                       .align_y(ui::alignment_y::center)
                                       .build(u.get_layout());
 
+                    const ui::layout_id filterId = u.make_id("fg_filter");
+                    if (m_impl->focusFilter)
+                    {
+                        u.focus_text_input(filterId, true);
+                        m_impl->focusFilter = false;
+                    }
+
                     ui::filter_input(u,
-                        u.make_id("fg_filter"),
+                        filterId,
                         m_impl->filterBuf,
                         m_impl->filterLen,
                         array_size32(m_impl->filterBuf) - 1,

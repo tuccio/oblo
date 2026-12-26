@@ -149,6 +149,7 @@ namespace oblo::editor
             else
             {
                 ui::open_popup(ctx, popupId);
+                m_focusFilter = true;
             }
         }
 
@@ -194,8 +195,15 @@ namespace oblo::editor
                 .width = ui::fixed_size(240.f),
             };
 
+            const ui::layout_id filterId = ctx.make_id("picker_filter");
+            if (m_focusFilter || (ctx.primary_mod_down() && ctx.key_pressed_this_frame(keyboard_key::f)))
+            {
+                ctx.focus_text_input(filterId, true);
+                m_focusFilter = false;
+            }
+
             ui::filter_input(ctx,
-                ctx.make_id("picker_filter"),
+                filterId,
                 m_filterBuf,
                 m_uiFilterLen,
                 u32(sizeof(m_filterBuf) - 1),
