@@ -26,6 +26,18 @@ namespace oblo
         app,
     };
 
+    enum class window_cursor_shape : u8
+    {
+        arrow,
+        ibeam,
+        hand,
+        resize_ew,
+        resize_ns,
+        resize_nesw,
+        resize_nwse,
+        move,
+    };
+
     struct graphics_window_initializer
     {
         cstring_view title;
@@ -144,6 +156,7 @@ namespace oblo
             vec2i& screenPos, vec2u& size, u32 titleBarHeight, vec2i fallbackScreenPos);
         static string_view get_clipboard_text(dynamic_array<char>& outBuffer);
         static void set_clipboard_text(string_view text);
+        static void set_cursor_shape(window_cursor_shape shape);
 
         void set_output(h32<frame_graph_subgraph> sg, string_view output);
 

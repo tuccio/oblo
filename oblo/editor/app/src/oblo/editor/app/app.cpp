@@ -37,16 +37,6 @@
 #include <oblo/log/log_module.hpp>
 #include <oblo/log/sinks/file_sink.hpp>
 #include <oblo/log/sinks/linux_debug_sink.hpp>
-#ifdef _WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
-    #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <windows.h>
-#endif
-
 #include <oblo/log/sinks/win32_debug_sink.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_manager.hpp>
@@ -766,45 +756,43 @@ namespace oblo::editor
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 
-#ifdef _WIN32
             {
                 static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
                 const ui::cursor_shape cursorShape = uiShell.requested_cursor();
                 if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
                 {
-                    LPCTSTR idc = IDC_ARROW;
+                    window_cursor_shape shape = window_cursor_shape::arrow;
                     switch (cursorShape)
                     {
                     case ui::cursor_shape::arrow:
-                        idc = IDC_ARROW;
+                        shape = window_cursor_shape::arrow;
                         break;
                     case ui::cursor_shape::ibeam:
-                        idc = IDC_IBEAM;
+                        shape = window_cursor_shape::ibeam;
                         break;
                     case ui::cursor_shape::hand:
-                        idc = IDC_HAND;
+                        shape = window_cursor_shape::hand;
                         break;
                     case ui::cursor_shape::resize_ew:
-                        idc = IDC_SIZEWE;
+                        shape = window_cursor_shape::resize_ew;
                         break;
                     case ui::cursor_shape::resize_ns:
-                        idc = IDC_SIZENS;
+                        shape = window_cursor_shape::resize_ns;
                         break;
                     case ui::cursor_shape::resize_nesw:
-                        idc = IDC_SIZENESW;
+                        shape = window_cursor_shape::resize_nesw;
                         break;
                     case ui::cursor_shape::resize_nwse:
-                        idc = IDC_SIZENWSE;
+                        shape = window_cursor_shape::resize_nwse;
                         break;
                     case ui::cursor_shape::move:
-                        idc = IDC_SIZEALL;
+                        shape = window_cursor_shape::move;
                         break;
                     }
-                    SetCursor(LoadCursor(nullptr, idc));
+                    graphics_window::set_cursor_shape(shape);
                     lastCursor = cursorShape;
                 }
             }
-#endif
 
             m_impl->update_registries();
             m_impl->update_runtime();

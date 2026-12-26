@@ -1183,6 +1183,39 @@ namespace oblo
         CloseClipboard();
     }
 
+    void graphics_window::set_cursor_shape(window_cursor_shape shape)
+    {
+        LPCTSTR idc = IDC_ARROW;
+        switch (shape)
+        {
+        case window_cursor_shape::arrow:
+            idc = IDC_ARROW;
+            break;
+        case window_cursor_shape::ibeam:
+            idc = IDC_IBEAM;
+            break;
+        case window_cursor_shape::hand:
+            idc = IDC_HAND;
+            break;
+        case window_cursor_shape::resize_ew:
+            idc = IDC_SIZEWE;
+            break;
+        case window_cursor_shape::resize_ns:
+            idc = IDC_SIZENS;
+            break;
+        case window_cursor_shape::resize_nesw:
+            idc = IDC_SIZENESW;
+            break;
+        case window_cursor_shape::resize_nwse:
+            idc = IDC_SIZENWSE;
+            break;
+        case window_cursor_shape::move:
+            idc = IDC_SIZEALL;
+            break;
+        }
+        SetCursor(LoadCursor(nullptr, idc));
+    }
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)
