@@ -49,6 +49,7 @@ namespace oblo
         ctx.acquire(inCameraBuffer, buffer_usage::uniform);
         ctx.acquire(inTimeBuffer, buffer_usage::uniform);
         ctx.acquire(inFogSettingsBuffer, buffer_usage::uniform);
+        ctx.acquire(inFogVolumesBuffer, buffer_usage::storage_read);
         ctx.acquire(inLightConfig, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
         ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
@@ -118,6 +119,7 @@ namespace oblo
             {"b_CameraBuffer"_hsv, inCameraBuffer},
             {"b_TimeBuffer"_hsv, inTimeBuffer},
             {"b_FogSettings"_hsv, inFogSettingsBuffer},
+            {"b_FogVolumes"_hsv, inFogVolumesBuffer},
             {"b_LightConfig"_hsv, inLightConfig},
             {"b_LightData"_hsv, inLightBuffer},
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},

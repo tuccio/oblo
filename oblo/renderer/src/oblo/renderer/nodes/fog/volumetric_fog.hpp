@@ -12,6 +12,7 @@ namespace oblo
         pin::buffer inTimeBuffer;
         pin::data<fog_settings> inFogSettings;
         pin::buffer inFogSettingsBuffer;
+        pin::buffer inFogVolumesBuffer;
         pin::buffer inLightConfig;
         pin::buffer inLightBuffer;
         pin::buffer inSkyboxSettingsBuffer;

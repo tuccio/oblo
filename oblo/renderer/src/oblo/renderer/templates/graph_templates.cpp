@@ -76,6 +76,7 @@ namespace oblo::main_view
         graph.make_input(viewLightData, &view_light_data_provider::inSkyboxSettingsBuffer, InSkyboxSettingsBuffer);
         graph.make_input(viewLightData, &view_light_data_provider::inFogSettings, InFogSettings);
         graph.make_input(viewLightData, &view_light_data_provider::inFogSettingsBuffer, InFogSettingsBuffer);
+        graph.make_input(viewLightData, &view_light_data_provider::inFogVolumesBuffer, InFogVolumesBuffer);
 
         graph.make_output(viewBuffers, &view_buffers_node::inResolution, OutResolution);
         graph.make_output(viewBuffers, &view_buffers_node::inCameraData, OutCamera);
@@ -446,6 +447,10 @@ namespace oblo::main_view
             &view_light_data_provider::inFogSettingsBuffer,
             fogInject,
             &volumetric_fog_inject::inFogSettingsBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogVolumesBuffer,
+            fogInject,
+            &volumetric_fog_inject::inFogVolumesBuffer);
         graph.connect(viewLightData,
             &view_light_data_provider::inLightConfig,
             fogInject,
@@ -1276,9 +1281,11 @@ namespace oblo::scene_data
         graph.make_input(envProvider, &environment_provider::inSkyboxResource, InSkyboxResource);
         graph.make_input(envProvider, &environment_provider::inSkyboxSettings, InSkyboxSettings);
         graph.make_input(envProvider, &environment_provider::inFogSettings, InFogSettings);
+        graph.make_input(envProvider, &environment_provider::inFogVolumes, InFogVolumes);
         graph.make_output(envProvider, &environment_provider::outSkyboxSettingsBuffer, OutSkyboxSettingsBuffer);
         graph.make_output(envProvider, &environment_provider::inFogSettings, OutFogSettings);
         graph.make_output(envProvider, &environment_provider::outFogSettingsBuffer, OutFogSettingsBuffer);
+        graph.make_output(envProvider, &environment_provider::outFogVolumesBuffer, OutFogVolumesBuffer);
 
         return graph;
     }

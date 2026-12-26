@@ -6,9 +6,12 @@
 #include <oblo/ecs/range.hpp>
 #include <oblo/ecs/systems/system_update_context.hpp>
 #include <oblo/graphics/components/fog_component.hpp>
+#include <oblo/graphics/components/fog_volume_component.hpp>
 #include <oblo/graphics/components/skybox_component.hpp>
 #include <oblo/graphics/services/scene_renderer.hpp>
+#include <oblo/math/transform.hpp>
 #include <oblo/renderer/data/fog_settings.hpp>
+#include <oblo/renderer/data/fog_volume_data.hpp>
 #include <oblo/renderer/data/skybox_settings.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
@@ -97,5 +100,41 @@ namespace oblo
         }
 
         m_sceneRenderer->setup_fog(fog);
+
+        m_fogVolumes.clear();
+
+        for (auto&& chunk : ctx.entities->range<const fog_volume_component, const global_transform_component>())
+        {
+            const auto volumes = chunk.get<const fog_volume_component>();
+            const auto transforms = chunk.get<const global_transform_component>();
+
+            for (usize i = 0; i < volumes.size(); ++i)
+            {
+                const auto& vol = volumes[i];
+                if (vol.density <= 0.f)
+                {
+                    continue;
+                }
+
+                const auto invTransform = inverse(transforms[i].localToWorld);
+                if (!invTransform)
+                {
+                    continue;
+                }
+
+                const f32 scatteringFraction = 1.f / (1.f + std::max(vol.absorption, 0.f));
+
+                m_fogVolumes.push_back({
+                    .worldToLocal = *invTransform,
+                    .scattering = vol.albedo * (vol.density * scatteringFraction),
+                    .extinction = vol.density,
+                    .edgeFalloff = vol.edgeFalloff,
+                    .shape = static_cast<u32>(vol.shape),
+                    ._padding = {},
+                });
+            }
+        }
+
+        m_sceneRenderer->setup_fog_volumes(m_fogVolumes);
     }
 }

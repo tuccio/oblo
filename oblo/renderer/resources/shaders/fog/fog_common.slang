@@ -3,7 +3,7 @@ module fog_common;
 import renderer.camera;
 import renderer.constants;
 
-// Must match fog_settings_buffer in fog_provider.cpp (std140 layout).
+// Must match fog_settings_buffer in environment_provider.cpp (std140 layout).
 public struct fog_settings
 {
     public float3 scattering;
@@ -13,8 +13,49 @@ public struct fog_settings
     public float anisotropy;
     public float maxDistance;
     public uint3 gridSize;
-    public uint _padding;
+    public uint volumeCount;
 };
+
+// Must match fog_volume_data in fog_volume_data.hpp (std430 layout, 96 bytes).
+public struct fog_volume_data
+{
+    public float4x4 worldToLocal;
+    public float3 scattering;
+    public float extinction;
+    public float edgeFalloff;
+    public uint shape; // 0 = box, 1 = sphere
+    public uint2 _padding;
+};
+
+public float fog_volume_weight(fog_volume_data volume, float3 worldPos)
+{
+    const float3 localPos = mul(volume.worldToLocal, float4(worldPos, 1.0f)).xyz;
+
+    // Normalized distance in [0, 1] inside unit box [-0.5, 0.5]^3 or sphere r=0.5.
+    float distNorm;
+    if (volume.shape == 1u)
+    {
+        distNorm = length(localPos) * 2.0f;
+    }
+    else
+    {
+        const float3 a = abs(localPos) * 2.0f;
+        distNorm = max(a.x, max(a.y, a.z));
+    }
+
+    if (distNorm >= 1.0f)
+    {
+        return 0.0f;
+    }
+
+    const float falloff = saturate(volume.edgeFalloff);
+    if (falloff <= 1e-4f)
+    {
+        return 1.0f;
+    }
+
+    return smoothstep(1.0f, 1.0f - falloff, distNorm);
+}
 
 public float fog_near_plane(camera_buffer camera)
 {

@@ -10,7 +10,7 @@
 #include <oblo/editor/ui/constants.hpp>
 #include <oblo/editor/utility/placement_collision.hpp>
 #include <oblo/graphics/components/camera_component.hpp>
-#include <oblo/graphics/components/fog_component.hpp>
+#include <oblo/graphics/components/fog_volume_component.hpp>
 #include <oblo/graphics/components/gpu_components.hpp>
 #include <oblo/graphics/components/mesh_internal.hpp>
 #include <oblo/graphics/components/skin_component.hpp>
@@ -373,30 +373,78 @@ namespace oblo::editor
             return a.w > 1e-5f && b.w > 1e-5f;
         }
 
-        void draw_fog_bounds(const gizmo_canvas& canvas,
+        void draw_fog_volume_bounds(const gizmo_canvas& canvas,
             const mat4& viewProj,
             vec2 origin,
             vec2 size,
-            const fog_component& fog,
-            const vec3& worldPosition)
+            const fog_volume_component& fogVolume,
+            const mat4& localToWorld)
         {
-            const f32 halfExtent = std::clamp(fog.maxDistance, 1.f, 20.f);
-            const f32 scaleHeight = fog.heightFalloff > 1e-4f ? std::min(1.f / fog.heightFalloff, 20.f) : 5.f;
-            const f32 minY = worldPosition.y;
-            const f32 maxY = worldPosition.y + scaleHeight;
 
-            const vec3 bmin{worldPosition.x - halfExtent, minY, worldPosition.z - halfExtent};
-            const vec3 bmax{worldPosition.x + halfExtent, maxY, worldPosition.z + halfExtent};
+            const ui::color color{
+                std::clamp(fogVolume.albedo.x, 0.2f, 1.f),
+                std::clamp(fogVolume.albedo.y, 0.2f, 1.f),
+                std::clamp(fogVolume.albedo.z, 0.2f, 1.f),
+                0.8f,
+            };
 
-            const vec3 corners[8] = {
-                {bmin.x, bmin.y, bmin.z},
-                {bmax.x, bmin.y, bmin.z},
-                {bmax.x, bmin.y, bmax.z},
-                {bmin.x, bmin.y, bmax.z},
-                {bmin.x, bmax.y, bmin.z},
-                {bmax.x, bmax.y, bmin.z},
-                {bmax.x, bmax.y, bmax.z},
-                {bmin.x, bmax.y, bmax.z},
+            auto drawSegment = [&](const vec3& localA, const vec3& localB)
+            {
+                const vec4 worldA = localToWorld * vec4{localA.x, localA.y, localA.z, 1.f};
+                const vec4 worldB = localToWorld * vec4{localB.x, localB.y, localB.z, 1.f};
+
+                vec4 clipA = viewProj * worldA;
+                vec4 clipB = viewProj * worldB;
+
+                if (!clip_line_to_frustum(clipA, clipB))
+                {
+                    return;
+                }
+
+                const vec2 screenA = clip_to_screen(origin, size, clipA);
+                const vec2 screenB = clip_to_screen(origin, size, clipB);
+
+                const vec2 d = screenA - screenB;
+                if (dot(d, d) < 1e-3f)
+                {
+                    return;
+                }
+
+                canvas.add_line(screenA, screenB, color, 1.5f);
+            };
+
+            if (fogVolume.shape == fog_volume_shape::sphere)
+            {
+                constexpr u32 segments = 32;
+                constexpr f32 radius = 0.5f;
+                constexpr f32 step = 2.f * pi / f32(segments);
+
+                for (u32 i = 0; i < segments; ++i)
+                {
+                    const f32 a0 = f32(i) * step;
+                    const f32 a1 = f32(i + 1) * step;
+                    const f32 c0 = std::cos(a0) * radius;
+                    const f32 s0 = std::sin(a0) * radius;
+                    const f32 c1 = std::cos(a1) * radius;
+                    const f32 s1 = std::sin(a1) * radius;
+
+                    drawSegment({c0, s0, 0.f}, {c1, s1, 0.f});
+                    drawSegment({c0, 0.f, s0}, {c1, 0.f, s1});
+                    drawSegment({0.f, c0, s0}, {0.f, c1, s1});
+                }
+
+                return;
+            }
+
+            constexpr vec3 corners[8] = {
+                {-0.5f, -0.5f, -0.5f},
+                { 0.5f, -0.5f, -0.5f},
+                { 0.5f, -0.5f,  0.5f},
+                {-0.5f, -0.5f,  0.5f},
+                {-0.5f,  0.5f, -0.5f},
+                { 0.5f,  0.5f, -0.5f},
+                { 0.5f,  0.5f,  0.5f},
+                {-0.5f,  0.5f,  0.5f},
             };
 
             constexpr u32 edges[12][2] = {
@@ -414,37 +462,9 @@ namespace oblo::editor
                 {3, 7},
             };
 
-            const ui::color boxColor{
-                std::clamp(fog.albedo.x, 0.2f, 1.f),
-                std::clamp(fog.albedo.y, 0.2f, 1.f),
-                std::clamp(fog.albedo.z, 0.2f, 1.f),
-                0.8f,
-            };
-
             for (const auto& edge : edges)
             {
-                const vec3 a = corners[edge[0]];
-                const vec3 b = corners[edge[1]];
-
-                vec4 clipA = viewProj * vec4{a.x, a.y, a.z, 1.f};
-                vec4 clipB = viewProj * vec4{b.x, b.y, b.z, 1.f};
-
-                if (!clip_line_to_frustum(clipA, clipB))
-                {
-                    continue;
-                }
-
-                const vec2 screenA = clip_to_screen(origin, size, clipA);
-                const vec2 screenB = clip_to_screen(origin, size, clipB);
-
-                const vec2 d = screenA - screenB;
-
-                if (dot(d, d) < 1e-3f)
-                {
-                    continue;
-                }
-
-                canvas.add_line(screenA, screenB, boxColor, 1.5f);
+                drawSegment(corners[edge[0]], corners[edge[1]]);
             }
         }
 
@@ -1662,9 +1682,10 @@ namespace oblo::editor
             const vec3 pivot = worldPosition;
             const bool pivotVisible = is_in_front_of_camera(viewProj, pivot);
 
-            if (const auto* fog = reg.try_get<fog_component>(e))
+            if (const auto* fogVolume = reg.try_get<fog_volume_component>(e))
             {
-                draw_fog_bounds(drawList, viewProj, origin, size, *fog, worldPosition);
+                const mat4 localToWorld = make_transform_matrix(worldPosition, worldRotation, worldScale);
+                draw_fog_volume_bounds(drawList, viewProj, origin, size, *fogVolume, localToWorld);
             }
 
             if (pivotVisible || (m_impl->drag.active && !m_impl->drag.isJoint))

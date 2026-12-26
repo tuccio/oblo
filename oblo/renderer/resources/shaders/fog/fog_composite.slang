@@ -26,7 +26,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    if (b_FogSettings.extinction <= 0.0f || b_FogSettings.maxDistance <= 0.0f)
+    if ((b_FogSettings.extinction <= 0.0f && b_FogSettings.volumeCount == 0u) || b_FogSettings.maxDistance <= 0.0f)
     {
         return;
     }

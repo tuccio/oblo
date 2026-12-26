@@ -39,6 +39,7 @@ namespace oblo::main_view
     constexpr string_view InSkyboxSettingsBuffer{"SkyboxSettingsBuffer"};
     constexpr string_view InFogSettings{"FogSettings"};
     constexpr string_view InFogSettingsBuffer{"FogSettingsBuffer"};
+    constexpr string_view InFogVolumesBuffer{"FogVolumesBuffer"};
 
     constexpr string_view InRTAOBias{"RTAOBias"};
     constexpr string_view InRTAOMaxDistance{"RTAOMaxDistance"};
@@ -139,6 +140,8 @@ namespace oblo::scene_data
     constexpr string_view OutSkyboxSettingsBuffer{"OutSkyboxSettingsBuffer"};
     constexpr string_view OutFogSettings{"FogSettings"};
     constexpr string_view OutFogSettingsBuffer{"OutFogSettingsBuffer"};
+    constexpr string_view OutFogVolumesBuffer{"OutFogVolumesBuffer"};
+    constexpr string_view InFogVolumes{"FogVolumes"};
 
     frame_graph_template create(const frame_graph_registry& registry);
 }

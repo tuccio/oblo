@@ -4,6 +4,7 @@
 #include <oblo/graphics/systems/graphics_options.hpp>
 #include <oblo/math/aabb.hpp>
 #include <oblo/renderer/data/fog_settings.hpp>
+#include <oblo/renderer/data/fog_volume_data.hpp>
 #include <oblo/renderer/data/render_world.hpp>
 #include <oblo/renderer/data/skybox_settings.hpp>
 #include <oblo/renderer/templates/graph_templates.hpp>
@@ -36,6 +37,7 @@ namespace oblo
 
             g.connect(sceneDataProvider, scene_data::OutFogSettings, mainView, main_view::InFogSettings);
             g.connect(sceneDataProvider, scene_data::OutFogSettingsBuffer, mainView, main_view::InFogSettingsBuffer);
+            g.connect(sceneDataProvider, scene_data::OutFogVolumesBuffer, mainView, main_view::InFogVolumesBuffer);
         }
 
         void connect_scene_data_provider_to_surfels_gi(
@@ -220,6 +222,11 @@ namespace oblo
     void scene_renderer::setup_fog(const fog_settings& settings)
     {
         m_frameGraph.set_input(m_sceneDataProvider, scene_data::InFogSettings, settings).assert_value();
+    }
+
+    void scene_renderer::setup_fog_volumes(span<const fog_volume_data> volumes)
+    {
+        m_frameGraph.set_input(m_sceneDataProvider, scene_data::InFogVolumes, volumes).assert_value();
     }
 
     void scene_renderer::setup_surfels_gi(const surfels_gi_config& giConfig)

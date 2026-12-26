@@ -45,6 +45,8 @@ ConstantBuffer<fog_inject_params> b_FogInjectParams;
 Texture2D<float> t_InDepthBuffer;
 [[vk::binding(10, 0)]]
 Texture3D<float4> t_InHistoryScatteringVolume;
+[[vk::binding(11, 0)]]
+StructuredBuffer<fog_volume_data> b_FogVolumes;
 
 float3 sample_skybox_ambient(float3 dir)
 {
@@ -129,7 +131,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    if (b_FogSettings.extinction <= 0.0f || b_FogSettings.maxDistance <= 0.0f)
+    if ((b_FogSettings.extinction <= 0.0f && b_FogSettings.volumeCount == 0u) || b_FogSettings.maxDistance <= 0.0f)
     {
         t_OutScatteringVolume[dispatchThreadId] = float4(0.0f, 0.0f, 0.0f, 0.0f);
         return;
@@ -154,7 +156,22 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     const float3 samplePosWS = fog_froxel_to_world_pos(sampleUVW, b_CameraBuffer, nearPlane, farPlane, rayDirWS);
 
     const float heightDensity = fog_evaluate_height_density(b_FogSettings, samplePosWS.y);
-    const float extinction = b_FogSettings.extinction * heightDensity;
+    float extinction = max(b_FogSettings.extinction, 0.0f) * heightDensity;
+    float3 scattering = max(b_FogSettings.scattering, float3(0.0f)) * heightDensity;
+
+    // Accumulate local fog volumes
+    for (uint v = 0u; v < b_FogSettings.volumeCount; ++v)
+    {
+        const fog_volume_data vol = b_FogVolumes[v];
+        const float w = fog_volume_weight(vol, samplePosWS);
+        if (w <= 0.0f)
+        {
+            continue;
+        }
+
+        extinction += max(vol.extinction, 0.0f) * w;
+        scattering += max(vol.scattering, float3(0.0f)) * w;
+    }
 
     if (extinction <= 1e-6f)
     {
@@ -198,8 +215,6 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     const float3 skyAmbient = sample_skybox_ambient(float3(0.0f, 1.0f, 0.0f));
     radiance += skyAmbient * (0.25f * FLOAT_INV_PI);
 
-    radiance *= heightDensity;
-
     // Sanitize and clamp scattering radiance so NaN/Inf/garbage never poisons the volume
     if (any(isnan(radiance)) || any(isinf(radiance)))
     {
@@ -207,7 +222,7 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
     radiance = clamp(radiance, float3(0.0f), float3(64.0f));
 
-    float4 currentValue = float4(radiance * max(b_FogSettings.scattering, float3(0.0f)), max(extinction, 0.0f));
+    float4 currentValue = float4(radiance * scattering, max(extinction, 0.0f));
 
     // Temporal reprojection using un-jittered froxel center
     if (b_FogInjectParams.historyValid != 0u)

@@ -28,7 +28,7 @@ namespace oblo
             u32 gridWidth;
             u32 gridHeight;
             u32 gridDepth;
-            u32 _padding;
+            u32 volumeCount;
         };
     }
 
@@ -52,6 +52,9 @@ namespace oblo
             },
             buffer_usage::uniform);
 
+        // Fog volumes
+        const span<const fog_volume_data> volumes = ctx.access(inFogVolumes);
+
         // Fog
         const auto& fogSettings = ctx.access(inFogSettings);
 
@@ -73,7 +76,7 @@ namespace oblo
             .gridWidth = gridWidth,
             .gridHeight = gridHeight,
             .gridDepth = gridDepth,
-            ._padding = 0u,
+            .volumeCount = u32(volumes.size()),
         };
 
         ctx.create(outFogSettingsBuffer,
@@ -82,5 +85,25 @@ namespace oblo
                 .data = as_bytes(span{&fogContent, 1}),
             },
             buffer_usage::uniform);
+
+        if (!volumes.empty())
+        {
+            ctx.create(outFogVolumesBuffer,
+                buffer_resource_initializer{
+                    .size = volumes.size_bytes(),
+                    .data = as_bytes(volumes),
+                },
+                buffer_usage::storage_read);
+        }
+        else
+        {
+            const fog_volume_data dummy{};
+            ctx.create(outFogVolumesBuffer,
+                buffer_resource_initializer{
+                    .size = sizeof(fog_volume_data),
+                    .data = as_bytes(span{&dummy, 1}),
+                },
+                buffer_usage::storage_read);
+        }
     }
 }

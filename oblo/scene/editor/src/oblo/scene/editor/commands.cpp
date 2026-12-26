@@ -5,6 +5,7 @@
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/graphics/components/light_component.hpp>
 #include <oblo/graphics/components/fog_component.hpp>
+#include <oblo/graphics/components/fog_volume_component.hpp>
 #include <oblo/graphics/components/skybox_component.hpp>
 #include <oblo/math/quaternion.hpp>
 #include <oblo/math/vec3.hpp>
@@ -114,6 +115,18 @@ namespace oblo
             }
         );
 
+        using FogVolumeInit = decltype(
+            [](ecs::entity_registry& reg, ecs::entity e)
+            {
+                auto& vol = reg.get<fog_volume_component>(e);
+                vol.albedo = vec3::splat(1.f);
+                vol.density = .2f;
+                vol.absorption = 0.f;
+                vol.edgeFalloff = .3f;
+                vol.shape = fog_volume_shape::box;
+            }
+        );
+
         auto* commands = registry.find<editor::registered_commands>();
 
         if (!commands)
@@ -135,5 +148,8 @@ namespace oblo
 
         commands->spawnEntityCommands.push_back(
             make_spawn_command<fog_component, FogInit, "Fog">(ICON_FA_CLOUD));
+
+        commands->spawnEntityCommands.push_back(
+            make_spawn_command<fog_volume_component, FogVolumeInit, "Fog Volume">(ICON_FA_CLOUD));
     }
 }
