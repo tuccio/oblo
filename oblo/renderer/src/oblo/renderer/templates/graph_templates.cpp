@@ -458,6 +458,10 @@ namespace oblo::main_view
             &view_light_data_provider::inSkyboxSettingsBuffer,
             fogInject,
             &volumetric_fog_inject::inSkyboxSettingsBuffer);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            fogInject,
+            &volumetric_fog_inject::inDepthBuffer);
 
         const auto fogIntegrate = graph.add_node<volumetric_fog_integrate>();
         graph.connect(viewBuffers,

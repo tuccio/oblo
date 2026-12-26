@@ -15,9 +15,22 @@ namespace oblo
         pin::buffer inLightConfig;
         pin::buffer inLightBuffer;
         pin::buffer inSkyboxSettingsBuffer;
+        pin::texture inDepthBuffer;
         pin::acceleration_structure inSceneTlas;
 
         pin::texture outScatteringVolume;
+
+        pin::texture historyVolume0;
+        pin::texture historyVolume1;
+        pin::texture prevHistoryPin{};
+        pin::texture currHistoryPin{};
+        u32 historyGridWidth{0};
+        u32 historyGridHeight{0};
+        u32 historyGridDepth{0};
+        u8 outputIndex{0};
+        bool historyValid{false};
+
+        pin::buffer historyParamsBuffer{};
 
         h32<compute_pass> injectPass;
         h32<compute_pass_instance> passInstance;

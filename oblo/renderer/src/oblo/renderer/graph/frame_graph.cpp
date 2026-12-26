@@ -1459,6 +1459,15 @@ namespace oblo
         pinStorage.erase(handle);
         retainedTextures.erase(handle);
 
+        for (auto it = transientTextures.begin(); it != transientTextures.end(); ++it)
+        {
+            if (it->texture == handle)
+            {
+                transientTextures.erase_unordered(it);
+                break;
+            }
+        }
+
         if (currentNode->subgraph)
         {
             auto& sg = subgraphs.at(currentNode->subgraph);

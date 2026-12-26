@@ -17,6 +17,12 @@ struct time_buffer
     uint3 _padding;
 };
 
+struct fog_inject_params
+{
+    uint historyValid;
+    uint3 _padding;
+};
+
 [[vk::binding(0, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
 [[vk::binding(1, 0)]]
@@ -33,6 +39,12 @@ ConstantBuffer<skybox_settings> b_SkyboxSettings;
 RaytracingAccelerationStructure u_SceneTLAS;
 [[vk::binding(7, 0), vk::image_format("rgba16f")]]
 RWTexture3D<float4> t_OutScatteringVolume;
+[[vk::binding(8, 0)]]
+ConstantBuffer<fog_inject_params> b_FogInjectParams;
+[[vk::binding(9, 0)]]
+Texture2D<float> t_InDepthBuffer;
+[[vk::binding(10, 0)]]
+Texture3D<float4> t_InHistoryScatteringVolume;
 
 float3 sample_skybox_ambient(float3 dir)
 {
@@ -62,6 +74,52 @@ bool trace_volumetric_shadow_ray(float3 origin, float3 L, float tMax)
     return shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 
+bool is_froxel_occluded(uint3 froxelId, float3 gridSizeF, float nearPlane, float farPlane)
+{
+    uint2 depthRes;
+    t_InDepthBuffer.GetDimensions(depthRes.x, depthRes.y);
+    if (depthRes.x == 0u || depthRes.y == 0u)
+    {
+        return false;
+    }
+
+    const int2 maxCoord = int2(depthRes) - int2(1, 1);
+    const float2 uvMin = float2(froxelId.xy) / gridSizeF.xy;
+    const float2 uvMax = float2(froxelId.xy + 1u) / gridSizeF.xy;
+    const float2 uvCenter = (uvMin + uvMax) * 0.5f;
+
+    const float2 sampleUVs[5] = {
+        uvCenter,
+        uvMin,
+        float2(uvMax.x, uvMin.y),
+        float2(uvMin.x, uvMax.y),
+        uvMax,
+    };
+
+    // Reverse-Z: 0.0 is far plane / no-hit, 1.0 is near plane.
+    // Find the farthest opaque depth in the froxel XY footprint.
+    float minDepth = 1.0f;
+    for (uint i = 0u; i < 5u; ++i)
+    {
+        const int2 px = clamp(int2(sampleUVs[i] * float2(depthRes)), int2(0, 0), maxCoord);
+        const float d = t_InDepthBuffer.Load(int3(px, 0));
+        if (camera_depth_no_hit(d))
+        {
+            return false;
+        }
+        minDepth = min(minDepth, d);
+    }
+
+    const float2 centerNDC = uvCenter * 2.0f - 1.0f;
+    const float3 opaqueWS = camera_unproject_world_space(b_CameraBuffer, centerNDC, minDepth);
+    const float maxOpaqueViewDepth = fog_view_depth(b_CameraBuffer, opaqueWS);
+
+    // Pad by 2 slices so integrate's XY filter and foreground silhouettes never read a culled froxel.
+    const float safeSliceZ = max(float(froxelId.z) - 2.0f, 0.0f) / gridSizeF.z;
+    const float froxelMinViewDepth = fog_slice_to_linear_depth(safeSliceZ, nearPlane, farPlane);
+    return froxelMinViewDepth > maxOpaqueViewDepth;
+}
+
 [shader("compute")]
 [numthreads(4, 4, 4)]
 void main(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -79,89 +137,100 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     const float nearPlane = fog_near_plane(b_CameraBuffer);
     const float farPlane = fog_far_plane(b_CameraBuffer, b_FogSettings);
-
     const float3 gridSizeF = float3(b_FogSettings.gridSize);
 
-    // 4-tap stratified 3D sampling pattern spread across X, Y, and Z to anti-alias
-    // hard RT shadow boundaries without spatial checkerboard or temporal flicker
-    const uint kSampleCount = 4u;
-    const float3 kOffsets[4] = {
-        float3(0.25f, 0.375f, 0.125f),
-        float3(0.75f, 0.125f, 0.375f),
-        float3(0.125f, 0.75f, 0.625f),
-        float3(0.625f, 0.875f, 0.875f),
-    };
-
-    float3 totalRadiance = float3(0.0f);
-    float totalHeightDensity = 0.0f;
-
-    for (uint s = 0u; s < kSampleCount; ++s)
+    if (is_froxel_occluded(dispatchThreadId, gridSizeF, nearPlane, farPlane))
     {
-        const float3 sampleUVW = (float3(dispatchThreadId) + kOffsets[s]) / gridSizeF;
-        float3 rayDirWS;
-        const float3 samplePosWS = fog_froxel_to_world_pos(sampleUVW, b_CameraBuffer, nearPlane, farPlane, rayDirWS);
+        t_OutScatteringVolume[dispatchThreadId] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
 
-        const float hd = fog_evaluate_height_density(b_FogSettings, samplePosWS.y);
-        totalHeightDensity += hd;
+    // Purely temporal R3 low-discrepancy jitter inside the froxel (no spatial checkerboard pattern).
+    const float t = float(b_TimeBuffer.frameIndex & 1023u);
+    const float3 jitter = frac(float3(0.7548776662f, 0.5698402909f, 0.4301597090f) * t);
+    const float3 sampleUVW = (float3(dispatchThreadId) + jitter) / gridSizeF;
 
-        if (b_FogSettings.extinction * hd <= 1e-6f)
+    float3 rayDirWS;
+    const float3 samplePosWS = fog_froxel_to_world_pos(sampleUVW, b_CameraBuffer, nearPlane, farPlane, rayDirWS);
+
+    const float heightDensity = fog_evaluate_height_density(b_FogSettings, samplePosWS.y);
+    const float extinction = b_FogSettings.extinction * heightDensity;
+
+    if (extinction <= 1e-6f)
+    {
+        t_OutScatteringVolume[dispatchThreadId] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+
+    float3 radiance = float3(0.0f);
+
+    // Direct lights with inline RT shadows (1 ray per froxel per frame, temporally accumulated)
+    for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
+    {
+        const light_data light = b_LightData[lightIndex];
+        float3 L;
+        const float3 contribution = light_contribution(light, samplePosWS, L);
+        if (max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
         {
             continue;
         }
 
-        float3 sampleRadiance = float3(0.0f);
-
-        // Direct lights with inline RT shadows
-        for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
+        if ((light.flags & uint(light_flags.shadow_caster)) != 0u)
         {
-            const light_data light = b_LightData[lightIndex];
-            float3 L;
-            const float3 contribution = light_contribution(light, samplePosWS, L);
-            if (max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
+            float tMax = 1e6f;
+            if (light.type != uint(light_type.directional))
+            {
+                tMax = max(length(light.position - samplePosWS) - 0.05f, 0.01f);
+            }
+
+            if (trace_volumetric_shadow_ray(samplePosWS, L, tMax))
             {
                 continue;
             }
-
-            if ((light.flags & uint(light_flags.shadow_caster)) != 0u)
-            {
-                float tMax = 1e6f;
-                if (light.type != uint(light_type.directional))
-                {
-                    tMax = max(length(light.position - samplePosWS) - 0.05f, 0.01f);
-                }
-
-                if (trace_volumetric_shadow_ray(samplePosWS, L, tMax))
-                {
-                    continue;
-                }
-            }
-
-            const float cosTheta = dot(L, rayDirWS);
-            const float phase = fog_henyey_greenstein(cosTheta, b_FogSettings.anisotropy);
-            sampleRadiance += contribution * phase;
         }
 
-        // Approximate isotropic ambient in-scattering from skybox
-        const float3 skyAmbient = sample_skybox_ambient(float3(0.0f, 1.0f, 0.0f));
-        sampleRadiance += skyAmbient * (0.25f * FLOAT_INV_PI);
-
-        totalRadiance += sampleRadiance * hd;
+        const float cosTheta = dot(L, rayDirWS);
+        const float phase = fog_henyey_greenstein(cosTheta, b_FogSettings.anisotropy);
+        radiance += contribution * phase;
     }
 
-    const float invSampleCount = 1.0f / float(kSampleCount);
-    const float heightDensity = totalHeightDensity * invSampleCount;
-    const float3 scattering = b_FogSettings.scattering;
-    const float extinction = b_FogSettings.extinction * heightDensity;
-    totalRadiance *= invSampleCount;
+    // Approximate isotropic ambient in-scattering from skybox (hoisted single sample)
+    const float3 skyAmbient = sample_skybox_ambient(float3(0.0f, 1.0f, 0.0f));
+    radiance += skyAmbient * (0.25f * FLOAT_INV_PI);
+
+    radiance *= heightDensity;
 
     // Sanitize and clamp scattering radiance so NaN/Inf/garbage never poisons the volume
-    if (any(isnan(totalRadiance)) || any(isinf(totalRadiance)))
+    if (any(isnan(radiance)) || any(isinf(radiance)))
     {
-        totalRadiance = float3(0.0f);
+        radiance = float3(0.0f);
     }
-    totalRadiance = clamp(totalRadiance, float3(0.0f), float3(64.0f));
+    radiance = clamp(radiance, float3(0.0f), float3(64.0f));
 
-    float4 currentValue = float4(totalRadiance * max(scattering, float3(0.0f)), max(extinction, 0.0f));
+    float4 currentValue = float4(radiance * max(b_FogSettings.scattering, float3(0.0f)), max(extinction, 0.0f));
+
+    // Temporal reprojection using un-jittered froxel center
+    if (b_FogInjectParams.historyValid != 0u)
+    {
+        const float3 centerUVW = (float3(dispatchThreadId) + 0.5f) / gridSizeF;
+        float3 centerRayDirWS;
+        const float3 centerPosWS = fog_froxel_to_world_pos(centerUVW, b_CameraBuffer, nearPlane, farPlane, centerRayDirWS);
+
+        float3 prevUVW;
+        if (fog_world_pos_to_prev_uvw(centerPosWS, b_CameraBuffer, nearPlane, farPlane, prevUVW))
+        {
+            const float4 history = t_InHistoryScatteringVolume.SampleLevel(
+                g_Samplers[uint(sampler_id.linear_clamp_edge)], prevUVW, 0.0f);
+            if (!any(isnan(history)) && !any(isinf(history)))
+            {
+                const float4 safeHistory = float4(
+                    clamp(history.rgb, float3(0.0f), float3(64.0f)),
+                    clamp(history.a, 0.0f, 64.0f));
+                const float historyWeight = 0.8f;
+                currentValue = lerp(currentValue, safeHistory, historyWeight);
+            }
+        }
+    }
 
     t_OutScatteringVolume[dispatchThreadId] = currentValue;
 }

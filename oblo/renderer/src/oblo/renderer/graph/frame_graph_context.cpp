@@ -401,7 +401,8 @@ namespace oblo
         OBLO_ASSERT(m_state.currentPass);
 
         const gpu::image_descriptor imageInitializer = create_image_initializer(initializer,
-            convert_texture_access(usage) | gpu::image_usage::shader_sample | gpu::image_usage::transfer_source);
+            convert_texture_access(usage) | gpu::image_usage::shader_sample | gpu::image_usage::transfer_source |
+                initializer.extraUsages);
 
         // TODO: (#29) Reuse and alias texture memory
         constexpr lifetime_range range{0, 0};

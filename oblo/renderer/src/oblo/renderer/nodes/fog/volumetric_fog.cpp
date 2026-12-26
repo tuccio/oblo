@@ -18,6 +18,12 @@ namespace oblo
             u32 depth;
         };
 
+        struct fog_inject_params
+        {
+            u32 historyValid;
+            u32 _padding[3];
+        };
+
         fog_grid_size get_clamped_grid_size(const fog_settings& settings)
         {
             return {
@@ -46,18 +52,60 @@ namespace oblo
         ctx.acquire(inLightConfig, buffer_usage::uniform);
         ctx.acquire(inLightBuffer, buffer_usage::storage_read);
         ctx.acquire(inSkyboxSettingsBuffer, buffer_usage::uniform);
+        ctx.acquire(inDepthBuffer, texture_usage::shader_read);
 
         const fog_grid_size grid = get_clamped_grid_size(ctx.access(inFogSettings));
 
-        ctx.create(outScatteringVolume,
-            {
-                .width = grid.width,
-                .height = grid.height,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
-                .debugLabel = "Volumetric Fog Scattering",
-                .depth = grid.depth,
+        const bool gridChanged = historyGridWidth != grid.width || historyGridHeight != grid.height ||
+            historyGridDepth != grid.depth;
+
+        if (gridChanged)
+        {
+            historyGridWidth = grid.width;
+            historyGridHeight = grid.height;
+            historyGridDepth = grid.depth;
+            historyValid = false;
+        }
+
+        const fog_inject_params params{
+            .historyValid = historyValid ? 1u : 0u,
+            ._padding = {},
+        };
+
+        historyParamsBuffer = ctx.create_dynamic_buffer(
+            buffer_resource_initializer{
+                .size = sizeof(fog_inject_params),
+                .data = as_bytes(span{&params, 1}),
             },
-            texture_usage::storage_write);
+            buffer_usage::uniform);
+
+        const u8 writeIdx = outputIndex;
+        const u8 readIdx = 1u - outputIndex;
+
+        const pin::texture historyVolumes[] = {
+            historyVolume0,
+            historyVolume1,
+        };
+
+        currHistoryPin = historyVolumes[writeIdx];
+        prevHistoryPin = historyVolumes[readIdx];
+
+        const texture_resource_initializer volumeInit{
+            .width = grid.width,
+            .height = grid.height,
+            .format = gpu::image_format::r16g16b16a16_sfloat,
+            .isStable = true,
+            .debugLabel = "Volumetric Fog Scattering",
+            .depth = grid.depth,
+            .extraUsages = gpu::image_usage::storage,
+        };
+
+        ctx.create(currHistoryPin, volumeInit, texture_usage::storage_write);
+        ctx.create(prevHistoryPin, volumeInit, texture_usage::shader_read);
+        ctx.reroute(currHistoryPin, outScatteringVolume);
+
+        outputIndex = readIdx;
+        historyValid = true;
     }
 
     void volumetric_fog_inject::execute(const frame_graph_execute_context& ctx)
@@ -73,10 +121,13 @@ namespace oblo
             {"b_LightConfig"_hsv, inLightConfig},
             {"b_LightData"_hsv, inLightBuffer},
             {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
+            {"b_FogInjectParams"_hsv, historyParamsBuffer},
         });
 
         bindingTable.bind_textures({
-            {"t_OutScatteringVolume"_hsv, outScatteringVolume},
+            {"t_InDepthBuffer"_hsv, inDepthBuffer},
+            {"t_InHistoryScatteringVolume"_hsv, prevHistoryPin},
+            {"t_OutScatteringVolume"_hsv, currHistoryPin},
         });
 
         bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
