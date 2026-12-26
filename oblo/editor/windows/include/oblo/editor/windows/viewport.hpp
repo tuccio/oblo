@@ -2,6 +2,7 @@
 
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/cstring_view.hpp>
+#include <oblo/core/uuid.hpp>
 #include <oblo/ecs/forward.hpp>
 #include <oblo/editor/data/time_stats.hpp>
 #include <oblo/editor/utility/gizmo_handler.hpp>
@@ -19,6 +20,7 @@ namespace oblo
 
 namespace oblo::editor
 {
+    class editor_state;
     class editor_world;
     class incremental_id_pool;
     class selected_entities;
@@ -46,6 +48,7 @@ namespace oblo::editor
 
     private:
         const resource_registry* m_resources{};
+        editor_state* m_editorState{};
         editor_world* m_editorWorld{};
         ecs::entity_registry* m_entities{};
         scene_renderer* m_sceneRenderer{};
@@ -56,6 +59,9 @@ namespace oblo::editor
         h32<frame_graph_subgraph> m_viewGraph{};
         fps_camera_controller m_cameraController;
         u32 m_viewportId{};
+        u32 m_viewportSlot{};
+        bool m_hasViewportSlot{};
+        uuid m_loadedSceneId{};
         gizmo_handler m_gizmoHandler{};
         dynamic_array<cstring_view> m_viewportModes;
         frame_graph* m_frameGraph{};

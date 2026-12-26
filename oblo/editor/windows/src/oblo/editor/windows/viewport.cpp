@@ -13,6 +13,7 @@
 #include <oblo/ecs/type_set.hpp>
 #include <oblo/editor/data/drag_and_drop_payload.hpp>
 #include <oblo/editor/service_context.hpp>
+#include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
@@ -65,6 +66,11 @@ namespace oblo::editor
     {
         m_editorWorld = ctx.services.find<editor_world>();
         OBLO_ASSERT(m_editorWorld);
+
+        m_editorState = ctx.services.find<editor_state>();
+
+        m_viewportSlot = m_editorWorld->acquire_viewport_slot();
+        m_hasViewportSlot = true;
 
         m_editorWorld->register_world_switch_callback(
             [this]
@@ -694,6 +700,21 @@ namespace oblo::editor
 
         m_selection = m_editorWorld->get_selected_entities();
         OBLO_ASSERT(m_selection);
+
+        const uuid activeSceneId = m_editorWorld->get_scene_id();
+        if (!activeSceneId.is_nil() && m_loadedSceneId != activeSceneId)
+        {
+            m_loadedSceneId = activeSceneId;
+
+            if (m_editorState)
+            {
+                viewport_camera_state saved{};
+                if (m_editorState->try_get_viewport_camera(activeSceneId, m_viewportSlot, saved))
+                {
+                    m_cameraController.reset(saved.position, saved.orientation);
+                }
+            }
+        }
     }
 
     void viewport::detach_from_world()
@@ -717,7 +738,23 @@ namespace oblo::editor
 
     void viewport::on_close()
     {
+        if (m_hasViewportSlot && m_editorState && !m_loadedSceneId.is_nil())
+        {
+            m_editorState->set_viewport_camera(m_loadedSceneId,
+                m_viewportSlot,
+                {
+                    .position = m_cameraController.get_position(),
+                    .orientation = m_cameraController.get_orientation(),
+                });
+        }
+
         detach_from_world();
+
+        if (m_hasViewportSlot && m_editorWorld)
+        {
+            m_editorWorld->release_viewport_slot(m_viewportSlot);
+            m_hasViewportSlot = false;
+        }
 
         if (m_idPool)
         {

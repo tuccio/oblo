@@ -1945,4 +1945,111 @@ namespace oblo::ui
 
         return width;
     }
+
+    void wrap_text_lines(layout_state& state,
+        string_view text,
+        font_id font,
+        u16 fontSize,
+        f32 maxWidth,
+        dynamic_array<string_view>& outLines)
+    {
+        outLines.clear();
+        if (text.empty())
+        {
+            outLines.push_back({});
+            return;
+        }
+
+        if (maxWidth <= 20.f || !font || fontSize == 0)
+        {
+            outLines.push_back(text);
+            return;
+        }
+
+        const auto snap_utf8_boundary = [](string_view s, usize idx) -> usize
+        {
+            while (idx > 0 && idx < s.size() && (u8(s[idx]) & 0xC0u) == 0x80u)
+            {
+                --idx;
+            }
+            return idx;
+        };
+
+        usize pos = 0;
+        while (pos < text.size())
+        {
+            const usize nl = text.find('\n', pos);
+            const usize hardEnd = (nl == string_view::npos) ? text.size() : nl;
+            string_view segment = text.substr(pos, hardEnd - pos);
+
+            if (!segment.empty() && segment.back() == '\r')
+            {
+                segment = segment.substr(0, segment.size() - 1);
+            }
+
+            if (segment.empty())
+            {
+                outLines.push_back({});
+            }
+            else
+            {
+                usize segPos = 0;
+                while (segPos < segment.size())
+                {
+                    const string_view remaining = segment.substr(segPos);
+                    if (measure_text_width(state, remaining, font, fontSize) <= maxWidth)
+                    {
+                        outLines.push_back(remaining);
+                        break;
+                    }
+
+                    usize lo = 1;
+                    usize hi = remaining.size();
+                    usize bestFit = 1;
+                    while (lo <= hi)
+                    {
+                        const usize mid = lo + (hi - lo) / 2;
+                        const usize snapped = max(usize{1}, snap_utf8_boundary(remaining, mid));
+                        if (measure_text_width(state, remaining.substr(0, snapped), font, fontSize) <= maxWidth)
+                        {
+                            bestFit = snapped;
+                            lo = mid + 1;
+                        }
+                        else
+                        {
+                            if (mid == 0)
+                            {
+                                break;
+                            }
+                            hi = mid - 1;
+                        }
+                    }
+
+                    usize breakAt = bestFit;
+                    if (bestFit < remaining.size())
+                    {
+                        const usize lastSpace = remaining.substr(0, bestFit).find_last_of(" \t");
+                        if (lastSpace != string_view::npos && lastSpace > 0)
+                        {
+                            breakAt = lastSpace;
+                        }
+                    }
+
+                    outLines.push_back(remaining.substr(0, breakAt));
+                    segPos += breakAt;
+
+                    while (segPos < segment.size() && (segment[segPos] == ' ' || segment[segPos] == '\t'))
+                    {
+                        ++segPos;
+                    }
+                }
+            }
+
+            if (nl == string_view::npos)
+            {
+                break;
+            }
+            pos = nl + 1;
+        }
+    }
 }

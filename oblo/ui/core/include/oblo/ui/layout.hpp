@@ -430,6 +430,12 @@ namespace oblo::ui
 
     f32 measure_text_width(layout_state& state, const char* text, font_id font, u16 fontSize);
     f32 measure_text_width(layout_state& state, string_view text, font_id font, u16 fontSize);
+    void wrap_text_lines(layout_state& state,
+        string_view text,
+        font_id font,
+        u16 fontSize,
+        f32 maxWidth,
+        dynamic_array<string_view>& outLines);
     z_order get_current_z_order(const layout_state& state);
     layout_id get_current_container_id(const layout_state& state);
     bool is_ancestor_or_self(const layout_state& state, layout_id ancestor, layout_id descendant);

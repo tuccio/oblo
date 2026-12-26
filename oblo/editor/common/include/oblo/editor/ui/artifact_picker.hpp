@@ -44,5 +44,6 @@ namespace oblo::editor
         vec2 m_contextMenuPos{};
         char m_filterBuf[256]{};
         u32 m_uiFilterLen{};
+        bool m_focusFilter{};
     };
 }

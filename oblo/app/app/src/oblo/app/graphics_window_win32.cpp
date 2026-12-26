@@ -1086,6 +1086,136 @@ namespace oblo
         return (GetAsyncKeyState(vk) & 0x8000) != 0;
     }
 
+    void graphics_window::clamp_to_visible_monitor(
+        vec2i& screenPos, vec2u& size, u32 titleBarHeight, vec2i fallbackScreenPos)
+    {
+        const i32 tbH = max(1, i32(titleBarHeight));
+        const RECT titleBarRect{
+            screenPos.x,
+            screenPos.y,
+            screenPos.x + max(1, i32(size.x)),
+            screenPos.y + tbH,
+        };
+
+        HMONITOR mon = MonitorFromRect(&titleBarRect, MONITOR_DEFAULTTONULL);
+        if (!mon)
+        {
+            const POINT pt{fallbackScreenPos.x, fallbackScreenPos.y};
+            mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+        }
+
+        MONITORINFO mi{.cbSize = sizeof(mi)};
+        if (mon && GetMonitorInfoW(mon, &mi))
+        {
+            const RECT& work = mi.rcWork;
+            const i32 workW = max(1, i32(work.right - work.left));
+            const i32 workH = max(1, i32(work.bottom - work.top));
+
+            const i32 clampedW = min(max(1, i32(size.x)), workW);
+            const i32 clampedH = min(max(1, i32(size.y)), workH);
+            size = {u32(clampedW), u32(clampedH)};
+
+            screenPos.x = min(max(screenPos.x, i32(work.left)), i32(work.right) - clampedW);
+            screenPos.y = min(max(screenPos.y, i32(work.top)), i32(work.bottom) - clampedH);
+        }
+    }
+
+    string_view graphics_window::get_clipboard_text(dynamic_array<char>& outBuffer)
+    {
+        outBuffer.clear();
+        if (!OpenClipboard(nullptr))
+        {
+            return {};
+        }
+
+        if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
+        {
+            if (const auto* wstr = static_cast<const wchar_t*>(GlobalLock(data)))
+            {
+                const int needed = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
+                if (needed > 1)
+                {
+                    outBuffer.resize(usize(needed - 1));
+                    WideCharToMultiByte(CP_UTF8, 0, wstr, -1, outBuffer.data(), needed - 1, nullptr, nullptr);
+                }
+                GlobalUnlock(data);
+            }
+        }
+
+        CloseClipboard();
+        return {outBuffer.data(), outBuffer.size()};
+    }
+
+    void graphics_window::set_clipboard_text(string_view text)
+    {
+        if (!OpenClipboard(nullptr))
+        {
+            return;
+        }
+
+        EmptyClipboard();
+        const int wlen =
+            text.empty() ? 1 : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
+        if (wlen > 0)
+        {
+            if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, usize(wlen) * sizeof(wchar_t)))
+            {
+                if (auto* dst = static_cast<wchar_t*>(GlobalLock(mem)))
+                {
+                    if (!text.empty())
+                    {
+                        MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), dst, wlen - 1);
+                    }
+                    dst[wlen - 1] = L'\0';
+                    GlobalUnlock(mem);
+                    if (!SetClipboardData(CF_UNICODETEXT, mem))
+                    {
+                        GlobalFree(mem);
+                    }
+                }
+                else
+                {
+                    GlobalFree(mem);
+                }
+            }
+        }
+
+        CloseClipboard();
+    }
+
+    void graphics_window::set_cursor_shape(window_cursor_shape shape)
+    {
+        LPCTSTR idc = IDC_ARROW;
+        switch (shape)
+        {
+        case window_cursor_shape::arrow:
+            idc = IDC_ARROW;
+            break;
+        case window_cursor_shape::ibeam:
+            idc = IDC_IBEAM;
+            break;
+        case window_cursor_shape::hand:
+            idc = IDC_HAND;
+            break;
+        case window_cursor_shape::resize_ew:
+            idc = IDC_SIZEWE;
+            break;
+        case window_cursor_shape::resize_ns:
+            idc = IDC_SIZENS;
+            break;
+        case window_cursor_shape::resize_nesw:
+            idc = IDC_SIZENESW;
+            break;
+        case window_cursor_shape::resize_nwse:
+            idc = IDC_SIZENWSE;
+            break;
+        case window_cursor_shape::move:
+            idc = IDC_SIZEALL;
+            break;
+        }
+        SetCursor(LoadCursor(nullptr, idc));
+    }
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)

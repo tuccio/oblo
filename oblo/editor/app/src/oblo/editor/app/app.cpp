@@ -1,6 +1,7 @@
 ﻿#include "app.hpp"
 
 #include <oblo/app/graphics_app.hpp>
+#include <oblo/asset/asset_meta.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/asset/descriptors/asset_repository_descriptor.hpp>
 #include <oblo/asset/importers/importers_module.hpp>
@@ -8,6 +9,7 @@
 #include <oblo/asset/utility/registration.hpp>
 #include <oblo/core/filesystem/file.hpp>
 #include <oblo/core/filesystem/filesystem.hpp>
+#include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/core/platform/core.hpp>
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/time/time.hpp>
@@ -18,6 +20,7 @@
 #include <oblo/editor/services/asset_editor_manager.hpp>
 #include <oblo/editor/services/component_factory.hpp>
 #include <oblo/editor/services/editor_directories.hpp>
+#include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
@@ -34,16 +37,6 @@
 #include <oblo/log/log_module.hpp>
 #include <oblo/log/sinks/file_sink.hpp>
 #include <oblo/log/sinks/linux_debug_sink.hpp>
-#ifdef _WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
-    #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <windows.h>
-#endif
-
 #include <oblo/log/sinks/win32_debug_sink.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_manager.hpp>
@@ -349,6 +342,8 @@ namespace oblo::editor
         input_queue m_inputQueue;
         runtime_registry m_runtimeRegistry;
         update_dispatcher m_updateDispatcher;
+        editor_state m_editorState;
+        string_builder m_editorStatePath;
         editor_window* m_mainWindow{};
 
         expected<> init(const run_config& cfg);
@@ -597,6 +592,9 @@ namespace oblo::editor
             unique_ptr<ui_native_window> create_window(
                 cstring_view title, vec2i screenPos, vec2u size, f32 titleBarHeight, f32 rightButtonsWidth) override
             {
+                const u32 tbH = max(1u, u32(titleBarHeight * m_main.get_dpi_scale()));
+                graphics_window::clamp_to_visible_monitor(screenPos, size, tbH, m_main.client_to_screen({0, 0}));
+
                 auto win = allocate_unique<graphics_native_window>();
                 const graphics_window_initializer init{
                     .title = title,
@@ -639,72 +637,13 @@ namespace oblo::editor
             return;
         }
 
-#ifdef _WIN32
         dynamic_array<char> clipboardScratch;
         uiShell.set_clipboard_callbacks({
             .get = [](void* user) -> string_view
-            {
-                auto& scratch = *static_cast<dynamic_array<char>*>(user);
-                scratch.clear();
-                if (!OpenClipboard(nullptr))
-                {
-                    return {};
-                }
-                HANDLE data = GetClipboardData(CF_UNICODETEXT);
-                if (data)
-                {
-                    if (const auto* wstr = static_cast<const wchar_t*>(GlobalLock(data)))
-                    {
-                        const int needed = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
-                        if (needed > 1)
-                        {
-                            scratch.resize(usize(needed - 1));
-                            WideCharToMultiByte(CP_UTF8, 0, wstr, -1, scratch.data(), needed - 1, nullptr, nullptr);
-                        }
-                        GlobalUnlock(data);
-                    }
-                }
-                CloseClipboard();
-                return {scratch.data(), scratch.size()};
-            },
-            .set =
-                [](void*, string_view text)
-            {
-                if (!OpenClipboard(nullptr))
-                {
-                    return;
-                }
-                EmptyClipboard();
-                const int wlen =
-                    text.empty() ? 1 : MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0) + 1;
-                if (wlen > 0)
-                {
-                    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, usize(wlen) * sizeof(wchar_t)))
-                    {
-                        if (auto* dst = static_cast<wchar_t*>(GlobalLock(mem)))
-                        {
-                            if (!text.empty())
-                            {
-                                MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), dst, wlen - 1);
-                            }
-                            dst[wlen - 1] = L'\0';
-                            GlobalUnlock(mem);
-                            if (!SetClipboardData(CF_UNICODETEXT, mem))
-                            {
-                                GlobalFree(mem);
-                            }
-                        }
-                        else
-                        {
-                            GlobalFree(mem);
-                        }
-                    }
-                }
-                CloseClipboard();
-            },
+            { return graphics_window::get_clipboard_text(*static_cast<dynamic_array<char>*>(user)); },
+            .set = [](void*, string_view text) { graphics_window::set_clipboard_text(text); },
             .user = &clipboardScratch,
         });
-#endif
 
         string_builder layoutPath;
         layoutPath.assign(m_impl->m_runConfig.appDir).append_path("ui");
@@ -817,45 +756,43 @@ namespace oblo::editor
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 
-#ifdef _WIN32
             {
                 static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
                 const ui::cursor_shape cursorShape = uiShell.requested_cursor();
                 if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
                 {
-                    LPCTSTR idc = IDC_ARROW;
+                    window_cursor_shape shape = window_cursor_shape::arrow;
                     switch (cursorShape)
                     {
                     case ui::cursor_shape::arrow:
-                        idc = IDC_ARROW;
+                        shape = window_cursor_shape::arrow;
                         break;
                     case ui::cursor_shape::ibeam:
-                        idc = IDC_IBEAM;
+                        shape = window_cursor_shape::ibeam;
                         break;
                     case ui::cursor_shape::hand:
-                        idc = IDC_HAND;
+                        shape = window_cursor_shape::hand;
                         break;
                     case ui::cursor_shape::resize_ew:
-                        idc = IDC_SIZEWE;
+                        shape = window_cursor_shape::resize_ew;
                         break;
                     case ui::cursor_shape::resize_ns:
-                        idc = IDC_SIZENS;
+                        shape = window_cursor_shape::resize_ns;
                         break;
                     case ui::cursor_shape::resize_nesw:
-                        idc = IDC_SIZENESW;
+                        shape = window_cursor_shape::resize_nesw;
                         break;
                     case ui::cursor_shape::resize_nwse:
-                        idc = IDC_SIZENWSE;
+                        shape = window_cursor_shape::resize_nwse;
                         break;
                     case ui::cursor_shape::move:
-                        idc = IDC_SIZEALL;
+                        shape = window_cursor_shape::move;
                         break;
                     }
-                    SetCursor(LoadCursor(nullptr, idc));
+                    graphics_window::set_cursor_shape(shape);
                     lastCursor = cursorShape;
                 }
             }
-#endif
 
             m_impl->update_registries();
             m_impl->update_runtime();
@@ -1032,6 +969,15 @@ namespace oblo::editor
         uiShell.set_modal_loop_callback({});
         uiShell.save_layout_to_file(layoutPath);
         m_windowManager.shutdown();
+
+        if (!m_editorStatePath.empty())
+        {
+            if (const auto res = m_editorState.save(m_editorStatePath); !res)
+            {
+                log::error("Failed to save editor state to '{}'", m_editorStatePath.view());
+            }
+        }
+
         uiShell.shutdown(m_vkEngine->get_frame_graph());
     }
 
@@ -1065,6 +1011,18 @@ namespace oblo::editor
         auto* const assetEditorManager = globalRegistry.add<asset_editor_manager>().unique(m_assetRegistry,
             m_runtimeRegistry.get_resource_registry());
 
+        m_editorStatePath.clear();
+        m_editorStatePath.append(m_editorModule->get_project_directory())
+            .append_path(".oblo")
+            .append_path("editor_state.json");
+
+        if (const auto res = m_editorState.load(m_editorStatePath); !res)
+        {
+            log::error("Failed to load editor state from '{}'", m_editorStatePath.view());
+        }
+
+        globalRegistry.add<editor_state>().externally_owned(&m_editorState);
+
         string_builder temporaryDir;
         temporaryDir.append(m_editorModule->get_project_directory()).append_path(".oblo").append_path(".temp");
 
@@ -1090,6 +1048,34 @@ namespace oblo::editor
             for (const auto& serviceRegistrant : serviceRegistrants)
             {
                 serviceRegistrant.registerServices(globalRegistry);
+            }
+        }
+
+        bool reopenLastScene = true;
+        if (options)
+        {
+            auto& optMgr = options->manager();
+            if (const auto opt = optMgr.find_option(editor_options::ReopenLastScene))
+            {
+                if (const auto val = optMgr.get_option_value(opt))
+                {
+                    reopenLastScene = val->get_bool();
+                }
+            }
+        }
+
+        if (reopenLastScene)
+        {
+            const uuid lastScene = m_editorState.get_last_scene();
+            asset_meta meta{};
+
+            if (!lastScene.is_nil() && m_assetRegistry.find_asset_by_id(lastScene, meta) &&
+                !meta.nativeAssetType.is_nil())
+            {
+                if (!assetEditorManager->open_asset(m_windowManager, lastScene, meta.nativeAssetType))
+                {
+                    log::error("Failed to reopen last scene '{}'", lastScene);
+                }
             }
         }
     }

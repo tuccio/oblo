@@ -10,6 +10,7 @@
 #include <oblo/core/unreachable.hpp>
 #include <oblo/ecs/systems/system_graph_usages.hpp>
 #include <oblo/editor/service_context.hpp>
+#include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
@@ -42,6 +43,8 @@ namespace oblo::editor
 
     namespace
     {
+        constexpr string_view SceneEditorStateKey{"scene_editor"};
+
         bool create_world(runtime& world,
             const property_registry& propertyRegistry,
             const resource_registry& resourceRegistry,
@@ -111,6 +114,10 @@ namespace oblo::editor
 
         m_updateSubscriptions = ctx.services.find<update_subscriptions>();
         OBLO_ASSERT(m_updateSubscriptions);
+
+        m_editorState = ctx.services.find<editor_state>();
+        m_windowManager = &ctx.windowManager;
+        m_windowHandle = ctx.windowHandle;
 
         if (!m_propertyRegistry || !m_resourceRegistry || !m_updateSubscriptions)
         {
@@ -301,6 +308,11 @@ namespace oblo::editor
 
         m_editorWorld.set_playing(m_editorMode == editor_mode::simulating);
 
+        if (m_editorState)
+        {
+            m_editorState->set_viewport_count(SceneEditorStateKey, m_editorWorld.get_active_viewport_count());
+        }
+
         return true;
     }
 
@@ -336,14 +348,33 @@ namespace oblo::editor
         // Keeps the current editor mode
         const auto newMode = m_editorMode;
 
+        // Set the scene id before switching worlds so viewports can restore their camera for this scene
+        m_editorWorld.set_scene_id(assetId);
+
         if (!copy_current_from(*sceneAsset, newMode))
         {
+            m_editorWorld.set_scene_id({});
             return "Failed to deserialize scene into the world for loading"_err;
         }
 
         m_assetId = assetId;
         m_undoStack.clear();
         m_undoStack.mark_saved();
+
+        if (m_editorState)
+        {
+            m_editorState->set_last_scene(assetId);
+
+            if (m_windowManager && m_windowHandle)
+            {
+                const u32 desiredViewports = m_editorState->get_viewport_count(SceneEditorStateKey);
+                while (m_editorWorld.get_active_viewport_count() < desiredViewports)
+                {
+                    m_windowManager->create_child_window<viewport>(m_windowHandle);
+                }
+            }
+        }
+
         return no_error;
     }
 

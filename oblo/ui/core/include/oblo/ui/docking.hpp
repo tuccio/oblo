@@ -84,6 +84,10 @@ namespace oblo::ui
 
         void undock_panel(layout_id panelId, rect bounds);
 
+        void set_floating_bounds(layout_id panelId, rect bounds);
+
+        bool try_get_last_floating_bounds(layout_id panelId, rect& outBounds) const;
+
         bool is_floating(layout_id panelId) const;
 
         h32<dock_node> find_panel_leaf(layout_id panelId) const;
@@ -150,6 +154,7 @@ namespace oblo::ui
         flat_hash_map<layout_id, dock_panel_info> m_panels;
         dynamic_array<active_leaf_panel> m_visiblePanels;
         dynamic_array<floating_panel> m_floatingPanels;
+        flat_hash_map<layout_id, rect> m_lastFloatingBounds;
         h32<dock_node> m_root{};
         h32<dock_node> m_draggingSplitter{};
         layout_id m_draggingTab{};

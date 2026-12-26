@@ -23,7 +23,11 @@ namespace oblo::ui
 
         font_state resolve_font(const context& ctx, font_id id, u16 size)
         {
-            return id ? font_state{id, size} : ctx.get_current_font();
+            const font_state current = ctx.get_current_font();
+            return {
+                .font = id ? id : current.font,
+                .fontSize = size ? size : current.fontSize,
+            };
         }
 
         hashed_string_view truncate_to_width(

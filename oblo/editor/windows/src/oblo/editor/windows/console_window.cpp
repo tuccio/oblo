@@ -358,13 +358,22 @@ namespace oblo::editor
                         }
                     }
 
-                    constexpr f32 rowHeight = 22.f;
-                    constexpr f32 rowGap = 1.f;
+                    constexpr usize maxVisibleMessages = 500;
+                    const u32 totalFiltered = m_state->filteredIndices.size32();
+                    const u32 displayStart =
+                        totalFiltered > maxVisibleMessages ? totalFiltered - u32(maxVisibleMessages) : 0u;
 
-                    const ui::list_clipper clipper{u, scrollId, m_state->filteredIndices.size32(), rowHeight, rowGap};
+                    ui::rect scrollRect{};
+                    const f32 scrollW =
+                        u.get_last_frame_rect(scrollId, scrollRect) ? scrollRect.width : panelRect.width;
+                    // Leave room for badge, row padding, gap, and vertical scrollbar.
+                    const f32 wrapWidth = max(60.f, scrollW - g_badgeWidth - 6.f * 2.f - 8.f - 18.f);
+
+                    dynamic_array<string_view> wrappedLines;
+                    const ui::font_state currentFont = u.get_current_font();
                     const ui::id_scope rowsScope{u, "log_rows"};
 
-                    for (u32 displayIdx = clipper.display_start(); displayIdx < clipper.display_end(); ++displayIdx)
+                    for (u32 displayIdx = displayStart; displayIdx < totalFiltered; ++displayIdx)
                     {
                         const usize i = m_state->filteredIndices[displayIdx];
                         const auto& msg = messages[i];
@@ -390,18 +399,24 @@ namespace oblo::editor
 
                         const ui::color sevCol = g_severityColors[sevIdx];
 
+                        ui::wrap_text_lines(u.get_layout(),
+                            msg.content,
+                            currentFont.font,
+                            currentFont.fontSize,
+                            wrapWidth,
+                            wrappedLines);
+
                         {
                             auto row = ui::container_builder{}
                                            .id(rowId)
                                            .direction(ui::layout_direction::left_to_right)
                                            .width(ui::percent_size(1.f))
-                                           .height(ui::fixed_size(rowHeight))
+                                           .height(ui::fit_size())
                                            .background_color(rowBg)
                                            .corner_radius(4.f)
-                                           .padding({6.f, 6.f, 0.f, 0.f})
+                                           .padding({6.f, 6.f, 2.f, 2.f})
                                            .gap(8.f)
-                                           .align_y(ui::alignment_y::center)
-                                           .clip_children(true)
+                                           .align_y(ui::alignment_y::top)
                                            .build(u.get_layout());
 
                             {
@@ -424,13 +439,25 @@ namespace oblo::editor
                                     });
                             }
 
-                            ui::label(u,
-                                {},
-                                hashed_string_view{msg.content},
+                            {
+                                auto textCol = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::fill_size())
+                                                   .height(ui::fit_size())
+                                                   .gap(1.f)
+                                                   .build(u.get_layout());
+
+                                for (const string_view line : wrappedLines)
                                 {
-                                    .textColor = th.text,
-                                    .padding = {0.f, 0.f, 0.f, 0.f},
-                                });
+                                    ui::label(u,
+                                        {},
+                                        hashed_string_view{line},
+                                        {
+                                            .textColor = th.text,
+                                            .padding = {0.f, 0.f, 0.f, 0.f},
+                                        });
+                                }
+                            }
                         }
 
                         if (u.right_pressed_id() == rowId)
