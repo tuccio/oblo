@@ -29,6 +29,7 @@ namespace oblo::editor
             string title;
             ui::layout_id panelId{};
             image_canvas_state canvas{};
+            bool isPreview{};
         };
 
         ui::layout_id make_output_panel_id(h32<frame_graph_subgraph> sg, string_view outputName)
@@ -78,6 +79,69 @@ namespace oblo::editor
                 }
             }
             return nullptr;
+        }
+
+        open_output_tab* find_preview_tab() const
+        {
+            for (const auto& tab : openTabs)
+            {
+                if (tab && tab->isPreview)
+                {
+                    return tab.get();
+                }
+            }
+            return nullptr;
+        }
+
+        void open_or_focus_tab(h32<frame_graph_subgraph> sg,
+            const string& sgName,
+            string_view outputName,
+            bool pinTab)
+        {
+            string_builder builder;
+
+            if (open_output_tab* existing = find_tab(sg, outputName))
+            {
+                if (pinTab && existing->isPreview)
+                {
+                    existing->isPreview = false;
+                }
+                dockSpace.focus_panel(existing->panelId);
+                return;
+            }
+
+            if (!pinTab)
+            {
+                if (open_output_tab* preview = find_preview_tab())
+                {
+                    preview->graph = sg;
+                    preview->subgraphName = sgName;
+                    preview->outputName = string{outputName};
+                    builder.format("{}: {}", sgName, outputName);
+                    preview->title = string{builder.view()};
+                    preview->canvas.reset();
+                    dockSpace.set_panel_info(preview->panelId, hashed_string_view{preview->title}, true);
+                    dockSpace.focus_panel(preview->panelId);
+                    return;
+                }
+            }
+
+            auto tab = allocate_unique<open_output_tab>();
+            tab->graph = sg;
+            tab->subgraphName = sgName;
+            tab->outputName = string{outputName};
+            builder.format("{}: {}", sgName, outputName);
+            tab->title = string{builder.view()};
+            tab->panelId = make_output_panel_id(sg, outputName);
+            tab->isPreview = !pinTab;
+
+            dockSpace.add_panel(tab->panelId,
+                hashed_string_view{tab->title},
+                dockSpace.root(),
+                ui::dock_zone::center,
+                true);
+
+            openTabs.push_back(std::move(tab));
         }
 
         void prune_closed_tabs()
@@ -255,35 +319,16 @@ namespace oblo::editor
                                 }
 
                                 open_output_tab* existing = m_impl->find_tab(sg, output.name);
+                                const ui::layout_id itemId = u.make_id(outputIndex);
                                 builder = output.name;
 
-                                if (ui::selectable(u,
-                                        u.make_id(outputIndex),
-                                        builder.as<hashed_string_view>(),
-                                        existing != nullptr))
+                                const bool clicked =
+                                    ui::selectable(u, itemId, builder.as<hashed_string_view>(), existing != nullptr);
+                                const bool doubleClicked = u.was_double_clicked(itemId);
+
+                                if (doubleClicked || clicked)
                                 {
-                                    if (existing)
-                                    {
-                                        m_impl->dockSpace.focus_panel(existing->panelId);
-                                    }
-                                    else
-                                    {
-                                        auto tab = allocate_unique<open_output_tab>();
-                                        tab->graph = sg;
-                                        tab->subgraphName = sgName;
-                                        tab->outputName = string{output.name};
-                                        builder.clear().format("{}: {}", sgName, output.name);
-                                        tab->title = string{builder.view()};
-                                        tab->panelId = make_output_panel_id(sg, output.name);
-
-                                        m_impl->dockSpace.add_panel(tab->panelId,
-                                            hashed_string_view{tab->title},
-                                            m_impl->dockSpace.root(),
-                                            ui::dock_zone::center,
-                                            true);
-
-                                        m_impl->openTabs.push_back(std::move(tab));
-                                    }
+                                    m_impl->open_or_focus_tab(sg, sgName, output.name, doubleClicked);
                                 }
                             }
 
