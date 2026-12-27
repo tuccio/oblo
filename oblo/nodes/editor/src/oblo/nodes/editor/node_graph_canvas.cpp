@@ -134,19 +134,19 @@ namespace oblo
         }
         bool are_pin_types_compatible(const node_graph_registry& registry, const uuid& srcType, const uuid& dstType)
         {
+            if (is_execution_pin(registry, srcType) || is_execution_pin(registry, dstType))
+            {
+                return srcType == dstType;
+            }
+
             if (srcType == uuid{} || dstType == uuid{})
             {
-                return false;
+                return true;
             }
 
             if (srcType == dstType)
             {
                 return true;
-            }
-
-            if (is_execution_pin(registry, srcType) || is_execution_pin(registry, dstType))
-            {
-                return false;
             }
 
             return registry.find_promotion_rule(srcType, dstType) != uuid{};
