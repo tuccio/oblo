@@ -248,18 +248,6 @@ namespace oblo::editor
                 }
             }
 
-            void add_polyline_closed(span<const vec2> pts, ui::color color, f32 thickness) const
-            {
-                if (pts.size() < 2 || !uiCtx)
-                {
-                    return;
-                }
-                for (usize i = 0; i < pts.size(); ++i)
-                {
-                    uiCtx->draw_line(pts[i], pts[(i + 1) % pts.size()], color, thickness, &clipRect);
-                }
-            }
-
             void add_text(vec2 pos, ui::color color, string_view text) const
             {
                 if (uiCtx)
@@ -468,6 +456,19 @@ namespace oblo::editor
             }
         }
 
+        void make_ring_basis(const vec3& normal, vec3& outU, vec3& outV)
+        {
+            vec3 crossAxis = cross(normal, vec3{.y = 1.f});
+
+            if (length2(crossAxis) < 1e-6f)
+            {
+                crossAxis = cross(normal, vec3{.x = 1.f});
+            }
+
+            outU = normalize(crossAxis);
+            outV = normalize(cross(normal, outU));
+        }
+
         void draw_ring(const gizmo_canvas& canvas,
             const mat4& viewProj,
             vec2 origin,
@@ -482,25 +483,39 @@ namespace oblo::editor
             constexpr u32 MaxSegments = 64;
             segments = min<u32>(segments, MaxSegments);
 
-            vec3 u = normalize(cross(normal, vec3{.y = 1.f}));
-
-            if (length2(u) < 1e-6f)
+            if (segments < 2 || length2(normal) < 1e-6f)
             {
-                u = normalize(cross(normal, vec3{.x = 1.f}));
+                return;
             }
 
-            const vec3 v = normalize(cross(normal, u));
+            vec3 u;
+            vec3 v;
+            make_ring_basis(normal, u, v);
 
-            vec2 points[MaxSegments];
+            vec4 clipPoints[MaxSegments];
 
             for (u32 i = 0; i < segments; ++i)
             {
                 const f32 angle = f32(i) / f32(segments) * 2.f * pi;
                 const vec3 pointOnRing = center + u * (std::cos(angle) * radius) + v * (std::sin(angle) * radius);
-                points[i] = world_to_screen(viewProj, origin, size, pointOnRing);
+                clipPoints[i] = viewProj * vec4{pointOnRing.x, pointOnRing.y, pointOnRing.z, 1.f};
             }
 
-            canvas.add_polyline_closed({points, segments}, color, thickness);
+            for (u32 i = 0; i < segments; ++i)
+            {
+                vec4 clipA = clipPoints[i];
+                vec4 clipB = clipPoints[(i + 1) % segments];
+
+                if (!clip_line_to_frustum(clipA, clipB))
+                {
+                    continue;
+                }
+
+                canvas.add_line(clip_to_screen(origin, size, clipA),
+                    clip_to_screen(origin, size, clipB),
+                    color,
+                    thickness);
+            }
         }
 
         void draw_quad(const gizmo_canvas& canvas, const vec2 (&corners)[4], ui::color color)
@@ -715,14 +730,9 @@ namespace oblo::editor
             f32 radius,
             vec2 (&outPoints)[RingSegments])
         {
-            vec3 u = normalize(cross(normal, vec3{.y = 1.f}));
-
-            if (length2(u) < 1e-6f)
-            {
-                u = normalize(cross(normal, vec3{.x = 1.f}));
-            }
-
-            const vec3 v = normalize(cross(normal, u));
+            vec3 u;
+            vec3 v;
+            make_ring_basis(normal, u, v);
 
             for (u32 i = 0; i < RingSegments; ++i)
             {
@@ -993,14 +1003,9 @@ namespace oblo::editor
                     ? normalize(frame.cameraPosition - frame.pivot)
                     : AxisDirections[ring_axis_index(hovered)];
 
-                vec3 u = normalize(cross(axis, vec3{.y = 1.f}));
-
-                if (length2(u) < 1e-6f)
-                {
-                    u = normalize(cross(axis, vec3{.x = 1.f}));
-                }
-
-                const vec3 v = normalize(cross(axis, u));
+                vec3 u;
+                vec3 v;
+                make_ring_basis(axis, u, v);
 
                 begin_drag(drag, hovered, isJoint, jointIndex, frame, world, local, axis, axis, {}, 0.f);
 
