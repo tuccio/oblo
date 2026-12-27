@@ -29,6 +29,10 @@ public struct ParticleFrameParams
     public uint frameSeed;
     public float3 emitterPosition;
     public float softFadeDistance;
+    public uint spawnCount;
+    public uint _pad0;
+    public uint _pad1;
+    public uint _pad2;
 };
 
 public struct ParticleIndirectArgs

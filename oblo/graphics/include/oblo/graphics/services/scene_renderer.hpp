@@ -4,6 +4,7 @@
 #include <oblo/core/handle_flat_pool_set.hpp>
 #include <oblo/core/span.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/renderer/data/particle_emitter_data.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/renderer/graph/frame_graph_registry.hpp>
 
@@ -34,21 +35,7 @@ namespace oblo
         span<const light_data> data;
     };
 
-    struct particle_emitter_extract_data
-    {
-        u64 entityId{0};
-        vec3 position{};
-        f32 deltaTime{0.f};
-        f32 totalTime{0.f};
-        u32 capacity{0};
-        u32 spawnCount{0};
-        f32 softFadeDistance{0.25f};
-        bool additive{false};
-        span<const byte> spawnSpirv{};
-        span<const byte> updateSpirv{};
-        span<const byte> renderVertSpirv{};
-        span<const byte> renderFragSpirv{};
-    };
+    using particle_emitter_extract_data = particle_emitter_data;
 
     enum class scene_view_kind
     {

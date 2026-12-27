@@ -10,6 +10,7 @@ Texture2D<float> t_InDepthBuffer;
 
 struct FragmentInput
 {
+    float4 position : SV_Position;
     float2 uv : TEXCOORD0;
     float4 color : COLOR0;
     float emissive : TEXCOORD1;

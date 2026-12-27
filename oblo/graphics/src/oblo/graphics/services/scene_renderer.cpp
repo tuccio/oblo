@@ -327,6 +327,13 @@ namespace oblo
     void scene_renderer::setup_particle_emitters(span<const particle_emitter_extract_data> emitters)
     {
         m_particleEmitters.assign(emitters.begin(), emitters.end());
+
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph
+                .set_input(view, main_view::InParticleEmitters, span<const particle_emitter_data>{m_particleEmitters})
+                .assert_value();
+        }
     }
 
     h32<frame_graph_subgraph> scene_renderer::create_scene_view(scene_view_kind kind)

@@ -18,13 +18,14 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     const uint spawnIndex = dispatchThreadId.x;
 
-    if (spawnIndex >= b_Counters[0].spawnCount)
+    if (spawnIndex >= b_Params.spawnCount)
     {
         return;
     }
 
     // Pop one free index from the dead list.
     uint prevDead;
+    InterlockedAdd(b_Counters[0].deadCount, 0xFFFFFFFFu, prevDead);
 
     if (prevDead == 0u || prevDead > b_Params.capacity)
     {
@@ -53,7 +54,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     b_Particles[particleIndex] = p;
 
     uint aliveOut;
-    InterlockedAdd(b_Counters[0].aliveCountCurr, 1u, aliveOut);
+    InterlockedAdd(b_Counters[0].aliveCountNext, 1u, aliveOut);
 
     if (aliveOut < b_Params.capacity)
     {

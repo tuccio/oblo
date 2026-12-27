@@ -56,6 +56,7 @@ namespace oblo
         h32<gpu::buffer> buffer;
         h32<stable_buffer_resource> stableId;
         u32 framesAlive;
+        bool isExternal;
     };
 
     struct resource_pool::buffer_pool
@@ -238,6 +239,22 @@ namespace oblo
         return h32<transient_buffer_resource>{id + 1};
     }
 
+    h32<transient_buffer_resource> resource_pool::add_external_buffer(h32<gpu::buffer> externalBuffer, u64 size)
+    {
+        OBLO_ASSERT(externalBuffer);
+
+        const auto id = u32(m_bufferResources.size());
+
+        m_bufferResources.push_back({
+            .offset = 0,
+            .size = size,
+            .buffer = externalBuffer,
+            .isExternal = true,
+        });
+
+        return h32<transient_buffer_resource>{id + 1};
+    }
+
     void resource_pool::add_transient_texture_usage(h32<transient_texture_resource> transientTexture,
         gpu::image_usage usage)
     {
@@ -327,9 +344,8 @@ namespace oblo
         *state = stableTexture.previousState;
     }
 
-    void resource_pool::store_texture_tracking(h32<transient_texture_resource> id,
-        flags<gpu::pipeline_sync_stage> stages,
-        gpu::image_resource_state state)
+    void resource_pool::store_texture_tracking(
+        h32<transient_texture_resource> id, flags<gpu::pipeline_sync_stage> stages, gpu::image_resource_state state)
     {
         OBLO_ASSERT(id);
         auto& resource = m_textureResources[id.value - 1];
@@ -483,6 +499,12 @@ namespace oblo
     {
         for (auto& buffer : m_bufferResources)
         {
+            if (buffer.isExternal)
+            {
+                OBLO_ASSERT(buffer.buffer);
+                continue;
+            }
+
             if (buffer.stableId)
             {
                 acquire_from_pool(ctx, buffer);

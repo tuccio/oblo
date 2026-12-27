@@ -37,6 +37,10 @@ namespace oblo
         u32 frameSeed;
         vec3 emitterPosition;
         f32 softFadeDistance;
+        u32 spawnCount;
+        u32 _pad0;
+        u32 _pad1;
+        u32 _pad2;
     };
 
     struct gpu_particle_indirect_args
@@ -53,7 +57,7 @@ namespace oblo
 
     static_assert(sizeof(gpu_particle) == 64);
     static_assert(sizeof(gpu_particle_counters) == 16);
-    static_assert(sizeof(gpu_particle_frame_params) == 32);
+    static_assert(sizeof(gpu_particle_frame_params) == 48);
     static_assert(sizeof(gpu_particle_indirect_args) == 32);
     static_assert(offsetof(gpu_particle_indirect_args, vertexCount) == 16);
 

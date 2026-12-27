@@ -60,6 +60,7 @@ namespace oblo::main_view
     constexpr string_view InFogShadows{"FogShadows"};
     constexpr string_view InFogHistoryWeight{"FogHistoryWeight"};
     constexpr string_view InSSSEnabled{"SSSEnabled"};
+    constexpr string_view InParticleEmitters{"ParticleEmitters"};
 
     constexpr string_view InDebugMode{"Debug Mode"};
 

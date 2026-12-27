@@ -545,6 +545,15 @@ namespace oblo
         m_frameGraph.add_transient_resource(resource, poolIndex);
     }
 
+    pin::buffer frame_graph_build_context::register_buffer(h32<gpu::buffer> externalBuffer, u64 size) const
+    {
+        const auto pinHandle = m_frameGraph.allocate_dynamic_resource_pin();
+        const pin::buffer resource{pinHandle.value};
+        const auto poolIndex = m_frameGraph.resourcePool.add_external_buffer(externalBuffer, size);
+        m_frameGraph.add_transient_buffer(resource, poolIndex, nullptr);
+        return resource;
+    }
+
     void frame_graph_build_context::register_acceleration_structure(pin::acceleration_structure resource,
         h32<gpu::acceleration_structure> accelerationStructure) const
     {

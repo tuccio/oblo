@@ -132,6 +132,8 @@ namespace oblo
 
         void register_texture(pin::texture resource, h32<gpu::image> externalTexture) const;
 
+        [[nodiscard]] pin::buffer register_buffer(h32<gpu::buffer> externalBuffer, u64 size) const;
+
         void register_acceleration_structure(pin::acceleration_structure resource,
             h32<gpu::acceleration_structure> accelerationStructure) const;
 

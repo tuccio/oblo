@@ -487,7 +487,11 @@ namespace oblo::main_view
             &volumetric_fog_composite::inOutShadedImage);
 
         // Forward transparent GPU particles (after volumetric fog composite, before tone mapping)
+        const auto particleSim = graph.add_node<particle_simulate>();
+        graph.make_input(particleSim, &particle_simulate::inEmitters, InParticleEmitters);
+
         const auto particleRender = graph.add_node<particle_render>();
+        graph.connect(particleSim, &particle_simulate::outRenderItems, particleRender, &particle_render::inEmitters);
         graph.connect(viewBuffers,
             &view_buffers_node::outCameraBuffer,
             particleRender,
