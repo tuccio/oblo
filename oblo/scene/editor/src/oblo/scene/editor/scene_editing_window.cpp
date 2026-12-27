@@ -11,6 +11,7 @@
 #include <oblo/ecs/systems/system_graph_usages.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_state.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
@@ -115,6 +116,7 @@ namespace oblo::editor
         OBLO_ASSERT(m_resourceRegistry);
 
         m_editorInputQueue = ctx.services.find<const input_queue>();
+        m_inputCapture = ctx.services.find<input_capture>();
 
         m_updateSubscriptions = ctx.services.find<update_subscriptions>();
         OBLO_ASSERT(m_updateSubscriptions);
@@ -136,7 +138,7 @@ namespace oblo::editor
                 const auto dt = now - m_lastFrameTime;
 
                 m_runtimeInputQueue.clear();
-                if (m_editorWorld.is_input_captured() && m_editorInputQueue)
+                if (m_inputCapture && m_inputCapture->is_captured() && m_editorInputQueue)
                 {
                     for (const input_event& e : m_editorInputQueue->get_events())
                     {
@@ -505,6 +507,11 @@ namespace oblo::editor
 
     void scene_editing_window::stop_simulation()
     {
+        if (m_inputCapture)
+        {
+            m_inputCapture->release_capture();
+        }
+
         if (!copy_current_from(m_sceneBackup, editor_mode::editing))
         {
             log::error("Failed to serialize scene back");

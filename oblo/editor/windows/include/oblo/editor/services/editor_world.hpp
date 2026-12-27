@@ -50,9 +50,6 @@ namespace oblo::editor
         bool is_playing() const;
         void set_playing(bool playing);
 
-        bool is_input_captured() const;
-        void set_input_captured(bool captured);
-
         void request_play();
         void request_stop();
         bool consume_play_request();
@@ -69,7 +66,6 @@ namespace oblo::editor
         selected_entities m_selectedEntities;
         time_stats m_timeStats{};
         bool m_isPlaying{};
-        bool m_isInputCaptured{};
         bool m_playRequested{};
         bool m_stopRequested{};
         subscriber_dispatcher<editor_world_switch, switch_callback_type> m_worldSwitchSubscribers;

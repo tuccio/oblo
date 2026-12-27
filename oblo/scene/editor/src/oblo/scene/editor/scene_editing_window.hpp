@@ -23,6 +23,7 @@ namespace oblo
 namespace oblo::editor
 {
     class editor_state;
+    class input_capture;
     class window_manager;
     struct window_update_context;
 
@@ -67,6 +68,7 @@ namespace oblo::editor
         const property_registry* m_propertyRegistry{};
         const resource_registry* m_resourceRegistry{};
         const input_queue* m_editorInputQueue{};
+        input_capture* m_inputCapture{};
         input_queue m_runtimeInputQueue;
         update_subscriptions* m_updateSubscriptions{};
         editor_state* m_editorState{};

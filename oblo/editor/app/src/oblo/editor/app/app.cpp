@@ -22,6 +22,7 @@
 #include <oblo/editor/services/editor_directories.hpp>
 #include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
@@ -752,35 +753,31 @@ namespace oblo::editor
             }
 
             const auto rawEvents = m_impl->m_inputQueue.get_events();
-            static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
-            const bool inputCaptured = (lastCursor == ui::cursor_shape::hidden);
-            const auto uiEvents = inputCaptured ? input_events{} : rawEvents;
+            auto& services = m_impl->m_windowManager.get_global_service_registry();
+            auto* const inputCapture = services.find<input_capture>();
+            const auto* const shortcutReg = services.find<shortcut_registry>();
+            const auto uiEvents = inputCapture
+                ? inputCapture->filter_editor_events(rawEvents, shortcutReg, shortcuts::eject_play_mode)
+                : rawEvents;
 
             uiShell.begin_frame(frameGraph, uiEvents, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 
             {
-                const ui::cursor_shape cursorShape = uiShell.requested_cursor();
-                if (cursorShape == ui::cursor_shape::hidden)
-                {
-                    mainWindow.set_cursor_captured(true);
-                    lastCursor = cursorShape;
-                }
-                else
-                {
-                    if (lastCursor == ui::cursor_shape::hidden)
-                    {
-                        mainWindow.set_cursor_captured(false);
-                    }
+                static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
+                const bool isCaptured = inputCapture && inputCapture->is_captured();
+                mainWindow.set_cursor_captured(isCaptured);
 
+                if (!isCaptured)
+                {
+                    const ui::cursor_shape cursorShape = uiShell.requested_cursor();
                     if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
                     {
                         window_cursor_shape shape = window_cursor_shape::arrow;
                         switch (cursorShape)
                         {
                         case ui::cursor_shape::arrow:
-                        case ui::cursor_shape::hidden:
                             shape = window_cursor_shape::arrow;
                             break;
                         case ui::cursor_shape::ibeam:
@@ -1023,6 +1020,7 @@ namespace oblo::editor
         globalRegistry.add<options_manager>().externally_owned(&options->manager());
         globalRegistry.add<registered_commands>().unique();
         globalRegistry.add<shortcut_registry>().unique();
+        globalRegistry.add<input_capture>().unique();
         globalRegistry.add<incremental_id_pool>().unique();
         globalRegistry.add<update_subscriptions>().externally_owned(&m_updateDispatcher);
         auto* const assetEditorManager = globalRegistry.add<asset_editor_manager>().unique(m_assetRegistry,

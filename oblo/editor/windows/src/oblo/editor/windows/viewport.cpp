@@ -14,8 +14,8 @@
 #include <oblo/editor/data/drag_and_drop_payload.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_state.hpp>
-#include <oblo/input/input_queue.hpp>
 #include <oblo/editor/services/editor_world.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
@@ -352,7 +352,8 @@ namespace oblo::editor
                     // Top-center Play Mode capture status pill
                     if (m_editorWorld->is_playing())
                     {
-                        const bool captured = m_editorWorld->is_input_captured();
+                        const auto* const inputCapture = ctx.services.find<input_capture>();
+                        const bool captured = inputCapture && inputCapture->is_captured();
                         if (captured)
                         {
                             const auto* const sr = ctx.services.find<shortcut_registry>();
@@ -592,62 +593,23 @@ namespace oblo::editor
 
                 const bool isPlaying = m_editorWorld && m_editorWorld->is_playing();
                 const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+                auto* const inputCapture = ctx.services.find<input_capture>();
 
                 if (shortcutReg && shortcutReg->is_triggered(uiCtx, shortcuts::toggle_fullscreen))
                 {
                     shell->dock_space().toggle_maximized_panel(ui_shell::make_panel_id(panelId));
                 }
 
-                if (isPlaying)
+                if (isPlaying && inputCapture)
                 {
-                    if (m_editorWorld->is_input_captured())
+                    if (inputCapture->is_captured())
                     {
                         m_cameraController.clear_bindings();
                         m_cameraController.reset_actions();
-                        uiCtx.set_cursor(ui::cursor_shape::hidden);
-
-                        // Check the eject shortcut against raw OS input (since editor UI receives no events while captured).
-                        if (shortcutReg)
-                        {
-                            if (const auto* const rawQueue = ctx.services.find<const input_queue>())
-                            {
-                                static bool s_ctrlDown = false;
-                                static bool s_shiftDown = false;
-                                const auto rawEvents = rawQueue->get_events();
-
-                                for (const input_event& e : rawEvents)
-                                {
-                                    if (e.kind == input_event_kind::keyboard_press)
-                                    {
-                                        if (e.keyboardPress.key == keyboard_key::left_ctrl ||
-                                            e.keyboardPress.key == keyboard_key::right_ctrl)
-                                            s_ctrlDown = true;
-                                        if (e.keyboardPress.key == keyboard_key::left_shift ||
-                                            e.keyboardPress.key == keyboard_key::right_shift)
-                                            s_shiftDown = true;
-                                    }
-                                    else if (e.kind == input_event_kind::keyboard_release)
-                                    {
-                                        if (e.keyboardRelease.key == keyboard_key::left_ctrl ||
-                                            e.keyboardRelease.key == keyboard_key::right_ctrl)
-                                            s_ctrlDown = false;
-                                        if (e.keyboardRelease.key == keyboard_key::left_shift ||
-                                            e.keyboardRelease.key == keyboard_key::right_shift)
-                                            s_shiftDown = false;
-                                    }
-                                }
-
-                                if (shortcutReg->is_triggered(
-                                        rawEvents, shortcuts::eject_play_mode, s_ctrlDown, s_shiftDown))
-                                {
-                                    m_editorWorld->set_input_captured(false);
-                                }
-                            }
-                        }
                     }
                     else if (isClicked && !uiOverlayHovered && !gizmoActive)
                     {
-                        m_editorWorld->set_input_captured(true);
+                        inputCapture->request_capture();
                     }
                 }
 

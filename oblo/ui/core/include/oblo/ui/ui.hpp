@@ -31,7 +31,6 @@ namespace oblo::ui
         resize_nesw,
         resize_nwse,
         move,
-        hidden,
     };
 
     struct clipboard_callbacks
