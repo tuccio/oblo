@@ -395,6 +395,7 @@ namespace oblo::editor
                     {
                         m_editorWorld->set_viewport_input_transform({
                             .origin = {panelRect.x, panelRect.y},
+                            .size = {panelRect.width, panelRect.height},
                             .dpiScale = dpiScale,
                         });
 
@@ -404,29 +405,24 @@ namespace oblo::editor
                             inputCapture->set_game_wants_cursor(gameUi && gameUi->wantsCursor);
                         }
 
-                        if (gameUi)
+                        if (gameUi && m_frameGraph)
                         {
-                            gameUi->viewportSize = {panelRect.width, panelRect.height};
-
-                            if (m_frameGraph)
+                            const vec2u vpRes{
+                                u32(max(1.f, panelRect.width * dpiScale)),
+                                u32(max(1.f, panelRect.height * dpiScale)),
+                            };
+                            const auto texId = shell->render_game_ui(*m_frameGraph, gameUi->ctx, vpRes);
+                            if (texId)
                             {
-                                const vec2u vpRes{
-                                    u32(max(1.f, panelRect.width * dpiScale)),
-                                    u32(max(1.f, panelRect.height * dpiScale)),
+                                ui::draw_command imgCmd{};
+                                imgCmd.kind = ui::draw_command_kind::textured_rect;
+                                imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                                imgCmd.texturedRect = {
+                                    .bounds = panelRect,
+                                    .uvRect = {0.f, 0.f, 1.f, 1.f},
+                                    .texture = texId,
                                 };
-                                const auto texId = shell->render_game_ui(*m_frameGraph, gameUi->ctx, vpRes);
-                                if (texId)
-                                {
-                                    ui::draw_command imgCmd{};
-                                    imgCmd.kind = ui::draw_command_kind::textured_rect;
-                                    imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
-                                    imgCmd.texturedRect = {
-                                        .bounds = panelRect,
-                                        .uvRect = {0.f, 0.f, 1.f, 1.f},
-                                        .texture = texId,
-                                    };
-                                    uiCtx.add_draw_command(imgCmd);
-                                }
+                                uiCtx.add_draw_command(imgCmd);
                             }
                         }
                     }

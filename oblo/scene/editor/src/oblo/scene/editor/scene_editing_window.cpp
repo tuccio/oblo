@@ -4,6 +4,7 @@
 
 #include <oblo/asset/any_asset.hpp>
 #include <oblo/asset/asset_registry.hpp>
+#include <oblo/core/buffered_array.hpp>
 #include <oblo/core/debug.hpp>
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/core/time/clock.hpp>
@@ -27,6 +28,7 @@
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/reflection/reflection_module.hpp>
+#include <oblo/runtime/game_ui.hpp>
 #include <oblo/runtime/runtime.hpp>
 #include <oblo/scene/assets/scene.hpp>
 #include <oblo/scene/assets/traits.hpp>
@@ -137,28 +139,41 @@ namespace oblo::editor
 
                 const auto dt = now - m_lastFrameTime;
 
+                const auto vpTransform = m_editorWorld.get_viewport_input_transform();
                 m_runtimeInputQueue.clear();
+                buffered_array<input_event, 16> gameUiEvents;
                 if (m_inputCapture && m_inputCapture->is_captured() && m_editorInputQueue)
                 {
-                    const auto vpTransform = m_editorWorld.get_viewport_input_transform();
-                    const f32 invDpi = vpTransform.dpiScale > 0.f ? (1.f / vpTransform.dpiScale) : 1.f;
+                    const f32 dpiScale = vpTransform.dpiScale > 0.f ? vpTransform.dpiScale : 1.f;
+                    const f32 invDpi = 1.f / dpiScale;
+                    const f32 originPhysX = vpTransform.origin.x * dpiScale;
+                    const f32 originPhysY = vpTransform.origin.y * dpiScale;
                     for (input_event e : m_editorInputQueue->get_events())
                     {
+                        input_event uiEvent = e;
                         switch (e.kind)
                         {
                         case input_event_kind::mouse_move:
+                            uiEvent.mouseMove.x -= originPhysX;
+                            uiEvent.mouseMove.y -= originPhysY;
                             e.mouseMove.x = e.mouseMove.x * invDpi - vpTransform.origin.x;
                             e.mouseMove.y = e.mouseMove.y * invDpi - vpTransform.origin.y;
                             break;
                         case input_event_kind::mouse_press:
+                            uiEvent.mousePress.x -= originPhysX;
+                            uiEvent.mousePress.y -= originPhysY;
                             e.mousePress.x = e.mousePress.x * invDpi - vpTransform.origin.x;
                             e.mousePress.y = e.mousePress.y * invDpi - vpTransform.origin.y;
                             break;
                         case input_event_kind::mouse_release:
+                            uiEvent.mouseRelease.x -= originPhysX;
+                            uiEvent.mouseRelease.y -= originPhysY;
                             e.mouseRelease.x = e.mouseRelease.x * invDpi - vpTransform.origin.x;
                             e.mouseRelease.y = e.mouseRelease.y * invDpi - vpTransform.origin.y;
                             break;
                         case input_event_kind::mouse_wheel:
+                            uiEvent.mouseWheel.x -= originPhysX;
+                            uiEvent.mouseWheel.y -= originPhysY;
                             e.mouseWheel.x = e.mouseWheel.x * invDpi - vpTransform.origin.x;
                             e.mouseWheel.y = e.mouseWheel.y * invDpi - vpTransform.origin.y;
                             break;
@@ -166,11 +181,25 @@ namespace oblo::editor
                             break;
                         }
                         m_runtimeInputQueue.push(e);
+                        gameUiEvents.push_back(uiEvent);
                     }
+                }
+
+                game_ui_overlay* const gameUi =
+                    m_editorWorld.is_playing() ? m_editorWorld.get_game_ui_overlay() : nullptr;
+                if (gameUi)
+                {
+                    const vec2 layoutSize{max(1.f, vpTransform.size.x), max(1.f, vpTransform.size.y)};
+                    gameUi->ctx.begin_frame(gameUiEvents, dt, layoutSize, vpTransform.dpiScale);
                 }
 
                 m_editorWorld.set_time_stats({.dt = dt});
                 m_scene.update({.dt = dt});
+
+                if (gameUi)
+                {
+                    gameUi->ctx.end_frame();
+                }
 
                 m_lastFrameTime = now;
             });

@@ -53,6 +53,7 @@ namespace oblo::editor
         struct viewport_input_transform
         {
             vec2 origin{};
+            vec2 size{1280.f, 720.f};
             f32 dpiScale{1.f};
         };
 
