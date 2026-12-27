@@ -15,8 +15,8 @@
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/editor_world.hpp>
-#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
@@ -36,6 +36,7 @@
 #include <oblo/renderer/templates/graph_templates.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
+#include <oblo/runtime/game_ui.hpp>
 #include <oblo/scene/components/children_component.hpp>
 #include <oblo/scene/components/entity_hierarchy_component.hpp>
 #include <oblo/scene/components/global_transform_component.hpp>
@@ -365,9 +366,8 @@ namespace oblo::editor
                             buffer.clear().append("Click viewport to capture");
                         }
 
-                        const ui::color borderCol = captured
-                            ? ui::color{0.25f, 0.78f, 0.45f, 0.95f}
-                            : ui::color{0.92f, 0.65f, 0.22f, 0.95f};
+                        const ui::color borderCol =
+                            captured ? ui::color{0.25f, 0.78f, 0.45f, 0.95f} : ui::color{0.92f, 0.65f, 0.22f, 0.95f};
 
                         auto capBox = ui::container_builder{}
                                           .id(uiCtx.make_id("vp_capture"))
@@ -388,6 +388,47 @@ namespace oblo::editor
                                           .build(uiCtx.get_layout());
 
                         ui::label(uiCtx, {}, hashed_string_view{buffer.view()});
+                    }
+
+                    // Composite the game-owned ui::context overlay texture during Play Mode.
+                    if (m_editorWorld->is_playing())
+                    {
+                        m_editorWorld->set_viewport_input_transform({
+                            .origin = {panelRect.x, panelRect.y},
+                            .dpiScale = dpiScale,
+                        });
+
+                        auto* const gameUi = m_editorWorld->get_game_ui_overlay();
+                        if (auto* const inputCapture = ctx.services.find<input_capture>())
+                        {
+                            inputCapture->set_game_wants_cursor(gameUi && gameUi->wantsCursor);
+                        }
+
+                        if (gameUi)
+                        {
+                            gameUi->viewportSize = {panelRect.width, panelRect.height};
+
+                            if (m_frameGraph)
+                            {
+                                const vec2u vpRes{
+                                    u32(max(1.f, panelRect.width * dpiScale)),
+                                    u32(max(1.f, panelRect.height * dpiScale)),
+                                };
+                                const auto texId = shell->render_game_ui(*m_frameGraph, gameUi->ctx, vpRes);
+                                if (texId)
+                                {
+                                    ui::draw_command imgCmd{};
+                                    imgCmd.kind = ui::draw_command_kind::textured_rect;
+                                    imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                                    imgCmd.texturedRect = {
+                                        .bounds = panelRect,
+                                        .uvRect = {0.f, 0.f, 1.f, 1.f},
+                                        .texture = texId,
+                                    };
+                                    uiCtx.add_draw_command(imgCmd);
+                                }
+                            }
+                        }
                     }
 
                     // Top-right viewport mode selector and settings button
@@ -522,7 +563,7 @@ namespace oblo::editor
                 switch (v.picking.state)
                 {
                 case picking_request::state::none:
-                    if (hasFocus && !gizmoActive && !uiOverlayHovered && isClicked)
+                    if (!m_editorWorld->is_playing() && hasFocus && !gizmoActive && !uiOverlayHovered && isClicked)
                     {
                         v.picking.coordinates = getMouseCoordinates();
                         v.picking.state = picking_request::state::requested;

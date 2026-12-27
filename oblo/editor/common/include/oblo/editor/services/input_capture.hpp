@@ -25,6 +25,17 @@ namespace oblo::editor
         void release_capture() noexcept
         {
             m_captured = false;
+            m_gameWantsCursor = false;
+        }
+
+        bool game_wants_cursor() const noexcept
+        {
+            return m_gameWantsCursor;
+        }
+
+        void set_game_wants_cursor(bool wants) noexcept
+        {
+            m_gameWantsCursor = wants;
         }
 
         // Tracks modifier state from raw OS events, releases capture if the eject
@@ -76,6 +87,7 @@ namespace oblo::editor
 
     private:
         bool m_captured{};
+        bool m_gameWantsCursor{};
         bool m_ctrlDown{};
         bool m_shiftDown{};
     };

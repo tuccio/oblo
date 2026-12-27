@@ -12,6 +12,7 @@
 #include <oblo/ecs/systems/system_update_context.hpp>
 #include <oblo/input/input_queue.hpp>
 #include <oblo/metrics/metrics_collector.hpp>
+#include <oblo/runtime/game_ui.hpp>
 #include <oblo/trace/profile.hpp>
 
 namespace oblo
@@ -52,6 +53,7 @@ namespace oblo
         service_registry services;
 
         metrics_collector metricsCollector;
+        game_ui_overlay gameUi;
     };
 
     runtime::runtime() = default;
@@ -88,9 +90,16 @@ namespace oblo
 
         m_impl->entities.init(initializer.typeRegistry);
 
+        if (!m_impl->gameUi.ctx.init())
+        {
+            m_impl.reset();
+            return false;
+        }
+
         m_impl->metricsCollector = metrics_collector::create_from_module();
 
         m_impl->services.add<metrics_collector>().externally_owned(&m_impl->metricsCollector);
+        m_impl->services.add<game_ui_overlay>().externally_owned(&m_impl->gameUi);
         m_impl->services.add<ecs::entity_registry>().externally_owned(&m_impl->entities);
         m_impl->services.add<const resource_registry>().externally_owned(initializer.resourceRegistry);
         m_impl->services.add<const property_registry>().externally_owned(initializer.propertyRegistry);

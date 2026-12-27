@@ -21,6 +21,7 @@ target_link_libraries(
     oblo::options
     oblo::properties
     oblo::renderer
+    oblo::runtime
     oblo::scene
     iconfontcppheaders::iconfontcppheaders
 )

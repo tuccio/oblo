@@ -767,9 +767,10 @@ namespace oblo::editor
             {
                 static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
                 const bool isCaptured = inputCapture && inputCapture->is_captured();
-                mainWindow.set_cursor_captured(isCaptured);
+                const bool lockCursor = isCaptured && !inputCapture->game_wants_cursor();
+                mainWindow.set_cursor_captured(lockCursor);
 
-                if (!isCaptured)
+                if (!lockCursor)
                 {
                     const ui::cursor_shape cursorShape = uiShell.requested_cursor();
                     if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)

@@ -140,8 +140,31 @@ namespace oblo::editor
                 m_runtimeInputQueue.clear();
                 if (m_inputCapture && m_inputCapture->is_captured() && m_editorInputQueue)
                 {
-                    for (const input_event& e : m_editorInputQueue->get_events())
+                    const auto vpTransform = m_editorWorld.get_viewport_input_transform();
+                    const f32 invDpi = vpTransform.dpiScale > 0.f ? (1.f / vpTransform.dpiScale) : 1.f;
+                    for (input_event e : m_editorInputQueue->get_events())
                     {
+                        switch (e.kind)
+                        {
+                        case input_event_kind::mouse_move:
+                            e.mouseMove.x = e.mouseMove.x * invDpi - vpTransform.origin.x;
+                            e.mouseMove.y = e.mouseMove.y * invDpi - vpTransform.origin.y;
+                            break;
+                        case input_event_kind::mouse_press:
+                            e.mousePress.x = e.mousePress.x * invDpi - vpTransform.origin.x;
+                            e.mousePress.y = e.mousePress.y * invDpi - vpTransform.origin.y;
+                            break;
+                        case input_event_kind::mouse_release:
+                            e.mouseRelease.x = e.mouseRelease.x * invDpi - vpTransform.origin.x;
+                            e.mouseRelease.y = e.mouseRelease.y * invDpi - vpTransform.origin.y;
+                            break;
+                        case input_event_kind::mouse_wheel:
+                            e.mouseWheel.x = e.mouseWheel.x * invDpi - vpTransform.origin.x;
+                            e.mouseWheel.y = e.mouseWheel.y * invDpi - vpTransform.origin.y;
+                            break;
+                        default:
+                            break;
+                        }
                         m_runtimeInputQueue.push(e);
                     }
                 }
@@ -152,8 +175,11 @@ namespace oblo::editor
                 m_lastFrameTime = now;
             });
 
-        if (!create_world(
-                m_scene, *m_propertyRegistry, *m_resourceRegistry, &m_runtimeInputQueue, make_system_usages(m_editorMode)))
+        if (!create_world(m_scene,
+                *m_propertyRegistry,
+                *m_resourceRegistry,
+                &m_runtimeInputQueue,
+                make_system_usages(m_editorMode)))
         {
             return false;
         }
@@ -420,8 +446,11 @@ namespace oblo::editor
         runtime newScene;
 
         // Try to create the world first, so we keep the current around in case it fails
-        if (!create_world(
-                newScene, *m_propertyRegistry, *m_resourceRegistry, &m_runtimeInputQueue, make_system_usages(newMode)))
+        if (!create_world(newScene,
+                *m_propertyRegistry,
+                *m_resourceRegistry,
+                &m_runtimeInputQueue,
+                make_system_usages(newMode)))
         {
             return "Failed to initialize scene world"_err;
         }

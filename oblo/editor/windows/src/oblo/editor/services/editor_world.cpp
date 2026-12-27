@@ -1,6 +1,7 @@
 #include <oblo/editor/services/editor_world.hpp>
 
 #include <oblo/core/service_registry.hpp>
+#include <oblo/runtime/game_ui.hpp>
 
 namespace oblo::editor
 {
@@ -10,6 +11,7 @@ namespace oblo::editor
 
         m_entityRegistry = &entityRegistry;
         m_sceneRenderer = services.find<scene_renderer>();
+        m_gameUiOverlay = services.find<game_ui_overlay>();
 
         m_selectedEntities.clear();
         m_selectedEntities.push_refresh_event();
@@ -21,6 +23,7 @@ namespace oblo::editor
 
         m_entityRegistry = nullptr;
         m_sceneRenderer = nullptr;
+        m_gameUiOverlay = nullptr;
 
         m_selectedEntities.clear();
         m_selectedEntities.push_refresh_event();
@@ -83,6 +86,11 @@ namespace oblo::editor
         return m_sceneRenderer;
     }
 
+    game_ui_overlay* editor_world::get_game_ui_overlay() const
+    {
+        return m_gameUiOverlay;
+    }
+
     const selected_entities* editor_world::get_selected_entities() const
     {
         return &m_selectedEntities;
@@ -101,6 +109,16 @@ namespace oblo::editor
     void editor_world::set_time_stats(const time_stats& timeStats)
     {
         m_timeStats = timeStats;
+    }
+
+    void editor_world::set_viewport_input_transform(const viewport_input_transform& transform)
+    {
+        m_viewportInputTransform = transform;
+    }
+
+    const editor_world::viewport_input_transform& editor_world::get_viewport_input_transform() const
+    {
+        return m_viewportInputTransform;
     }
 
     bool editor_world::is_playing() const

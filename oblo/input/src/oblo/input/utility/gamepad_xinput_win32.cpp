@@ -71,6 +71,26 @@ namespace oblo
                 pressed.set(gamepad_button::right_thumb);
             }
 
+            if ((gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP) != 0)
+            {
+                pressed.set(gamepad_button::dpad_up);
+            }
+
+            if ((gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) != 0)
+            {
+                pressed.set(gamepad_button::dpad_down);
+            }
+
+            if ((gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) != 0)
+            {
+                pressed.set(gamepad_button::dpad_left);
+            }
+
+            if ((gamepad.wButtons & XINPUT_GAMEPAD_DPAD_RIGHT) != 0)
+            {
+                pressed.set(gamepad_button::dpad_right);
+            }
+
             return pressed;
         }
     }
