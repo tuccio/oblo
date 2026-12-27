@@ -8,6 +8,7 @@
 #include <oblo/nodes/common/constant_nodes.hpp>
 #include <oblo/nodes/common/execution.hpp>
 #include <oblo/nodes/common/fundamental_types.hpp>
+#include <oblo/nodes/common/register_common_nodes.hpp>
 #include <oblo/nodes/common/vec_nodes.hpp>
 #include <oblo/nodes/common/zero_properties_node.hpp>
 #include <oblo/nodes/node_descriptor.hpp>
@@ -720,23 +721,6 @@ namespace oblo::particle_nodes
             registry.register_node(std::move(desc)).assert_value("Failed to register particle node");
         }
 
-        void register_primitive_checked(node_graph_registry& registry, node_primitive_type desc)
-        {
-            registry.register_primitive_type(std::move(desc)).assert_value("Failed to register particle primitive");
-        }
-
-        template <typename T>
-        void register_simple(node_graph_registry& registry)
-        {
-            register_node_checked(registry,
-                {
-                    .id = T::id,
-                    .name = string{T::name},
-                    .category = string{T::category},
-                    .instantiate = [](const any&) -> unique_ptr<node_interface> { return allocate_unique<T>(); },
-                });
-        }
-
         void register_get_attr(
             node_graph_registry& registry, uuid nodeId, cstring_view name, hashed_string_view fieldName, uuid typeId)
         {
@@ -795,28 +779,12 @@ namespace oblo::particle_nodes
 
     void register_particle_nodes(node_graph_registry& registry)
     {
-        // Primitive types
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::execution>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::boolean>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::i32>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::u32>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::f32>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::vec2>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::vec3>());
-        register_primitive_checked(registry, make_node_primitive_type<node_primitive_kind::vec4>());
+        // Shared primitives, constants, binary operators, vector helpers, and math intrinsics
+        register_common_nodes(registry);
 
         constexpr uuid f32Id = get_node_primitive_type_id<node_primitive_kind::f32>();
         constexpr uuid vec3Id = get_node_primitive_type_id<node_primitive_kind::vec3>();
         constexpr uuid vec4Id = get_node_primitive_type_id<node_primitive_kind::vec4>();
-
-        // Common math & constant nodes
-        register_simple<bool_constant_node>(registry);
-        register_simple<i32_constant_node>(registry);
-        register_simple<f32_constant_node>(registry);
-        register_simple<vec3_constant_node>(registry);
-        register_simple<add_operator>(registry);
-        register_simple<mul_operator>(registry);
-        register_simple<vec_nodes::make_vec3_node>(registry);
 
         // Event root nodes
         register_node_checked(registry,

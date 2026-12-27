@@ -3,6 +3,7 @@
 #include <oblo/core/type_id.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/nodes/common/fundamental_types.hpp>
+#include <oblo/nodes/common/zero_properties_node.hpp>
 #include <oblo/nodes/node_descriptor.hpp>
 #include <oblo/nodes/node_graph.hpp>
 #include <oblo/nodes/node_interface.hpp>
@@ -245,5 +246,58 @@ namespace oblo
 
     private:
         vec3 m_value{};
+    };
+
+    template <typename Derived>
+    class named_f32_constant_node : public zero_properties_node
+    {
+    public:
+        static constexpr cstring_view category = "Constants";
+
+        void on_create(const node_graph_context& g) override
+        {
+            const h32 out = g.add_out_pin({
+                .id = "311ff91e-ae03-4341-8818-0c316b17e9ef"_uuid,
+                .name = "Value",
+            });
+
+            g.set_deduced_type(out, get_node_primitive_type_id<node_primitive_kind::f32>());
+        }
+
+        void on_input_change(const node_graph_context&) override {}
+
+        bool generate(const node_graph_context&,
+            abstract_syntax_tree& ast,
+            h32<ast_node> parent,
+            const span<const h32<ast_node>>,
+            dynamic_array<h32<ast_node>>& outputs) const override
+        {
+            outputs.emplace_back(ast.add_node(parent, ast_f32_constant{.value = Derived::value}));
+            return true;
+        }
+    };
+
+    class pi_constant_node final : public named_f32_constant_node<pi_constant_node>
+    {
+    public:
+        static constexpr uuid id = "49d49edf-60ae-4bca-bc41-9c3af9286ffd"_uuid;
+        static constexpr cstring_view name = "Pi";
+        static constexpr f32 value = 3.14159265358979323846f;
+    };
+
+    class two_pi_constant_node final : public named_f32_constant_node<two_pi_constant_node>
+    {
+    public:
+        static constexpr uuid id = "d73f86ea-e87f-4ccb-b122-e2968e220e2d"_uuid;
+        static constexpr cstring_view name = "Two Pi";
+        static constexpr f32 value = 6.28318530717958647692f;
+    };
+
+    class half_pi_constant_node final : public named_f32_constant_node<half_pi_constant_node>
+    {
+    public:
+        static constexpr uuid id = "f509486c-9b79-4d93-859b-a24ee9d196c9"_uuid;
+        static constexpr cstring_view name = "Half Pi";
+        static constexpr f32 value = 1.57079632679489661923f;
     };
 }

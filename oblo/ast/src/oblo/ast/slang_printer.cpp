@@ -522,7 +522,25 @@ namespace oblo
                 }
 
                 case ast_node_kind::function_call: {
-                    m_out.format("{}(", string_view{n.node.functionCall.name});
+                    string_view fnName = string_view{n.node.functionCall.name};
+                    if (fnName == "__intrin_sin_f32" || fnName == "__intrin_sin_vec3")
+                    {
+                        fnName = "sin";
+                    }
+                    else if (fnName == "__intrin_cos_f32" || fnName == "__intrin_cos_vec3")
+                    {
+                        fnName = "cos";
+                    }
+                    else if (fnName == "__intrin_tan_f32" || fnName == "__intrin_tan_vec3")
+                    {
+                        fnName = "tan";
+                    }
+                    else if (fnName == "__intrin_atan_f32" || fnName == "__intrin_atan_vec3")
+                    {
+                        fnName = "atan";
+                    }
+
+                    m_out.format("{}(", fnName);
                     bool first = true;
 
                     for (const h32<ast_node> child : m_ast.children(nodeId))
