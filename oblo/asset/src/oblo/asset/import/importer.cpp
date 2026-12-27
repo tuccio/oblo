@@ -488,7 +488,7 @@ namespace oblo
                 const auto h = dupIndex == 0 ? baseHash : hash_all<hash>(node.name, node.artifactType, dupIndex);
                 config.id = uuidGenerator.generate(as_bytes(span{&h, 1}));
 
-                [[maybe_unused]] const auto [artifactIt, artifactInserted] = m_artifacts.emplace(config.id,
+                const auto [artifactIt, artifactInserted] = m_artifacts.emplace(config.id,
                     artifact_meta{
                         .artifactId = config.id,
                         .type = node.artifactType,
@@ -496,7 +496,14 @@ namespace oblo
                         .name = node.name,
                     });
 
-                OBLO_ASSERT(artifactInserted);
+                if (!artifactInserted)
+                {
+                    log::error("Artifact '{}' ({}) collides with an existing artifact in this import",
+                        node.name,
+                        config.id);
+                    OBLO_ASSERT(false);
+                    return false;
+                }
             }
         }
 

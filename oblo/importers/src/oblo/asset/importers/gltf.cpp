@@ -606,14 +606,7 @@ namespace oblo::importers
 
             if (importImage.embeddedImage)
             {
-                if (gltfImage.name.empty())
-                {
-                    nameBuilder.clear().format("Image#{}", imageIndex);
-                }
-                else
-                {
-                    nameBuilder = gltfImage.name;
-                }
+                nameBuilder = importImage.embeddedImage->sourceFile;
             }
             else
             {
@@ -632,22 +625,11 @@ namespace oblo::importers
                     continue;
                 }
 
-                nameBuilder = stdStringBuf;
+                nameBuilder.clear().append(m_impl->sourceFileDir).append_path(stdStringBuf.c_str());
             }
 
             importImage.subImportIndex = preview.children.size();
             auto& subImport = preview.children.emplace_back();
-
-            preview.nodes.emplace_back(resource_type<texture>, nameBuilder.as<string>());
-
-            if (importImage.embeddedImage)
-            {
-                nameBuilder = importImage.embeddedImage->sourceFile;
-            }
-            else
-            {
-                nameBuilder.clear().append(m_impl->sourceFileDir).append_path(stdStringBuf.c_str());
-            }
 
             subImport.sourceFile = nameBuilder.as<string>();
             subImport.skipSourceFiles = importImage.embeddedImage;
