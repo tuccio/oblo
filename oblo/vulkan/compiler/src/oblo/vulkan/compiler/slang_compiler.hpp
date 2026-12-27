@@ -12,6 +12,7 @@ namespace oblo::vk
     {
     public:
         bool init_global_session();
+        bool init_shared_global_session(slang::IGlobalSession* globalSession);
 
         void init(const shader_compiler_config& config) override;
 

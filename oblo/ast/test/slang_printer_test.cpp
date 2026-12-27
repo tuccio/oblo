@@ -79,7 +79,7 @@ namespace oblo
 
         const string_view expected = "void check_kill(inout Particle p, inout bool alive)\n"
                                      "{\n"
-                                     "    if ((p.position.y < 0f))\n"
+                                     "    if ((p.position.y < 0.0f))\n"
                                      "    {\n"
                                      "        alive = false;\n"
                                      "        return;\n"
@@ -116,7 +116,7 @@ namespace oblo
 
         const string_view expected = "float4 make_color()\n"
                                      "{\n"
-                                     "    var c = float4(1f, 0.5f, 0f, 1f);\n"
+                                     "    var c = float4(1.0f, 0.5f, 0.0f, 1.0f);\n"
                                      "    return c;\n"
                                      "}\n\n";
 

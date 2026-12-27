@@ -3,6 +3,7 @@ oblo_add_library(particles)
 target_link_libraries(
     oblo_particles
     PUBLIC
+    oblo::annotations
     oblo::asset
     oblo::ast
     oblo::core

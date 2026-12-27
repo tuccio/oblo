@@ -96,9 +96,9 @@ namespace oblo
             string_view::npos);
         EXPECT_NE(src.find("p.position ="), string_view::npos);
         EXPECT_NE(src.find("p.lifetime = 2.5f;"), string_view::npos);
-        EXPECT_NE(src.find("p.emissive = 4f;"), string_view::npos);
+        EXPECT_NE(src.find("p.emissive = 4.0f;"), string_view::npos);
         EXPECT_NE(src.find("p.velocity ="), string_view::npos);
-        EXPECT_NE(src.find("if ((p.age > 2f))"), string_view::npos);
+        EXPECT_NE(src.find("if ((p.age > 2.0f))"), string_view::npos);
         EXPECT_NE(src.find("alive = false;"), string_view::npos);
     }
 

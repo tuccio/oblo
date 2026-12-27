@@ -553,6 +553,17 @@ namespace oblo::vk
         return SLANG_SUCCEEDED(slang::createGlobalSession(m_globalSession.writeRef()));
     }
 
+    bool slang_compiler::init_shared_global_session(slang::IGlobalSession* globalSession)
+    {
+        if (!globalSession)
+        {
+            return false;
+        }
+
+        m_globalSession = globalSession;
+        return true;
+    }
+
     void slang_compiler::init(const shader_compiler_config& config)
     {
         m_includeDirs.clear();

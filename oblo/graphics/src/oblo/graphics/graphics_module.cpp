@@ -12,6 +12,7 @@
 #include <oblo/graphics/systems/graphics_options.hpp>
 #include <oblo/graphics/systems/lighting_system.hpp>
 #include <oblo/graphics/systems/mesh_system.hpp>
+#include <oblo/graphics/systems/particle_emitter_system.hpp>
 #include <oblo/graphics/systems/viewport_system.hpp>
 #include <oblo/math/color.hpp>
 #include <oblo/modules/module_initializer.hpp>
@@ -126,6 +127,10 @@ namespace oblo
                     .before<barriers::renderer_update>();
 
                 builder.add_system<environment_system>()
+                    .after<barriers::renderer_extract>()
+                    .before<barriers::renderer_update>();
+
+                builder.add_system<particle_emitter_system>()
                     .after<barriers::renderer_extract>()
                     .before<barriers::renderer_update>();
 

@@ -400,9 +400,19 @@ namespace oblo
                     m_out.format("{}u", n.node.u64.value);
                     return no_error;
 
-                case ast_node_kind::f32_constant:
-                    m_out.format("{:.9g}f", n.node.f32.value);
+                case ast_node_kind::f32_constant: {
+                    string_builder tmp;
+                    tmp.format("{:.9g}", n.node.f32.value);
+                    const string_view s = tmp.as<string_view>();
+                    m_out.append(s);
+                    if (s.find('.') == string_view::npos && s.find('e') == string_view::npos &&
+                        s.find('E') == string_view::npos)
+                    {
+                        m_out.append(".0");
+                    }
+                    m_out.append('f');
                     return no_error;
+                }
 
                 case ast_node_kind::f64_constant:
                     m_out.format("{:.17g}", n.node.f64.value);

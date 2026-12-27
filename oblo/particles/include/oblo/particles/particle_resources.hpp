@@ -5,6 +5,7 @@
 #include <oblo/core/string/cstring_view.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/particles/particle_types.hpp>
+#include <oblo/reflection/codegen/annotations.hpp>
 #include <oblo/resource/resource_ref.hpp>
 #include <oblo/resource/resource_traits.hpp>
 
@@ -13,7 +14,7 @@ namespace oblo
     struct compiled_shader_blob
     {
         dynamic_array<byte> data;
-    };
+    } OBLO_RESOURCE();
 
     struct particle_shader_set
     {
@@ -27,7 +28,7 @@ namespace oblo
     {
         particle_system_desc desc{};
         particle_shader_set vulkanSpirv{};
-    };
+    } OBLO_RESOURCE();
 
     template <>
     struct resource_traits<compiled_shader_blob>

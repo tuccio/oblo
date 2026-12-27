@@ -145,14 +145,13 @@ namespace oblo::editor
                         return false;
                     }
 
-                    frame_allocator alloc;
-                    alloc.init(1u << 20);
+                    auto* const alloc = get_global_allocator();
 
                     const vk::shader_preprocessor_options prepOpts{
                         .extraModules = {&particleModule, 1},
                     };
 
-                    auto result = slang->preprocess_from_file(alloc, shaderPath, stage, prepOpts);
+                    auto result = slang->preprocess_from_file(*alloc, shaderPath, stage, prepOpts);
                     if (!result.has_errors())
                     {
                         result = slang->compile(std::move(result), {});
@@ -644,6 +643,7 @@ namespace oblo::editor
     public:
         bool startup(const module_initializer& initializer) override
         {
+            module_manager::get().load<vk::compiler_module>();
             particle_nodes::register_particle_nodes(m_particleRegistry);
             initializer.services->add<particle_graph_provider>().as<native_asset_provider>().unique(m_particleRegistry);
             initializer.services->add<particle_asset_editor_provider>().as<asset_editor_provider>().unique();
