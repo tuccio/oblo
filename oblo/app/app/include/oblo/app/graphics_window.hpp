@@ -157,6 +157,7 @@ namespace oblo
         static string_view get_clipboard_text(dynamic_array<char>& outBuffer);
         static void set_clipboard_text(string_view text);
         static void set_cursor_shape(window_cursor_shape shape);
+        void set_cursor_captured(bool captured);
 
         void set_output(h32<frame_graph_subgraph> sg, string_view output);
 

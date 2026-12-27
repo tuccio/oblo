@@ -8,6 +8,7 @@
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/window_handle.hpp>
+#include <oblo/input/input_queue.hpp>
 #include <oblo/runtime/runtime.hpp>
 #include <oblo/scene/resources/entity_hierarchy.hpp>
 
@@ -65,6 +66,8 @@ namespace oblo::editor
 
         const property_registry* m_propertyRegistry{};
         const resource_registry* m_resourceRegistry{};
+        const input_queue* m_editorInputQueue{};
+        input_queue m_runtimeInputQueue;
         update_subscriptions* m_updateSubscriptions{};
         editor_state* m_editorState{};
         window_manager* m_windowManager{};

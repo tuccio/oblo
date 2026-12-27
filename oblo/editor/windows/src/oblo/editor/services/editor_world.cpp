@@ -111,6 +111,20 @@ namespace oblo::editor
     void editor_world::set_playing(bool playing)
     {
         m_isPlaying = playing;
+        if (!playing)
+        {
+            m_isInputCaptured = false;
+        }
+    }
+
+    bool editor_world::is_input_captured() const
+    {
+        return m_isPlaying && m_isInputCaptured;
+    }
+
+    void editor_world::set_input_captured(bool captured)
+    {
+        m_isInputCaptured = m_isPlaying && captured;
     }
 
     void editor_world::request_play()

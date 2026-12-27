@@ -168,8 +168,30 @@ namespace oblo
                 return keyboard_key::minus;
             case VK_OEM_PERIOD:
                 return keyboard_key::period;
+            case VK_F1:
+                return keyboard_key::f1;
             case VK_F2:
                 return keyboard_key::f2;
+            case VK_F3:
+                return keyboard_key::f3;
+            case VK_F4:
+                return keyboard_key::f4;
+            case VK_F5:
+                return keyboard_key::f5;
+            case VK_F6:
+                return keyboard_key::f6;
+            case VK_F7:
+                return keyboard_key::f7;
+            case VK_F8:
+                return keyboard_key::f8;
+            case VK_F9:
+                return keyboard_key::f9;
+            case VK_F10:
+                return keyboard_key::f10;
+            case VK_F11:
+                return keyboard_key::f11;
+            case VK_F12:
+                return keyboard_key::f12;
             }
 
             return keyboard_key::enum_max;
@@ -1214,6 +1236,64 @@ namespace oblo
             break;
         }
         SetCursor(LoadCursor(nullptr, idc));
+    }
+
+    void graphics_window::set_cursor_captured(bool captured)
+    {
+        static bool s_captured = false;
+        const HWND hWnd = std::bit_cast<HWND>(m_impl);
+
+        if (captured == s_captured)
+        {
+            if (captured && hWnd)
+            {
+                RECT rc{};
+                if (GetClientRect(hWnd, &rc))
+                {
+                    POINT tl{rc.left, rc.top};
+                    POINT br{rc.right, rc.bottom};
+                    ClientToScreen(hWnd, &tl);
+                    ClientToScreen(hWnd, &br);
+                    RECT clip{tl.x, tl.y, br.x, br.y};
+                    ClipCursor(&clip);
+                }
+            }
+            return;
+        }
+
+        s_captured = captured;
+        if (captured)
+        {
+            if (hWnd)
+            {
+                RECT rc{};
+                if (GetClientRect(hWnd, &rc))
+                {
+                    POINT center{(rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2};
+                    ClientToScreen(hWnd, &center);
+                    SetCursorPos(center.x, center.y);
+
+                    POINT tl{rc.left, rc.top};
+                    POINT br{rc.right, rc.bottom};
+                    ClientToScreen(hWnd, &tl);
+                    ClientToScreen(hWnd, &br);
+                    RECT clip{tl.x, tl.y, br.x, br.y};
+                    ClipCursor(&clip);
+                }
+            }
+            SetCursor(nullptr);
+            while (ShowCursor(FALSE) >= 0)
+            {
+            }
+        }
+        else
+        {
+            ClipCursor(nullptr);
+            while (ShowCursor(TRUE) < 0)
+            {
+            }
+            SetCursor(LoadCursor(nullptr, IDC_ARROW));
+        }
     }
 
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)

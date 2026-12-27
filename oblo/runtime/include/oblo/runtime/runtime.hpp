@@ -15,6 +15,7 @@ namespace oblo::reflection
 namespace oblo
 {
     class frame_allocator;
+    class input_queue;
     class property_registry;
     class resource_registry;
     class service_registry;
@@ -25,6 +26,7 @@ namespace oblo
         const ecs::type_registry* typeRegistry;
         const property_registry* propertyRegistry;
         const resource_registry* resourceRegistry;
+        const input_queue* inputQueue{};
         span<ecs::world_builder* const> worldBuilders;
         const ecs::system_graph_usages* usages;
         usize frameAllocatorMaxSize{1u << 28};

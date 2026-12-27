@@ -65,12 +65,15 @@ namespace oblo::editor
             shortcut_scope::scene_editor,
             {.key = keyboard_key::y, .ctrl = true},
             {.key = keyboard_key::z, .ctrl = true, .shift = true}));
+        register_binding(make(shortcuts::play_mode, shortcut_scope::scene_editor, {.key = keyboard_key::f5}));
+        register_binding(make(shortcuts::stop_play_mode, shortcut_scope::scene_editor, {.key = keyboard_key::f8}));
 
         // Viewport
         register_binding(make(shortcuts::gizmo_translate, shortcut_scope::viewport, {.key = keyboard_key::w}));
         register_binding(make(shortcuts::gizmo_rotate, shortcut_scope::viewport, {.key = keyboard_key::e}));
         register_binding(make(shortcuts::gizmo_scale, shortcut_scope::viewport, {.key = keyboard_key::r}));
         register_binding(make(shortcuts::frame_selected, shortcut_scope::viewport, {.key = keyboard_key::f}));
+        register_binding(make(shortcuts::eject_play_mode, shortcut_scope::viewport, {.key = keyboard_key::escape}));
 
         // Hierarchy
         register_binding(make(shortcuts::hierarchy_rename, shortcut_scope::hierarchy, {.key = keyboard_key::f2}));
@@ -188,6 +191,36 @@ namespace oblo::editor
         return matches_chord(uiCtx, b->chord) || matches_chord(uiCtx, b->altChord);
     }
 
+    bool shortcut_registry::is_triggered(
+        span<const input_event> events, string_view id, bool ctrlDown, bool shiftDown) const
+    {
+        const auto* b = find(id);
+        if (!b)
+        {
+            return false;
+        }
+
+        auto matches = [&](const key_chord& chord) noexcept
+        {
+            if (!chord.is_valid() || chord.ctrl != ctrlDown || chord.shift != shiftDown)
+            {
+                return false;
+            }
+
+            for (const input_event& e : events)
+            {
+                if (e.kind == input_event_kind::keyboard_press && e.keyboardPress.key == chord.key)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        return matches(b->chord) || matches(b->altChord);
+    }
+
     bool shortcut_registry::is_modifier_key(keyboard_key key)
     {
         return key == keyboard_key::left_ctrl || key == keyboard_key::right_ctrl ||
@@ -224,7 +257,18 @@ namespace oblo::editor
         case keyboard_key::x: return "X";
         case keyboard_key::y: return "Y";
         case keyboard_key::z: return "Z";
+        case keyboard_key::f1: return "F1";
         case keyboard_key::f2: return "F2";
+        case keyboard_key::f3: return "F3";
+        case keyboard_key::f4: return "F4";
+        case keyboard_key::f5: return "F5";
+        case keyboard_key::f6: return "F6";
+        case keyboard_key::f7: return "F7";
+        case keyboard_key::f8: return "F8";
+        case keyboard_key::f9: return "F9";
+        case keyboard_key::f10: return "F10";
+        case keyboard_key::f11: return "F11";
+        case keyboard_key::f12: return "F12";
         case keyboard_key::del: return "Del";
         case keyboard_key::backspace: return "Backspace";
         case keyboard_key::enter: return "Enter";

@@ -48,6 +48,7 @@ namespace oblo::editor
         bool create_world(runtime& world,
             const property_registry& propertyRegistry,
             const resource_registry& resourceRegistry,
+            const input_queue* inputQueue,
             ecs::system_graph_usages usages)
         {
             auto& mm = module_manager::get();
@@ -65,6 +66,7 @@ namespace oblo::editor
                     .typeRegistry = typeRegistry,
                     .propertyRegistry = &propertyRegistry,
                     .resourceRegistry = &resourceRegistry,
+                    .inputQueue = inputQueue,
                     .worldBuilders = mm.find_services<ecs::world_builder>(),
                     .usages = &usages,
                 }))
@@ -112,6 +114,8 @@ namespace oblo::editor
         m_resourceRegistry = ctx.services.find<const resource_registry>();
         OBLO_ASSERT(m_resourceRegistry);
 
+        m_editorInputQueue = ctx.services.find<const input_queue>();
+
         m_updateSubscriptions = ctx.services.find<update_subscriptions>();
         OBLO_ASSERT(m_updateSubscriptions);
 
@@ -131,13 +135,23 @@ namespace oblo::editor
 
                 const auto dt = now - m_lastFrameTime;
 
+                m_runtimeInputQueue.clear();
+                if (m_editorWorld.is_input_captured() && m_editorInputQueue)
+                {
+                    for (const input_event& e : m_editorInputQueue->get_events())
+                    {
+                        m_runtimeInputQueue.push(e);
+                    }
+                }
+
                 m_editorWorld.set_time_stats({.dt = dt});
                 m_scene.update({.dt = dt});
 
                 m_lastFrameTime = now;
             });
 
-        if (!create_world(m_scene, *m_propertyRegistry, *m_resourceRegistry, make_system_usages(m_editorMode)))
+        if (!create_world(
+                m_scene, *m_propertyRegistry, *m_resourceRegistry, &m_runtimeInputQueue, make_system_usages(m_editorMode)))
         {
             return false;
         }
@@ -294,13 +308,18 @@ namespace oblo::editor
             m_undoStack.redo();
         }
 
-        if ((!playDisabled && uiCtx.was_clicked(playId)) ||
+        const auto* const playShortcutReg = ctx.services.find<shortcut_registry>();
+        if ((!playDisabled &&
+                (uiCtx.was_clicked(playId) ||
+                    (playShortcutReg && playShortcutReg->is_triggered(uiCtx, shortcuts::play_mode)))) ||
             (m_editorMode == editor_mode::editing && m_editorWorld.consume_play_request()))
         {
             start_simulation();
         }
 
-        if ((!stopDisabled && uiCtx.was_clicked(stopId)) ||
+        if ((!stopDisabled &&
+                (uiCtx.was_clicked(stopId) ||
+                    (playShortcutReg && playShortcutReg->is_triggered(uiCtx, shortcuts::stop_play_mode)))) ||
             (m_editorMode == editor_mode::simulating && m_editorWorld.consume_stop_request()))
         {
             stop_simulation();
@@ -399,7 +418,8 @@ namespace oblo::editor
         runtime newScene;
 
         // Try to create the world first, so we keep the current around in case it fails
-        if (!create_world(newScene, *m_propertyRegistry, *m_resourceRegistry, make_system_usages(newMode)))
+        if (!create_world(
+                newScene, *m_propertyRegistry, *m_resourceRegistry, &m_runtimeInputQueue, make_system_usages(newMode)))
         {
             return "Failed to initialize scene world"_err;
         }

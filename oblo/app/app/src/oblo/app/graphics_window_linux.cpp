@@ -379,6 +379,8 @@ namespace oblo
 
     void graphics_window::set_cursor_shape(window_cursor_shape) {}
 
+    void graphics_window::set_cursor_captured(bool) {}
+
     void graphics_window::set_output(h32<frame_graph_subgraph> sg, string_view output)
     {
         if (m_graphicsContext)

@@ -751,46 +751,63 @@ namespace oblo::editor
                 return;
             }
 
-            const auto events = m_impl->m_inputQueue.get_events();
-            uiShell.begin_frame(frameGraph, events, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
+            const auto rawEvents = m_impl->m_inputQueue.get_events();
+            static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
+            const bool inputCaptured = (lastCursor == ui::cursor_shape::hidden);
+            const auto uiEvents = inputCaptured ? input_events{} : rawEvents;
+
+            uiShell.begin_frame(frameGraph, uiEvents, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 
             {
-                static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
                 const ui::cursor_shape cursorShape = uiShell.requested_cursor();
-                if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
+                if (cursorShape == ui::cursor_shape::hidden)
                 {
-                    window_cursor_shape shape = window_cursor_shape::arrow;
-                    switch (cursorShape)
-                    {
-                    case ui::cursor_shape::arrow:
-                        shape = window_cursor_shape::arrow;
-                        break;
-                    case ui::cursor_shape::ibeam:
-                        shape = window_cursor_shape::ibeam;
-                        break;
-                    case ui::cursor_shape::hand:
-                        shape = window_cursor_shape::hand;
-                        break;
-                    case ui::cursor_shape::resize_ew:
-                        shape = window_cursor_shape::resize_ew;
-                        break;
-                    case ui::cursor_shape::resize_ns:
-                        shape = window_cursor_shape::resize_ns;
-                        break;
-                    case ui::cursor_shape::resize_nesw:
-                        shape = window_cursor_shape::resize_nesw;
-                        break;
-                    case ui::cursor_shape::resize_nwse:
-                        shape = window_cursor_shape::resize_nwse;
-                        break;
-                    case ui::cursor_shape::move:
-                        shape = window_cursor_shape::move;
-                        break;
-                    }
-                    graphics_window::set_cursor_shape(shape);
+                    mainWindow.set_cursor_captured(true);
                     lastCursor = cursorShape;
+                }
+                else
+                {
+                    if (lastCursor == ui::cursor_shape::hidden)
+                    {
+                        mainWindow.set_cursor_captured(false);
+                    }
+
+                    if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
+                    {
+                        window_cursor_shape shape = window_cursor_shape::arrow;
+                        switch (cursorShape)
+                        {
+                        case ui::cursor_shape::arrow:
+                        case ui::cursor_shape::hidden:
+                            shape = window_cursor_shape::arrow;
+                            break;
+                        case ui::cursor_shape::ibeam:
+                            shape = window_cursor_shape::ibeam;
+                            break;
+                        case ui::cursor_shape::hand:
+                            shape = window_cursor_shape::hand;
+                            break;
+                        case ui::cursor_shape::resize_ew:
+                            shape = window_cursor_shape::resize_ew;
+                            break;
+                        case ui::cursor_shape::resize_ns:
+                            shape = window_cursor_shape::resize_ns;
+                            break;
+                        case ui::cursor_shape::resize_nesw:
+                            shape = window_cursor_shape::resize_nesw;
+                            break;
+                        case ui::cursor_shape::resize_nwse:
+                            shape = window_cursor_shape::resize_nwse;
+                            break;
+                        case ui::cursor_shape::move:
+                            shape = window_cursor_shape::move;
+                            break;
+                        }
+                        graphics_window::set_cursor_shape(shape);
+                        lastCursor = cursorShape;
+                    }
                 }
             }
 

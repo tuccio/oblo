@@ -55,10 +55,13 @@ namespace oblo::editor
         inline constexpr string_view command_palette = "editor.command_palette";
         inline constexpr string_view undo = "edit.undo";
         inline constexpr string_view redo = "edit.redo";
+        inline constexpr string_view play_mode = "scene_editor.play_mode";
+        inline constexpr string_view stop_play_mode = "scene_editor.stop_play_mode";
         inline constexpr string_view gizmo_translate = "viewport.gizmo_translate";
         inline constexpr string_view gizmo_rotate = "viewport.gizmo_rotate";
         inline constexpr string_view gizmo_scale = "viewport.gizmo_scale";
         inline constexpr string_view frame_selected = "viewport.frame_selected";
+        inline constexpr string_view eject_play_mode = "viewport.eject_play_mode";
         inline constexpr string_view hierarchy_rename = "hierarchy.rename";
         inline constexpr string_view hierarchy_delete = "hierarchy.delete";
     }
@@ -82,6 +85,9 @@ namespace oblo::editor
         /// @brief Returns true if the binding's chord (or altChord) was pressed this frame
         /// and keyboard input is not captured by a text widget.
         bool is_triggered(const ui::context& uiCtx, string_view id) const;
+
+        /// @brief Returns true if the binding's chord (or altChord) matches any key-press in raw input events.
+        bool is_triggered(span<const input_event> events, string_view id, bool ctrlDown, bool shiftDown) const;
 
         static string format_chord(const key_chord& chord);
         static string_view key_name(keyboard_key key);
