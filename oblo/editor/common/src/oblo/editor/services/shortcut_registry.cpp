@@ -75,7 +75,7 @@ namespace oblo::editor
         register_binding(make(shortcuts::gizmo_scale, shortcut_scope::viewport, {.key = keyboard_key::r}));
         register_binding(make(shortcuts::frame_selected, shortcut_scope::viewport, {.key = keyboard_key::f}));
         register_binding(make(shortcuts::toggle_fullscreen, shortcut_scope::viewport, {.key = keyboard_key::f11}));
-        register_binding(make(shortcuts::eject_play_mode, shortcut_scope::viewport, {.key = keyboard_key::escape}));
+        register_binding(make(shortcuts::eject_play_mode, shortcut_scope::viewport, {.key = keyboard_key::f9}));
 
         // Hierarchy
         register_binding(make(shortcuts::hierarchy_rename, shortcut_scope::hierarchy, {.key = keyboard_key::f2}));
