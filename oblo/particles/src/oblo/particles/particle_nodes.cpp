@@ -2,6 +2,7 @@
 
 #include <oblo/ast/abstract_syntax_tree.hpp>
 #include <oblo/core/allocation_helpers.hpp>
+#include <oblo/math/vec4.hpp>
 #include <oblo/nodes/common/ast_utils.hpp>
 #include <oblo/nodes/common/binary_operators.hpp>
 #include <oblo/nodes/common/constant_nodes.hpp>
@@ -581,6 +582,139 @@ namespace oblo::particle_nodes
             ast_binary_operator_kind m_op;
         };
 
+        class color_constant_node final : public node_interface
+        {
+        public:
+            void on_create(const node_graph_context& g) override
+            {
+                const h32 outPin = g.add_out_pin({
+                    .id = "be5dd169-e106-44bf-996f-ba64e6cb9328"_uuid,
+                    .name = "rgba",
+                });
+
+                g.set_deduced_type(outPin, get_node_primitive_type_id<node_primitive_kind::vec4>());
+            }
+
+            void on_input_change(const node_graph_context&) override {}
+
+            void fetch_properties_descriptors(dynamic_array<node_property_descriptor>& outDescriptors) const override
+            {
+                outDescriptors.push_back({
+                    .name = "rgba",
+                    .typeId = get_node_primitive_type_id<node_primitive_kind::vec4>(),
+                    .hint = node_property_hint::color,
+                });
+            }
+
+            void store(data_document& doc, u32 nodeIndex) const override
+            {
+                const u32 arr = doc.child_array(nodeIndex, "rgba"_hsv, 4);
+                const auto range = doc.children(arr);
+                auto it = range.begin();
+
+                for (u32 i = 0; i < 4 && it != range.end(); ++i, ++it)
+                {
+                    doc.make_value(*it, property_value_wrapper{m_value[i]});
+                }
+            }
+
+            void load(const data_document& doc, u32 nodeIndex) override
+            {
+                const u32 arr = doc.find_child(nodeIndex, "rgba"_hsv);
+
+                if (doc.is_array(arr) && doc.children_count(arr) == 4)
+                {
+                    const auto range = doc.children(arr);
+                    auto it = range.begin();
+
+                    for (u32 i = 0; i < 4 && it != range.end(); ++i, ++it)
+                    {
+                        m_value[i] = doc.read_f32(*it).value_or(i == 3 ? 1.f : 0.f);
+                    }
+                }
+            }
+
+            bool generate(const node_graph_context&,
+                abstract_syntax_tree& ast,
+                h32<ast_node> parent,
+                const span<const h32<ast_node>>,
+                dynamic_array<h32<ast_node>>& outputs) const override
+            {
+                const h32 rgba = ast.add_node(parent, ast_construct_type{.type = "vec4"_hsv});
+
+                for (u32 i = 0; i < 4; ++i)
+                {
+                    ast.add_node(ast.add_node(rgba, ast_function_argument{}), ast_f32_constant{.value = m_value[i]});
+                }
+
+                outputs.emplace_back(rgba);
+                return true;
+            }
+
+        private:
+            vec4 m_value{1.f, 1.f, 1.f, 1.f};
+        };
+
+        class make_vec4_node final : public zero_properties_node
+        {
+        public:
+            void on_create(const node_graph_context& g) override
+            {
+                constexpr uuid pinIds[4] = {
+                    "3ed9d3e3-a856-41e1-acc9-bc4b0dae397c"_uuid,
+                    "50f1c2c1-114d-4531-8042-af607bcac8ef"_uuid,
+                    "af091e1d-fa94-4e40-bd01-f92d450b685b"_uuid,
+                    "7f3b45ba-4850-4982-ac28-eea8f017ab30"_uuid,
+                };
+                constexpr cstring_view pinNames[4] = {"x", "y", "z", "w"};
+
+                const uuid f32Id = get_node_primitive_type_id<node_primitive_kind::f32>();
+
+                for (u32 i = 0; i < 4; ++i)
+                {
+                    const h32 inPin = g.add_in_pin({
+                        .id = pinIds[i],
+                        .name = string{pinNames[i]},
+                    });
+                    g.set_deduced_type(inPin, f32Id);
+                }
+
+                const h32 outPin = g.add_out_pin({
+                    .id = "cec3cdd0-961c-45da-be88-1843463a9436"_uuid,
+                    .name = "xyzw",
+                });
+                g.set_deduced_type(outPin, get_node_primitive_type_id<node_primitive_kind::vec4>());
+            }
+
+            void on_input_change(const node_graph_context&) override {}
+
+            bool generate(const node_graph_context&,
+                abstract_syntax_tree& ast,
+                h32<ast_node> parent,
+                const span<const h32<ast_node>> inputs,
+                dynamic_array<h32<ast_node>>& outputs) const override
+            {
+                const h32 out = ast.add_node(parent, ast_construct_type{.type = "vec4"_hsv});
+
+                for (u32 i = 0; i < 4; ++i)
+                {
+                    const h32 arg = ast.add_node(out, ast_function_argument{});
+
+                    if (i < inputs.size() && inputs[i])
+                    {
+                        ast.reparent(inputs[i], arg);
+                    }
+                    else
+                    {
+                        ast.add_node(arg, ast_f32_constant{.value = i == 3 ? 1.f : 0.f});
+                    }
+                }
+
+                outputs.emplace_back(out);
+                return true;
+            }
+        };
+
         void register_node_checked(node_graph_registry& registry, node_descriptor desc)
         {
             registry.register_node(std::move(desc)).assert_value("Failed to register particle node");
@@ -857,6 +991,25 @@ namespace oblo::particle_nodes
                 .category = "Math/Compare",
                 .instantiate = [](const any&) -> unique_ptr<node_interface>
                 { return allocate_unique<compare_f32_node>(ast_binary_operator_kind::gt); },
+            });
+
+        // Color / Vec4
+        register_node_checked(registry,
+            {
+                .id = color_constant_id,
+                .name = "Make Color",
+                .category = "Particles/Color",
+                .instantiate = [](const any&) -> unique_ptr<node_interface>
+                { return allocate_unique<color_constant_node>(); },
+            });
+
+        register_node_checked(registry,
+            {
+                .id = make_vec4_id,
+                .name = "Make vec4",
+                .category = "Vector",
+                .instantiate = [](const any&) -> unique_ptr<node_interface>
+                { return allocate_unique<make_vec4_node>(); },
             });
     }
 }

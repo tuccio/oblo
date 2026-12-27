@@ -96,7 +96,7 @@ namespace oblo
         }
 
         string_builder out;
-        out.append("import particle_common;\n\n");
+        out.append("import particles.particle_common;\n\n");
 
         const slang_printer printer;
 

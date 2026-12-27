@@ -88,7 +88,7 @@ namespace oblo
         EXPECT_NE(compiled->contentHash, 0u);
 
         const string_view src = compiled->slangSource.as<string_view>();
-        EXPECT_NE(src.find("import particle_common;"), string_view::npos);
+        EXPECT_NE(src.find("import particles.particle_common;"), string_view::npos);
         EXPECT_NE(src.find("void particle_init(inout Particle p, inout uint rng, ParticleFrameParams params)"),
             string_view::npos);
         EXPECT_NE(src.find("void particle_update(inout Particle p, inout uint rng, inout bool alive, "

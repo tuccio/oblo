@@ -3195,6 +3195,12 @@ namespace oblo::gpu::vk
         vkCmdDispatchIndirect(unwrap_handle<VkCommandBuffer>(cmd), m_buffers.at(buffer).buffer, offset);
     }
 
+    void vulkan_instance::cmd_draw_indirect(
+        hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset, u32 drawCount, u32 stride)
+    {
+        vkCmdDrawIndirect(unwrap_handle<VkCommandBuffer>(cmd), m_buffers.at(buffer).buffer, offset, drawCount, stride);
+    }
+
     void vulkan_instance::cmd_trace_rays(
         hptr<command_buffer> cmd, h32<raytracing_pipeline> currentPass, u32 width, u32 height, u32 depth)
     {

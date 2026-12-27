@@ -720,8 +720,8 @@ namespace oblo
     {
     }
 
-    frame_graph_pass_builder<compute_pass_instance> frame_graph_build_context::compute_pass(h32<oblo::compute_pass> pass,
-        const compute_pipeline_initializer& initializer) const
+    frame_graph_pass_builder<compute_pass_instance> frame_graph_build_context::compute_pass(
+        h32<oblo::compute_pass> pass, const compute_pipeline_initializer& initializer) const
     {
         const auto h = m_frameGraph.begin_pass_build(pass_kind::compute);
         auto& pm = m_args.rendererPlatform.passManager;
@@ -1247,6 +1247,14 @@ namespace oblo
         OBLO_ASSERT(m_state.passKind == pass_kind::compute);
         const frame_graph_buffer_impl& buf = access_storage_resource(m_frameGraph, indirectBuffer);
         m_state.gpu->cmd_dispatch_compute_indirect(m_state.commandBuffer, buf.handle, buf.offset + offset);
+    }
+
+    void frame_graph_execute_context::draw_indirect(
+        pin::buffer indirectBuffer, u64 offset, u32 drawCount, u32 stride) const
+    {
+        OBLO_ASSERT(m_state.passKind == pass_kind::graphics);
+        const frame_graph_buffer_impl& buf = access_storage_resource(m_frameGraph, indirectBuffer);
+        m_state.gpu->cmd_draw_indirect(m_state.commandBuffer, buf.handle, buf.offset + offset, drawCount, stride);
     }
 
     void frame_graph_execute_context::trace_rays(u32 x, u32 y, u32 z) const

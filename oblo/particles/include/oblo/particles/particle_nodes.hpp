@@ -57,5 +57,9 @@ namespace oblo::particle_nodes
     inline constexpr uuid less_than_f32_id = "2b33e614-6e33-4181-8d57-4a76214873b6"_uuid;
     inline constexpr uuid greater_than_f32_id = "eb592eea-489a-48ae-bd31-3383c3c05ddb"_uuid;
 
+    // Color / vec4 nodes
+    inline constexpr uuid color_constant_id = "640dd7f9-2002-4455-8d43-a196d4459218"_uuid;
+    inline constexpr uuid make_vec4_id = "81840ea9-7984-486a-9770-04f20d344210"_uuid;
+
     void register_particle_nodes(node_graph_registry& registry);
 }

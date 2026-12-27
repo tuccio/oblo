@@ -10,6 +10,12 @@
 
 namespace oblo::vk
 {
+    struct shader_source_module
+    {
+        string_view name;
+        string_view source;
+    };
+
     struct shader_preprocessor_options
     {
         /// @brief It can be used to skip emitting line directives, which might confuse SPIR-V tooling in some cases
@@ -29,6 +35,9 @@ namespace oblo::vk
 
         /// @brief Entry point name to compile (used by Slang; defaults to "main")
         string_view entryPoint{"main"};
+
+        /// @brief Optional additional in-memory Slang modules (e.g. generated particle graph)
+        span<const shader_source_module> extraModules{};
     };
 
     struct shader_compiler_options

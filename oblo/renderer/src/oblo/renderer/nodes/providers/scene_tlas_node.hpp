@@ -6,6 +6,8 @@
 
 namespace oblo
 {
+    class frame_allocator;
+
     struct scene_tlas_node
     {
         pin::data<render_world> inRenderWorld;

@@ -29,9 +29,8 @@ namespace oblo
         u32 count{0};
     };
 
-    struct particle_emitter_component
+    struct particle_emitter_settings
     {
-        h32<particle_system_desc> system{};
         bool playing{true};
         bool looping{true};
         f32 duration{5.f};

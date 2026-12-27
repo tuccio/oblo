@@ -1,7 +1,7 @@
 #pragma once
 
-#include <oblo/core/span.hpp>
 #include <oblo/core/invoke/function_ref.hpp>
+#include <oblo/core/span.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
@@ -334,6 +334,9 @@ namespace oblo::ui
         void push_id(u32 id);
         void push_id(u64 id);
         void pop_id();
+
+        void push_transform(vec2 origin, f32 scale);
+        void pop_transform();
 
         OBLO_FORCEINLINE layout_id make_id(hashed_string_view str) const;
         OBLO_FORCEINLINE layout_id make_id(u32 id) const;

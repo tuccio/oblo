@@ -1,12 +1,16 @@
 #include <oblo/nodes/editor/node_graph_canvas.hpp>
 
 #include <oblo/core/array_size.hpp>
+#include <oblo/core/buffered_array.hpp>
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/utility.hpp>
 #include <oblo/core/uuid.hpp>
 #include <oblo/nodes/node_descriptor.hpp>
 #include <oblo/nodes/node_graph_registry.hpp>
+#include <oblo/nodes/node_property_descriptor.hpp>
+#include <oblo/properties/property_value_wrapper.hpp>
+#include <oblo/properties/serialization/data_document.hpp>
 
 #include <cmath>
 
@@ -19,6 +23,7 @@ namespace oblo
         constexpr f32 node_width = 180.f;
         constexpr f32 title_height = 24.f;
         constexpr f32 pin_row_height = 22.f;
+        constexpr f32 prop_row_height = 28.f;
         constexpr f32 pin_radius = 5.f;
         constexpr f32 grid_step = 32.f;
         constexpr f32 palette_width = 440.f;
@@ -39,6 +44,29 @@ namespace oblo
             {0.84f, 0.54f, 0.72f, 1.f}, // Lilac Rose
             {0.88f, 0.64f, 0.44f, 1.f}, // Peach
         };
+
+        f32 compute_node_height(const node_graph& graph, h32<node_graph_node> nodeId, u32 pinRows)
+        {
+            buffered_array<node_property_descriptor, 8> props;
+            graph.fetch_properties_descriptors(nodeId, props);
+
+            f32 propsH = 0.f;
+            const auto& registry = graph.get_registry();
+            const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
+
+            for (const auto& p : props)
+            {
+                const u32 propRows = (p.typeId == vec4Id && p.hint == node_property_hint::color) ? 2u : 1u;
+                propsH += f32(propRows) * prop_row_height;
+            }
+
+            if (!props.empty())
+            {
+                propsH += 8.f;
+            }
+
+            return title_height + max(pinRows, 1u) * pin_row_height + propsH + 8.f;
+        }
 
         ui::color category_color(string_view category)
         {
@@ -248,8 +276,8 @@ namespace oblo
 
     namespace
     {
-        h32<node_graph_node> resolve_node(
-            const unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap, h32<node_graph_node> id)
+        h32<node_graph_node> resolve_node(const unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
+            h32<node_graph_node> id)
         {
             h32<node_graph_node> cur = id;
             for (u32 i = 0; i < 32; ++i)
@@ -276,8 +304,7 @@ namespace oblo
 
             move_nodes_command(node_graph& g,
                 unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
-                dynamic_array<entry> entries) :
-                m_graph{g}, m_remap{remap}, m_entries{std::move(entries)}
+                dynamic_array<entry> entries) : m_graph{g}, m_remap{remap}, m_entries{std::move(entries)}
             {
             }
 
@@ -314,8 +341,7 @@ namespace oblo
             connect_pins_command(node_graph& g,
                 h32<node_graph_out_pin> prevOut,
                 h32<node_graph_out_pin> newOut,
-                h32<node_graph_in_pin> inPin) :
-                m_graph{g}, m_prevOut{prevOut}, m_newOut{newOut}, m_inPin{inPin}
+                h32<node_graph_in_pin> inPin) : m_graph{g}, m_prevOut{prevOut}, m_newOut{newOut}, m_inPin{inPin}
             {
             }
 
@@ -362,8 +388,7 @@ namespace oblo
                 unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
                 h32<node_graph_node> created,
                 uuid typeId,
-                vec2 pos) :
-                m_graph{g}, m_remap{remap}, m_logicalNode{created}, m_typeId{typeId}, m_pos{pos}
+                vec2 pos) : m_graph{g}, m_remap{remap}, m_logicalNode{created}, m_typeId{typeId}, m_pos{pos}
             {
             }
 
@@ -414,8 +439,7 @@ namespace oblo
 
             remove_nodes_command(node_graph& g,
                 unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
-                dynamic_array<h32<node_graph_node>> nodes) :
-                m_graph{g}, m_remap{remap}
+                dynamic_array<h32<node_graph_node>> nodes) : m_graph{g}, m_remap{remap}
             {
                 m_nodes.reserve(nodes.size());
                 for (const auto n : nodes)
@@ -566,9 +590,8 @@ namespace oblo
         {
             if (!m_multiSelected.empty())
             {
-                m_undoStack.push_and_execute(allocate_unique<remove_nodes_command>(*m_graph,
-                    m_nodeRemap,
-                    m_multiSelected));
+                m_undoStack.push_and_execute(
+                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, m_multiSelected));
                 m_multiSelected.clear();
                 m_selectedNode = {};
                 m_draggingNode = {};
@@ -664,7 +687,7 @@ namespace oblo
 
             const vec2 sPos = graph_to_screen(bounds, gPos);
             const f32 w = compute_node_width(*m_graph, registry, nodeId) * m_zoom;
-            const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+            const f32 h = compute_node_height(*m_graph, nodeId, rows) * m_zoom;
             const ui::rect nodeRect{sPos.x, sPos.y, w, h};
 
             if (nodeRect.contains(mp))
@@ -747,7 +770,7 @@ namespace oblo
 
             const vec2 sPos = graph_to_screen(bounds, gPos);
             const f32 w = compute_node_width(*m_graph, registry, nodeId) * m_zoom;
-            const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+            const f32 h = compute_node_height(*m_graph, nodeId, rows) * m_zoom;
             const ui::rect nodeRect{sPos.x, sPos.y, w, h};
             const bool isSelected = isNodeSelected(nodeId);
 
@@ -782,15 +805,11 @@ namespace oblo
             const ui::rect clippedTitleRect = intersect_rect(titleRect, bounds);
             const ui::rect clippedNodeRect = intersect_rect(nodeRect, bounds);
 
-            const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
             if (clippedTitleRect.width > 0.f && clippedTitleRect.height > 0.f)
             {
-                ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom},
-                    title,
-                    t.text,
-                    {},
-                    scaledFont,
-                    &clippedTitleRect);
+                ctx.push_transform(sPos, m_zoom);
+                ctx.draw_text({sPos.x + 8.f, sPos.y + 4.f}, title, t.text, {}, 14, &clippedTitleRect);
+                ctx.pop_transform();
             }
 
             // Input pins (left edge)
@@ -806,12 +825,15 @@ namespace oblo
                 const cstring_view pinName = m_graph->get_name(pin);
                 if (!pinName.empty() && clippedNodeRect.width > 0.f && clippedNodeRect.height > 0.f)
                 {
-                    ctx.draw_text({p.x + pr + 6.f * m_zoom, p.y - 7.f * m_zoom},
+                    const f32 localPinY = sPos.y + (title_height + (f32(i) + 0.5f) * pin_row_height + 4.f);
+                    ctx.push_transform(sPos, m_zoom);
+                    ctx.draw_text({sPos.x + pin_radius + 6.f, localPinY - 7.f},
                         pinName.as<string_view>(),
                         t.textDisabled,
                         {},
-                        scaledFont,
+                        14,
                         &clippedNodeRect);
+                    ctx.pop_transform();
                 }
             }
 
@@ -824,6 +846,220 @@ namespace oblo
                 const uuid pinType = m_graph->get_deduced_type(pin);
                 const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
                 draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+            }
+
+            // Inline editable properties rendered directly on the node card
+            dynamic_array<node_property_descriptor> nodeProps;
+            m_graph->fetch_properties_descriptors(nodeId, nodeProps);
+
+            if (!nodeProps.empty() && clippedNodeRect.width > 0.f && clippedNodeRect.height > 0.f)
+            {
+                data_document doc;
+                doc.init();
+                m_graph->store(nodeId, doc, doc.get_root());
+                bool propModified = false;
+
+                const uuid boolId = registry.find_primitive_type_id(node_primitive_kind::boolean);
+                const uuid i32Id = registry.find_primitive_type_id(node_primitive_kind::i32);
+                const uuid f32Id = registry.find_primitive_type_id(node_primitive_kind::f32);
+                const uuid vec3Id = registry.find_primitive_type_id(node_primitive_kind::vec3);
+                const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
+
+                const f32 propsOriginX = sPos.x + 8.f * m_zoom;
+                const f32 propsOriginY = sPos.y + (title_height + max(rows, 1u) * pin_row_height + 4.f) * m_zoom;
+                const f32 propsWidth = node_width - 16.f;
+
+                ctx.push_id(nodeId.value);
+                ctx.push_transform({propsOriginX, propsOriginY}, m_zoom);
+                {
+                    auto propsBox = ui::container_builder{}
+                                        .id(ctx.make_id("node_props"))
+                                        .floating({
+                                            .offset = {propsOriginX, propsOriginY},
+                                            .anchorToViewport = true,
+                                        })
+                                        .width(ui::fixed_size(propsWidth))
+                                        .direction(ui::layout_direction::top_to_bottom)
+                                        .gap(2.f)
+                                        .build(ctx.get_layout());
+
+                    for (u32 pi = 0; pi < nodeProps.size(); ++pi)
+                    {
+                        const auto& prop = nodeProps[pi];
+                        const hashed_string_view key{prop.name.as<string_view>()};
+                        const u32 valNode = doc.find_child(doc.get_root(), key);
+
+                        ctx.push_id(pi);
+
+                        if (prop.typeId == vec4Id && prop.hint == node_property_hint::color)
+                        {
+                            f32 rgba[4]{1.f, 1.f, 1.f, 1.f};
+                            if (valNode != data_node::Invalid && doc.is_array(valNode))
+                            {
+                                u32 idx = 0;
+                                for (const u32 c : doc.children(valNode))
+                                {
+                                    if (idx < 4)
+                                    {
+                                        rgba[idx++] = doc.read_f32(c).value_or(idx == 3 ? 1.f : 0.f);
+                                    }
+                                }
+                            }
+
+                            // Row 1: color_edit3 (swatch + hex picker)
+                            {
+                                auto rgbRow = ui::container_builder{}
+                                                  .direction(ui::layout_direction::left_to_right)
+                                                  .width(ui::percent_size(1.f))
+                                                  .align_y(ui::alignment_y::center)
+                                                  .build(ctx.get_layout());
+                                propModified |= ui::color_edit3(ctx, ctx.make_id("rgb"), rgba);
+                            }
+
+                            // Row 2: Alpha numeric input
+                            {
+                                auto alphaRow = ui::container_builder{}
+                                                    .direction(ui::layout_direction::left_to_right)
+                                                    .width(ui::percent_size(1.f))
+                                                    .gap(6.f)
+                                                    .align_y(ui::alignment_y::center)
+                                                    .build(ctx.get_layout());
+                                ui::label(ctx, {}, "A"_hsv);
+                                propModified |= ui::drag_float(ctx, ctx.make_id("alpha"), rgba[3], 0.01f, 0.f, 1.f);
+                            }
+
+                            if (propModified)
+                            {
+                                const u32 arr = doc.child_array(doc.get_root(), key, 4);
+                                u32 idx = 0;
+                                for (const u32 c : doc.children(arr))
+                                {
+                                    if (idx < 4)
+                                    {
+                                        doc.make_value(c, property_value_wrapper{rgba[idx++]});
+                                    }
+                                }
+                            }
+                        }
+                        else if (prop.typeId == f32Id)
+                        {
+                            f32 v = valNode != data_node::Invalid ? doc.read_f32(valNode).value_or(0.f) : 0.f;
+                            if (ui::drag_float(ctx, ctx.make_id("f"), v, 0.05f))
+                            {
+                                doc.child_value(doc.get_root(), key, property_value_wrapper{v});
+                                propModified = true;
+                            }
+                        }
+                        else if (prop.typeId == i32Id)
+                        {
+                            i64 v = valNode != data_node::Invalid ? i64(i32(doc.read_u32(valNode).value_or(0u))) : 0;
+                            if (ui::drag_int(ctx, ctx.make_id("i"), v))
+                            {
+                                doc.child_value(doc.get_root(), key, property_value_wrapper{i32(v)});
+                                propModified = true;
+                            }
+                        }
+                        else if (prop.typeId == boolId)
+                        {
+                            bool v = valNode != data_node::Invalid ? doc.read_bool(valNode).value_or(false) : false;
+                            if (ui::checkbox(ctx, ctx.make_id("b"), v, key))
+                            {
+                                doc.child_value(doc.get_root(), key, property_value_wrapper{v});
+                                propModified = true;
+                            }
+                        }
+                        else if (prop.typeId == vec3Id)
+                        {
+                            f32 xyz[3]{0.f, 0.f, 0.f};
+                            if (valNode != data_node::Invalid && doc.is_array(valNode))
+                            {
+                                u32 idx = 0;
+                                for (const u32 c : doc.children(valNode))
+                                {
+                                    if (idx < 3)
+                                    {
+                                        xyz[idx++] = doc.read_f32(c).value_or(0.f);
+                                    }
+                                }
+                            }
+
+                            auto row = ui::container_builder{}
+                                           .direction(ui::layout_direction::left_to_right)
+                                           .width(ui::percent_size(1.f))
+                                           .gap(2.f)
+                                           .build(ctx.get_layout());
+                            for (u32 c = 0; c < 3; ++c)
+                            {
+                                ctx.push_id(c);
+                                propModified |= ui::drag_float(ctx, ctx.make_id("v3"), xyz[c], 0.05f);
+                                ctx.pop_id();
+                            }
+
+                            if (propModified)
+                            {
+                                const u32 arr = doc.child_array(doc.get_root(), key, 3);
+                                u32 idx = 0;
+                                for (const u32 c : doc.children(arr))
+                                {
+                                    if (idx < 3)
+                                    {
+                                        doc.make_value(c, property_value_wrapper{xyz[idx++]});
+                                    }
+                                }
+                            }
+                        }
+                        else if (prop.typeId == vec4Id)
+                        {
+                            f32 xyzw[4]{0.f, 0.f, 0.f, 0.f};
+                            if (valNode != data_node::Invalid && doc.is_array(valNode))
+                            {
+                                u32 idx = 0;
+                                for (const u32 c : doc.children(valNode))
+                                {
+                                    if (idx < 4)
+                                    {
+                                        xyzw[idx++] = doc.read_f32(c).value_or(0.f);
+                                    }
+                                }
+                            }
+
+                            auto row = ui::container_builder{}
+                                           .direction(ui::layout_direction::left_to_right)
+                                           .width(ui::percent_size(1.f))
+                                           .gap(2.f)
+                                           .build(ctx.get_layout());
+                            for (u32 c = 0; c < 4; ++c)
+                            {
+                                ctx.push_id(c);
+                                propModified |= ui::drag_float(ctx, ctx.make_id("v4"), xyzw[c], 0.05f);
+                                ctx.pop_id();
+                            }
+
+                            if (propModified)
+                            {
+                                const u32 arr = doc.child_array(doc.get_root(), key, 4);
+                                u32 idx = 0;
+                                for (const u32 c : doc.children(arr))
+                                {
+                                    if (idx < 4)
+                                    {
+                                        doc.make_value(c, property_value_wrapper{xyzw[idx++]});
+                                    }
+                                }
+                            }
+                        }
+
+                        ctx.pop_id();
+                    }
+                }
+                ctx.pop_transform();
+                ctx.pop_id();
+
+                if (propModified)
+                {
+                    m_graph->load(nodeId, doc, doc.get_root());
+                    modified = true;
+                }
             }
         }
 
@@ -961,7 +1197,7 @@ namespace oblo
                     const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
                     const vec2 sPos = graph_to_screen(bounds, m_graph->get_ui_position(n));
                     const f32 w = compute_node_width(*m_graph, registry, n) * m_zoom;
-                    const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+                    const f32 h = compute_node_height(*m_graph, n, rows) * m_zoom;
                     const ui::rect nr{sPos.x, sPos.y, w, h};
                     const bool overlaps = nr.x < marqueeRect.x + marqueeRect.width && nr.x + nr.width > marqueeRect.x &&
                         nr.y < marqueeRect.y + marqueeRect.height && nr.y + nr.height > marqueeRect.y;
@@ -1004,10 +1240,8 @@ namespace oblo
                             m_graph->get_deduced_type(hoveredInPin)))
                     {
                         const auto prevOut = m_graph->get_connected_output(hoveredInPin);
-                        m_undoStack.push_and_execute(allocate_unique<connect_pins_command>(*m_graph,
-                            prevOut,
-                            m_wiringFromOut,
-                            hoveredInPin));
+                        m_undoStack.push_and_execute(
+                            allocate_unique<connect_pins_command>(*m_graph, prevOut, m_wiringFromOut, hoveredInPin));
                         modified = true;
                     }
                 }
@@ -1018,10 +1252,8 @@ namespace oblo
                             m_graph->get_deduced_type(m_wiringFromIn)))
                     {
                         const auto prevOut = m_graph->get_connected_output(m_wiringFromIn);
-                        m_undoStack.push_and_execute(allocate_unique<connect_pins_command>(*m_graph,
-                            prevOut,
-                            hoveredOutPin,
-                            m_wiringFromIn));
+                        m_undoStack.push_and_execute(
+                            allocate_unique<connect_pins_command>(*m_graph, prevOut, hoveredOutPin, m_wiringFromIn));
                         modified = true;
                     }
                 }

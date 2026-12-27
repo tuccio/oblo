@@ -31,4 +31,9 @@ namespace oblo
             m_impl->canvas.update(ctx, bounds);
         }
     }
+
+    h32<node_graph_node> node_editor::selected_node() const noexcept
+    {
+        return m_impl ? m_impl->canvas.selected_node() : h32<node_graph_node>{};
+    }
 }

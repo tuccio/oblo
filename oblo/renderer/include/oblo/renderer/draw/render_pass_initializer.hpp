@@ -8,6 +8,7 @@
 #include <oblo/core/types.hpp>
 #include <oblo/gpu/enums.hpp>
 #include <oblo/gpu/structs.hpp>
+#include <oblo/renderer/draw/shader_bytecode.hpp>
 
 namespace oblo
 {
@@ -30,5 +31,6 @@ namespace oblo
         gpu::rasterization_state rasterizationState;
         gpu::primitive_topology primitiveTopology{gpu::primitive_topology::triangle_list};
         span<const hashed_string_view> defines;
+        span<const shader_bytecode> stageBytecodes{};
     };
 }

@@ -198,6 +198,9 @@ namespace oblo::gpu::vk
             u32 vertexOffset,
             u32 firstInstance) override;
 
+        void cmd_draw_indirect(
+            hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset, u32 drawCount, u32 stride) override;
+
         void cmd_draw_mesh_tasks_indirect_count(hptr<command_buffer> cmd,
             h32<buffer> drawBuffer,
             u64 drawOffset,

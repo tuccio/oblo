@@ -8,6 +8,7 @@
 #include <oblo/graphics/components/light_component.hpp>
 #include <oblo/graphics/components/mesh_component.hpp>
 #include <oblo/graphics/components/mesh_internal.hpp>
+#include <oblo/graphics/components/particle_emitter_component.hpp>
 #include <oblo/graphics/components/skin_component.hpp>
 #include <oblo/graphics/components/skybox_component.hpp>
 #include <oblo/graphics/components/tags.hpp>

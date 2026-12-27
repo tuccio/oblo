@@ -16,20 +16,53 @@
 #include <oblo/math/color.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/options/options_module.hpp>
+#include <oblo/particles/particle_resources.hpp>
 #include <oblo/reflection/codegen/registration.hpp>
 #include <oblo/renderer/draw/draw_registry.hpp>
 #include <oblo/renderer/draw/resource_cache.hpp>
 #include <oblo/renderer/renderer.hpp>
+#include <oblo/resource/descriptors/resource_type_descriptor.hpp>
+#include <oblo/resource/providers/resource_types_provider.hpp>
 #include <oblo/scene/systems/barriers.hpp>
 #include <oblo/vulkan/vulkan_engine_module.hpp>
 
 namespace oblo
 {
+    namespace
+    {
+        class particle_resource_types_provider final : public resource_types_provider
+        {
+        public:
+            void fetch_resource_types(deque<resource_type_descriptor>& outResourceTypes) const override
+            {
+                outResourceTypes.push_back({
+                    .typeId = get_type_id<compiled_particle_system>(),
+                    .typeUuid = resource_type<compiled_particle_system>,
+                    .create = []() -> void* { return new compiled_particle_system{}; },
+                    .destroy = [](void* ptr) { delete static_cast<compiled_particle_system*>(ptr); },
+                    .load = [](void* r, cstring_view source, const any&) -> expected<>
+                    { return load(*static_cast<compiled_particle_system*>(r), source); },
+                });
+
+                outResourceTypes.push_back({
+                    .typeId = get_type_id<compiled_shader_blob>(),
+                    .typeUuid = resource_type<compiled_shader_blob>,
+                    .create = []() -> void* { return new compiled_shader_blob{}; },
+                    .destroy = [](void* ptr) { delete static_cast<compiled_shader_blob*>(ptr); },
+                    .load = [](void* r, cstring_view source, const any&) -> expected<>
+                    { return load(*static_cast<compiled_shader_blob*>(r), source); },
+                });
+            }
+        };
+    }
+
     bool graphics_module::startup(const module_initializer& initializer)
     {
         reflection::gen::load_module_and_register();
 
         module_manager::get().load<vk::vulkan_engine_module>();
+
+        initializer.services->add<particle_resource_types_provider>().as<resource_types_provider>().unique();
 
         initializer.services->add<ecs::world_builder>().unique({
             .services =
