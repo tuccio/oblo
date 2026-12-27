@@ -593,6 +593,11 @@ namespace oblo::editor
                 const bool isPlaying = m_editorWorld && m_editorWorld->is_playing();
                 const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
 
+                if (shortcutReg && shortcutReg->is_triggered(uiCtx, shortcuts::toggle_fullscreen))
+                {
+                    shell->dock_space().toggle_maximized_panel(ui_shell::make_panel_id(panelId));
+                }
+
                 if (isPlaying)
                 {
                     if (m_editorWorld->is_input_captured())

@@ -73,6 +73,11 @@ namespace oblo::editor
             return m_dockSpace;
         }
 
+        static ui::layout_id make_panel_id(hashed_string_view panelId) noexcept
+        {
+            return ui::layout_id{u32(panelId.hash())};
+        }
+
         h32<frame_graph_subgraph> get_subgraph() const
         {
             return m_subgraph;

@@ -250,6 +250,11 @@ namespace oblo::ui
 
     bool dock_space::close_panel(layout_id panelId)
     {
+        if (m_maximizedPanel == panelId)
+        {
+            m_maximizedPanel = {};
+        }
+
         if (m_draggingTab == panelId)
         {
             m_draggingTab = {};
@@ -522,6 +527,23 @@ namespace oblo::ui
         }
     }
 
+    void dock_space::set_maximized_panel(layout_id panelId)
+    {
+        m_maximizedPanel = panelId;
+    }
+
+    void dock_space::toggle_maximized_panel(layout_id panelId)
+    {
+        if (m_maximizedPanel == panelId)
+        {
+            m_maximizedPanel = {};
+        }
+        else if (!is_floating(panelId))
+        {
+            m_maximizedPanel = panelId;
+        }
+    }
+
     void dock_space::begin_dock_space(context& ctx, rect bounds)
     {
         m_visiblePanels.clear();
@@ -531,6 +553,21 @@ namespace oblo::ui
         if (!ctx.mouse_down_this_frame(mouse_key::left))
         {
             m_draggingSplitter = {};
+        }
+
+        if (m_maximizedPanel)
+        {
+            if (m_panels.find(m_maximizedPanel) != m_panels.end())
+            {
+                m_visiblePanels.push_back({
+                    .leaf = find_panel_leaf(m_maximizedPanel),
+                    .panelId = m_maximizedPanel,
+                    .contentRect = bounds,
+                    .zOrder = {draw_layer::docked, 0, 0},
+                });
+                return;
+            }
+            m_maximizedPanel = {};
         }
 
         if (get_node_mut(m_root))

@@ -90,6 +90,13 @@ namespace oblo::ui
 
         bool is_floating(layout_id panelId) const;
 
+        void set_maximized_panel(layout_id panelId);
+        void toggle_maximized_panel(layout_id panelId);
+        layout_id maximized_panel() const noexcept
+        {
+            return m_maximizedPanel;
+        }
+
         h32<dock_node> find_panel_leaf(layout_id panelId) const;
 
         void set_panel_info(layout_id panelId, hashed_string_view title, bool closable = true);
@@ -156,6 +163,7 @@ namespace oblo::ui
         dynamic_array<floating_panel> m_floatingPanels;
         flat_hash_map<layout_id, rect> m_lastFloatingBounds;
         h32<dock_node> m_root{};
+        layout_id m_maximizedPanel{};
         h32<dock_node> m_draggingSplitter{};
         layout_id m_draggingTab{};
         h32<dock_node> m_draggingTabOriginLeaf{};

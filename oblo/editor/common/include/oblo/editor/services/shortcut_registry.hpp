@@ -61,6 +61,7 @@ namespace oblo::editor
         inline constexpr string_view gizmo_rotate = "viewport.gizmo_rotate";
         inline constexpr string_view gizmo_scale = "viewport.gizmo_scale";
         inline constexpr string_view frame_selected = "viewport.frame_selected";
+        inline constexpr string_view toggle_fullscreen = "viewport.toggle_fullscreen";
         inline constexpr string_view eject_play_mode = "viewport.eject_play_mode";
         inline constexpr string_view hierarchy_rename = "hierarchy.rename";
         inline constexpr string_view hierarchy_delete = "hierarchy.delete";

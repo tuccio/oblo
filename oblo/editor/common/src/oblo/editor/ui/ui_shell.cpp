@@ -540,7 +540,7 @@ namespace oblo::editor
     bool ui_shell::begin_panel(
         hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone, vec2 defaultSize)
     {
-        const ui::layout_id id{u32(panelId.hash())};
+        const ui::layout_id id = make_panel_id(panelId);
 
         if (!m_dockSpace.find_panel_leaf(id) && !m_dockSpace.is_floating(id))
         {
