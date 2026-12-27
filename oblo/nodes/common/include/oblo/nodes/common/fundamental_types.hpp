@@ -38,6 +38,24 @@ namespace oblo
         return "1cb27563-aeb8-42ee-8337-19fc7cfb20f1"_uuid;
     }
 
+    template <>
+    constexpr uuid get_node_primitive_type_id<node_primitive_kind::u32>()
+    {
+        return "5e7f621e-0ecc-48e3-92c3-ce11727f7d2d"_uuid;
+    }
+
+    template <>
+    constexpr uuid get_node_primitive_type_id<node_primitive_kind::vec2>()
+    {
+        return "fd2fa5a8-b809-4e80-94d2-e2b2aa88fbd4"_uuid;
+    }
+
+    template <>
+    constexpr uuid get_node_primitive_type_id<node_primitive_kind::vec4>()
+    {
+        return "728d7d85-6b66-4702-b59c-0a7b417d1a7a"_uuid;
+    }
+
     template <node_primitive_kind Kind>
     constexpr cstring_view get_node_primitive_type_name();
 
@@ -69,6 +87,24 @@ namespace oblo
     inline constexpr cstring_view get_node_primitive_type_name<node_primitive_kind::vec3>()
     {
         return "vec3";
+    }
+
+    template <>
+    inline constexpr cstring_view get_node_primitive_type_name<node_primitive_kind::u32>()
+    {
+        return "u32";
+    }
+
+    template <>
+    inline constexpr cstring_view get_node_primitive_type_name<node_primitive_kind::vec2>()
+    {
+        return "vec2";
+    }
+
+    template <>
+    inline constexpr cstring_view get_node_primitive_type_name<node_primitive_kind::vec4>()
+    {
+        return "vec4";
     }
 
     template <node_primitive_kind Kind>

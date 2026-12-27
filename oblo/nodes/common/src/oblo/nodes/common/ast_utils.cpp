@@ -65,13 +65,38 @@ namespace oblo::ast_utils
         case node_primitive_kind::i32:
             return ast.add_node(parent, ast_i32_constant{.value = 0});
 
+        case node_primitive_kind::u32:
+            return ast.add_node(parent, ast_u32_constant{.value = 0u});
+
         case node_primitive_kind::f32:
             return ast.add_node(parent, ast_f32_constant{.value = 0.f});
+
+        case node_primitive_kind::vec2: {
+            const h32 n = ast.add_node(parent, ast_construct_type{.type = "vec2"_hsv});
+
+            for (u32 i = 0; i < 2; ++i)
+            {
+                const auto arg = ast.add_node(n, ast_function_argument{});
+                ast.add_node(arg, ast_f32_constant{.value = 0.f});
+            }
+            return n;
+        }
 
         case node_primitive_kind::vec3: {
             const h32 n = ast.add_node(parent, ast_construct_type{.type = "vec3"_hsv});
 
             for (u32 i = 0; i < 3; ++i)
+            {
+                const auto arg = ast.add_node(n, ast_function_argument{});
+                ast.add_node(arg, ast_f32_constant{.value = 0.f});
+            }
+            return n;
+        }
+
+        case node_primitive_kind::vec4: {
+            const h32 n = ast.add_node(parent, ast_construct_type{.type = "vec4"_hsv});
+
+            for (u32 i = 0; i < 4; ++i)
             {
                 const auto arg = ast.add_node(n, ast_function_argument{});
                 ast.add_node(arg, ast_f32_constant{.value = 0.f});

@@ -41,6 +41,11 @@ namespace oblo
         address_of,
         null,
         array_declaration,
+        bool_constant,
+        member_access,
+        assignment,
+        unary_operator,
+        if_statement,
     };
 
     enum class ast_binary_operator_kind
@@ -53,6 +58,36 @@ namespace oblo
         div_vec3,
         mul_vec3,
         sub_vec3,
+        add_i32,
+        sub_i32,
+        mul_i32,
+        div_i32,
+        add_u32,
+        sub_u32,
+        mul_u32,
+        div_u32,
+        add_vec2,
+        sub_vec2,
+        mul_vec2,
+        div_vec2,
+        add_vec4,
+        sub_vec4,
+        mul_vec4,
+        div_vec4,
+        lt,
+        le,
+        gt,
+        ge,
+        eq,
+        ne,
+        logical_and,
+        logical_or,
+    };
+
+    enum class ast_unary_operator_kind
+    {
+        negate,
+        logical_not,
     };
 
     struct ast_root
@@ -81,6 +116,7 @@ namespace oblo
 
         hashed_string_view name;
         hashed_string_view type;
+        hashed_string_view qualifier{};
     };
 
     struct ast_function_body
@@ -218,6 +254,37 @@ namespace oblo
         u32 size;
     };
 
+    struct ast_bool_constant
+    {
+        static constexpr ast_node_kind node_kind = ast_node_kind::bool_constant;
+
+        bool value;
+    };
+
+    struct ast_member_access
+    {
+        static constexpr ast_node_kind node_kind = ast_node_kind::member_access;
+
+        hashed_string_view member;
+    };
+
+    struct ast_assignment
+    {
+        static constexpr ast_node_kind node_kind = ast_node_kind::assignment;
+    };
+
+    struct ast_unary_operator
+    {
+        static constexpr ast_node_kind node_kind = ast_node_kind::unary_operator;
+
+        ast_unary_operator_kind op;
+    };
+
+    struct ast_if_statement
+    {
+        static constexpr ast_node_kind node_kind = ast_node_kind::if_statement;
+    };
+
     struct ast_node
     {
         h32<ast_node> firstChild{};
@@ -254,6 +321,11 @@ namespace oblo
             ast_address_of addressOf;
             ast_null null;
             ast_array_declaration arrayDecl;
+            ast_bool_constant boolean;
+            ast_member_access memberAccess;
+            ast_assignment assignment;
+            ast_unary_operator unaryOp;
+            ast_if_statement ifStmt;
         } node = {.root = {}};
     };
 
@@ -322,6 +394,7 @@ namespace oblo
             n.node.functionParameter = v;
             n.node.functionParameter.name = intern_h_str(v.name);
             n.node.functionParameter.type = intern_h_str(v.type);
+            n.node.functionParameter.qualifier = intern_h_str(v.qualifier);
         }
 
         void set_node(ast_node& n, const ast_function_body& v)
@@ -458,6 +531,37 @@ namespace oblo
             n.kind = ast_node_kind::array_declaration;
             n.node.arrayDecl = v;
             n.node.arrayDecl.elementType = intern_h_str(v.elementType);
+        }
+
+        void set_node(ast_node& n, const ast_bool_constant& v)
+        {
+            n.kind = ast_node_kind::bool_constant;
+            n.node.boolean = v;
+        }
+
+        void set_node(ast_node& n, const ast_member_access& v)
+        {
+            n.kind = ast_node_kind::member_access;
+            n.node.memberAccess = v;
+            n.node.memberAccess.member = intern_h_str(v.member);
+        }
+
+        void set_node(ast_node& n, const ast_assignment& v)
+        {
+            n.kind = ast_node_kind::assignment;
+            n.node.assignment = v;
+        }
+
+        void set_node(ast_node& n, const ast_unary_operator& v)
+        {
+            n.kind = ast_node_kind::unary_operator;
+            n.node.unaryOp = v;
+        }
+
+        void set_node(ast_node& n, const ast_if_statement& v)
+        {
+            n.kind = ast_node_kind::if_statement;
+            n.node.ifStmt = v;
         }
 
         hashed_string_view intern_h_str(hashed_string_view str)
