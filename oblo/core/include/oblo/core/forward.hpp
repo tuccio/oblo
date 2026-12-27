@@ -40,4 +40,6 @@ namespace oblo
 
     struct time;
     struct uuid;
+
+    class service_registry;
 }
