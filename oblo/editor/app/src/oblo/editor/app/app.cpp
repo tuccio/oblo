@@ -311,7 +311,7 @@ namespace oblo::editor
 
         consteval bool can_hotreload()
         {
-#ifdef OBLO_ENABLE_HOTRELOADING
+#ifdef OBLO_WITH_HOTRELOAD
             return true;
 #else
             return false;
