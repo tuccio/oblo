@@ -1102,4 +1102,58 @@ namespace oblo::ui
         }
         EXPECT_TRUE(found);
     }
+
+    TEST(ui_game, dock_space_maximize_and_restore)
+    {
+        dock_space dock;
+        const h32<dock_node> root = dock.root();
+        const layout_id viewportId{301};
+        const layout_id hierarchyId{302};
+        const layout_id floatingId{303};
+
+        dock.add_panel(viewportId, "Viewport"_hsv, root, dock_zone::center);
+        dock.add_panel(hierarchyId, "Hierarchy"_hsv, root, dock_zone::left);
+        dock.add_panel(floatingId, "Floating"_hsv, root, dock_zone::center);
+        dock.undock_panel(floatingId, {50.f, 50.f, 200.f, 150.f});
+
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        const rect bounds{0.f, 0.f, 1000.f, 600.f};
+
+        // Maximizing a floating panel is a no-op.
+        dock.toggle_maximized_panel(floatingId);
+        EXPECT_FALSE(dock.maximized_panel());
+
+        // Maximizing a docked panel shows only that panel filling the full dock_space bounds.
+        dock.toggle_maximized_panel(viewportId);
+        EXPECT_EQ(dock.maximized_panel(), viewportId);
+
+        ctx.begin_frame({}, time{}, {1000.f, 600.f});
+        dock.begin_dock_space(ctx, bounds);
+        ASSERT_EQ(dock.get_visible_panels().size(), 1u);
+        EXPECT_EQ(dock.get_visible_panels()[0].panelId, viewportId);
+        EXPECT_FLOAT_EQ(dock.get_visible_panels()[0].contentRect.x, bounds.x);
+        EXPECT_FLOAT_EQ(dock.get_visible_panels()[0].contentRect.y, bounds.y);
+        EXPECT_FLOAT_EQ(dock.get_visible_panels()[0].contentRect.width, bounds.width);
+        EXPECT_FLOAT_EQ(dock.get_visible_panels()[0].contentRect.height, bounds.height);
+        dock.end_dock_space(ctx);
+        ctx.end_frame();
+
+        // Toggling again restores all panels (2 docked + 1 floating).
+        dock.toggle_maximized_panel(viewportId);
+        EXPECT_FALSE(dock.maximized_panel());
+
+        ctx.begin_frame({}, time{}, {1000.f, 600.f});
+        dock.begin_dock_space(ctx, bounds);
+        EXPECT_EQ(dock.get_visible_panels().size(), 3u);
+        dock.end_dock_space(ctx);
+        ctx.end_frame();
+
+        // Closing the maximized panel clears maximized state.
+        dock.toggle_maximized_panel(viewportId);
+        EXPECT_EQ(dock.maximized_panel(), viewportId);
+        EXPECT_TRUE(dock.close_panel(viewportId));
+        EXPECT_FALSE(dock.maximized_panel());
+    }
 }

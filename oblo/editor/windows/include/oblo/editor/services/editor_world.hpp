@@ -5,6 +5,7 @@
 #include <oblo/core/uuid.hpp>
 #include <oblo/editor/data/time_stats.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
+#include <oblo/math/vec2.hpp>
 
 #include <functional>
 
@@ -15,6 +16,7 @@ namespace oblo
         class entity_registry;
     }
 
+    struct game_ui_overlay;
     class scene_renderer;
     class service_registry;
 }
@@ -41,11 +43,22 @@ namespace oblo::editor
 
         ecs::entity_registry* get_entity_registry() const;
         scene_renderer* get_scene_renderer() const;
+        game_ui_overlay* get_game_ui_overlay() const;
         const selected_entities* get_selected_entities() const;
         selected_entities* get_selected_entities();
 
         const time_stats& get_time_stats() const;
         void set_time_stats(const time_stats& timeStats);
+
+        struct viewport_input_transform
+        {
+            vec2 origin{};
+            vec2 size{1280.f, 720.f};
+            f32 dpiScale{1.f};
+        };
+
+        void set_viewport_input_transform(const viewport_input_transform& transform);
+        const viewport_input_transform& get_viewport_input_transform() const;
 
         bool is_playing() const;
         void set_playing(bool playing);
@@ -61,10 +74,12 @@ namespace oblo::editor
     private:
         ecs::entity_registry* m_entityRegistry{};
         scene_renderer* m_sceneRenderer{};
+        game_ui_overlay* m_gameUiOverlay{};
         uuid m_sceneId{};
         dynamic_array<bool> m_viewportSlots;
         selected_entities m_selectedEntities;
         time_stats m_timeStats{};
+        viewport_input_transform m_viewportInputTransform{};
         bool m_isPlaying{};
         bool m_playRequested{};
         bool m_stopRequested{};

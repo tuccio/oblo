@@ -267,6 +267,7 @@ namespace oblo::editor
         }
 
         m_atlasCache.clear();
+        m_gameUiAtlasCache.clear();
         m_ui.shutdown();
         m_activeUi = &m_ui;
         m_activeSubgraph = {};
@@ -443,6 +444,7 @@ namespace oblo::editor
         m_pushSubgraphs.clear();
 
         m_atlasCache.begin_frame();
+        m_gameUiAtlasCache.begin_frame();
         m_resolution = {max(resolution.x, 1u), max(resolution.y, 1u)};
         m_dtSeconds = to_f32_seconds(dt);
         m_dockAreaActive = false;
@@ -540,7 +542,7 @@ namespace oblo::editor
     bool ui_shell::begin_panel(
         hashed_string_view panelId, string_view title, bool* pOpen, ui::dock_zone defaultZone, vec2 defaultSize)
     {
-        const ui::layout_id id{u32(panelId.hash())};
+        const ui::layout_id id = make_panel_id(panelId);
 
         if (!m_dockSpace.find_panel_leaf(id) && !m_dockSpace.is_floating(id))
         {
@@ -831,5 +833,28 @@ namespace oblo::editor
         fg.set_input(m_subgraph, ui_layout_view::InTextures, textures).assert_value();
         fg.set_input(m_subgraph, ui_layout_view::InTextureCommands, textureCommands).assert_value();
         fg.set_input(m_subgraph, ui_layout_view::InAtlasCache, &m_atlasCache).assert_value();
+    }
+
+    h32<ui::texture> ui_shell::render_game_ui(frame_graph& fg, const ui::context& gameUi, vec2u resolution)
+    {
+        const span<const ui::draw_command> drawCommands = gameUi.get_draw_commands();
+        if (drawCommands.empty())
+        {
+            return {};
+        }
+
+        if (!m_gameUiSubgraph)
+        {
+            m_gameUiSubgraph = fg.instantiate(m_graphTemplate, "Game UI Overlay");
+        }
+
+        const vec2u clampedRes{max(resolution.x, 1u), max(resolution.y, 1u)};
+        fg.set_input(m_gameUiSubgraph, ui_layout_view::InResolution, clampedRes).assert_value();
+        fg.set_input(m_gameUiSubgraph, ui_layout_view::InDrawCommands, drawCommands).assert_value();
+        fg.set_input(m_gameUiSubgraph, ui_layout_view::InTextures, gameUi.get_textures()).assert_value();
+        fg.set_input(m_gameUiSubgraph, ui_layout_view::InTextureCommands, gameUi.get_texture_commands()).assert_value();
+        fg.set_input(m_gameUiSubgraph, ui_layout_view::InAtlasCache, &m_gameUiAtlasCache).assert_value();
+
+        return add_external_image(fg, m_gameUiSubgraph, ui_layout_view::OutLayoutImage);
     }
 }

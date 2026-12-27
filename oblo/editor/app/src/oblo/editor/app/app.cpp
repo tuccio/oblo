@@ -22,6 +22,7 @@
 #include <oblo/editor/services/editor_directories.hpp>
 #include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/services/registered_commands.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
@@ -311,7 +312,7 @@ namespace oblo::editor
 
         consteval bool can_hotreload()
         {
-#ifdef OBLO_ENABLE_HOTRELOADING
+#ifdef OBLO_WITH_HOTRELOAD
             return true;
 #else
             return false;
@@ -751,46 +752,60 @@ namespace oblo::editor
                 return;
             }
 
-            const auto events = m_impl->m_inputQueue.get_events();
-            uiShell.begin_frame(frameGraph, events, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
+            const auto rawEvents = m_impl->m_inputQueue.get_events();
+            auto& services = m_impl->m_windowManager.get_global_service_registry();
+            auto* const inputCapture = services.find<input_capture>();
+            const auto* const shortcutReg = services.find<shortcut_registry>();
+            const auto uiEvents = inputCapture
+                ? inputCapture->filter_editor_events(rawEvents, shortcutReg, shortcuts::eject_play_mode)
+                : rawEvents;
+
+            uiShell.begin_frame(frameGraph, uiEvents, dt, mainWindow.get_size(), mainWindow.get_dpi_scale());
             m_impl->update_ui();
             uiShell.end_frame(frameGraph);
 
             {
                 static ui::cursor_shape lastCursor = ui::cursor_shape::arrow;
-                const ui::cursor_shape cursorShape = uiShell.requested_cursor();
-                if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
+                const bool isCaptured = inputCapture && inputCapture->is_captured();
+                const bool lockCursor = isCaptured && !inputCapture->game_wants_cursor();
+                mainWindow.set_cursor_captured(lockCursor);
+
+                if (!lockCursor)
                 {
-                    window_cursor_shape shape = window_cursor_shape::arrow;
-                    switch (cursorShape)
+                    const ui::cursor_shape cursorShape = uiShell.requested_cursor();
+                    if (cursorShape != ui::cursor_shape::arrow || lastCursor != ui::cursor_shape::arrow)
                     {
-                    case ui::cursor_shape::arrow:
-                        shape = window_cursor_shape::arrow;
-                        break;
-                    case ui::cursor_shape::ibeam:
-                        shape = window_cursor_shape::ibeam;
-                        break;
-                    case ui::cursor_shape::hand:
-                        shape = window_cursor_shape::hand;
-                        break;
-                    case ui::cursor_shape::resize_ew:
-                        shape = window_cursor_shape::resize_ew;
-                        break;
-                    case ui::cursor_shape::resize_ns:
-                        shape = window_cursor_shape::resize_ns;
-                        break;
-                    case ui::cursor_shape::resize_nesw:
-                        shape = window_cursor_shape::resize_nesw;
-                        break;
-                    case ui::cursor_shape::resize_nwse:
-                        shape = window_cursor_shape::resize_nwse;
-                        break;
-                    case ui::cursor_shape::move:
-                        shape = window_cursor_shape::move;
-                        break;
+                        window_cursor_shape shape = window_cursor_shape::arrow;
+                        switch (cursorShape)
+                        {
+                        case ui::cursor_shape::arrow:
+                            shape = window_cursor_shape::arrow;
+                            break;
+                        case ui::cursor_shape::ibeam:
+                            shape = window_cursor_shape::ibeam;
+                            break;
+                        case ui::cursor_shape::hand:
+                            shape = window_cursor_shape::hand;
+                            break;
+                        case ui::cursor_shape::resize_ew:
+                            shape = window_cursor_shape::resize_ew;
+                            break;
+                        case ui::cursor_shape::resize_ns:
+                            shape = window_cursor_shape::resize_ns;
+                            break;
+                        case ui::cursor_shape::resize_nesw:
+                            shape = window_cursor_shape::resize_nesw;
+                            break;
+                        case ui::cursor_shape::resize_nwse:
+                            shape = window_cursor_shape::resize_nwse;
+                            break;
+                        case ui::cursor_shape::move:
+                            shape = window_cursor_shape::move;
+                            break;
+                        }
+                        graphics_window::set_cursor_shape(shape);
+                        lastCursor = cursorShape;
                     }
-                    graphics_window::set_cursor_shape(shape);
-                    lastCursor = cursorShape;
                 }
             }
 
@@ -1006,6 +1021,7 @@ namespace oblo::editor
         globalRegistry.add<options_manager>().externally_owned(&options->manager());
         globalRegistry.add<registered_commands>().unique();
         globalRegistry.add<shortcut_registry>().unique();
+        globalRegistry.add<input_capture>().unique();
         globalRegistry.add<incremental_id_pool>().unique();
         globalRegistry.add<update_subscriptions>().externally_owned(&m_updateDispatcher);
         auto* const assetEditorManager = globalRegistry.add<asset_editor_manager>().unique(m_assetRegistry,

@@ -16,6 +16,7 @@
 #include <oblo/editor/services/editor_state.hpp>
 #include <oblo/editor/services/editor_world.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/scene_undo.hpp>
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
@@ -35,6 +36,7 @@
 #include <oblo/renderer/templates/graph_templates.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_registry.hpp>
+#include <oblo/runtime/game_ui.hpp>
 #include <oblo/scene/components/children_component.hpp>
 #include <oblo/scene/components/entity_hierarchy_component.hpp>
 #include <oblo/scene/components/global_transform_component.hpp>
@@ -348,6 +350,83 @@ namespace oblo::editor
                         ui::label(uiCtx, {}, hashed_string_view{buffer.view()});
                     }
 
+                    // Top-center Play Mode capture status pill
+                    if (m_editorWorld->is_playing())
+                    {
+                        const auto* const inputCapture = ctx.services.find<input_capture>();
+                        const bool captured = inputCapture && inputCapture->is_captured();
+                        if (captured)
+                        {
+                            const auto* const sr = ctx.services.find<shortcut_registry>();
+                            const string_view ejectKey = sr ? sr->get_display(shortcuts::eject_play_mode) : "Esc";
+                            buffer.clear().format("Captured - {} to eject", ejectKey);
+                        }
+                        else
+                        {
+                            buffer.clear().append("Click viewport to capture");
+                        }
+
+                        const ui::color borderCol =
+                            captured ? ui::color{0.25f, 0.78f, 0.45f, 0.95f} : ui::color{0.92f, 0.65f, 0.22f, 0.95f};
+
+                        auto capBox = ui::container_builder{}
+                                          .id(uiCtx.make_id("vp_capture"))
+                                          .direction(ui::layout_direction::left_to_right)
+                                          .width(ui::fit_size())
+                                          .height(ui::fixed_size(24.f))
+                                          .background_color(ui::color{0.11f, 0.12f, 0.15f, 0.92f})
+                                          .border_color(borderCol)
+                                          .border_width(1.f)
+                                          .corner_radius(t.cornerRadius)
+                                          .padding({10.f, 10.f, 0.f, 0.f})
+                                          .align_y(ui::alignment_y::center)
+                                          .floating({
+                                              .anchorPoint = {ui::alignment_x::center, ui::alignment_y::top},
+                                              .selfPoint = {ui::alignment_x::center, ui::alignment_y::top},
+                                              .offset = {0.f, 6.f},
+                                          })
+                                          .build(uiCtx.get_layout());
+
+                        ui::label(uiCtx, {}, hashed_string_view{buffer.view()});
+                    }
+
+                    // Composite the game-owned ui::context overlay texture during Play Mode.
+                    if (m_editorWorld->is_playing())
+                    {
+                        m_editorWorld->set_viewport_input_transform({
+                            .origin = {panelRect.x, panelRect.y},
+                            .size = {panelRect.width, panelRect.height},
+                            .dpiScale = dpiScale,
+                        });
+
+                        auto* const gameUi = m_editorWorld->get_game_ui_overlay();
+                        if (auto* const inputCapture = ctx.services.find<input_capture>())
+                        {
+                            inputCapture->set_game_wants_cursor(gameUi && gameUi->wantsCursor);
+                        }
+
+                        if (gameUi && m_frameGraph)
+                        {
+                            const vec2u vpRes{
+                                u32(max(1.f, panelRect.width * dpiScale)),
+                                u32(max(1.f, panelRect.height * dpiScale)),
+                            };
+                            const auto texId = shell->render_game_ui(*m_frameGraph, gameUi->ctx, vpRes);
+                            if (texId)
+                            {
+                                ui::draw_command imgCmd{};
+                                imgCmd.kind = ui::draw_command_kind::textured_rect;
+                                imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                                imgCmd.texturedRect = {
+                                    .bounds = panelRect,
+                                    .uvRect = {0.f, 0.f, 1.f, 1.f},
+                                    .texture = texId,
+                                };
+                                uiCtx.add_draw_command(imgCmd);
+                            }
+                        }
+                    }
+
                     // Top-right viewport mode selector and settings button
                     const ui::layout_id modeBtnId = uiCtx.make_id("vp_mode_btn");
                     const ui::layout_id settingsBtnId = uiCtx.make_id("vp_settings_btn");
@@ -480,7 +559,7 @@ namespace oblo::editor
                 switch (v.picking.state)
                 {
                 case picking_request::state::none:
-                    if (hasFocus && !gizmoActive && !uiOverlayHovered && isClicked)
+                    if (!m_editorWorld->is_playing() && hasFocus && !gizmoActive && !uiOverlayHovered && isClicked)
                     {
                         v.picking.coordinates = getMouseCoordinates();
                         v.picking.state = picking_request::state::requested;
@@ -549,6 +628,28 @@ namespace oblo::editor
                     break;
                 }
 
+                const bool isPlaying = m_editorWorld && m_editorWorld->is_playing();
+                const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
+                auto* const inputCapture = ctx.services.find<input_capture>();
+
+                if (shortcutReg && shortcutReg->is_triggered(uiCtx, shortcuts::toggle_fullscreen))
+                {
+                    shell->dock_space().toggle_maximized_panel(ui_shell::make_panel_id(panelId));
+                }
+
+                if (isPlaying && inputCapture)
+                {
+                    if (inputCapture->is_captured())
+                    {
+                        m_cameraController.clear_bindings();
+                        m_cameraController.reset_actions();
+                    }
+                    else if (isClicked && !uiOverlayHovered && !gizmoActive)
+                    {
+                        inputCapture->request_capture();
+                    }
+                }
+
                 if (hasFocus)
                 {
                     if (uiCtx.mouse_down_this_frame(mouse_key::right) || uiCtx.key_down(keyboard_key::left_ctrl))
@@ -560,31 +661,27 @@ namespace oblo::editor
                         m_cameraController.clear_bindings();
                         m_cameraController.reset_actions();
 
-                        if (!gizmoActive)
+                        if (!gizmoActive && shortcutReg)
                         {
-                            const auto* const shortcutReg = ctx.services.find<shortcut_registry>();
-                            if (shortcutReg)
+                            if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_translate))
                             {
-                                if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_translate))
-                                {
-                                    m_gizmoHandler.set_operation(gizmo_handler::operation::translation);
-                                }
-                                if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_rotate))
-                                {
-                                    m_gizmoHandler.set_operation(gizmo_handler::operation::rotation);
-                                }
-                                if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_scale))
-                                {
-                                    m_gizmoHandler.set_operation(gizmo_handler::operation::scale);
-                                }
-                                if (shortcutReg->is_triggered(uiCtx, shortcuts::frame_selected))
-                                {
-                                    frame_selection();
-                                }
+                                m_gizmoHandler.set_operation(gizmo_handler::operation::translation);
+                            }
+                            if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_rotate))
+                            {
+                                m_gizmoHandler.set_operation(gizmo_handler::operation::rotation);
+                            }
+                            if (shortcutReg->is_triggered(uiCtx, shortcuts::gizmo_scale))
+                            {
+                                m_gizmoHandler.set_operation(gizmo_handler::operation::scale);
+                            }
+                            if (shortcutReg->is_triggered(uiCtx, shortcuts::frame_selected))
+                            {
+                                frame_selection();
                             }
                         }
 
-                        if (uiCtx.key_pressed_this_frame(keyboard_key::escape))
+                        if (!isPlaying && uiCtx.key_pressed_this_frame(keyboard_key::escape))
                         {
                             m_selection->clear();
                         }

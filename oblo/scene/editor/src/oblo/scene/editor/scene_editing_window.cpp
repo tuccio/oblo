@@ -4,6 +4,7 @@
 
 #include <oblo/asset/any_asset.hpp>
 #include <oblo/asset/asset_registry.hpp>
+#include <oblo/core/buffered_array.hpp>
 #include <oblo/core/debug.hpp>
 #include <oblo/core/formatters/uuid_formatter.hpp>
 #include <oblo/core/time/clock.hpp>
@@ -11,6 +12,7 @@
 #include <oblo/ecs/systems/system_graph_usages.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/editor_state.hpp>
+#include <oblo/editor/services/input_capture.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/update_dispatcher.hpp>
 #include <oblo/editor/ui/constants.hpp>
@@ -26,6 +28,7 @@
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/reflection/reflection_module.hpp>
+#include <oblo/runtime/game_ui.hpp>
 #include <oblo/runtime/runtime.hpp>
 #include <oblo/scene/assets/scene.hpp>
 #include <oblo/scene/assets/traits.hpp>
@@ -48,6 +51,7 @@ namespace oblo::editor
         bool create_world(runtime& world,
             const property_registry& propertyRegistry,
             const resource_registry& resourceRegistry,
+            const input_queue* inputQueue,
             ecs::system_graph_usages usages)
         {
             auto& mm = module_manager::get();
@@ -65,6 +69,7 @@ namespace oblo::editor
                     .typeRegistry = typeRegistry,
                     .propertyRegistry = &propertyRegistry,
                     .resourceRegistry = &resourceRegistry,
+                    .inputQueue = inputQueue,
                     .worldBuilders = mm.find_services<ecs::world_builder>(),
                     .usages = &usages,
                 }))
@@ -112,6 +117,9 @@ namespace oblo::editor
         m_resourceRegistry = ctx.services.find<const resource_registry>();
         OBLO_ASSERT(m_resourceRegistry);
 
+        m_editorInputQueue = ctx.services.find<const input_queue>();
+        m_inputCapture = ctx.services.find<input_capture>();
+
         m_updateSubscriptions = ctx.services.find<update_subscriptions>();
         OBLO_ASSERT(m_updateSubscriptions);
 
@@ -131,13 +139,76 @@ namespace oblo::editor
 
                 const auto dt = now - m_lastFrameTime;
 
+                const auto vpTransform = m_editorWorld.get_viewport_input_transform();
+                m_runtimeInputQueue.clear();
+                buffered_array<input_event, 16> gameUiEvents;
+                if (m_inputCapture && m_inputCapture->is_captured() && m_editorInputQueue)
+                {
+                    const f32 dpiScale = vpTransform.dpiScale > 0.f ? vpTransform.dpiScale : 1.f;
+                    const f32 invDpi = 1.f / dpiScale;
+                    const f32 originPhysX = vpTransform.origin.x * dpiScale;
+                    const f32 originPhysY = vpTransform.origin.y * dpiScale;
+                    for (input_event e : m_editorInputQueue->get_events())
+                    {
+                        input_event uiEvent = e;
+                        switch (e.kind)
+                        {
+                        case input_event_kind::mouse_move:
+                            uiEvent.mouseMove.x -= originPhysX;
+                            uiEvent.mouseMove.y -= originPhysY;
+                            e.mouseMove.x = e.mouseMove.x * invDpi - vpTransform.origin.x;
+                            e.mouseMove.y = e.mouseMove.y * invDpi - vpTransform.origin.y;
+                            break;
+                        case input_event_kind::mouse_press:
+                            uiEvent.mousePress.x -= originPhysX;
+                            uiEvent.mousePress.y -= originPhysY;
+                            e.mousePress.x = e.mousePress.x * invDpi - vpTransform.origin.x;
+                            e.mousePress.y = e.mousePress.y * invDpi - vpTransform.origin.y;
+                            break;
+                        case input_event_kind::mouse_release:
+                            uiEvent.mouseRelease.x -= originPhysX;
+                            uiEvent.mouseRelease.y -= originPhysY;
+                            e.mouseRelease.x = e.mouseRelease.x * invDpi - vpTransform.origin.x;
+                            e.mouseRelease.y = e.mouseRelease.y * invDpi - vpTransform.origin.y;
+                            break;
+                        case input_event_kind::mouse_wheel:
+                            uiEvent.mouseWheel.x -= originPhysX;
+                            uiEvent.mouseWheel.y -= originPhysY;
+                            e.mouseWheel.x = e.mouseWheel.x * invDpi - vpTransform.origin.x;
+                            e.mouseWheel.y = e.mouseWheel.y * invDpi - vpTransform.origin.y;
+                            break;
+                        default:
+                            break;
+                        }
+                        m_runtimeInputQueue.push(e);
+                        gameUiEvents.push_back(uiEvent);
+                    }
+                }
+
+                game_ui_overlay* const gameUi =
+                    m_editorWorld.is_playing() ? m_editorWorld.get_game_ui_overlay() : nullptr;
+                if (gameUi)
+                {
+                    const vec2 layoutSize{max(1.f, vpTransform.size.x), max(1.f, vpTransform.size.y)};
+                    gameUi->ctx.begin_frame(gameUiEvents, dt, layoutSize, vpTransform.dpiScale);
+                }
+
                 m_editorWorld.set_time_stats({.dt = dt});
                 m_scene.update({.dt = dt});
+
+                if (gameUi)
+                {
+                    gameUi->ctx.end_frame();
+                }
 
                 m_lastFrameTime = now;
             });
 
-        if (!create_world(m_scene, *m_propertyRegistry, *m_resourceRegistry, make_system_usages(m_editorMode)))
+        if (!create_world(m_scene,
+                *m_propertyRegistry,
+                *m_resourceRegistry,
+                &m_runtimeInputQueue,
+                make_system_usages(m_editorMode)))
         {
             return false;
         }
@@ -294,13 +365,18 @@ namespace oblo::editor
             m_undoStack.redo();
         }
 
-        if ((!playDisabled && uiCtx.was_clicked(playId)) ||
+        const auto* const playShortcutReg = ctx.services.find<shortcut_registry>();
+        if ((!playDisabled &&
+                (uiCtx.was_clicked(playId) ||
+                    (playShortcutReg && playShortcutReg->is_triggered(uiCtx, shortcuts::play_mode)))) ||
             (m_editorMode == editor_mode::editing && m_editorWorld.consume_play_request()))
         {
             start_simulation();
         }
 
-        if ((!stopDisabled && uiCtx.was_clicked(stopId)) ||
+        if ((!stopDisabled &&
+                (uiCtx.was_clicked(stopId) ||
+                    (playShortcutReg && playShortcutReg->is_triggered(uiCtx, shortcuts::stop_play_mode)))) ||
             (m_editorMode == editor_mode::simulating && m_editorWorld.consume_stop_request()))
         {
             stop_simulation();
@@ -399,7 +475,11 @@ namespace oblo::editor
         runtime newScene;
 
         // Try to create the world first, so we keep the current around in case it fails
-        if (!create_world(newScene, *m_propertyRegistry, *m_resourceRegistry, make_system_usages(newMode)))
+        if (!create_world(newScene,
+                *m_propertyRegistry,
+                *m_resourceRegistry,
+                &m_runtimeInputQueue,
+                make_system_usages(newMode)))
         {
             return "Failed to initialize scene world"_err;
         }
@@ -485,6 +565,11 @@ namespace oblo::editor
 
     void scene_editing_window::stop_simulation()
     {
+        if (m_inputCapture)
+        {
+            m_inputCapture->release_capture();
+        }
+
         if (!copy_current_from(m_sceneBackup, editor_mode::editing))
         {
             log::error("Failed to serialize scene back");

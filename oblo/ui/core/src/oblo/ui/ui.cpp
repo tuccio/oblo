@@ -102,8 +102,16 @@ namespace oblo::ui
             const f32 s = min(r.width, r.height);
             const f32 x = r.x + (r.width - s) * 0.5f;
             const f32 y = r.y + (r.height - s) * 0.5f;
-            emit_line(out, {x + s * 0.22f, y + s * 0.52f}, {x + s * 0.42f, y + s * 0.72f}, drawCtx.color, drawCtx.thickness);
-            emit_line(out, {x + s * 0.42f, y + s * 0.72f}, {x + s * 0.78f, y + s * 0.28f}, drawCtx.color, drawCtx.thickness);
+            emit_line(out,
+                {x + s * 0.22f, y + s * 0.52f},
+                {x + s * 0.42f, y + s * 0.72f},
+                drawCtx.color,
+                drawCtx.thickness);
+            emit_line(out,
+                {x + s * 0.42f, y + s * 0.72f},
+                {x + s * 0.78f, y + s * 0.28f},
+                drawCtx.color,
+                drawCtx.thickness);
         }
 
         void draw_cross_icon(const icon_draw_context& drawCtx, dynamic_array<draw_command>& out)
@@ -111,8 +119,16 @@ namespace oblo::ui
             const rect& r = drawCtx.bounds;
             const vec2 center{r.x + r.width * 0.5f, r.y + r.height * 0.5f};
             const f32 hs = drawCtx.halfSize;
-            emit_line(out, {center.x - hs, center.y - hs}, {center.x + hs, center.y + hs}, drawCtx.color, drawCtx.thickness);
-            emit_line(out, {center.x + hs, center.y - hs}, {center.x - hs, center.y + hs}, drawCtx.color, drawCtx.thickness);
+            emit_line(out,
+                {center.x - hs, center.y - hs},
+                {center.x + hs, center.y + hs},
+                drawCtx.color,
+                drawCtx.thickness);
+            emit_line(out,
+                {center.x + hs, center.y - hs},
+                {center.x - hs, center.y + hs},
+                drawCtx.color,
+                drawCtx.thickness);
         }
     }
 
@@ -166,6 +182,37 @@ namespace oblo::ui
         bool hasClipRect;
     };
 
+    struct keyboard_key_set
+    {
+        static constexpr usize KeyCount = static_cast<usize>(keyboard_key::enum_max);
+        static constexpr usize WordCount = (KeyCount + 63) / 64;
+        u64 words[WordCount]{};
+
+        void set(keyboard_key key) noexcept
+        {
+            const usize i = static_cast<usize>(key);
+            if (i < KeyCount)
+            {
+                words[i / 64] |= u64{1} << (i % 64);
+            }
+        }
+
+        void unset(keyboard_key key) noexcept
+        {
+            const usize i = static_cast<usize>(key);
+            if (i < KeyCount)
+            {
+                words[i / 64] &= ~(u64{1} << (i % 64));
+            }
+        }
+
+        bool contains(keyboard_key key) const noexcept
+        {
+            const usize i = static_cast<usize>(key);
+            return i < KeyCount && (words[i / 64] & (u64{1} << (i % 64))) != 0;
+        }
+    };
+
     struct viewport_state
     {
         layout_state* layout{};
@@ -177,8 +224,8 @@ namespace oblo::ui
         flags<mouse_key> mouseDown{};
         flags<mouse_key> clickedThisFrame{};
         flags<mouse_key> releasedThisFrame{};
-        flags<keyboard_key> keysDown{};
-        flags<keyboard_key> keysPressedThisFrame{};
+        keyboard_key_set keysDown{};
+        keyboard_key_set keysPressedThisFrame{};
         layout_id hoveredId{};
         layout_id tooltipCandidate{};
         f32 tooltipHoverTime{};
@@ -2523,7 +2570,11 @@ namespace oblo::ui
 
     namespace
     {
-        template <typename T, typename FormatEditFn, typename ParseEditFn, typename FormatDisplayFn, typename ApplyDragFn>
+        template <typename T,
+            typename FormatEditFn,
+            typename ParseEditFn,
+            typename FormatDisplayFn,
+            typename ApplyDragFn>
         bool drag_value(context& ctx,
             layout_id id,
             T& value,
@@ -2710,8 +2761,7 @@ namespace oblo::ui
             [](f32 v, f32 dx, f32 spd) -> f32 { return v + dx * spd; });
     }
 
-    bool drag_int(
-        context& ctx, layout_id id, i64& value, f32 speed, i64 minVal, i64 maxVal, sizing width, color accent)
+    bool drag_int(context& ctx, layout_id id, i64& value, f32 speed, i64 minVal, i64 maxVal, sizing width, color accent)
     {
         return drag_value(
             ctx,

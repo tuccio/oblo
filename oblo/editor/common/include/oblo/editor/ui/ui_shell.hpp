@@ -60,6 +60,10 @@ namespace oblo::editor
 
         h32<ui::texture> add_external_image(frame_graph& fg, h32<frame_graph_subgraph> subgraph, string_view output);
 
+        // Renders a game-owned ui::context into a dedicated overlay subgraph using its own
+        // font atlas cache and returns an external image handle ready to composite over the viewport.
+        h32<ui::texture> render_game_ui(frame_graph& fg, const ui::context& gameUi, vec2u resolution);
+
         void set_clipboard_callbacks(ui::clipboard_callbacks cb);
         ui::cursor_shape requested_cursor() const;
 
@@ -71,6 +75,11 @@ namespace oblo::editor
         ui::dock_space& dock_space()
         {
             return m_dockSpace;
+        }
+
+        static ui::layout_id make_panel_id(hashed_string_view panelId) noexcept
+        {
+            return ui::layout_id{u32(panelId.hash())};
         }
 
         h32<frame_graph_subgraph> get_subgraph() const
@@ -109,9 +118,11 @@ namespace oblo::editor
         ui::context* m_activeUi{&m_ui};
         ui::dock_space m_dockSpace;
         ui_atlas_cache m_atlasCache;
+        ui_atlas_cache m_gameUiAtlasCache;
         frame_graph_template m_graphTemplate;
         frame_graph_template m_pushImageTemplate;
         h32<frame_graph_subgraph> m_subgraph{};
+        h32<frame_graph_subgraph> m_gameUiSubgraph{};
         h32<frame_graph_subgraph> m_activeSubgraph{};
         dynamic_array<h32<frame_graph_subgraph>> m_pushSubgraphs;
         dynamic_array<h32<frame_graph_subgraph>>* m_activePushSubgraphs{&m_pushSubgraphs};

@@ -7,9 +7,11 @@ target_link_libraries(
     PUBLIC
     oblo::ecs
     oblo::graphics
+    oblo::input
     oblo::metrics
     oblo::modules
     oblo::properties
     oblo::reflection
     oblo::scene
+    oblo::ui::core
 )
