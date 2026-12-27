@@ -343,6 +343,8 @@ namespace oblo
         const h32 srcPinVertex = to_vertex_handle(src);
         const h32 dstPinVertex = to_vertex_handle(dst);
 
+        clear_connected_output(dst);
+
         if (!m_graph.add_edge(srcPinVertex, dstPinVertex))
         {
             return false;
