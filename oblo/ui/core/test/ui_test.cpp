@@ -627,6 +627,61 @@ namespace oblo::ui
         EXPECT_FALSE(ctx.is_popup_open(popupId));
     }
 
+    TEST(ui_game, submenu_clamped_to_viewport)
+    {
+        context ctx;
+        ASSERT_TRUE(ctx.init());
+
+        constexpr vec2 viewport{400.f, 300.f};
+        const layout_id popupId{170};
+        const layout_id menuId{171};
+        const layout_id submenuPopupId = [&]
+        {
+            ctx.push_id(menuId.value);
+            const layout_id popup = ctx.make_id("popup");
+            ctx.pop_id();
+            return popup;
+        }();
+
+        auto build = [&]()
+        {
+            if (begin_popup(ctx, popupId, {350.f, 260.f}))
+            {
+                if (begin_menu(ctx, menuId, "New"_hsv, menu_placement::right))
+                {
+                    menu_item(ctx, {172}, "Folder"_hsv);
+                    menu_item(ctx, {173}, "Material"_hsv);
+                    end_menu(ctx);
+                }
+
+                end_popup(ctx);
+            }
+        };
+
+        // Frame 1: open popup near the bottom-right edge and resolve item geometry.
+        ctx.begin_frame({}, time{}, viewport);
+        open_popup(ctx, popupId);
+        build();
+        ctx.end_frame();
+
+        const rect* const menuRectPtr = rect_of(ctx, menuId);
+        ASSERT_NE(menuRectPtr, nullptr);
+        const vec2 hoverPos{menuRectPtr->x + 10.f, menuRectPtr->y + 10.f};
+
+        // Frame 2: hover menu item to open its right-placed submenu.
+        const input_event moveEv[] = {ev_move(hoverPos.x, hoverPos.y)};
+        ctx.begin_frame({moveEv, 1}, time{}, viewport);
+        build();
+        ctx.end_frame();
+
+        const rect* const subRect = rect_of(ctx, submenuPopupId);
+        ASSERT_NE(subRect, nullptr);
+        EXPECT_GE(subRect->x, 0.f);
+        EXPECT_GE(subRect->y, 0.f);
+        EXPECT_LE(subRect->x + subRect->width, viewport.x + 0.01f);
+        EXPECT_LE(subRect->y + subRect->height, viewport.y + 0.01f);
+    }
+
     TEST(ui_game, drag_and_drop_delivers_payload)
     {
         context ctx;

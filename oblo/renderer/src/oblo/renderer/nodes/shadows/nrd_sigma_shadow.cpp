@@ -56,7 +56,7 @@ namespace oblo
                 .width = resolution.x,
                 .height = resolution.y,
                 .format = gpu::image_format::r8_unorm,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_texture(0),
             },
             texture_usage::storage_write);
     }

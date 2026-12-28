@@ -512,7 +512,7 @@ namespace oblo
             dynamic_array<h32<gpu::bind_group_layout>>& bindGroupLayouts,
             dynamic_array<gpu::push_constant_range>& pushConstantRanges);
 
-        void create_reflection(base_pipeline& newPipeline,
+        [[nodiscard]] bool create_reflection(base_pipeline& newPipeline,
             gpu::shader_stage stage,
             span<const u32> spirv,
             vertex_inputs_reflection& vertexInputsReflection,
@@ -783,294 +783,310 @@ namespace oblo
         return true;
     }
 
-    void pass_manager::impl::create_reflection(base_pipeline& newPipeline,
+    bool pass_manager::impl::create_reflection(base_pipeline& newPipeline,
         gpu::shader_stage stage,
         span<const u32> spirv,
         vertex_inputs_reflection& vertexInputsReflection,
         bool isSlang)
     {
-        spirv_cross::Compiler compiler{spirv.data(), spirv.size()};
-
-        // In GLSL, binding_table matches the block type name (resource.name).
-        // In Slang, resource.name is the generated struct type (e.g. "camera_buffer_std140" / "StructuredBuffer"),
-        // while the variable name (e.g. "b_CameraBuffer" / "b_LightData") is stored on the OpVariable id.
-        const auto getBufferName = [&compiler, isSlang](const spirv_cross::Resource& resource) -> string_view
+        try
         {
-            if (isSlang)
-            {
-                const auto& varName = compiler.get_name(resource.id);
+            spirv_cross::Compiler compiler{spirv.data(), spirv.size()};
 
-                if (!varName.empty())
+            // In GLSL, binding_table matches the block type name (resource.name).
+            // In Slang, resource.name is the generated struct type (e.g. "camera_buffer_std140" / "StructuredBuffer"),
+            // while the variable name (e.g. "b_CameraBuffer" / "b_LightData") is stored on the OpVariable id.
+            const auto getBufferName = [&compiler, isSlang](const spirv_cross::Resource& resource) -> string_view
+            {
+                if (isSlang)
                 {
-                    return varName;
+                    const auto& varName = compiler.get_name(resource.id);
+
+                    if (!varName.empty())
+                    {
+                        return varName;
+                    }
+                }
+
+                return resource.name;
+            };
+
+            const auto shaderResources = compiler.get_shader_resources();
+
+            if (stage == gpu::shader_stage::vertex)
+            {
+                vertexInputsReflection.count = u32(shaderResources.stage_inputs.size());
+
+                if (vertexInputsReflection.count > 0)
+                {
+                    vertexInputsReflection.bindingDescs =
+                        allocate_n<gpu::vertex_input_binding_descriptor>(frameAllocator, vertexInputsReflection.count);
+                    vertexInputsReflection.attributeDescs =
+                        allocate_n<gpu::vertex_input_attribute_descriptor>(frameAllocator,
+                            vertexInputsReflection.count);
+                }
+
+                u32 vertexAttributeIndex = 0;
+
+                for (const auto& stageInput : shaderResources.stage_inputs)
+                {
+                    const auto name = interner->get_or_add(stageInput.name);
+                    const auto location = compiler.get_decoration(stageInput.id, spv::DecorationLocation);
+
+                    newPipeline.resources.push_back({
+                        .name = name,
+                        .location = location,
+                        .binding = vertexAttributeIndex,
+                        .kind = resource_kind::vertex_stage_input,
+                        .stageFlags = stage,
+                    });
+
+                    const spirv_cross::SPIRType& type = compiler.get_type(stageInput.type_id);
+
+                    vertexInputsReflection.bindingDescs[vertexAttributeIndex] = {
+                        .binding = vertexAttributeIndex,
+                        .stride = get_type_byte_size(type),
+                        .inputRate = gpu::vertex_input_rate::vertex,
+                    };
+
+                    vertexInputsReflection.attributeDescs[vertexAttributeIndex] = {
+                        .location = location,
+                        .binding = vertexAttributeIndex,
+                        .format = get_type_format(type),
+                        .offset = 0,
+                    };
+
+                    ++vertexAttributeIndex;
                 }
             }
+            binding_collision_checker collisionChecker;
 
-            return resource.name;
-        };
-
-        const auto shaderResources = compiler.get_shader_resources();
-
-        if (stage == gpu::shader_stage::vertex)
-        {
-            vertexInputsReflection.count = u32(shaderResources.stage_inputs.size());
-
-            if (vertexInputsReflection.count > 0)
+            for (const auto& storageBuffer : shaderResources.storage_buffers)
             {
-                vertexInputsReflection.bindingDescs =
-                    allocate_n<gpu::vertex_input_binding_descriptor>(frameAllocator, vertexInputsReflection.count);
-                vertexInputsReflection.attributeDescs =
-                    allocate_n<gpu::vertex_input_attribute_descriptor>(frameAllocator, vertexInputsReflection.count);
-            }
+                const auto set = compiler.get_decoration(storageBuffer.id, spv::DecorationDescriptorSet);
 
-            u32 vertexAttributeIndex = 0;
+                if (set != 0)
+                {
+                    continue;
+                }
 
-            for (const auto& stageInput : shaderResources.stage_inputs)
-            {
-                const auto name = interner->get_or_add(stageInput.name);
-                const auto location = compiler.get_decoration(stageInput.id, spv::DecorationLocation);
+                // TODO: We are ignoring the descriptor set here
+                const auto nameStr = getBufferName(storageBuffer);
+                const auto name = interner->get_or_add(nameStr);
+                const auto location = compiler.get_decoration(storageBuffer.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(storageBuffer.id, spv::DecorationBinding);
+                const auto readOnly = compiler.get_decoration(storageBuffer.id, spv::DecorationNonWritable) != 0;
+
+                // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with
+                // multiple element types.
+                bool isDuplicateAlias = false;
+
+                for (auto& existing : newPipeline.resources)
+                {
+                    if (existing.binding == binding && existing.name == name &&
+                        existing.kind == resource_kind::storage_buffer && existing.stageFlags == stage)
+                    {
+                        existing.readOnly = existing.readOnly && readOnly;
+                        isDuplicateAlias = true;
+                        break;
+                    }
+                }
+
+                if (isDuplicateAlias)
+                {
+                    continue;
+                }
 
                 newPipeline.resources.push_back({
                     .name = name,
                     .location = location,
-                    .binding = vertexAttributeIndex,
-                    .kind = resource_kind::vertex_stage_input,
+                    .binding = binding,
+                    .kind = resource_kind::storage_buffer,
+                    .readOnly = readOnly,
                     .stageFlags = stage,
                 });
 
-                const spirv_cross::SPIRType& type = compiler.get_type(stageInput.type_id);
+                collisionChecker.check(binding, nameStr.data(), newPipeline.label);
+            }
 
-                vertexInputsReflection.bindingDescs[vertexAttributeIndex] = {
-                    .binding = vertexAttributeIndex,
-                    .stride = get_type_byte_size(type),
-                    .inputRate = gpu::vertex_input_rate::vertex,
-                };
+            for (const auto& uniformBuffer : shaderResources.uniform_buffers)
+            {
+                const auto set = compiler.get_decoration(uniformBuffer.id, spv::DecorationDescriptorSet);
 
-                vertexInputsReflection.attributeDescs[vertexAttributeIndex] = {
+                if (set != 0)
+                {
+                    continue;
+                }
+
+                const auto nameStr = getBufferName(uniformBuffer);
+                const auto name = interner->get_or_add(nameStr);
+                const auto location = compiler.get_decoration(uniformBuffer.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(uniformBuffer.id, spv::DecorationBinding);
+
+                newPipeline.resources.push_back({
+                    .name = name,
                     .location = location,
-                    .binding = vertexAttributeIndex,
-                    .format = get_type_format(type),
-                    .offset = 0,
-                };
+                    .binding = binding,
+                    .kind = resource_kind::uniform_buffer,
+                    .stageFlags = stage,
+                });
 
-                ++vertexAttributeIndex;
-            }
-        }
-        binding_collision_checker collisionChecker;
-
-        for (const auto& storageBuffer : shaderResources.storage_buffers)
-        {
-            const auto set = compiler.get_decoration(storageBuffer.id, spv::DecorationDescriptorSet);
-
-            if (set != 0)
-            {
-                continue;
+                collisionChecker.check(binding, nameStr.data(), newPipeline.label);
             }
 
-            // TODO: We are ignoring the descriptor set here
-            const auto nameStr = getBufferName(storageBuffer);
-            const auto name = interner->get_or_add(nameStr);
-            const auto location = compiler.get_decoration(storageBuffer.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(storageBuffer.id, spv::DecorationBinding);
-            const auto readOnly = compiler.get_decoration(storageBuffer.id, spv::DecorationNonWritable) != 0;
-
-            // Slang emits separate aliased OpVariables at the same binding and name when a buffer is accessed with
-            // multiple element types.
-            bool isDuplicateAlias = false;
-
-            for (auto& existing : newPipeline.resources)
+            for (const auto& storageImage : shaderResources.storage_images)
             {
-                if (existing.binding == binding && existing.name == name &&
-                    existing.kind == resource_kind::storage_buffer && existing.stageFlags == stage)
+                const auto set = compiler.get_decoration(storageImage.id, spv::DecorationDescriptorSet);
+
+                if (set != 0)
                 {
-                    existing.readOnly = existing.readOnly && readOnly;
-                    isDuplicateAlias = true;
-                    break;
+                    continue;
+                }
+
+                const auto name = interner->get_or_add(storageImage.name);
+                const auto location = compiler.get_decoration(storageImage.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(storageImage.id, spv::DecorationBinding);
+
+                newPipeline.resources.push_back({
+                    .name = name,
+                    .location = location,
+                    .binding = binding,
+                    .kind = resource_kind::storage_image,
+                    .stageFlags = stage,
+                });
+
+                collisionChecker.check(binding, storageImage.name.c_str(), newPipeline.label);
+            }
+
+            for (const auto& sampledImage : shaderResources.sampled_images)
+            {
+                const auto set = compiler.get_decoration(sampledImage.id, spv::DecorationDescriptorSet);
+
+                if (set != 0)
+                {
+                    continue;
+                }
+
+                const auto name = interner->get_or_add(sampledImage.name);
+                const auto location = compiler.get_decoration(sampledImage.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(sampledImage.id, spv::DecorationBinding);
+
+                newPipeline.resources.push_back({
+                    .name = name,
+                    .location = location,
+                    .binding = binding,
+                    .kind = resource_kind::sampled_image,
+                    .stageFlags = stage,
+                });
+
+                collisionChecker.check(binding, sampledImage.name.c_str(), newPipeline.label);
+            }
+
+            for (const auto& image : shaderResources.separate_images)
+            {
+                const auto set = compiler.get_decoration(image.id, spv::DecorationDescriptorSet);
+
+                if (set == Textures2DDescriptorSet)
+                {
+                    newPipeline.requiresTextures2D = true;
+                    continue;
+                }
+
+                const auto name = interner->get_or_add(image.name);
+                const auto location = compiler.get_decoration(image.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(image.id, spv::DecorationBinding);
+
+                newPipeline.resources.push_back({
+                    .name = name,
+                    .location = location,
+                    .binding = binding,
+                    .kind = resource_kind::separate_image,
+                    .stageFlags = stage,
+                });
+
+                collisionChecker.check(binding, image.name.c_str(), newPipeline.label);
+            }
+
+            for (const auto& sampler : shaderResources.separate_samplers)
+            {
+                const auto set = compiler.get_decoration(sampler.id, spv::DecorationDescriptorSet);
+
+                if (set == TextureSamplerDescriptorSet)
+                {
+                    newPipeline.requiresTextures2D = true;
+                    continue;
+                }
+
+                if (set != 0)
+                {
+                    continue;
+                }
+
+                const auto name = interner->get_or_add(sampler.name);
+                const auto location = compiler.get_decoration(sampler.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(sampler.id, spv::DecorationBinding);
+
+                newPipeline.resources.push_back({
+                    .name = name,
+                    .location = location,
+                    .binding = binding,
+                    .kind = resource_kind::separate_sampler,
+                    .stageFlags = stage,
+                });
+
+                collisionChecker.check(binding, sampler.name.c_str(), newPipeline.label);
+            }
+
+            for (const auto& pushConstant : shaderResources.push_constant_buffers)
+            {
+                const auto name = interner->get_or_add(pushConstant.name);
+
+                auto [it, inserted] = newPipeline.pushConstants.emplace(name);
+                it->stages |= stage;
+                it->size = 128; // We should figure if we can get the size from reflection instead
+
+                const auto& type = compiler.get_type(pushConstant.base_type_id);
+
+                for (u32 i = 0; i < type.member_types.size(); ++i)
+                {
+                    const auto pcName = compiler.get_member_name(type.self, i);
+
+                    if (pcName == InstanceTableIdPushConstant)
+                    {
+                        const auto offset = compiler.type_struct_member_offset(type, i);
+                        it->instanceTableIdOffset = i32(offset);
+                    }
                 }
             }
 
-            if (isDuplicateAlias)
+            for (const auto& accelerationStructure : shaderResources.acceleration_structures)
             {
-                continue;
+                const auto name = interner->get_or_add(accelerationStructure.name);
+                const auto location = compiler.get_decoration(accelerationStructure.id, spv::DecorationLocation);
+                const auto binding = compiler.get_decoration(accelerationStructure.id, spv::DecorationBinding);
+
+                newPipeline.resources.push_back({
+                    .name = name,
+                    .location = location,
+                    .binding = binding,
+                    .kind = resource_kind::acceleration_structure,
+                    .stageFlags = stage,
+                });
+
+                collisionChecker.check(binding, accelerationStructure.name.c_str(), newPipeline.label);
             }
 
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::storage_buffer,
-                .readOnly = readOnly,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, nameStr.data(), newPipeline.label);
+            return true;
         }
-
-        for (const auto& uniformBuffer : shaderResources.uniform_buffers)
+        catch (const std::exception& e)
         {
-            const auto set = compiler.get_decoration(uniformBuffer.id, spv::DecorationDescriptorSet);
-
-            if (set != 0)
-            {
-                continue;
-            }
-
-            const auto nameStr = getBufferName(uniformBuffer);
-            const auto name = interner->get_or_add(nameStr);
-            const auto location = compiler.get_decoration(uniformBuffer.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(uniformBuffer.id, spv::DecorationBinding);
-
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::uniform_buffer,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, nameStr.data(), newPipeline.label);
+            log::error("Failed to parse SPIR-V: {}", e.what());
+            return false;
         }
-
-        for (const auto& storageImage : shaderResources.storage_images)
+        catch (...)
         {
-            const auto set = compiler.get_decoration(storageImage.id, spv::DecorationDescriptorSet);
-
-            if (set != 0)
-            {
-                continue;
-            }
-
-            const auto name = interner->get_or_add(storageImage.name);
-            const auto location = compiler.get_decoration(storageImage.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(storageImage.id, spv::DecorationBinding);
-
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::storage_image,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, storageImage.name.c_str(), newPipeline.label);
-        }
-
-        for (const auto& sampledImage : shaderResources.sampled_images)
-        {
-            const auto set = compiler.get_decoration(sampledImage.id, spv::DecorationDescriptorSet);
-
-            if (set != 0)
-            {
-                continue;
-            }
-
-            const auto name = interner->get_or_add(sampledImage.name);
-            const auto location = compiler.get_decoration(sampledImage.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(sampledImage.id, spv::DecorationBinding);
-
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::sampled_image,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, sampledImage.name.c_str(), newPipeline.label);
-        }
-
-        for (const auto& image : shaderResources.separate_images)
-        {
-            const auto set = compiler.get_decoration(image.id, spv::DecorationDescriptorSet);
-
-            if (set == Textures2DDescriptorSet)
-            {
-                newPipeline.requiresTextures2D = true;
-                continue;
-            }
-
-            const auto name = interner->get_or_add(image.name);
-            const auto location = compiler.get_decoration(image.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(image.id, spv::DecorationBinding);
-
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::separate_image,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, image.name.c_str(), newPipeline.label);
-        }
-
-        for (const auto& sampler : shaderResources.separate_samplers)
-        {
-            const auto set = compiler.get_decoration(sampler.id, spv::DecorationDescriptorSet);
-
-            if (set == TextureSamplerDescriptorSet)
-            {
-                newPipeline.requiresTextures2D = true;
-                continue;
-            }
-
-            if (set != 0)
-            {
-                continue;
-            }
-
-            const auto name = interner->get_or_add(sampler.name);
-            const auto location = compiler.get_decoration(sampler.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(sampler.id, spv::DecorationBinding);
-
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::separate_sampler,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, sampler.name.c_str(), newPipeline.label);
-        }
-
-        for (const auto& pushConstant : shaderResources.push_constant_buffers)
-        {
-            const auto name = interner->get_or_add(pushConstant.name);
-
-            auto [it, inserted] = newPipeline.pushConstants.emplace(name);
-            it->stages |= stage;
-            it->size = 128; // We should figure if we can get the size from reflection instead
-
-            const auto& type = compiler.get_type(pushConstant.base_type_id);
-
-            for (u32 i = 0; i < type.member_types.size(); ++i)
-            {
-                const auto pcName = compiler.get_member_name(type.self, i);
-
-                if (pcName == InstanceTableIdPushConstant)
-                {
-                    const auto offset = compiler.type_struct_member_offset(type, i);
-                    it->instanceTableIdOffset = i32(offset);
-                }
-            }
-        }
-
-        for (const auto& accelerationStructure : shaderResources.acceleration_structures)
-        {
-            const auto name = interner->get_or_add(accelerationStructure.name);
-            const auto location = compiler.get_decoration(accelerationStructure.id, spv::DecorationLocation);
-            const auto binding = compiler.get_decoration(accelerationStructure.id, spv::DecorationBinding);
-
-            newPipeline.resources.push_back({
-                .name = name,
-                .location = location,
-                .binding = binding,
-                .kind = resource_kind::acceleration_structure,
-                .stageFlags = stage,
-            });
-
-            collisionChecker.check(binding, accelerationStructure.name.c_str(), newPipeline.label);
+            log::error("Failed to parse SPIR-V: Unspecified error");
+            return false;
         }
     }
 
@@ -1590,7 +1606,10 @@ namespace oblo
             renderPass.shaderSourcePath.emplace_back(stage.shaderSourcePath);
             renderPass.stages.emplace_back(stage.stage);
 
-            m_impl->add_watch(stage.shaderSourcePath, handle);
+            if (!stage.shaderSourcePath.empty())
+            {
+                m_impl->add_watch(stage.shaderSourcePath, handle);
+            }
         }
 
         return handle;
@@ -1608,7 +1627,10 @@ namespace oblo
         computePass.shaderSourcePath = desc.shaderSourcePath;
         computePass.entryPoint = desc.entryPoint.empty() ? string_view{"main"} : desc.entryPoint;
 
-        m_impl->add_watch(desc.shaderSourcePath, handle);
+        if (!desc.shaderSourcePath.empty())
+        {
+            m_impl->add_watch(desc.shaderSourcePath, handle);
+        }
 
         return handle;
     }
@@ -1735,8 +1757,20 @@ namespace oblo
 
         const u64 definesHash = hash_defines(desc.defines);
 
-        // The whole initializer should be considered, but we only look at defines for now
-        const u64 expectedHash = hash_mix(hash_all<std::hash>(renderPassHandle.value), definesHash);
+        u64 expectedHash = hash_mix(hash_all<std::hash>(renderPassHandle.value), definesHash);
+        for (const auto& bc : desc.stageBytecodes)
+        {
+            expectedHash = hash_mix(expectedHash,
+                bc.contentHash != 0 ? bc.contentHash : hash_xxh64(bc.data.data(), bc.data.size()));
+        }
+        for (const auto& bs : desc.renderTargets.blendStates)
+        {
+            expectedHash = hash_mix(expectedHash,
+                hash_all<std::hash>(bs.enable,
+                    u32(bs.srcColorBlendFactor),
+                    u32(bs.dstColorBlendFactor),
+                    u32(bs.colorBlendOp)));
+        }
 
         if (const auto variantIt = std::find_if(renderPass->variants.begin(),
                 renderPass->variants.end(),
@@ -1792,13 +1826,67 @@ namespace oblo
         {
             const gpu::shader_stage shaderStage = renderPass->stages[stageIndex];
 
+            const bool hasBytecode =
+                stageIndex < desc.stageBytecodes.size() && !desc.stageBytecodes[stageIndex].data.empty();
+
+            h32<gpu::shader_module> shaderModule{};
+            const char* entryFunction = "main";
+
+            if (hasBytecode)
+            {
+                const auto& bc = desc.stageBytecodes[stageIndex];
+
+                if (bc.format == gpu::shader_module_format::spirv && (bc.data.size() % sizeof(u32)) != 0)
+                {
+                    return failure();
+                }
+
+                shaderModule = m_impl->gpu
+                                   ->create_shader_module({
+                                       .format = bc.format,
+                                       .data = bc.data,
+                                   })
+                                   .value_or({});
+
+                if (!shaderModule)
+                {
+                    return failure();
+                }
+
+                shaderModules.emplace_back(shaderModule);
+
+                if (!bc.entryPoint.empty())
+                {
+                    entryFunction = bc.entryPoint.data();
+                }
+
+                graphicsStages.push_back({
+                    .stage = shaderStage,
+                    .shaderModule = shaderModule,
+                    .entryFunction = entryFunction,
+                });
+
+                if (bc.format == gpu::shader_module_format::spirv)
+                {
+                    const span<const u32> spirv{reinterpret_cast<const u32*>(bc.data.data()),
+                        bc.data.size() / sizeof(u32)};
+
+                    if (!m_impl->create_reflection(newPipeline, shaderStage, spirv, vertexInputReflection, true))
+                    {
+                        return failure();
+                    }
+                }
+
+                continue;
+            }
+
             const auto& filePath = renderPass->shaderSourcePath[stageIndex];
 
             builtInDefines[1] = get_define_from_stage(shaderStage);
 
             vk::shader_compiler::result compilerResult;
 
-            const auto shaderModule = m_impl->create_shader_module(shaderStage,
+            shaderModule = m_impl->create_shader_module(shaderStage,
                 filePath,
                 builtInDefines,
                 desc.defines,
@@ -1825,14 +1913,17 @@ namespace oblo
             graphicsStages.push_back({
                 .stage = shaderStage,
                 .shaderModule = shaderModule,
-                .entryFunction = "main",
+                .entryFunction = entryFunction,
             });
 
-            m_impl->create_reflection(newPipeline,
-                shaderStage,
-                compilerResult.get_spirv(),
-                vertexInputReflection,
-                string_view{filePath}.ends_with(".slang"));
+            if (!m_impl->create_reflection(newPipeline,
+                    shaderStage,
+                    compilerResult.get_spirv(),
+                    vertexInputReflection,
+                    string_view{filePath}.ends_with(".slang")))
+            {
+                return failure();
+            }
         }
 
         buffered_array<h32<gpu::bind_group_layout>, 3> bindGroupLayouts;
@@ -1881,8 +1972,13 @@ namespace oblo
 
         const u64 definesHash = hash_defines(desc.defines);
 
-        // The whole initializer should be considered, but we only look at defines for now
-        const u64 expectedHash = hash_mix(hash_all<std::hash>(computePassHandle.value), definesHash);
+        u64 expectedHash = hash_mix(hash_all<std::hash>(computePassHandle.value), definesHash);
+        if (!desc.bytecode.data.empty())
+        {
+            expectedHash = hash_mix(expectedHash,
+                desc.bytecode.contentHash != 0 ? desc.bytecode.contentHash
+                                               : hash_xxh64(desc.bytecode.data.data(), desc.bytecode.data.size()));
+        }
 
         if (const auto variantIt = std::find_if(computePass->variants.begin(),
                 computePass->variants.end(),
@@ -1924,6 +2020,42 @@ namespace oblo
 
         const vk::shader_compiler_options compilerOptions{m_impl->make_compiler_options()};
 
+        if (!desc.bytecode.data.empty())
+        {
+            const auto& bc = desc.bytecode;
+
+            if (bc.format == gpu::shader_module_format::spirv && (bc.data.size() % sizeof(u32)) != 0)
+            {
+                return failure();
+            }
+
+            shaderModule = m_impl->gpu
+                               ->create_shader_module({
+                                   .format = bc.format,
+                                   .data = bc.data,
+                               })
+                               .value_or({});
+
+            if (!shaderModule)
+            {
+                return failure();
+            }
+
+            if (bc.format == gpu::shader_module_format::spirv)
+            {
+                const span<const u32> spirv{reinterpret_cast<const u32*>(bc.data.data()), bc.data.size() / sizeof(u32)};
+
+                if (!m_impl->create_reflection(newPipeline,
+                        gpu::shader_stage::compute,
+                        spirv,
+                        vertexInputReflection,
+                        true))
+                {
+                    return failure();
+                }
+            }
+        }
+        else
         {
             constexpr string_view builtInDefines[] = {"OBLO_PIPELINE_COMPUTE", "OBLO_STAGE_COMPUTE"};
 
@@ -1958,11 +2090,14 @@ namespace oblo
                 newPipeline.hasPrintfInclude |= is_printf_include(include);
             }
 
-            m_impl->create_reflection(newPipeline,
-                shaderStage,
-                compilerResult.get_spirv(),
-                vertexInputReflection,
-                string_view{filePath}.ends_with(".slang"));
+            if (!m_impl->create_reflection(newPipeline,
+                    shaderStage,
+                    compilerResult.get_spirv(),
+                    vertexInputReflection,
+                    string_view{filePath}.ends_with(".slang")))
+            {
+                return failure();
+            }
         }
 
         buffered_array<h32<gpu::bind_group_layout>, 3> bindGroupLayouts;
@@ -2097,11 +2232,14 @@ namespace oblo
             shaderModules.push_back(shaderModule);
             shaderStages.push_back(rtStage);
 
-            m_impl->create_reflection(newPipeline,
-                rtStage,
-                compilerResult.get_spirv(),
-                vertexInputReflection,
-                string_view{filePath}.ends_with(".slang"));
+            if (!m_impl->create_reflection(newPipeline,
+                    rtStage,
+                    compilerResult.get_spirv(),
+                    vertexInputReflection,
+                    string_view{filePath}.ends_with(".slang")))
+            {
+                return failure();
+            }
         }
 
         h32<gpu::shader_module> raygenShader{};

@@ -698,7 +698,10 @@ namespace oblo::ui
 
                     vec2 origin{ax - sx + fc.offset.x, ay - sy + fc.offset.y};
 
-                    if (fc.layer == draw_layer::popup || fc.layer == draw_layer::tooltip)
+                    if (fc.layer == draw_layer::popup || fc.layer == draw_layer::tooltip ||
+                        (fc.ignoreParentClip &&
+                            (floatingEl.zOrder.layer == draw_layer::popup ||
+                                floatingEl.zOrder.layer == draw_layer::tooltip)))
                     {
                         const f32 maxX = max(0.f, state.layoutSize.x - selfSize.x);
                         const f32 maxY = max(0.f, state.layoutSize.y - selfSize.y);
@@ -922,6 +925,7 @@ namespace oblo::ui
         const u32 index = elements.size32();
 
         auto& element = elements.push_back_default();
+        element.transformIndex = state.transformStack.empty() ? 0u : state.transformStack.back();
 
         element.kind = layout_element_kind::container;
         element.elementId = desc.elementId;
@@ -1160,6 +1164,7 @@ namespace oblo::ui
         const u32 index = elements.size32();
 
         auto& element = elements.push_back_default();
+        element.transformIndex = state.transformStack.empty() ? 0u : state.transformStack.back();
 
         // A text element is a leaf in the layout tree. It carries its own measured size
         // and is linked into the current open container like any other child.
@@ -1211,6 +1216,7 @@ namespace oblo::ui
         const u32 index = elements.size32();
 
         auto& element = elements.push_back_default();
+        element.transformIndex = state.transformStack.empty() ? 0u : state.transformStack.back();
 
         element.kind = layout_element_kind::icon;
         element.elementId = desc.elementId;
@@ -1247,6 +1253,7 @@ namespace oblo::ui
         const u32 index = elements.size32();
 
         auto& element = elements.push_back_default();
+        element.transformIndex = state.transformStack.empty() ? 0u : state.transformStack.back();
 
         element.kind = layout_element_kind::text;
         element.elementId = desc.elementId;
@@ -1291,6 +1298,10 @@ namespace oblo::ui
 
     void begin_frame(layout_state& state, time dt)
     {
+        state.transforms.clear();
+        state.transformStack.clear();
+        state.transforms.push_back(transform_2d{});
+        state.transformStack.push_back(0u);
         state.elements.clear();
         state.openContainerIdxStack.clear();
 

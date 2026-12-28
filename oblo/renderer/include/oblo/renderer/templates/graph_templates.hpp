@@ -60,6 +60,7 @@ namespace oblo::main_view
     constexpr string_view InFogShadows{"FogShadows"};
     constexpr string_view InFogHistoryWeight{"FogHistoryWeight"};
     constexpr string_view InSSSEnabled{"SSSEnabled"};
+    constexpr string_view InParticleEmitters{"ParticleEmitters"};
 
     constexpr string_view InDebugMode{"Debug Mode"};
 
@@ -220,6 +221,16 @@ namespace oblo::swapchain_graph
     constexpr string_view OutPresentedImage{"PresentedImage"};
 
     frame_graph_template create(const frame_graph_registry& registry);
+}
+
+namespace oblo::asset_preview
+{
+    constexpr string_view InResolution{"Resolution"};
+    constexpr string_view InCameraBuffer{"CameraBuffer"};
+    constexpr string_view InParticleEmitters{"ParticleEmitters"};
+    constexpr string_view OutColor{"Color"};
+
+    frame_graph_template create_particle_preview(const frame_graph_registry& registry);
 }
 
 namespace oblo

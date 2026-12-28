@@ -3080,6 +3080,41 @@ namespace oblo::gpu::vk
             regions);
     }
 
+    void vulkan_instance::cmd_clear_depth_stencil_image(
+        hptr<command_buffer> cmd, h32<image> dst, const gpu::clear_depth_stencil_value& value)
+    {
+        const auto& dstImpl = m_images.at(dst);
+
+        VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+        if (dstImpl.descriptor.format == image_format::d24_unorm_s8_uint ||
+            dstImpl.descriptor.format == image_format::d32_sfloat_s8_uint)
+        {
+            aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
+        }
+
+        const VkImageSubresourceRange regions[1] = {
+            {
+                .aspectMask = aspect,
+                .baseMipLevel = 0,
+                .levelCount = dstImpl.descriptor.mipLevels,
+                .baseArrayLayer = 0,
+                .layerCount = dstImpl.descriptor.arrayLayers,
+            },
+        };
+
+        const VkClearDepthStencilValue vkValue{
+            .depth = value.depth,
+            .stencil = value.stencil,
+        };
+
+        vkCmdClearDepthStencilImage(unwrap_handle<VkCommandBuffer>(cmd),
+            dstImpl.image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            &vkValue,
+            1,
+            regions);
+    }
+
     void vulkan_instance::cmd_apply_barriers(hptr<command_buffer> cmd, const memory_barrier_descriptor& descriptor)
     {
         buffered_array<VkImageMemoryBarrier2, 32> imageBarriers;
@@ -3193,6 +3228,12 @@ namespace oblo::gpu::vk
     void vulkan_instance::cmd_dispatch_compute_indirect(hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset)
     {
         vkCmdDispatchIndirect(unwrap_handle<VkCommandBuffer>(cmd), m_buffers.at(buffer).buffer, offset);
+    }
+
+    void vulkan_instance::cmd_draw_indirect(
+        hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset, u32 drawCount, u32 stride)
+    {
+        vkCmdDrawIndirect(unwrap_handle<VkCommandBuffer>(cmd), m_buffers.at(buffer).buffer, offset, drawCount, stride);
     }
 
     void vulkan_instance::cmd_trace_rays(

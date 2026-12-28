@@ -1,12 +1,16 @@
 #include <oblo/nodes/editor/node_graph_canvas.hpp>
 
 #include <oblo/core/array_size.hpp>
+#include <oblo/core/buffered_array.hpp>
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/utility.hpp>
 #include <oblo/core/uuid.hpp>
 #include <oblo/nodes/node_descriptor.hpp>
 #include <oblo/nodes/node_graph_registry.hpp>
+#include <oblo/nodes/node_property_descriptor.hpp>
+#include <oblo/properties/property_value_wrapper.hpp>
+#include <oblo/properties/serialization/data_document.hpp>
 
 #include <cmath>
 
@@ -19,6 +23,7 @@ namespace oblo
         constexpr f32 node_width = 180.f;
         constexpr f32 title_height = 24.f;
         constexpr f32 pin_row_height = 22.f;
+        constexpr f32 prop_row_height = 28.f;
         constexpr f32 pin_radius = 5.f;
         constexpr f32 grid_step = 32.f;
         constexpr f32 palette_width = 440.f;
@@ -39,6 +44,29 @@ namespace oblo
             {0.84f, 0.54f, 0.72f, 1.f}, // Lilac Rose
             {0.88f, 0.64f, 0.44f, 1.f}, // Peach
         };
+
+        f32 compute_node_height(const node_graph& graph, h32<node_graph_node> nodeId, u32 pinRows)
+        {
+            buffered_array<node_property_descriptor, 8> props;
+            graph.fetch_properties_descriptors(nodeId, props);
+
+            f32 propsH = 0.f;
+            const auto& registry = graph.get_registry();
+            const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
+
+            for (const auto& p : props)
+            {
+                const u32 propRows = (p.typeId == vec4Id && p.hint == node_property_hint::color) ? 2u : 1u;
+                propsH += f32(propRows) * prop_row_height;
+            }
+
+            if (!props.empty())
+            {
+                propsH += 8.f;
+            }
+
+            return title_height + max(pinRows, 1u) * pin_row_height + propsH + 8.f;
+        }
 
         ui::color category_color(string_view category)
         {
@@ -77,24 +105,20 @@ namespace oblo
             return g_CustomPinPalette[h % array_size(g_CustomPinPalette)];
         }
 
-        ui::rect intersect_rect(const ui::rect& a, const ui::rect& b)
-        {
-            const f32 x0 = max(a.x, b.x);
-            const f32 y0 = max(a.y, b.y);
-            const f32 x1 = min(a.x + a.width, b.x + b.width);
-            const f32 y1 = min(a.y + a.height, b.y + b.height);
-            return {x0, y0, max(0.f, x1 - x0), max(0.f, y1 - y0)};
-        }
-
         void draw_pin_shape(
             ui::context& ctx, vec2 center, f32 radius, ui::color col, bool isExecution, const ui::rect& clip)
         {
             if (isExecution)
             {
-                const vec2 p0{center.x - radius, center.y - radius * 1.15f};
-                const vec2 p1{center.x + radius * 1.25f, center.y};
-                const vec2 p2{center.x - radius, center.y + radius * 1.15f};
-                ctx.draw_triangle(p0, p1, p2, col, &clip);
+                ui::draw_command tri{};
+                tri.kind = ui::draw_command_kind::triangle;
+                tri.fill = col;
+                tri.triangle = {
+                    .p0 = {center.x - radius, center.y - radius * 1.15f},
+                    .p1 = {center.x + radius * 1.25f, center.y},
+                    .p2 = {center.x - radius, center.y + radius * 1.15f},
+                };
+                ctx.add_layer_draw_command(tri, ui::draw_layer::floating, &clip);
             }
             else
             {
@@ -105,14 +129,19 @@ namespace oblo
                     .bounds = {center.x - radius, center.y - radius, radius * 2.f, radius * 2.f},
                     .cornerRadius = vec4::splat(radius),
                 };
-                ctx.add_draw_command(dot, &clip);
+                ctx.add_layer_draw_command(dot, ui::draw_layer::floating, &clip);
             }
         }
         bool are_pin_types_compatible(const node_graph_registry& registry, const uuid& srcType, const uuid& dstType)
         {
+            if (is_execution_pin(registry, srcType) || is_execution_pin(registry, dstType))
+            {
+                return srcType == dstType;
+            }
+
             if (srcType == uuid{} || dstType == uuid{})
             {
-                return false;
+                return true;
             }
 
             if (srcType == dstType)
@@ -120,12 +149,7 @@ namespace oblo
                 return true;
             }
 
-            if (is_execution_pin(registry, srcType) || is_execution_pin(registry, dstType))
-            {
-                return false;
-            }
-
-            return registry.find_promotion_rule(srcType, dstType) != uuid{};
+            return registry.find_promotion_rule(srcType, dstType) == dstType;
         }
 
         f32 compute_node_width(
@@ -248,8 +272,8 @@ namespace oblo
 
     namespace
     {
-        h32<node_graph_node> resolve_node(
-            const unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap, h32<node_graph_node> id)
+        h32<node_graph_node> resolve_node(const unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
+            h32<node_graph_node> id)
         {
             h32<node_graph_node> cur = id;
             for (u32 i = 0; i < 32; ++i)
@@ -276,8 +300,7 @@ namespace oblo
 
             move_nodes_command(node_graph& g,
                 unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
-                dynamic_array<entry> entries) :
-                m_graph{g}, m_remap{remap}, m_entries{std::move(entries)}
+                dynamic_array<entry> entries) : m_graph{g}, m_remap{remap}, m_entries{std::move(entries)}
             {
             }
 
@@ -314,8 +337,7 @@ namespace oblo
             connect_pins_command(node_graph& g,
                 h32<node_graph_out_pin> prevOut,
                 h32<node_graph_out_pin> newOut,
-                h32<node_graph_in_pin> inPin) :
-                m_graph{g}, m_prevOut{prevOut}, m_newOut{newOut}, m_inPin{inPin}
+                h32<node_graph_in_pin> inPin) : m_graph{g}, m_prevOut{prevOut}, m_newOut{newOut}, m_inPin{inPin}
             {
             }
 
@@ -362,8 +384,7 @@ namespace oblo
                 unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
                 h32<node_graph_node> created,
                 uuid typeId,
-                vec2 pos) :
-                m_graph{g}, m_remap{remap}, m_logicalNode{created}, m_typeId{typeId}, m_pos{pos}
+                vec2 pos) : m_graph{g}, m_remap{remap}, m_logicalNode{created}, m_typeId{typeId}, m_pos{pos}
             {
             }
 
@@ -414,8 +435,7 @@ namespace oblo
 
             remove_nodes_command(node_graph& g,
                 unordered_map<h32<node_graph_node>, h32<node_graph_node>>& remap,
-                dynamic_array<h32<node_graph_node>> nodes) :
-                m_graph{g}, m_remap{remap}
+                dynamic_array<h32<node_graph_node>> nodes) : m_graph{g}, m_remap{remap}
             {
                 m_nodes.reserve(nodes.size());
                 for (const auto n : nodes)
@@ -481,7 +501,7 @@ namespace oblo
         const vec2 mp = ctx.mouse_position();
         const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
         const bool hoveredCanvas =
-            bounds.contains(mp) && ctx.is_current_container_hovered() && !ctx.is_popup_open(addPopupId);
+            bounds.contains(mp) && ctx.is_current_container_hovered() && !ctx.is_any_popup_open();
 
         // Background rect
         {
@@ -566,9 +586,8 @@ namespace oblo
         {
             if (!m_multiSelected.empty())
             {
-                m_undoStack.push_and_execute(allocate_unique<remove_nodes_command>(*m_graph,
-                    m_nodeRemap,
-                    m_multiSelected));
+                m_undoStack.push_and_execute(
+                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, m_multiSelected));
                 m_multiSelected.clear();
                 m_selectedNode = {};
                 m_draggingNode = {};
@@ -643,6 +662,7 @@ namespace oblo
         h32<node_graph_in_pin> hoveredInPin{};
         h32<node_graph_out_pin> hoveredOutPin{};
         h32<node_graph_node> hoveredNode{};
+        bool hoveredPropWidget = false;
 
         auto& inPins = m_scratchInPins;
         auto& outPins = m_scratchOutPins;
@@ -664,7 +684,7 @@ namespace oblo
 
             const vec2 sPos = graph_to_screen(bounds, gPos);
             const f32 w = compute_node_width(*m_graph, registry, nodeId) * m_zoom;
-            const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+            const f32 h = compute_node_height(*m_graph, nodeId, rows) * m_zoom;
             const ui::rect nodeRect{sPos.x, sPos.y, w, h};
 
             if (nodeRect.contains(mp))
@@ -735,95 +755,396 @@ namespace oblo
             }
         }
 
-        // Pass 3: draw nodes and pins on top of wires
-        for (const h32<node_graph_node> nodeId : nodes)
+        // Pass 3: draw nodes and pins on top of wires, clipped strictly to the canvas bounds
         {
-            const vec2 gPos = m_graph->get_ui_position(nodeId);
-            inPins.clear();
-            outPins.clear();
-            m_graph->fetch_in_pins(nodeId, inPins);
-            m_graph->fetch_out_pins(nodeId, outPins);
-            const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
+            auto nodesClip = ui::container_builder{}
+                                 .id(ctx.make_id("node_canvas_clip"))
+                                 .floating({
+                                     .offset = {bounds.x, bounds.y},
+                                     .anchorToViewport = true,
+                                 })
+                                 .width(ui::fixed_size(bounds.width))
+                                 .height(ui::fixed_size(bounds.height))
+                                 .clip_children(true)
+                                 .build(ctx.get_layout());
 
-            const vec2 sPos = graph_to_screen(bounds, gPos);
-            const f32 w = compute_node_width(*m_graph, registry, nodeId) * m_zoom;
-            const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
-            const ui::rect nodeRect{sPos.x, sPos.y, w, h};
-            const bool isSelected = isNodeSelected(nodeId);
-
-            // Node card (subtle translucency so wires/grid softly show through)
-            ui::draw_command card{};
-            card.kind = ui::draw_command_kind::rect;
-            card.fill = {0.12f, 0.13f, 0.17f, 0.84f};
-            card.rect = {
-                .bounds = nodeRect,
-                .cornerRadius = vec4::splat(6.f * m_zoom),
-                .borderColor = isSelected ? t.accent : t.border,
-                .borderWidth = isSelected ? 2.f : 1.f,
-            };
-            ctx.add_draw_command(card, &bounds);
-
-            const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
-            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
-            const ui::color headerCol =
-                desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 0.90f};
-
-            // Title bar
-            const ui::rect titleRect{sPos.x, sPos.y, w, title_height * m_zoom};
-            ui::draw_command titleBar{};
-            titleBar.kind = ui::draw_command_kind::rect;
-            titleBar.fill = headerCol;
-            titleBar.rect = {
-                .bounds = titleRect,
-                .cornerRadius = {6.f * m_zoom, 6.f * m_zoom, 0.f, 0.f},
-            };
-            ctx.add_draw_command(titleBar, &bounds);
-
-            const ui::rect clippedTitleRect = intersect_rect(titleRect, bounds);
-            const ui::rect clippedNodeRect = intersect_rect(nodeRect, bounds);
-
-            const u16 scaledFont = u16(min(max(std::round(14.f * m_zoom), 6.f), 32.f));
-            if (clippedTitleRect.width > 0.f && clippedTitleRect.height > 0.f)
+            for (const h32<node_graph_node> nodeId : nodes)
             {
-                ctx.draw_text({titleRect.x + 8.f * m_zoom, titleRect.y + 4.f * m_zoom},
-                    title,
-                    t.text,
-                    {},
-                    scaledFont,
-                    &clippedTitleRect);
-            }
+                const vec2 gPos = m_graph->get_ui_position(nodeId);
+                inPins.clear();
+                outPins.clear();
+                m_graph->fetch_in_pins(nodeId, inPins);
+                m_graph->fetch_out_pins(nodeId, outPins);
+                const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
 
-            // Input pins (left edge)
-            for (u32 i = 0; i < inPins.size(); ++i)
-            {
-                const h32<node_graph_in_pin> pin = inPins[i];
-                const vec2 p = inPinPos[pin];
-                const bool hov = hoveredInPin == pin;
-                const uuid pinType = m_graph->get_deduced_type(pin);
-                const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
-                draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                const vec2 sPos = graph_to_screen(bounds, gPos);
+                const bool isSelected = isNodeSelected(nodeId);
 
-                const cstring_view pinName = m_graph->get_name(pin);
-                if (!pinName.empty() && clippedNodeRect.width > 0.f && clippedNodeRect.height > 0.f)
+                // Node card as a real UI container inside push_transform/pop_transform
+                // so layout, clipping, hit-testing, and inline properties are all managed by oblo::ui.
+                dynamic_array<node_property_descriptor> nodeProps;
+                m_graph->fetch_properties_descriptors(nodeId, nodeProps);
+
+                const f32 nodeWidthUnscaled = compute_node_width(*m_graph, registry, nodeId);
+
+                data_document doc;
+                bool propModified = false;
+                if (!nodeProps.empty())
                 {
-                    ctx.draw_text({p.x + pr + 6.f * m_zoom, p.y - 7.f * m_zoom},
-                        pinName.as<string_view>(),
-                        t.textDisabled,
-                        {},
-                        scaledFont,
-                        &clippedNodeRect);
+                    doc.init();
+                    m_graph->store(nodeId, doc, doc.get_root());
                 }
-            }
 
-            // Output pins (right edge)
-            for (u32 i = 0; i < outPins.size(); ++i)
-            {
-                const h32<node_graph_out_pin> pin = outPins[i];
-                const vec2 p = outPinPos[pin];
-                const bool hov = hoveredOutPin == pin;
-                const uuid pinType = m_graph->get_deduced_type(pin);
-                const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
-                draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                const uuid boolId = registry.find_primitive_type_id(node_primitive_kind::boolean);
+                const uuid i32Id = registry.find_primitive_type_id(node_primitive_kind::i32);
+                const uuid f32Id = registry.find_primitive_type_id(node_primitive_kind::f32);
+                const uuid vec3Id = registry.find_primitive_type_id(node_primitive_kind::vec3);
+                const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
+
+                const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
+                const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+                const ui::color headerCol =
+                    desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 0.90f};
+
+                ctx.push_id(nodeId.value);
+                const ui::layout_id nodeCardId = ctx.make_id("node_card");
+                const ui::layout_id propsBoxId = ctx.make_id("node_props");
+                ctx.push_transform(sPos, m_zoom);
+                {
+                    auto nodeCard = ui::container_builder{}
+                                        .id(nodeCardId)
+                                        .floating({
+                                            .offset = {sPos.x - bounds.x, sPos.y - bounds.y},
+                                            .anchorToViewport = false,
+                                        })
+                                        .width(ui::fixed_size(nodeWidthUnscaled))
+                                        .direction(ui::layout_direction::top_to_bottom)
+                                        .background_color({0.12f, 0.13f, 0.17f, 0.84f})
+                                        .corner_radius(6.f)
+                                        .border_color(isSelected ? t.accent : t.border)
+                                        .border_width(isSelected ? 2.f : 1.f)
+                                        .build(ctx.get_layout());
+
+                    // Title bar
+                    {
+                        auto titleBar = ui::container_builder{}
+                                            .width(ui::percent_size(1.f))
+                                            .height(ui::fixed_size(title_height))
+                                            .direction(ui::layout_direction::left_to_right)
+                                            .align_y(ui::alignment_y::center)
+                                            .padding({8.f, 8.f, 0.f, 0.f})
+                                            .background_color(headerCol)
+                                            .corner_radius({6.f, 6.f, 0.f, 0.f})
+                                            .build(ctx.get_layout());
+                        ui::label(ctx, {}, hashed_string_view{title});
+                    }
+
+                    // Pin rows
+                    if (rows > 0)
+                    {
+                        auto pinsBox = ui::container_builder{}
+                                           .width(ui::percent_size(1.f))
+                                           .direction(ui::layout_direction::top_to_bottom)
+                                           .padding({pin_radius + 6.f, pin_radius + 6.f, 4.f, 4.f})
+                                           .build(ctx.get_layout());
+
+                        for (u32 i = 0; i < rows; ++i)
+                        {
+                            auto pinRow = ui::container_builder{}
+                                              .width(ui::percent_size(1.f))
+                                              .height(ui::fixed_size(pin_row_height))
+                                              .direction(ui::layout_direction::left_to_right)
+                                              .align_y(ui::alignment_y::center)
+                                              .build(ctx.get_layout());
+
+                            if (i < inPins.size())
+                            {
+                                const cstring_view pinName = m_graph->get_name(inPins[i]);
+                                if (!pinName.empty())
+                                {
+                                    ui::label(ctx,
+                                        {},
+                                        hashed_string_view{pinName.as<string_view>()},
+                                        {.textColor = t.textDisabled});
+                                }
+                            }
+                        }
+                    }
+
+                    // Inline editable properties rendered directly inside the node card container
+                    if (!nodeProps.empty())
+                    {
+                        auto propsBox = ui::container_builder{}
+                                            .id(propsBoxId)
+                                            .width(ui::percent_size(1.f))
+                                            .direction(ui::layout_direction::top_to_bottom)
+                                            .padding({8.f, 8.f, 4.f, 8.f})
+                                            .gap(4.f)
+                                            .build(ctx.get_layout());
+
+                        for (u32 pi = 0; pi < nodeProps.size(); ++pi)
+                        {
+                            const auto& prop = nodeProps[pi];
+                            const hashed_string_view key{prop.name.as<string_view>()};
+                            const u32 valNode = doc.find_child(doc.get_root(), key);
+
+                            ctx.push_id(pi);
+
+                            if (prop.typeId == vec4Id && prop.hint == node_property_hint::color)
+                            {
+                                f32 rgba[4]{1.f, 1.f, 1.f, 1.f};
+                                if (valNode != data_node::Invalid && doc.is_array(valNode))
+                                {
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(valNode))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            rgba[idx++] = doc.read_f32(c).value_or(idx == 3 ? 1.f : 0.f);
+                                        }
+                                    }
+                                }
+
+                                // Row 1: color_edit3 (swatch + hex picker)
+                                {
+                                    auto rgbRow = ui::container_builder{}
+                                                      .direction(ui::layout_direction::left_to_right)
+                                                      .width(ui::percent_size(1.f))
+                                                      .align_y(ui::alignment_y::center)
+                                                      .build(ctx.get_layout());
+                                    propModified |= ui::color_edit3(ctx, ctx.make_id("rgb"), rgba);
+                                }
+
+                                // Row 2: Alpha numeric input
+                                {
+                                    auto alphaRow = ui::container_builder{}
+                                                        .direction(ui::layout_direction::left_to_right)
+                                                        .width(ui::percent_size(1.f))
+                                                        .gap(6.f)
+                                                        .align_y(ui::alignment_y::center)
+                                                        .build(ctx.get_layout());
+                                    ui::label(ctx, {}, "A"_hsv);
+                                    propModified |= ui::drag_float(ctx, ctx.make_id("alpha"), rgba[3], 0.01f, 0.f, 1.f);
+                                }
+
+                                if (propModified)
+                                {
+                                    const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
+                                                        doc.children_count(valNode) == 4)
+                                        ? valNode
+                                        : doc.child_array(doc.get_root(), key, 4);
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(arr))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            doc.make_value(c, property_value_wrapper{rgba[idx++]});
+                                        }
+                                    }
+                                }
+                            }
+                            else if (prop.typeId == f32Id)
+                            {
+                                f32 v = valNode != data_node::Invalid ? doc.read_f32(valNode).value_or(0.f) : 0.f;
+                                if (ui::drag_float(ctx, ctx.make_id("f"), v, 0.05f, 0.f, 0.f, ui::percent_size(1.f)))
+                                {
+                                    if (valNode != data_node::Invalid)
+                                    {
+                                        doc.make_value(valNode, property_value_wrapper{v});
+                                    }
+                                    else
+                                    {
+                                        doc.child_value(doc.get_root(), key, property_value_wrapper{v});
+                                    }
+                                    propModified = true;
+                                }
+                            }
+                            else if (prop.typeId == i32Id)
+                            {
+                                i64 v =
+                                    valNode != data_node::Invalid ? i64(i32(doc.read_u32(valNode).value_or(0u))) : 0;
+                                if (ui::drag_int(ctx, ctx.make_id("i"), v, 1.f, 0, 0, ui::percent_size(1.f)))
+                                {
+                                    if (valNode != data_node::Invalid)
+                                    {
+                                        doc.make_value(valNode, property_value_wrapper{i32(v)});
+                                    }
+                                    else
+                                    {
+                                        doc.child_value(doc.get_root(), key, property_value_wrapper{i32(v)});
+                                    }
+                                    propModified = true;
+                                }
+                            }
+                            else if (prop.typeId == boolId)
+                            {
+                                bool v = valNode != data_node::Invalid ? doc.read_bool(valNode).value_or(false) : false;
+                                if (ui::checkbox(ctx, ctx.make_id("b"), v, key))
+                                {
+                                    if (valNode != data_node::Invalid)
+                                    {
+                                        doc.make_value(valNode, property_value_wrapper{v});
+                                    }
+                                    else
+                                    {
+                                        doc.child_value(doc.get_root(), key, property_value_wrapper{v});
+                                    }
+                                    propModified = true;
+                                }
+                            }
+                            else if (prop.typeId == vec3Id)
+                            {
+                                f32 xyz[3]{0.f, 0.f, 0.f};
+                                if (valNode != data_node::Invalid && doc.is_array(valNode))
+                                {
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(valNode))
+                                    {
+                                        if (idx < 3)
+                                        {
+                                            xyz[idx++] = doc.read_f32(c).value_or(0.f);
+                                        }
+                                    }
+                                }
+
+                                const ui::color axisColors[3]{
+                                    {0.85f, 0.25f, 0.25f, 1.f},
+                                    {0.25f, 0.80f, 0.30f, 1.f},
+                                    {0.25f, 0.50f, 0.90f, 1.f},
+                                };
+
+                                auto row = ui::container_builder{}
+                                               .direction(ui::layout_direction::left_to_right)
+                                               .width(ui::percent_size(1.f))
+                                               .gap(2.f)
+                                               .build(ctx.get_layout());
+                                for (u32 c = 0; c < 3; ++c)
+                                {
+                                    ctx.push_id(c);
+                                    propModified |= ui::drag_float(ctx,
+                                        ctx.make_id("v3"),
+                                        xyz[c],
+                                        0.05f,
+                                        0.f,
+                                        0.f,
+                                        ui::percent_size(0.333f),
+                                        axisColors[c]);
+                                    ctx.pop_id();
+                                }
+
+                                if (propModified)
+                                {
+                                    const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
+                                                        doc.children_count(valNode) == 3)
+                                        ? valNode
+                                        : doc.child_array(doc.get_root(), key, 3);
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(arr))
+                                    {
+                                        if (idx < 3)
+                                        {
+                                            doc.make_value(c, property_value_wrapper{xyz[idx++]});
+                                        }
+                                    }
+                                }
+                            }
+                            else if (prop.typeId == vec4Id)
+                            {
+                                f32 xyzw[4]{0.f, 0.f, 0.f, 0.f};
+                                if (valNode != data_node::Invalid && doc.is_array(valNode))
+                                {
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(valNode))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            xyzw[idx++] = doc.read_f32(c).value_or(0.f);
+                                        }
+                                    }
+                                }
+
+                                const ui::color axisColors[4]{
+                                    {0.85f, 0.25f, 0.25f, 1.f},
+                                    {0.25f, 0.80f, 0.30f, 1.f},
+                                    {0.25f, 0.50f, 0.90f, 1.f},
+                                    {0.75f, 0.75f, 0.75f, 1.f},
+                                };
+
+                                auto row = ui::container_builder{}
+                                               .direction(ui::layout_direction::left_to_right)
+                                               .width(ui::percent_size(1.f))
+                                               .gap(2.f)
+                                               .build(ctx.get_layout());
+                                for (u32 c = 0; c < 4; ++c)
+                                {
+                                    ctx.push_id(c);
+                                    propModified |= ui::drag_float(ctx,
+                                        ctx.make_id("v4"),
+                                        xyzw[c],
+                                        0.05f,
+                                        0.f,
+                                        0.f,
+                                        ui::percent_size(0.25f),
+                                        axisColors[c]);
+                                    ctx.pop_id();
+                                }
+
+                                if (propModified)
+                                {
+                                    const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
+                                                        doc.children_count(valNode) == 4)
+                                        ? valNode
+                                        : doc.child_array(doc.get_root(), key, 4);
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(arr))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            doc.make_value(c, property_value_wrapper{xyzw[idx++]});
+                                        }
+                                    }
+                                }
+                            }
+
+                            ctx.pop_id();
+                        }
+                    }
+                }
+                ctx.pop_transform();
+
+                if (!nodeProps.empty() && (ctx.is_hovered_or_descendant(propsBoxId) || propModified))
+                {
+                    hoveredPropWidget = true;
+                }
+
+                ctx.pop_id();
+
+                if (propModified)
+                {
+                    m_graph->load(nodeId, doc, doc.get_root());
+                    modified = true;
+                }
+
+                // Input & output pin sockets drawn on top of the node card edges
+                for (u32 i = 0; i < inPins.size(); ++i)
+                {
+                    const h32<node_graph_in_pin> pin = inPins[i];
+                    const vec2 p = inPinPos[pin];
+                    const bool hov = hoveredInPin == pin;
+                    const uuid pinType = m_graph->get_deduced_type(pin);
+                    const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
+                    draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                }
+
+                for (u32 i = 0; i < outPins.size(); ++i)
+                {
+                    const h32<node_graph_out_pin> pin = outPins[i];
+                    const vec2 p = outPinPos[pin];
+                    const bool hov = hoveredOutPin == pin;
+                    const uuid pinType = m_graph->get_deduced_type(pin);
+                    const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
+                    draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                }
             }
         }
 
@@ -840,7 +1161,7 @@ namespace oblo
         }
 
         // Handle pin wiring, node dragging, and marquee box selection
-        if (hoveredCanvas && ctx.mouse_clicked_this_frame(mouse_key::left))
+        if (hoveredCanvas && !hoveredPropWidget && ctx.mouse_clicked_this_frame(mouse_key::left))
         {
             if (hoveredOutPin)
             {
@@ -961,7 +1282,7 @@ namespace oblo
                     const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
                     const vec2 sPos = graph_to_screen(bounds, m_graph->get_ui_position(n));
                     const f32 w = compute_node_width(*m_graph, registry, n) * m_zoom;
-                    const f32 h = (title_height + max(rows, 1u) * pin_row_height + 8.f) * m_zoom;
+                    const f32 h = compute_node_height(*m_graph, n, rows) * m_zoom;
                     const ui::rect nr{sPos.x, sPos.y, w, h};
                     const bool overlaps = nr.x < marqueeRect.x + marqueeRect.width && nr.x + nr.width > marqueeRect.x &&
                         nr.y < marqueeRect.y + marqueeRect.height && nr.y + nr.height > marqueeRect.y;
@@ -1004,10 +1325,8 @@ namespace oblo
                             m_graph->get_deduced_type(hoveredInPin)))
                     {
                         const auto prevOut = m_graph->get_connected_output(hoveredInPin);
-                        m_undoStack.push_and_execute(allocate_unique<connect_pins_command>(*m_graph,
-                            prevOut,
-                            m_wiringFromOut,
-                            hoveredInPin));
+                        m_undoStack.push_and_execute(
+                            allocate_unique<connect_pins_command>(*m_graph, prevOut, m_wiringFromOut, hoveredInPin));
                         modified = true;
                     }
                 }
@@ -1018,10 +1337,8 @@ namespace oblo
                             m_graph->get_deduced_type(m_wiringFromIn)))
                     {
                         const auto prevOut = m_graph->get_connected_output(m_wiringFromIn);
-                        m_undoStack.push_and_execute(allocate_unique<connect_pins_command>(*m_graph,
-                            prevOut,
-                            hoveredOutPin,
-                            m_wiringFromIn));
+                        m_undoStack.push_and_execute(
+                            allocate_unique<connect_pins_command>(*m_graph, prevOut, hoveredOutPin, m_wiringFromIn));
                         modified = true;
                     }
                 }

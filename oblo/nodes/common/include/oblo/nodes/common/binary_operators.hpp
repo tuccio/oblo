@@ -224,4 +224,92 @@ namespace oblo
                 });
         }
     };
+
+    class sub_operator final : public binary_operator_base<sub_operator>
+    {
+    public:
+        static constexpr uuid id = "b6389ddf-70d6-4e2a-adb7-9261c0b325bb"_uuid;
+        static constexpr cstring_view name = "Subtract";
+
+        void on_input_change_impl(const node_graph_context& g) const
+        {
+            constexpr uuid defaultType = get_node_primitive_type_id<node_primitive_kind::f32>();
+
+            uniform_binary_operator::on_input_change(g, m_lhs, m_rhs, m_out, defaultType);
+        }
+
+        bool generate(const node_graph_context& g,
+            abstract_syntax_tree& ast,
+            h32<ast_node> parent,
+            const span<const h32<ast_node>> inputs,
+            dynamic_array<h32<ast_node>>& outputs) const
+        {
+            return uniform_binary_operator::generate(g,
+                ast,
+                parent,
+                inputs,
+                outputs,
+                m_lhs,
+                m_rhs,
+                m_out,
+                [](const uuid& outType) -> expected<ast_binary_operator_kind>
+                {
+                    if (outType == get_node_primitive_type_id<node_primitive_kind::f32>())
+                    {
+                        return ast_binary_operator_kind::sub_f32;
+                    }
+
+                    if (outType == get_node_primitive_type_id<node_primitive_kind::vec3>())
+                    {
+                        return ast_binary_operator_kind::sub_vec3;
+                    }
+
+                    return "Unhandled output type"_err;
+                });
+        }
+    };
+
+    class div_operator final : public binary_operator_base<div_operator>
+    {
+    public:
+        static constexpr uuid id = "7da0dac7-f167-4dfe-b77a-747d6b16766b"_uuid;
+        static constexpr cstring_view name = "Divide";
+
+        void on_input_change_impl(const node_graph_context& g) const
+        {
+            constexpr uuid defaultType = get_node_primitive_type_id<node_primitive_kind::f32>();
+
+            uniform_binary_operator::on_input_change(g, m_lhs, m_rhs, m_out, defaultType);
+        }
+
+        bool generate(const node_graph_context& g,
+            abstract_syntax_tree& ast,
+            h32<ast_node> parent,
+            const span<const h32<ast_node>> inputs,
+            dynamic_array<h32<ast_node>>& outputs) const
+        {
+            return uniform_binary_operator::generate(g,
+                ast,
+                parent,
+                inputs,
+                outputs,
+                m_lhs,
+                m_rhs,
+                m_out,
+                [](const uuid& outType) -> expected<ast_binary_operator_kind>
+                {
+                    if (outType == get_node_primitive_type_id<node_primitive_kind::f32>())
+                    {
+                        return ast_binary_operator_kind::div_f32;
+                    }
+
+                    if (outType == get_node_primitive_type_id<node_primitive_kind::vec3>())
+                    {
+                        return ast_binary_operator_kind::div_vec3;
+                    }
+
+                    return "Unhandled output type"_err;
+                });
+        }
+    };
 }

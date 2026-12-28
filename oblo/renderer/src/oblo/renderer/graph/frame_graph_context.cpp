@@ -265,6 +265,18 @@ namespace oblo
             return access_storage_as<frame_graph_buffer_impl>(frameGraph, h);
         }
 
+        template <typename T>
+        h64<T> make_unique_stable_id(h64<T> baseId, frame_graph_node* currentNode)
+        {
+            if (!baseId)
+            {
+                return {};
+            }
+
+            const u64 h = hash_all64<hash>(baseId, reinterpret_cast<uintptr>(currentNode));
+            return {h ? h : 1u};
+        }
+
         [[maybe_unused]] bool check_buffer_usage(const frame_graph_impl& frameGraph,
             h32<frame_graph_pass> currentPass,
             h32<frame_graph_pin_storage> h,
@@ -409,13 +421,8 @@ namespace oblo
         // TODO: (#29) Reuse and alias texture memory
         constexpr lifetime_range range{0, 0};
 
-        h32<stable_texture_resource> stableId{};
-
-        if (initializer.isStable)
-        {
-            // We use the resource handle as id, since it's unique and stable as long as graph topology doesn't change
-            stableId = std::bit_cast<h32<stable_texture_resource>>(texture);
-        }
+        const h64<stable_texture_resource> stableId =
+            make_unique_stable_id(initializer.stableId, m_frameGraph.currentNode);
 
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_texture(imageInitializer, range, stableId);
 
@@ -439,16 +446,11 @@ namespace oblo
             allUsages |= gpu::buffer_usage::transfer_destination;
         }
 
-        h32<stable_buffer_resource> stableId{};
+        OBLO_ASSERT(!initializer.stableId || initializer.data.empty(),
+            "Uploading at initialization time on stable buffers is currently not supported");
 
-        if (initializer.isStable)
-        {
-            // We use the resource handle as id, since it's unique and stable as long as graph topology doesn't change
-            stableId = std::bit_cast<h32<stable_buffer_resource>>(buffer);
-
-            OBLO_ASSERT(initializer.data.empty(),
-                "Uploading at initialization time on stable buffers is currently not supported");
-        }
+        const h64<stable_buffer_resource> stableId =
+            make_unique_stable_id(initializer.stableId, m_frameGraph.currentNode);
 
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_buffer(initializer.size, allUsages, stableId);
 
@@ -499,7 +501,7 @@ namespace oblo
             allUsages |= gpu::buffer_usage::transfer_destination;
         }
 
-        constexpr h32<stable_buffer_resource> notStable{};
+        constexpr h64<stable_buffer_resource> notStable{};
 
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_buffer(stagedDataSize, allUsages, notStable);
 
@@ -645,6 +647,13 @@ namespace oblo
         return m_frameGraph.currentNode != owner;
     }
 
+    bool frame_graph_build_context::has_stable_buffer(
+        h64<stable_buffer_resource> stableId, u64 size, buffer_access usage) const
+    {
+        const h64 uniqueId = make_unique_stable_id(stableId, m_frameGraph.currentNode);
+        return m_frameGraph.resourcePool.has_stable_buffer(uniqueId, size, convert_buffer_usage(usage));
+    }
+
     pin::buffer frame_graph_build_context::create_dynamic_buffer(
         h32<frame_graph_pass> pass, const buffer_resource_initializer& initializer, buffer_access usage) const
     {
@@ -720,8 +729,8 @@ namespace oblo
     {
     }
 
-    frame_graph_pass_builder<compute_pass_instance> frame_graph_build_context::compute_pass(h32<oblo::compute_pass> pass,
-        const compute_pipeline_initializer& initializer) const
+    frame_graph_pass_builder<compute_pass_instance> frame_graph_build_context::compute_pass(
+        h32<oblo::compute_pass> pass, const compute_pipeline_initializer& initializer) const
     {
         const auto h = m_frameGraph.begin_pass_build(pass_kind::compute);
         auto& pm = m_args.rendererPlatform.passManager;
@@ -1249,6 +1258,14 @@ namespace oblo
         m_state.gpu->cmd_dispatch_compute_indirect(m_state.commandBuffer, buf.handle, buf.offset + offset);
     }
 
+    void frame_graph_execute_context::draw_indirect(
+        pin::buffer indirectBuffer, u64 offset, u32 drawCount, u32 stride) const
+    {
+        OBLO_ASSERT(m_state.passKind == pass_kind::graphics);
+        const frame_graph_buffer_impl& buf = access_storage_resource(m_frameGraph, indirectBuffer);
+        m_state.gpu->cmd_draw_indirect(m_state.commandBuffer, buf.handle, buf.offset + offset, drawCount, stride);
+    }
+
     void frame_graph_execute_context::trace_rays(u32 x, u32 y, u32 z) const
     {
         OBLO_ASSERT(m_state.passKind == pass_kind::raytracing);
@@ -1316,6 +1333,18 @@ namespace oblo
         const frame_graph_texture_impl& image = access_storage_resource(m_frameGraph, dst);
         const auto profile = m_state.gpu->cmd_profile_begin(m_state.commandBuffer, "Clear Color Image");
         m_state.gpu->cmd_clear_color_image(m_state.commandBuffer, image.handle, color);
+        if (profile)
+        {
+            m_state.gpu->cmd_profile_end(m_state.commandBuffer, *profile);
+        }
+    }
+
+    void frame_graph_execute_context::clear_depth_stencil_image(pin::texture dst,
+        const gpu::clear_depth_stencil_value& value) const
+    {
+        const frame_graph_texture_impl& image = access_storage_resource(m_frameGraph, dst);
+        const auto profile = m_state.gpu->cmd_profile_begin(m_state.commandBuffer, "Clear Depth Stencil Image");
+        m_state.gpu->cmd_clear_depth_stencil_image(m_state.commandBuffer, image.handle, value);
         if (profile)
         {
             m_state.gpu->cmd_profile_end(m_state.commandBuffer, *profile);

@@ -43,7 +43,7 @@ namespace oblo
         h32<gpu::image> handle{};
         gpu::image_descriptor descriptor;
         lifetime_range range;
-        h32<stable_texture_resource> stableId;
+        h64<stable_texture_resource> stableId;
         u32 framesAlive;
         bool isExternal;
     };
@@ -54,7 +54,7 @@ namespace oblo
         u64 size;
         flags<gpu::buffer_usage> usage;
         h32<gpu::buffer> buffer;
-        h32<stable_buffer_resource> stableId;
+        h64<stable_buffer_resource> stableId;
         u32 framesAlive;
     };
 
@@ -176,7 +176,7 @@ namespace oblo
     }
 
     h32<transient_texture_resource> resource_pool::add_transient_texture(
-        const gpu::image_descriptor& descriptor, lifetime_range range, h32<stable_texture_resource> stableId)
+        const gpu::image_descriptor& descriptor, lifetime_range range, h64<stable_texture_resource> stableId)
     {
         const auto id = u32(m_textureResources.size());
 
@@ -222,7 +222,7 @@ namespace oblo
     }
 
     h32<transient_buffer_resource> resource_pool::add_transient_buffer(
-        u64 size, flags<gpu::buffer_usage> usage, h32<stable_buffer_resource> stableId)
+        u64 size, flags<gpu::buffer_usage> usage, h64<stable_buffer_resource> stableId)
     {
         OBLO_ASSERT(stableId || size <= m_bufferChunkSize,
             "Transient buffer size exceeds monotonic GPU buffer chunk size");
@@ -289,6 +289,16 @@ namespace oblo
         return bool{resource.stableId};
     }
 
+    bool resource_pool::has_stable_buffer(
+        h64<stable_buffer_resource> id, u64 size, flags<gpu::buffer_usage> usage) const
+    {
+        return m_stableBuffers.contains(stable_buffer_key{
+            .stableId = id,
+            .usage = usage,
+            .size = size,
+        });
+    }
+
     u32 resource_pool::get_frames_alive_count(h32<transient_texture_resource> id) const
     {
         OBLO_ASSERT(id);
@@ -327,9 +337,8 @@ namespace oblo
         *state = stableTexture.previousState;
     }
 
-    void resource_pool::store_texture_tracking(h32<transient_texture_resource> id,
-        flags<gpu::pipeline_sync_stage> stages,
-        gpu::image_resource_state state)
+    void resource_pool::store_texture_tracking(
+        h32<transient_texture_resource> id, flags<gpu::pipeline_sync_stage> stages, gpu::image_resource_state state)
     {
         OBLO_ASSERT(id);
         auto& resource = m_textureResources[id.value - 1];

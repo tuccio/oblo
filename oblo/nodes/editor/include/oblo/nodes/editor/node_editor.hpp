@@ -1,11 +1,13 @@
 #pragma once
 
+#include <oblo/core/handle.hpp>
 #include <oblo/core/unique_ptr.hpp>
 #include <oblo/ui/ui.hpp>
 
 namespace oblo
 {
     class node_graph;
+    struct node_graph_node;
 
     class node_editor
     {
@@ -21,6 +23,8 @@ namespace oblo
         void init(node_graph& g);
 
         void update(ui::context& ctx, ui::rect bounds);
+
+        h32<node_graph_node> selected_node() const noexcept;
 
     private:
         struct impl;

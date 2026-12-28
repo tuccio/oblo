@@ -157,35 +157,35 @@ namespace oblo
         pass.create(outSurfelsStack,
             buffer_resource_initializer{
                 .size = surfelsStackSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsStackCounter,
             buffer_resource_initializer{
                 .size = sizeof(i32),
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsSpawnData,
             buffer_resource_initializer{
                 .size = SurfelsSpawnDataSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsData,
             buffer_resource_initializer{
                 .size = surfelsDataSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsLastUsage,
             buffer_resource_initializer{
                 .size = surfelsLastUsageBufferSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
@@ -193,21 +193,21 @@ namespace oblo
         pass.create(outSurfelsLightingData0,
             buffer_resource_initializer{
                 .size = surfelsLightingDataSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsLightingData1,
             buffer_resource_initializer{
                 .size = surfelsLightingDataSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsLightEstimatorData,
             buffer_resource_initializer{
                 .size = surfelsLightEstimatorgDataSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
@@ -215,28 +215,28 @@ namespace oblo
         pass.create(outSurfelsGrid,
             buffer_resource_initializer{
                 .size = surfelsGridSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsGridHeader,
             buffer_resource_initializer{
                 .size = sizeof(surfel_grid_header),
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsGridData,
             buffer_resource_initializer{
                 .size = surfelsGridDataSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
         pass.create(outSurfelsGridHashMap,
             buffer_resource_initializer{
                 .size = surfelsGridHashMapSize,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
@@ -599,8 +599,8 @@ namespace oblo
             pass.create(outGridFillBuffer,
                 buffer_resource_initializer{
                     .size = sizeof(u32) * surfelsHashMapEntries,
-                    .isStable = true, // It doesn't need to be stable, but this might exceed the chunk size of the
-                                      // monotonic allocator
+                    .stableId = stable_id_gen{}.make_buffer(0), // It doesn't need to be stable, but this might exceed
+                                                               // the chunk size of the monotonic allocator
                 },
                 buffer_usage::storage_write);
 
@@ -998,13 +998,13 @@ namespace oblo
         buildPass.create(rayToSurfelBuffer,
             buffer_resource_initializer{
                 .size = sizeof(u32) * max(1u, maxRayPaths),
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
         buildPass.create(surfelRayRangesBuffer,
             buffer_resource_initializer{
                 .size = sizeof(u32) * 2u * max(1u, maxSurfels),
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 
@@ -1034,7 +1034,7 @@ namespace oblo
         tracePass.create(rayResultsBuffer,
             buffer_resource_initializer{
                 .size = u32(sizeof(f32) * 4u * max(1u, maxRayPaths)),
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_buffer(0),
             },
             buffer_usage::storage_write);
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <oblo/core/span.hpp>
 #include <oblo/core/invoke/function_ref.hpp>
+#include <oblo/core/span.hpp>
 #include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/time/time.hpp>
@@ -335,6 +335,9 @@ namespace oblo::ui
         void push_id(u64 id);
         void pop_id();
 
+        void push_transform(vec2 origin, f32 scale);
+        void pop_transform();
+
         OBLO_FORCEINLINE layout_id make_id(hashed_string_view str) const;
         OBLO_FORCEINLINE layout_id make_id(u32 id) const;
         OBLO_FORCEINLINE layout_id make_id(u64 id) const;
@@ -649,6 +652,13 @@ namespace oblo::ui
         color accent = {});
 
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
+
+    /// @brief Horizontal mutually-exclusive selector (radio / segmented control).
+    bool radio_switch(context& ctx,
+        layout_id id,
+        span<const hashed_string_view> options,
+        u32& selectedIndex,
+        sizing width = fill_size());
 
     bool begin_table(context& ctx, layout_id id, u32 columnCount);
     void table_setup_column(

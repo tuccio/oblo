@@ -10,7 +10,12 @@ namespace oblo::vk
 {
     bool compiler_module::startup(const module_initializer&)
     {
-        return glslang::InitializeProcess();
+        if (!glslang::InitializeProcess())
+        {
+            return false;
+        }
+
+        return true;
     }
 
     void compiler_module::shutdown()

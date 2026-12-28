@@ -68,5 +68,15 @@ namespace oblo
         {
             return hash<Value>{}(h.value);
         }
+
+        constexpr u32 hash32(handle<Tag, Value> h) const noexcept
+        {
+            return hash<Value>{}.hash32(h.value);
+        }
+
+        constexpr u64 hash64(handle<Tag, Value> h) const noexcept
+        {
+            return hash<Value>{}.hash64(h.value);
+        }
     };
 }

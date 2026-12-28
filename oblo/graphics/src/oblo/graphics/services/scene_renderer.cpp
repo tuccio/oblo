@@ -291,8 +291,7 @@ namespace oblo
         for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
         {
             m_frameGraph.set_input(view, main_view::InReflectionsHalfRes, halfRes).assert_value();
-            m_frameGraph.set_input(view, main_view::InReflectionsRoughnessThreshold, roughnessThreshold)
-                .assert_value();
+            m_frameGraph.set_input(view, main_view::InReflectionsRoughnessThreshold, roughnessThreshold).assert_value();
             m_frameGraph.set_input(view, main_view::InReflectionsMaxDistance, maxDistance).assert_value();
         }
     }
@@ -322,6 +321,18 @@ namespace oblo
         for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
         {
             m_frameGraph.set_input(view, main_view::InSSSEnabled, enabled).assert_value();
+        }
+    }
+
+    void scene_renderer::setup_particle_emitters(span<const particle_emitter_extract_data> emitters)
+    {
+        m_particleEmitters.assign(emitters.begin(), emitters.end());
+
+        for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
+        {
+            m_frameGraph
+                .set_input(view, main_view::InParticleEmitters, span<const particle_emitter_data>{m_particleEmitters})
+                .assert_value();
         }
     }
 

@@ -113,6 +113,12 @@ namespace oblo::vk
             }
         }
 
+        struct extra_module_pair
+        {
+            string_builder name;
+            string_builder source;
+        };
+
         struct slang_compilation final : shader_compiler::result_core
         {
         public:
@@ -128,7 +134,8 @@ namespace oblo::vk
             slang_compilation(allocator& allocator, shader_stage stage) :
                 m_allocator{allocator}, m_stage{stage}, m_sourcePath{&allocator}, m_sourceCode{&allocator},
                 m_linkConstantsSource{&allocator}, m_linkConstantsModuleName{&allocator}, m_entryPoint{&allocator},
-                m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator}, m_spirv{&allocator}
+                m_extraModules{&allocator}, m_macros{&allocator}, m_sourceFiles{&allocator}, m_error{&allocator},
+                m_spirv{&allocator}
             {
             }
 
@@ -136,7 +143,8 @@ namespace oblo::vk
                 span<const string_view> defines,
                 string_view linkConstantsSource,
                 string_view linkConstantsModuleName,
-                string_view entryPoint)
+                string_view entryPoint,
+                span<const shader_source_module> extraModules)
             {
                 OBLO_ASSERT(m_state == state::idle);
 
@@ -148,6 +156,22 @@ namespace oblo::vk
                 m_linkConstantsModuleName.clear().append(
                     linkConstantsModuleName.empty() ? string_view{"link_constants"} : linkConstantsModuleName);
                 m_entryPoint.clear().append(entryPoint.empty() ? string_view{"main"} : entryPoint);
+
+                m_extraModules.clear();
+                m_extraModules.reserve(extraModules.size());
+
+                for (const auto& mod : extraModules)
+                {
+                    if (!mod.name.empty() && !mod.source.empty())
+                    {
+                        auto& entry = m_extraModules.emplace_back(extra_module_pair{
+                            .name = string_builder{&m_allocator},
+                            .source = string_builder{&m_allocator},
+                        });
+                        entry.name.append(mod.name);
+                        entry.source.append(mod.source);
+                    }
+                }
 
                 m_sourceCode.clear();
 
@@ -308,6 +332,32 @@ namespace oblo::vk
                     }
                 }
 
+                dynamic_array<slang::IModule*> extraLoadedModules{&m_allocator};
+                dynamic_array<string_builder> syntheticExtraPaths{&m_allocator};
+                extraLoadedModules.reserve(m_extraModules.size());
+                syntheticExtraPaths.reserve(m_extraModules.size());
+
+                for (const auto& mod : m_extraModules)
+                {
+                    diagnostics = nullptr;
+                    auto& modPath = syntheticExtraPaths.emplace_back(&m_allocator);
+                    modPath.format("{}.slang", mod.name);
+
+                    slang::IModule* const extraMod = session->loadModuleFromSourceString(mod.name.c_str(),
+                        modPath.c_str(),
+                        mod.source.c_str(),
+                        diagnostics.writeRef());
+                    append_diagnostics(diagnostics.get(), m_error);
+
+                    if (!extraMod)
+                    {
+                        m_state = state::compilation_failed;
+                        return false;
+                    }
+
+                    extraLoadedModules.push_back(extraMod);
+                }
+
                 diagnostics = nullptr;
 
                 string_builder moduleName{&m_allocator};
@@ -349,6 +399,22 @@ namespace oblo::vk
                         continue;
                     }
 
+                    bool isSyntheticExtra = false;
+
+                    for (const auto& extraPath : syntheticExtraPaths)
+                    {
+                        if (depView == extraPath.as<string_view>())
+                        {
+                            isSyntheticExtra = true;
+                            break;
+                        }
+                    }
+
+                    if (isSyntheticExtra)
+                    {
+                        continue;
+                    }
+
                     m_sourceFiles.emplace_back(&m_allocator).append(depView);
                 }
 
@@ -367,14 +433,25 @@ namespace oblo::vk
 
                 append_diagnostics(diagnostics.get(), m_error);
 
-                slang::IComponentType* components[3] = {shaderModule, entryPoint.get(), configModule};
-                const SlangInt componentCount = configModule ? 3 : 2;
+                dynamic_array<slang::IComponentType*> components{&m_allocator};
+                components.push_back(shaderModule);
+                components.push_back(entryPoint.get());
+
+                if (configModule)
+                {
+                    components.push_back(configModule);
+                }
+
+                for (slang::IModule* extraMod : extraLoadedModules)
+                {
+                    components.push_back(extraMod);
+                }
 
                 diagnostics = nullptr;
                 Slang::ComPtr<slang::IComponentType> composedProgram;
 
-                if (SLANG_FAILED(session->createCompositeComponentType(components,
-                        componentCount,
+                if (SLANG_FAILED(session->createCompositeComponentType(components.data(),
+                        SlangInt(components.size()),
                         composedProgram.writeRef(),
                         diagnostics.writeRef())))
                 {
@@ -463,6 +540,7 @@ namespace oblo::vk
             string_builder m_linkConstantsSource;
             string_builder m_linkConstantsModuleName;
             string_builder m_entryPoint;
+            dynamic_array<extra_module_pair> m_extraModules;
             dynamic_array<macro_pair> m_macros;
             dynamic_array<string_builder> m_sourceFiles;
             string_builder m_error;
@@ -494,7 +572,8 @@ namespace oblo::vk
             options.defines,
             options.linkConstantsSource,
             options.linkConstantsModuleName,
-            options.entryPoint);
+            options.entryPoint,
+            options.extraModules);
         return result{std::move(r)};
     }
 

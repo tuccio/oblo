@@ -12,6 +12,9 @@ namespace oblo
         i32,
         f32,
         vec3,
+        u32,
+        vec2,
+        vec4,
         enum_max,
     };
 

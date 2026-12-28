@@ -151,6 +151,10 @@ namespace oblo
         /// @brief Determines whether the pin has an incoming edge.
         bool has_source(pin::texture texture) const;
 
+        /// @brief Returns true if a stable buffer matching (stableId, size, usage) is already resident in the pool
+        /// for the current frame graph node.
+        bool has_stable_buffer(h64<stable_buffer_resource> stableId, u64 size, buffer_access usage) const;
+
         template <typename T>
         T& access(pin::data<T> data) const
         {
@@ -235,9 +239,8 @@ namespace oblo
 
         void acquire(h32<frame_graph_pass> pass, pin::buffer buffer, buffer_access usage) const;
 
-        [[nodiscard]] pin::buffer create_dynamic_buffer(h32<frame_graph_pass> pass,
-            const buffer_resource_initializer& initializer,
-            buffer_access usage) const;
+        [[nodiscard]] pin::buffer create_dynamic_buffer(
+            h32<frame_graph_pass> pass, const buffer_resource_initializer& initializer, buffer_access usage) const;
 
         [[nodiscard]] pin::buffer create_dynamic_buffer(
             h32<frame_graph_pass> pass, const staging_buffer_span& stagedData, buffer_access usage) const;
@@ -354,6 +357,7 @@ namespace oblo
 
         void draw(u32 vertexCount, u32 instanceCount, u32 vertexOffset, u32 firstInstance) const;
         void draw_indexed(u32 indexCount, u32 instanceCount, u32 firstIndex, u32 vertexOffset, u32 firstInstance) const;
+        void draw_indirect(pin::buffer indirectBuffer, u64 offset, u32 drawCount, u32 stride) const;
 
         void draw_mesh_tasks_indirect_count(pin::buffer drawCallBuffer,
             u32 drawCallBufferOffset,
@@ -364,6 +368,8 @@ namespace oblo
         void blit_color(pin::texture srcTexture, pin::texture dstTexture) const;
 
         void clear_color_image(pin::texture dstTexture, const gpu::clear_color_value& color) const;
+
+        void clear_depth_stencil_image(pin::texture dstTexture, const gpu::clear_depth_stencil_value& value) const;
 
         vec2u get_resolution(pin::texture h) const;
 
@@ -395,9 +401,8 @@ namespace oblo
 
         void acquire(h32<frame_graph_pass> pass, pin::buffer buffer, buffer_access usage) const;
 
-        [[nodiscard]] pin::buffer create_dynamic_buffer(h32<frame_graph_pass> pass,
-            const buffer_resource_initializer& initializer,
-            buffer_access usage) const;
+        [[nodiscard]] pin::buffer create_dynamic_buffer(
+            h32<frame_graph_pass> pass, const buffer_resource_initializer& initializer, buffer_access usage) const;
 
         [[nodiscard]] pin::buffer create_dynamic_buffer(
             h32<frame_graph_pass> pass, const staging_buffer_span& stagedData, buffer_access usage) const;
@@ -456,8 +461,8 @@ namespace oblo
     }
 
     template <typename PassInstance>
-    inline void frame_graph_pass_builder<PassInstance>::acquire(
-        pin::texture texture, gpu::image_resource_state usage) const
+    inline void frame_graph_pass_builder<PassInstance>::acquire(pin::texture texture,
+        gpu::image_resource_state usage) const
     {
         m_ctx->acquire(pass_handle(), texture, usage);
     }
@@ -469,8 +474,8 @@ namespace oblo
     }
 
     template <typename PassInstance>
-    inline h32<resident_texture> frame_graph_pass_builder<PassInstance>::acquire_bindless(
-        pin::texture texture, gpu::image_resource_state usage) const
+    inline h32<resident_texture> frame_graph_pass_builder<PassInstance>::acquire_bindless(pin::texture texture,
+        gpu::image_resource_state usage) const
     {
         return m_ctx->acquire_bindless(pass_handle(), texture, usage);
     }

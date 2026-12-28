@@ -833,6 +833,62 @@ namespace oblo::ui
 
     namespace
     {
+        void transform_rect_around(rect& r, vec2 origin, f32 s)
+        {
+            r.x = origin.x + (r.x - origin.x) * s;
+            r.y = origin.y + (r.y - origin.y) * s;
+            r.width *= s;
+            r.height *= s;
+        }
+
+        void transform_point_around(vec2& p, vec2 origin, f32 s)
+        {
+            p.x = origin.x + (p.x - origin.x) * s;
+            p.y = origin.y + (p.y - origin.y) * s;
+        }
+
+        void transform_draw_command_around(draw_command& cmd, vec2 origin, f32 s)
+        {
+            switch (cmd.kind)
+            {
+            case draw_command_kind::rect:
+            case draw_command_kind::gradient_rect_h:
+            case draw_command_kind::gradient_rect_v:
+                transform_rect_around(cmd.rect.bounds, origin, s);
+                cmd.rect.cornerRadius = cmd.rect.cornerRadius * s;
+                cmd.rect.borderWidth *= s;
+                break;
+
+            case draw_command_kind::textured_rect:
+                transform_rect_around(cmd.texturedRect.bounds, origin, s);
+                break;
+
+            case draw_command_kind::line:
+                transform_point_around(cmd.line.p0, origin, s);
+                transform_point_around(cmd.line.p1, origin, s);
+                cmd.line.thickness *= s;
+                break;
+
+            case draw_command_kind::cubic_bezier:
+                transform_point_around(cmd.cubicBezier.p0, origin, s);
+                transform_point_around(cmd.cubicBezier.p1, origin, s);
+                transform_point_around(cmd.cubicBezier.p2, origin, s);
+                transform_point_around(cmd.cubicBezier.p3, origin, s);
+                cmd.cubicBezier.thickness *= s;
+                break;
+
+            case draw_command_kind::triangle:
+                transform_point_around(cmd.triangle.p0, origin, s);
+                transform_point_around(cmd.triangle.p1, origin, s);
+                transform_point_around(cmd.triangle.p2, origin, s);
+                break;
+
+            case draw_command_kind::clip:
+                transform_rect_around(cmd.clip.bounds, origin, s);
+                break;
+            }
+        }
+
         void scale_draw_command(draw_command& cmd, f32 s)
         {
             switch (cmd.kind)
@@ -890,6 +946,30 @@ namespace oblo::ui
         const u32 id = make_id(str).value;
         m_impl->vp->idStack.push_back(id);
         m_idSeed = id;
+    }
+
+    void context::push_transform(vec2 origin, f32 scale)
+    {
+        OBLO_ASSERT(m_impl->vp->layout);
+        auto& l = *m_impl->vp->layout;
+        if (l.transforms.empty())
+        {
+            l.transforms.push_back(transform_2d{});
+            l.transformStack.push_back(0u);
+        }
+        const u32 newIdx = l.transforms.size32();
+        l.transforms.push_back(transform_2d{.origin = origin, .scale = scale});
+        l.transformStack.push_back(newIdx);
+    }
+
+    void context::pop_transform()
+    {
+        OBLO_ASSERT(m_impl->vp->layout);
+        auto& l = *m_impl->vp->layout;
+        if (l.transformStack.size() > 1)
+        {
+            l.transformStack.pop_back();
+        }
     }
 
     void context::push_id(u32 v)
@@ -1095,8 +1175,28 @@ namespace oblo::ui
         vp.drawCommands.clear();
         vp.pendingDrawCommands.clear();
 
-        for (const layout_element& e : vp.layout->previousElements)
+        for (layout_element& e : vp.layout->previousElements)
         {
+            const bool hasTransform = e.transformIndex != 0 && e.transformIndex < vp.layout->transforms.size();
+            const transform_2d xform = hasTransform ? vp.layout->transforms[e.transformIndex] : transform_2d{};
+
+            const rect elemClipRect = e.clipRect;
+
+            const auto pushCmd = [&](draw_command cmd)
+            {
+                if (hasTransform)
+                {
+                    transform_draw_command_around(cmd, xform.origin, xform.scale);
+                }
+
+                vp.pendingDrawCommands.push_back({
+                    .cmd = cmd,
+                    .clipRect = elemClipRect,
+                    .zOrder = e.zOrder,
+                    .hasClipRect = e.hasClipRect,
+                });
+            };
+
             if (e.kind == layout_element_kind::container)
             {
                 const color fill = e.get_current_background_color();
@@ -1105,6 +1205,11 @@ namespace oblo::ui
 
                 if (fill.a <= 0.f && (borderWidth <= 0.f || borderColor.a <= 0.f))
                 {
+                    if (hasTransform)
+                    {
+                        transform_rect_around(e.effectiveRect, xform.origin, xform.scale);
+                        e.clipRect = elemClipRect;
+                    }
                     continue;
                 }
 
@@ -1118,18 +1223,18 @@ namespace oblo::ui
                     .borderWidth = borderWidth,
                 };
 
-                vp.pendingDrawCommands.push_back({
-                    .cmd = cmd,
-                    .clipRect = e.clipRect,
-                    .zOrder = e.zOrder,
-                    .hasClipRect = e.hasClipRect,
-                });
+                pushCmd(cmd);
             }
             else if (e.kind == layout_element_kind::icon)
             {
                 const icon_draw_fn* const entry = state.icons.try_find(e.data.icon.icon);
                 if (!entry)
                 {
+                    if (hasTransform)
+                    {
+                        transform_rect_around(e.effectiveRect, xform.origin, xform.scale);
+                        e.clipRect = elemClipRect;
+                    }
                     continue;
                 }
 
@@ -1145,12 +1250,7 @@ namespace oblo::ui
 
                 for (const draw_command& cmd : vp.iconDrawCommands)
                 {
-                    vp.pendingDrawCommands.push_back({
-                        .cmd = cmd,
-                        .clipRect = e.clipRect,
-                        .zOrder = e.zOrder,
-                        .hasClipRect = e.hasClipRect,
-                    });
+                    pushCmd(cmd);
                 }
             }
             else
@@ -1159,6 +1259,11 @@ namespace oblo::ui
 
                 if (!face)
                 {
+                    if (hasTransform)
+                    {
+                        transform_rect_around(e.effectiveRect, xform.origin, xform.scale);
+                        e.clipRect = elemClipRect;
+                    }
                     continue;
                 }
 
@@ -1233,15 +1338,16 @@ namespace oblo::ui
                         .texture = rendered->atlas,
                     };
 
-                    vp.pendingDrawCommands.push_back({
-                        .cmd = cmd,
-                        .clipRect = e.clipRect,
-                        .zOrder = e.zOrder,
-                        .hasClipRect = e.hasClipRect,
-                    });
+                    pushCmd(cmd);
 
                     penX += rendered->advanceX;
                 }
+            }
+
+            if (hasTransform)
+            {
+                transform_rect_around(e.effectiveRect, xform.origin, xform.scale);
+                e.clipRect = elemClipRect;
             }
         }
 
@@ -1593,8 +1699,19 @@ namespace oblo::ui
             }
         }
 
+        draw_command outCmd = cmd;
+        if (m_impl->vp->layout && m_impl->vp->layout->transformStack.size() > 1)
+        {
+            const u32 tIdx = m_impl->vp->layout->transformStack.back();
+            if (tIdx != 0 && tIdx < m_impl->vp->layout->transforms.size())
+            {
+                const transform_2d xform = m_impl->vp->layout->transforms[tIdx];
+                transform_draw_command_around(outCmd, xform.origin, xform.scale);
+            }
+        }
+
         m_impl->vp->customDrawCommands.push_back({
-            .cmd = cmd,
+            .cmd = outCmd,
             .clipRect = effectiveClip,
             .zOrder = order,
             .hasClipRect = hasClip,
@@ -2891,6 +3008,78 @@ namespace oblo::ui
             outBuf[6] = hex[bb & 0xFu];
             outBuf[7] = '\0';
         }
+    }
+
+    bool radio_switch(
+        context& ctx, layout_id id, span<const hashed_string_view> options, u32& selectedIndex, sizing width)
+    {
+        if (options.empty())
+        {
+            return false;
+        }
+
+        const theme& t = ctx.get_theme();
+        bool changed = false;
+
+        const id_scope scope{ctx, id.value};
+
+        auto row = container_builder{}
+                       .id(id)
+                       .direction(layout_direction::left_to_right)
+                       .width(width)
+                       .height(fixed_size(24.f))
+                       .background_color(t.frameBg)
+                       .border_color(t.border)
+                       .border_width(1.f)
+                       .corner_radius(4.f)
+                       .padding({2.f, 2.f, 2.f, 2.f})
+                       .gap(0.f)
+                       .clip_children(true)
+                       .build(ctx.get_layout());
+
+        const f32 itemWidthPct = 1.f / f32(options.size());
+
+        for (u32 i = 0; i < u32(options.size()); ++i)
+        {
+            ctx.push_id(i);
+            const layout_id btnId = ctx.make_id("seg");
+            const bool selected = selectedIndex == i;
+            const bool hov = ctx.is_hovered(btnId);
+
+            const color bg = selected ? color{t.accent.r, t.accent.g, t.accent.b, hov ? 0.30f : 0.22f}
+                                      : (hov ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f});
+            const color border =
+                selected ? color{t.accent.r, t.accent.g, t.accent.b, 0.55f} : color{0.f, 0.f, 0.f, 0.f};
+
+            {
+                auto btn = container_builder{}
+                               .id(btnId)
+                               .direction(layout_direction::left_to_right)
+                               .width(percent_size(itemWidthPct))
+                               .height(percent_size(1.f))
+                               .background_color(bg)
+                               .border_color(border)
+                               .border_width(selected ? 1.f : 0.f)
+                               .corner_radius(3.f)
+                               .padding({4.f, 4.f, 0.f, 0.f})
+                               .align_x(alignment_x::center)
+                               .align_y(alignment_y::center)
+                               .clip_children(true)
+                               .build(ctx.get_layout());
+
+                label(ctx, {}, options[i], {.textColor = selected ? t.text : t.textDisabled});
+            }
+
+            if (!ctx.is_disabled() && ctx.was_clicked(btnId) && selectedIndex != i)
+            {
+                selectedIndex = i;
+                changed = true;
+            }
+
+            ctx.pop_id();
+        }
+
+        return changed;
     }
 
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3])

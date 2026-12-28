@@ -182,6 +182,9 @@ namespace oblo::gpu::vk
         void cmd_clear_color_image(
             hptr<command_buffer> cmd, h32<image> dst, const gpu::clear_color_value& color) override;
 
+        void cmd_clear_depth_stencil_image(
+            hptr<command_buffer> cmd, h32<image> dst, const gpu::clear_depth_stencil_value& value) override;
+
         // Barriers and synchronization
 
         void cmd_apply_barriers(hptr<command_buffer> cmd, const memory_barrier_descriptor& descriptor) override;
@@ -197,6 +200,9 @@ namespace oblo::gpu::vk
             u32 firstIndex,
             u32 vertexOffset,
             u32 firstInstance) override;
+
+        void cmd_draw_indirect(
+            hptr<command_buffer> cmd, h32<buffer> buffer, u64 offset, u32 drawCount, u32 stride) override;
 
         void cmd_draw_mesh_tasks_indirect_count(hptr<command_buffer> cmd,
             h32<buffer> drawBuffer,

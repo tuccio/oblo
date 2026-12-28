@@ -100,4 +100,5 @@ namespace oblo::gpu
     using image_format = data_format;
 
     union clear_color_value;
+    struct clear_depth_stencil_value;
 }

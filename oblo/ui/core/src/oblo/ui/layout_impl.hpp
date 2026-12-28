@@ -195,6 +195,7 @@ namespace oblo::ui
         u32 firstChild{invalid_index};
         u32 nextSibling{invalid_index};
         u32 lastChild{invalid_index};
+        u32 transformIndex{0};
 
         // True when this element (or one of its ancestors) was declared floating. Floating
         // elements are drawn on top of the normal flow and excluded from parent sizing.
@@ -235,6 +236,12 @@ namespace oblo::ui
     static_assert(std::is_trivially_copyable_v<layout_element>);
     static_assert(std::is_trivially_destructible_v<layout_element>);
 
+    struct transform_2d
+    {
+        vec2 origin{};
+        f32 scale{1.f};
+    };
+
     struct layout_state
     {
         bump_allocator frameAllocator{1u << 20};
@@ -242,6 +249,8 @@ namespace oblo::ui
         animation_store animations{};
 
         dynamic_array<u32> openContainerIdxStack;
+        dynamic_array<transform_2d> transforms;
+        dynamic_array<u32> transformStack;
 
         dynamic_array<layout_element> elements;
 

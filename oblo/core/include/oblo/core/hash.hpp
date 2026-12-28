@@ -35,6 +35,22 @@ namespace oblo
         return h;
     }
 
+    template <template <typename> typename Hash, typename T, typename... Others>
+    constexpr auto hash_all32(const T& first, const Others&... args)
+    {
+        auto h = Hash<T>{}.hash32(first);
+        ((h = hash_mix(h, Hash<Others>{}.hash32(args))), ...);
+        return h;
+    }
+
+    template <template <typename> typename Hash, typename T, typename... Others>
+    constexpr auto hash_all64(const T& first, const Others&... args)
+    {
+        auto h = Hash<T>{}.hash64(first);
+        ((h = hash_mix(h, Hash<Others>{}.hash64(args))), ...);
+        return h;
+    }
+
     u32 hash_xxh32(const void* p, u64 size, u32 seed = 0);
 
     u64 hash_xxh64(const void* p, u64 size, u64 seed = 0);
@@ -59,6 +75,16 @@ namespace oblo
         {
             return hash_xxhz(&v, sizeof(T));
         }
+
+        OBLO_FORCEINLINE u32 hash32(const T& v) const noexcept
+        {
+            return hash_xxh32(&v, sizeof(T));
+        }
+
+        OBLO_FORCEINLINE u64 hash64(const T& v) const noexcept
+        {
+            return hash_xxh64(&v, sizeof(T));
+        }
     };
 
     template <typename T>
@@ -68,6 +94,16 @@ namespace oblo
         OBLO_FORCEINLINE hash_type operator()(const T& v) const noexcept
         {
             return hash_xxhz(v.data(), sizeof(*v.data()) * v.size());
+        }
+
+        OBLO_FORCEINLINE u32 hash32(const T& v) const noexcept
+        {
+            return hash_xxh32(v.data(), sizeof(*v.data()) * v.size());
+        }
+
+        OBLO_FORCEINLINE u64 hash64(const T& v) const noexcept
+        {
+            return hash_xxh64(v.data(), sizeof(*v.data()) * v.size());
         }
     };
 

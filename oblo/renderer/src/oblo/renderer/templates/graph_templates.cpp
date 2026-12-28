@@ -9,34 +9,38 @@
 #include <oblo/renderer/nodes/debug/raytracing_debug.hpp>
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
 #include <oblo/renderer/nodes/drawing/frustum_culling.hpp>
+#include <oblo/renderer/nodes/fog/volumetric_fog.hpp>
+#include <oblo/renderer/nodes/particles/particle_fog_inject.hpp>
+#include <oblo/renderer/nodes/particles/particle_render.hpp>
+#include <oblo/renderer/nodes/particles/particle_simulate.hpp>
 #include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
 #include <oblo/renderer/nodes/pathtracing/pathtracing.hpp>
 #include <oblo/renderer/nodes/postprocess/blur_nodes.hpp>
 #include <oblo/renderer/nodes/postprocess/selection_outline.hpp>
 #include <oblo/renderer/nodes/postprocess/tone_mapping_node.hpp>
+#include <oblo/renderer/nodes/preview/asset_preview_setup.hpp>
 #include <oblo/renderer/nodes/providers/ecs_entity_set_provider.hpp>
+#include <oblo/renderer/nodes/providers/environment_provider.hpp>
 #include <oblo/renderer/nodes/providers/instance_table_node.hpp>
 #include <oblo/renderer/nodes/providers/light_provider.hpp>
 #include <oblo/renderer/nodes/providers/render_world_provider.hpp>
 #include <oblo/renderer/nodes/providers/scene_tlas_node.hpp>
-#include <oblo/renderer/nodes/fog/volumetric_fog.hpp>
-#include <oblo/renderer/nodes/providers/environment_provider.hpp>
 #include <oblo/renderer/nodes/providers/view_buffers_node.hpp>
 #include <oblo/renderer/nodes/providers/view_light_data_provider.hpp>
 #include <oblo/renderer/nodes/reflections/nrd_reblur_specular.hpp>
 #include <oblo/renderer/nodes/reflections/rt_coat_reflections.hpp>
 #include <oblo/renderer/nodes/reflections/rt_reflections.hpp>
 #include <oblo/renderer/nodes/reflections/rt_refraction.hpp>
-#include <oblo/renderer/nodes/sss/separable_sss.hpp>
-#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_gbuffer_prep.hpp>
 #include <oblo/renderer/nodes/shadows/nrd_sigma_shadow.hpp>
 #include <oblo/renderer/nodes/shadows/raytraced_shadows.hpp>
 #include <oblo/renderer/nodes/shadows/shadow_output.hpp>
+#include <oblo/renderer/nodes/sss/separable_sss.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_debug.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_gi.hpp>
 #include <oblo/renderer/nodes/surfels/surfel_management.hpp>
 #include <oblo/renderer/nodes/utility/entity_picking.hpp>
+#include <oblo/renderer/nodes/visibility/material_classify.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_extra_buffers.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_lighting.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_pass.hpp>
@@ -244,7 +248,10 @@ namespace oblo::main_view
 
         // Connect visibility_gbuffer to deferred_lighting (Standard + Layered indirect tile passes)
         const auto materialClassify = graph.add_node<material_classify>();
-        graph.connect(viewBuffers, &view_buffers_node::inResolution, materialClassify, &material_classify::inResolution);
+        graph.connect(viewBuffers,
+            &view_buffers_node::inResolution,
+            materialClassify,
+            &material_classify::inResolution);
         graph.connect(viewBuffers,
             &view_buffers_node::inInstanceTables,
             materialClassify,
@@ -335,18 +342,9 @@ namespace oblo::main_view
         graph.bind(sssHoriz, &separable_sss::inHorizontal, true);
         graph.bind(sssHoriz, &separable_sss::inEnabled, true);
         graph.make_input(sssHoriz, &separable_sss::inEnabled, InSSSEnabled);
-        graph.connect(materialClassify,
-            &material_classify::outSSSTiles,
-            sssHoriz,
-            &separable_sss::inTileList);
-        graph.connect(materialClassify,
-            &material_classify::outIndirectArgs,
-            sssHoriz,
-            &separable_sss::inIndirectArgs);
-        graph.connect(visibilityPass,
-            &visibility_pass::outDepthBuffer,
-            sssHoriz,
-            &separable_sss::inDepthBuffer);
+        graph.connect(materialClassify, &material_classify::outSSSTiles, sssHoriz, &separable_sss::inTileList);
+        graph.connect(materialClassify, &material_classify::outIndirectArgs, sssHoriz, &separable_sss::inIndirectArgs);
+        graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, sssHoriz, &separable_sss::inDepthBuffer);
         graph.connect(deferredLightingLayered,
             &deferred_lighting::outDiffuseSSS,
             sssHoriz,
@@ -355,26 +353,11 @@ namespace oblo::main_view
         const auto sssVert = graph.add_node<separable_sss>();
         connectVisibilityShadingPass(sssVert, h32<separable_sss>{});
         graph.bind(sssVert, &separable_sss::inHorizontal, false);
-        graph.connect(sssHoriz,
-            &separable_sss::inEnabled,
-            sssVert,
-            &separable_sss::inEnabled);
-        graph.connect(materialClassify,
-            &material_classify::outSSSTiles,
-            sssVert,
-            &separable_sss::inTileList);
-        graph.connect(materialClassify,
-            &material_classify::outIndirectArgs,
-            sssVert,
-            &separable_sss::inIndirectArgs);
-        graph.connect(visibilityPass,
-            &visibility_pass::outDepthBuffer,
-            sssVert,
-            &separable_sss::inDepthBuffer);
-        graph.connect(sssHoriz,
-            &separable_sss::outDiffuseSSS,
-            sssVert,
-            &separable_sss::inDiffuseSSS);
+        graph.connect(sssHoriz, &separable_sss::inEnabled, sssVert, &separable_sss::inEnabled);
+        graph.connect(materialClassify, &material_classify::outSSSTiles, sssVert, &separable_sss::inTileList);
+        graph.connect(materialClassify, &material_classify::outIndirectArgs, sssVert, &separable_sss::inIndirectArgs);
+        graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, sssVert, &separable_sss::inDepthBuffer);
+        graph.connect(sssHoriz, &separable_sss::outDiffuseSSS, sssVert, &separable_sss::inDiffuseSSS);
         graph.connect(deferredLightingLayered,
             &deferred_lighting::outShadedImage,
             sssVert,
@@ -389,26 +372,14 @@ namespace oblo::main_view
         graph.make_input(refractNode, &rt_refraction::inEnabled, InRefractionEnabled);
         graph.make_input(refractNode, &rt_refraction::inDispersion, InRefractionDispersion);
         graph.make_input(refractNode, &rt_refraction::inSurfelGI, InRefractionSurfelGI);
-        graph.connect(materialClassify,
-            &material_classify::outGlassTiles,
-            refractNode,
-            &rt_refraction::inTileList);
+        graph.connect(materialClassify, &material_classify::outGlassTiles, refractNode, &rt_refraction::inTileList);
         graph.connect(materialClassify,
             &material_classify::outIndirectArgs,
             refractNode,
             &rt_refraction::inIndirectArgs);
-        graph.connect(visibilityPass,
-            &visibility_pass::outDepthBuffer,
-            refractNode,
-            &rt_refraction::inDepthBuffer);
-        graph.connect(visibilityGBuffer,
-            &visibility_gbuffer::outGBuffer1,
-            refractNode,
-            &rt_refraction::inGBuffer1);
-        graph.connect(sssVert,
-            &separable_sss::outShadedImage,
-            refractNode,
-            &rt_refraction::inOutShadedImage);
+        graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, refractNode, &rt_refraction::inDepthBuffer);
+        graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, refractNode, &rt_refraction::inGBuffer1);
+        graph.connect(sssVert, &separable_sss::outShadedImage, refractNode, &rt_refraction::inOutShadedImage);
 
         // Dual-lobe sharp Clearcoat Reflections (indirect over Coat tiles, in-place)
         const auto coatReflNode = graph.add_node<rt_coat_reflections>();
@@ -436,7 +407,10 @@ namespace oblo::main_view
 
         // Volumetric Fog (froxel inject + temporal reprojection -> integrate -> composite)
         const auto fogInject = graph.add_node<volumetric_fog_inject>();
-        graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, fogInject, &volumetric_fog_inject::inCameraBuffer);
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            fogInject,
+            &volumetric_fog_inject::inCameraBuffer);
         graph.bind(fogInject, &volumetric_fog_inject::inSurfelGI, true);
         graph.bind(fogInject, &volumetric_fog_inject::inShadows, true);
         graph.bind(fogInject, &volumetric_fog_inject::inHistoryWeight, 0.8f);
@@ -474,6 +448,31 @@ namespace oblo::main_view
             fogInject,
             &volumetric_fog_inject::inDepthBuffer);
 
+        const auto particleSim = graph.add_node<particle_simulate>();
+        graph.make_input(particleSim, &particle_simulate::inEmitters, InParticleEmitters);
+
+        const auto particleFogInject = graph.add_node<particle_fog_inject>();
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            particleFogInject,
+            &particle_fog_inject::inCameraBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettings,
+            particleFogInject,
+            &particle_fog_inject::inFogSettings);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettingsBuffer,
+            particleFogInject,
+            &particle_fog_inject::inFogSettingsBuffer);
+        graph.connect(fogInject,
+            &volumetric_fog_inject::outScatteringVolume,
+            particleFogInject,
+            &particle_fog_inject::inOutScatteringVolume);
+        graph.connect(particleSim,
+            &particle_simulate::outRenderItems,
+            particleFogInject,
+            &particle_fog_inject::inEmitters);
+
         const auto fogIntegrate = graph.add_node<volumetric_fog_integrate>();
         graph.connect(viewBuffers,
             &view_buffers_node::outCameraBuffer,
@@ -487,8 +486,8 @@ namespace oblo::main_view
             &view_light_data_provider::inFogSettingsBuffer,
             fogIntegrate,
             &volumetric_fog_integrate::inFogSettingsBuffer);
-        graph.connect(fogInject,
-            &volumetric_fog_inject::outScatteringVolume,
+        graph.connect(particleFogInject,
+            &particle_fog_inject::outScatteringVolume,
             fogIntegrate,
             &volumetric_fog_integrate::inScatteringVolume);
 
@@ -514,9 +513,25 @@ namespace oblo::main_view
             fogComposite,
             &volumetric_fog_composite::inOutShadedImage);
 
+        // Forward transparent GPU particles (after volumetric fog composite, before tone mapping)
+        const auto particleRender = graph.add_node<particle_render>();
+        graph.connect(particleSim, &particle_simulate::outRenderItems, particleRender, &particle_render::inEmitters);
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            particleRender,
+            &particle_render::inCameraBuffer);
+        graph.connect(visibilityPass,
+            &visibility_pass::outDepthBuffer,
+            particleRender,
+            &particle_render::inDepthBuffer);
+        graph.connect(fogComposite,
+            &volumetric_fog_composite::outShadedImage,
+            particleRender,
+            &particle_render::inOutShadedImage);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(fogComposite, &volumetric_fog_composite::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(particleRender, &particle_render::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
         graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
         graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
@@ -537,9 +552,7 @@ namespace oblo::main_view
                 &view_buffers_node::inInstanceBuffers,
                 selectionOutline,
                 &selection_outline::inInstanceBuffers);
-            graph.make_input(selectionOutline,
-                &selection_outline::inSelectionConfiguration,
-                InSelectionConfiguration);
+            graph.make_input(selectionOutline, &selection_outline::inSelectionConfiguration, InSelectionConfiguration);
             graph.make_output(selectionOutline, &selection_outline::outImage, OutLitImage);
         }
         else
@@ -876,10 +889,7 @@ namespace oblo::main_view
                 &nrd_reblur_ao::outAO,
                 deferredLightingLayered,
                 &deferred_lighting::inAmbientOcclusion);
-            graph.connect(reblurAo,
-                &nrd_reblur_ao::outAO,
-                coatReflNode,
-                &rt_coat_reflections::inAmbientOcclusion);
+            graph.connect(reblurAo, &nrd_reblur_ao::outAO, coatReflNode, &rt_coat_reflections::inAmbientOcclusion);
         }
 
         // Surfels GI
@@ -999,10 +1009,7 @@ namespace oblo::main_view
                     reflectionsNode,
                     &rt_reflections::inVisibilityBuffer);
 
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsGrid,
-                    reflectionsNode,
-                    &rt_reflections::inSurfelsGrid);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsGrid, reflectionsNode, &rt_reflections::inSurfelsGrid);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsGridHeader,
                     reflectionsNode,
@@ -1015,10 +1022,7 @@ namespace oblo::main_view
                     &surfel_gi::inSurfelsGridHashMap,
                     reflectionsNode,
                     &rt_reflections::inSurfelsGridHashMap);
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsData,
-                    reflectionsNode,
-                    &rt_reflections::inSurfelsData);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsData, reflectionsNode, &rt_reflections::inSurfelsData);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsLightingData,
                     reflectionsNode,
@@ -1028,26 +1032,17 @@ namespace oblo::main_view
                     reflectionsNode,
                     &rt_reflections::inOutSurfelsLastUsage);
 
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsGrid,
-                    refractNode,
-                    &rt_refraction::inSurfelsGrid);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsGrid, refractNode, &rt_refraction::inSurfelsGrid);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsGridHeader,
                     refractNode,
                     &rt_refraction::inSurfelsGridHeader);
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsGridData,
-                    refractNode,
-                    &rt_refraction::inSurfelsGridData);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsGridData, refractNode, &rt_refraction::inSurfelsGridData);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsGridHashMap,
                     refractNode,
                     &rt_refraction::inSurfelsGridHashMap);
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsData,
-                    refractNode,
-                    &rt_refraction::inSurfelsData);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsData, refractNode, &rt_refraction::inSurfelsData);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsLightingData,
                     refractNode,
@@ -1057,10 +1052,7 @@ namespace oblo::main_view
                     refractNode,
                     &rt_refraction::inOutSurfelsLastUsage);
 
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsGrid,
-                    coatReflNode,
-                    &rt_coat_reflections::inSurfelsGrid);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsGrid, coatReflNode, &rt_coat_reflections::inSurfelsGrid);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsGridHeader,
                     coatReflNode,
@@ -1073,10 +1065,7 @@ namespace oblo::main_view
                     &surfel_gi::inSurfelsGridHashMap,
                     coatReflNode,
                     &rt_coat_reflections::inSurfelsGridHashMap);
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsData,
-                    coatReflNode,
-                    &rt_coat_reflections::inSurfelsData);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsData, coatReflNode, &rt_coat_reflections::inSurfelsData);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsLightingData,
                     coatReflNode,
@@ -1086,10 +1075,7 @@ namespace oblo::main_view
                     coatReflNode,
                     &rt_coat_reflections::inOutSurfelsLastUsage);
 
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsGrid,
-                    fogInject,
-                    &volumetric_fog_inject::inSurfelsGrid);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsGrid, fogInject, &volumetric_fog_inject::inSurfelsGrid);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsGridHeader,
                     fogInject,
@@ -1102,10 +1088,7 @@ namespace oblo::main_view
                     &surfel_gi::inSurfelsGridHashMap,
                     fogInject,
                     &volumetric_fog_inject::inSurfelsGridHashMap);
-                graph.connect(surfelsGI,
-                    &surfel_gi::inSurfelsData,
-                    fogInject,
-                    &volumetric_fog_inject::inSurfelsData);
+                graph.connect(surfelsGI, &surfel_gi::inSurfelsData, fogInject, &volumetric_fog_inject::inSurfelsData);
                 graph.connect(surfelsGI,
                     &surfel_gi::inSurfelsLightingData,
                     fogInject,
@@ -1655,6 +1638,31 @@ namespace oblo::surfels_gi
     }
 }
 
+namespace oblo::asset_preview
+{
+    frame_graph_template create_particle_preview(const frame_graph_registry& registry)
+    {
+        frame_graph_template graph;
+        graph.init(registry);
+
+        const auto setup = graph.add_node<asset_preview_setup>();
+        graph.make_input(setup, &asset_preview_setup::inResolution, InResolution);
+        graph.make_input(setup, &asset_preview_setup::inCameraBuffer, InCameraBuffer);
+
+        const auto sim = graph.add_node<particle_simulate>();
+        graph.make_input(sim, &particle_simulate::inEmitters, InParticleEmitters);
+
+        const auto render = graph.add_node<particle_render>();
+        graph.connect(sim, &particle_simulate::outRenderItems, render, &particle_render::inEmitters);
+        graph.connect(setup, &asset_preview_setup::outCameraBuffer, render, &particle_render::inCameraBuffer);
+        graph.connect(setup, &asset_preview_setup::outDepth, render, &particle_render::inDepthBuffer);
+        graph.connect(setup, &asset_preview_setup::outColor, render, &particle_render::inOutShadedImage);
+
+        graph.make_output(render, &particle_render::outShadedImage, OutColor);
+
+        return graph;
+    }
+}
 namespace oblo
 {
     frame_graph_registry create_frame_graph_registry()
@@ -1689,6 +1697,10 @@ namespace oblo
         registry.register_node<volumetric_fog_inject>();
         registry.register_node<volumetric_fog_integrate>();
         registry.register_node<volumetric_fog_composite>();
+        registry.register_node<asset_preview_setup>();
+        registry.register_node<particle_fog_inject>();
+        registry.register_node<particle_simulate>();
+        registry.register_node<particle_render>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();

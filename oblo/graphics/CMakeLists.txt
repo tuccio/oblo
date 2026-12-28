@@ -4,6 +4,7 @@ target_link_libraries(
     oblo_graphics
     PUBLIC
     oblo::core
+    oblo::particles
     oblo::renderer
     oblo::resource
     PRIVATE

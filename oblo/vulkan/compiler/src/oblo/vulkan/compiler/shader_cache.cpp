@@ -289,6 +289,12 @@ namespace oblo::vk
             preprocessorOptions.linkConstantsSource.size(),
             id);
 
+        for (const auto& mod : preprocessorOptions.extraModules)
+        {
+            id = hash_xxh64(mod.name.data(), mod.name.size(), id);
+            id = hash_xxh64(mod.source.data(), mod.source.size(), id);
+        }
+
         if (!preprocessorOptions.entryPoint.empty() && preprocessorOptions.entryPoint != "main")
         {
             id = hash_xxh64(preprocessorOptions.entryPoint.data(), preprocessorOptions.entryPoint.size(), id);

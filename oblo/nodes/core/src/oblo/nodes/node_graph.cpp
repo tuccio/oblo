@@ -343,6 +343,8 @@ namespace oblo
         const h32 srcPinVertex = to_vertex_handle(src);
         const h32 dstPinVertex = to_vertex_handle(dst);
 
+        clear_connected_output(dst);
+
         if (!m_graph.add_edge(srcPinVertex, dstPinVertex))
         {
             return false;
@@ -882,8 +884,8 @@ namespace oblo
 
             // We use a compound for statements we need to execute before the rest (e.g. variables we store because they
             // are used by multiple nodes)
-            const h32 executeStatements = ast.add_node(functionBody, ast_compound{});
             const h32 preExecuteStatements = ast.add_node(functionBody, ast_compound{});
+            const h32 executeStatements = ast.add_node(functionBody, ast_compound{});
 
             // For debugging purposes, a friendlier name for the event handled in a comment
             ast.add_node(functionBody, ast_comment{.comment = eventDescriptor->name.as<hashed_string_view>()});
@@ -985,7 +987,7 @@ namespace oblo
                                 // We need to preserve the topological order when reparenting
                                 if (ast.get_parent(astNode->varDecl) != preExecuteStatements)
                                 {
-                                    ast.reparent_first(astNode->varDecl, preExecuteStatements);
+                                    ast.reparent(astNode->varDecl, preExecuteStatements);
                                 }
                             }
                             else

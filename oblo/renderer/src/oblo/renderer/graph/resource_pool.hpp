@@ -43,13 +43,13 @@ namespace oblo
         void end_build(gpu::gpu_instance& ctx);
 
         h32<transient_texture_resource> add_transient_texture(
-            const gpu::image_descriptor& initializer, lifetime_range range, h32<stable_texture_resource> stableId);
+            const gpu::image_descriptor& initializer, lifetime_range range, h64<stable_texture_resource> stableId);
 
         h32<transient_texture_resource> add_external_texture(gpu::gpu_instance& gpu, h32<gpu::image> externalImage);
         h32<transient_texture_resource> add_external_texture(const frame_graph_texture_impl& t);
 
         h32<transient_buffer_resource> add_transient_buffer(
-            u64 size, flags<gpu::buffer_usage> usage, h32<stable_buffer_resource> stableId);
+            u64 size, flags<gpu::buffer_usage> usage, h64<stable_buffer_resource> stableId);
 
         void add_transient_texture_usage(h32<transient_texture_resource> transientTexture, gpu::image_usage usage);
         void add_transient_buffer_usage(h32<transient_buffer_resource> transientBuffer, gpu::buffer_usage usage);
@@ -59,6 +59,8 @@ namespace oblo
 
         bool is_stable(h32<transient_texture_resource> id) const;
         bool is_stable(h32<transient_buffer_resource> id) const;
+
+        bool has_stable_buffer(h64<stable_buffer_resource> id, u64 size, flags<gpu::buffer_usage> usage) const;
 
         u32 get_frames_alive_count(h32<transient_texture_resource> id) const;
         u32 get_frames_alive_count(h32<transient_buffer_resource> id) const;
@@ -107,7 +109,7 @@ namespace oblo
     private:
         struct stable_texture_key
         {
-            h32<stable_texture_resource> stableId;
+            h64<stable_texture_resource> stableId;
             gpu::image_descriptor descriptor;
 
             bool operator==(const stable_texture_key& rhs) const;
@@ -120,7 +122,7 @@ namespace oblo
 
         struct stable_buffer_key
         {
-            h32<stable_buffer_resource> stableId;
+            h64<stable_buffer_resource> stableId;
             flags<gpu::buffer_usage> usage;
             u64 size;
 
