@@ -500,7 +500,8 @@ namespace oblo::editor
 
                         if (toolbarButton(u.make_id("pe_preview"), "Preview"_hsv, m_showPreview))
                         {
-                            m_showPreview = !m_showPreview;
+                            m_showPreview = true;
+
                             if (m_showPreview && !m_previewSpirv.valid)
                             {
                                 compile_preview();
@@ -509,7 +510,7 @@ namespace oblo::editor
 
                         if (toolbarButton(u.make_id("pe_settings"), "Settings"_hsv, m_showSettings))
                         {
-                            m_showSettings = !m_showSettings;
+                            m_showSettings = true;
                         }
 
                         if (toolbarButton(u.make_id("pe_slang"), "Slang"_hsv, m_showSlang))
@@ -536,24 +537,53 @@ namespace oblo::editor
                     const ui::layout_id settingsPanelId = u.make_id("p_settings");
                     const ui::layout_id slangPanelId = u.make_id("p_slang");
 
-                    if (!m_dockSpace.find_panel_leaf(graphPanelId))
+                    h32 graphLeaf = m_dockSpace.find_panel_leaf(graphPanelId);
+                    if (!graphLeaf)
                     {
-                        m_dockSpace.add_panel(graphPanelId, "Graph"_hsv, {}, ui::dock_zone::center, false);
+                        graphLeaf = m_dockSpace.add_panel(graphPanelId, "Graph"_hsv, {}, ui::dock_zone::center, false);
                     }
 
-                    if (m_showPreview && !m_dockSpace.find_panel_leaf(previewPanelId))
+                    h32 previewLeaf = m_dockSpace.find_panel_leaf(previewPanelId);
+                    if (m_showPreview && !previewLeaf)
                     {
-                        m_dockSpace.add_panel(previewPanelId, "Preview"_hsv, {}, ui::dock_zone::right, true);
+                        previewLeaf = m_dockSpace.add_panel(previewPanelId,
+                            "Preview"_hsv,
+                            graphLeaf,
+                            ui::dock_zone::left,
+                            true,
+                            0.28f);
                     }
 
                     if (m_showSettings && !m_dockSpace.find_panel_leaf(settingsPanelId))
                     {
-                        m_dockSpace.add_panel(settingsPanelId, "Settings"_hsv, {}, ui::dock_zone::right, true);
+                        if (previewLeaf)
+                        {
+                            m_dockSpace.add_panel(settingsPanelId,
+                                "Settings"_hsv,
+                                previewLeaf,
+                                ui::dock_zone::bottom,
+                                true,
+                                0.55f);
+                        }
+                        else
+                        {
+                            m_dockSpace.add_panel(settingsPanelId,
+                                "Settings"_hsv,
+                                graphLeaf,
+                                ui::dock_zone::left,
+                                true,
+                                0.28f);
+                        }
                     }
 
                     if (m_showSlang && !m_dockSpace.find_panel_leaf(slangPanelId))
                     {
-                        m_dockSpace.add_panel(slangPanelId, "Generated Slang"_hsv, {}, ui::dock_zone::right, true);
+                        m_dockSpace.add_panel(slangPanelId,
+                            "Generated Slang"_hsv,
+                            graphLeaf,
+                            ui::dock_zone::right,
+                            true,
+                            0.70f);
                     }
 
                     m_dockSpace.begin_dock_space(u, dockRect);

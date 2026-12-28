@@ -93,8 +93,12 @@ namespace oblo::ui
         return count;
     }
 
-    h32<dock_node> dock_space::add_panel(
-        layout_id panelId, hashed_string_view title, h32<dock_node> targetLeaf, dock_zone zone, bool closable)
+    h32<dock_node> dock_space::add_panel(layout_id panelId,
+        hashed_string_view title,
+        h32<dock_node> targetLeaf,
+        dock_zone zone,
+        bool closable,
+        f32 splitRatio)
     {
         m_panels[panelId] = {title, closable};
 
@@ -146,10 +150,10 @@ namespace oblo::ui
             return targetLeaf;
         }
 
-        return split_leaf(targetLeaf, zone, panelId);
+        return split_leaf(targetLeaf, zone, panelId, splitRatio);
     }
 
-    h32<dock_node> dock_space::split_leaf(h32<dock_node> leaf, dock_zone zone, layout_id newPanelId)
+    h32<dock_node> dock_space::split_leaf(h32<dock_node> leaf, dock_zone zone, layout_id newPanelId, f32 splitRatio)
     {
         const h32<dock_node> existingChild = allocate_node();
         const h32<dock_node> newChild = allocate_node();
@@ -168,7 +172,7 @@ namespace oblo::ui
 
         parentNode.tabs.clear();
         parentNode.activeTab = 0;
-        parentNode.splitRatio = 0.5f;
+        parentNode.splitRatio = splitRatio;
 
         switch (zone)
         {

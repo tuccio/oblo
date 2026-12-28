@@ -74,7 +74,8 @@ namespace oblo::ui
             hashed_string_view title,
             h32<dock_node> targetLeaf = {},
             dock_zone zone = dock_zone::center,
-            bool closable = true);
+            bool closable = true,
+            f32 splitRatio = 0.5f);
 
         bool close_panel(layout_id panelId);
 
@@ -150,7 +151,7 @@ namespace oblo::ui
         }
 
         h32<dock_node> allocate_node();
-        h32<dock_node> split_leaf(h32<dock_node> leaf, dock_zone zone, layout_id newPanelId);
+        h32<dock_node> split_leaf(h32<dock_node> leaf, dock_zone zone, layout_id newPanelId, f32 splitRatio = 0.5f);
         void prune_empty_leaf(h32<dock_node> leaf);
         void resolve_node(context& ctx, h32<dock_node> nodeHandle, rect bounds);
         dock_zone compute_drop_zone(rect leafRect, vec2 mousePos) const;
