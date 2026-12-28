@@ -125,6 +125,7 @@ namespace oblo
                 continue;
             }
 
+            bin.acquire(e.paramsBuffer, buffer_usage::uniform);
             bin.acquire(e.particlesBuffer, buffer_usage::storage_read);
             bin.acquire(e.aliveListBuffer, buffer_usage::storage_read);
             bin.acquire(e.indirectArgsBuffer, buffer_usage::indirect);
@@ -175,6 +176,7 @@ namespace oblo
                     {"b_CameraBuffer"_hsv, inCameraBuffer},
                     {"b_FogSettings"_hsv, inFogSettingsBuffer},
                     {"b_FogClusterParams"_hsv, paramsBuffer},
+                    {"b_Params"_hsv, e.paramsBuffer},
                     {"b_Particles"_hsv, e.particlesBuffer},
                     {"b_AliveList"_hsv, e.aliveListBuffer},
                     {"b_IndirectArgs"_hsv, e.indirectArgsBuffer},
