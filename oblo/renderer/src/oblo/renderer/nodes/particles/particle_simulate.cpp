@@ -155,6 +155,7 @@ namespace oblo
                         .entryPoint = "main",
                         .contentHash = hash_xxh64(emitter.renderFragSpirv.data(), emitter.renderFragSpirv.size()),
                     },
+                .capacity = emitter.capacity,
                 .additive = emitter.additive,
                 .injectIntoFog = emitter.injectIntoFog,
             });

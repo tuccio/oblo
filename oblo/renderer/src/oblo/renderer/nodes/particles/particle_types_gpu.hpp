@@ -69,6 +69,7 @@ namespace oblo
         pin::buffer indirectArgsBuffer;
         shader_bytecode vertexBytecode;
         shader_bytecode fragmentBytecode;
+        u32 capacity{0};
         bool additive{false};
         bool injectIntoFog{false};
     };
