@@ -182,6 +182,9 @@ namespace oblo::gpu::vk
         void cmd_clear_color_image(
             hptr<command_buffer> cmd, h32<image> dst, const gpu::clear_color_value& color) override;
 
+        void cmd_clear_depth_stencil_image(
+            hptr<command_buffer> cmd, h32<image> dst, const gpu::clear_depth_stencil_value& value) override;
+
         // Barriers and synchronization
 
         void cmd_apply_barriers(hptr<command_buffer> cmd, const memory_barrier_descriptor& descriptor) override;

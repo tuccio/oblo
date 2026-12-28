@@ -14,9 +14,9 @@
 #include <oblo/editor/providers/asset_editor_provider.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor.hpp>
+#include <oblo/editor/ui/orbit_preview_viewport.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/log/log.hpp>
-#include <oblo/math/view_projection.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_interface.hpp>
 #include <oblo/modules/module_manager.hpp>
@@ -35,9 +35,6 @@
 #include <oblo/renderer/templates/graph_templates.hpp>
 #include <oblo/vulkan/compiler/compiler_module.hpp>
 #include <oblo/vulkan/compiler/shader_compiler.hpp>
-
-#include <chrono>
-#include <cmath>
 
 namespace oblo::editor
 {
@@ -857,31 +854,7 @@ namespace oblo::editor
                 }
 
                 // Orbit camera controls inside the preview image rect
-                const vec2 mp = u.mouse_position();
-                const bool imgHovered = imgRect.contains(mp) && !u.is_any_popup_open();
-                if (imgHovered && u.mouse_wheel().y != 0.f)
-                {
-                    m_previewDistance = max(0.5f, min(50.f, m_previewDistance * (1.f - u.mouse_wheel().y * 0.1f)));
-                }
-
-                if (imgHovered && u.mouse_clicked_this_frame(mouse_key::left))
-                {
-                    m_previewOrbiting = true;
-                }
-
-                if (m_previewOrbiting)
-                {
-                    if (u.mouse_down_this_frame(mouse_key::left))
-                    {
-                        const vec2 delta = u.mouse_delta();
-                        m_previewYaw -= delta.x * 0.008f;
-                        m_previewPitch = max(-1.4f, min(1.4f, m_previewPitch + delta.y * 0.008f));
-                    }
-                    else
-                    {
-                        m_previewOrbiting = false;
-                    }
-                }
+                m_previewViewport.update_controls(u, imgRect);
 
                 if (!m_frameGraph)
                 {
@@ -896,42 +869,14 @@ namespace oblo::editor
 
                 if (!m_previewGraph)
                 {
-                    const auto tmpl = particle_preview::create(m_previewNodeRegistry);
-                    m_previewGraph = m_frameGraph->instantiate(tmpl, "Particle Preview");
+                    const auto tmpl = asset_preview::create_particle_preview(m_previewNodeRegistry);
+                    m_previewGraph = m_frameGraph->instantiate(tmpl, "Asset Preview (Particles)");
                 }
 
                 const f32 dpiScale = u.dpi_scale();
                 const vec2u res{max(1u, u32(imgRect.width * dpiScale)), max(1u, u32(imgRect.height * dpiScale))};
-                const f32 aspect = f32(res.y) / f32(res.x);
-
-                const f32 cp = std::cos(m_previewPitch);
-                const vec3 camPos{
-                    m_previewDistance * cp * std::sin(m_previewYaw),
-                    m_previewDistance * std::sin(m_previewPitch),
-                    m_previewDistance * cp * std::cos(m_previewYaw),
-                };
-
-                const mat4 view = make_look_at(camPos, {0.f, 1.f, 0.f}, {0.f, 0.f, 0.f});
-                mat4 invProj{};
-                const mat4 proj = make_perspective_matrix(60_deg, aspect, 0.05f, 200.f, &invProj);
-                const mat4 vp = proj * view;
-
-                camera_buffer cam{};
-                cam.view = view;
-                cam.projection = proj;
-                cam.viewProjection = vp;
-                cam.invProjection = invProj;
-                cam.lastFrameViewProjection = vp;
-                cam.position = camPos;
-                cam.lastFramePosition = camPos;
-                cam.near = 0.05f;
-                cam.far = 200.f;
-
-                const auto now = std::chrono::steady_clock::now();
-                const f32 dt = m_previewHasTime ? min(0.1f, std::chrono::duration<f32>(now - m_previewLastTime).count())
-                                                : (1.f / 60.f);
-                m_previewLastTime = now;
-                m_previewHasTime = true;
+                const camera_buffer cam = m_previewViewport.build_camera_buffer(res);
+                const f32 dt = m_previewViewport.tick_dt();
                 const particle_emitter_settings settings{
                     .playing = m_previewPlaying,
                     .looping = true,
@@ -961,24 +906,16 @@ namespace oblo::editor
                     });
                 }
 
-                m_frameGraph->set_input(m_previewGraph, particle_preview::InResolution, res).assert_value();
-                m_frameGraph->set_input(m_previewGraph, particle_preview::InCameraBuffer, cam).assert_value();
+                m_frameGraph->set_input(m_previewGraph, asset_preview::InResolution, res).assert_value();
+                m_frameGraph->set_input(m_previewGraph, asset_preview::InCameraBuffer, cam).assert_value();
                 m_frameGraph
                     ->set_input(m_previewGraph,
-                        particle_preview::InParticleEmitters,
+                        asset_preview::InParticleEmitters,
                         span<const particle_emitter_data>{m_previewEmitterData})
                     .assert_value();
 
-                const auto texId = shell.add_external_image(*m_frameGraph, m_previewGraph, particle_preview::OutColor);
-                ui::draw_command imgCmd{};
-                imgCmd.kind = ui::draw_command_kind::textured_rect;
-                imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
-                imgCmd.texturedRect = {
-                    .bounds = imgRect,
-                    .uvRect = {0.f, 0.f, 1.f, 1.f},
-                    .texture = texId,
-                };
-                u.add_layer_draw_command(imgCmd, ui::draw_layer::floating, &imgRect);
+                m_previewViewport
+                    .draw_graph_output(shell, u, *m_frameGraph, m_previewGraph, asset_preview::OutColor, imgRect);
             }
 
             void compile_preview()
@@ -1072,15 +1009,10 @@ namespace oblo::editor
             compiled_preview_spirv m_previewSpirv;
             particle_emitter_runtime m_previewRuntime;
             dynamic_array<particle_emitter_data> m_previewEmitterData;
-            f32 m_previewYaw{0.6f};
-            f32 m_previewPitch{0.35f};
-            f32 m_previewDistance{5.f};
+            orbit_preview_viewport m_previewViewport;
             f32 m_previewSpawnRate{50.f};
             u32 m_previewCapacityOverride{0};
-            std::chrono::steady_clock::time_point m_previewLastTime{};
-            bool m_previewHasTime{false};
             bool m_previewPlaying{true};
-            bool m_previewOrbiting{false};
             bool m_showPreview{true};
             bool m_showSettings{true};
             bool m_showSlang{false};

@@ -1339,6 +1339,18 @@ namespace oblo
         }
     }
 
+    void frame_graph_execute_context::clear_depth_stencil_image(pin::texture dst,
+        const gpu::clear_depth_stencil_value& value) const
+    {
+        const frame_graph_texture_impl& image = access_storage_resource(m_frameGraph, dst);
+        const auto profile = m_state.gpu->cmd_profile_begin(m_state.commandBuffer, "Clear Depth Stencil Image");
+        m_state.gpu->cmd_clear_depth_stencil_image(m_state.commandBuffer, image.handle, value);
+        if (profile)
+        {
+            m_state.gpu->cmd_profile_end(m_state.commandBuffer, *profile);
+        }
+    }
+
     vec2u frame_graph_execute_context::get_resolution(pin::texture h) const
     {
         const frame_graph_texture_impl& t = access_storage_resource(m_frameGraph, h);

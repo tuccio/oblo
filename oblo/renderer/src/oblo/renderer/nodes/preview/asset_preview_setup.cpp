@@ -1,13 +1,13 @@
-#include <oblo/renderer/nodes/particles/particle_preview_setup.hpp>
+#include <oblo/renderer/nodes/preview/asset_preview_setup.hpp>
 
 #include <oblo/gpu/structs.hpp>
 #include <oblo/renderer/graph/node_common.hpp>
 
 namespace oblo
 {
-    void particle_preview_setup::init(const frame_graph_init_context&) {}
+    void asset_preview_setup::init(const frame_graph_init_context&) {}
 
-    void particle_preview_setup::build(const frame_graph_build_context& ctx)
+    void asset_preview_setup::build(const frame_graph_build_context& ctx)
     {
         const vec2u res = ctx.access(inResolution);
         const u32 w = max(1u, res.x);
@@ -26,7 +26,7 @@ namespace oblo
                 .width = w,
                 .height = h,
                 .format = gpu::image_format::r16g16b16a16_sfloat,
-                .debugLabel = "Particle Preview Color",
+                .debugLabel = "Asset Preview Color",
             },
             texture_usage::transfer_destination);
 
@@ -34,18 +34,18 @@ namespace oblo
             {
                 .width = w,
                 .height = h,
-                .format = gpu::image_format::r32_sfloat,
-                .debugLabel = "Particle Preview Depth",
+                .format = gpu::image_format::d24_unorm_s8_uint,
+                .debugLabel = "Asset Preview Depth",
             },
             texture_usage::transfer_destination);
     }
 
-    void particle_preview_setup::execute(const frame_graph_execute_context& ctx)
+    void asset_preview_setup::execute(const frame_graph_execute_context& ctx)
     {
         if (const auto pass = ctx.begin_pass(clearPassInstance))
         {
             ctx.clear_color_image(outColor, {.f32 = {0.07f, 0.08f, 0.10f, 1.f}});
-            ctx.clear_color_image(outDepth, {.f32 = {0.f, 0.f, 0.f, 0.f}});
+            ctx.clear_depth_stencil_image(outDepth, {.depth = 0.f, .stencil = 0u});
             ctx.end_pass();
         }
     }

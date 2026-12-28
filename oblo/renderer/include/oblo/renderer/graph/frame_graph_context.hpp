@@ -369,6 +369,8 @@ namespace oblo
 
         void clear_color_image(pin::texture dstTexture, const gpu::clear_color_value& color) const;
 
+        void clear_depth_stencil_image(pin::texture dstTexture, const gpu::clear_depth_stencil_value& value) const;
+
         vec2u get_resolution(pin::texture h) const;
 
         bool is_recording_metrics() const;

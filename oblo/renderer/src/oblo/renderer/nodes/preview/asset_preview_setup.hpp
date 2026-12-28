@@ -7,7 +7,7 @@
 
 namespace oblo
 {
-    struct particle_preview_setup
+    struct asset_preview_setup
     {
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCameraBuffer;
