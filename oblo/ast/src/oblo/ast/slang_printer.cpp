@@ -150,7 +150,7 @@ namespace oblo
 
                 write_indent();
                 m_out.format("{} {}(",
-                    slang_printer::map_type_name(string_view{funcNode.node.functionDecl.returnType}),
+                    slang_printer::map_type_name(funcNode.node.functionDecl.returnType),
                     string_view{funcNode.node.functionDecl.name});
 
                 for (usize i = 0; i < params.size(); ++i)
@@ -167,7 +167,7 @@ namespace oblo
                         m_out.format("{} ", string_view{p.qualifier});
                     }
 
-                    m_out.format("{} {}", slang_printer::map_type_name(string_view{p.type}), string_view{p.name});
+                    m_out.format("{} {}", slang_printer::map_type_name(p.type), string_view{p.name});
                 }
 
                 if (!body)
@@ -490,7 +490,7 @@ namespace oblo
                 }
 
                 case ast_node_kind::construct_type: {
-                    m_out.format("{}(", slang_printer::map_type_name(string_view{n.node.constructType.type}));
+                    m_out.format("{}(", slang_printer::map_type_name(n.node.constructType.type));
                     bool first = true;
 
                     for (const h32<ast_node> child : m_ast.children(nodeId))
@@ -584,33 +584,33 @@ namespace oblo
         };
     }
 
-    string_view slang_printer::map_type_name(string_view typeName)
+    string_view slang_printer::map_type_name(hashed_string_view typeName)
     {
-        if (typeName == "f32")
+        if (typeName == "f32"_hsv)
         {
             return "float";
         }
-        if (typeName == "f64")
+        if (typeName == "f64"_hsv)
         {
             return "double";
         }
-        if (typeName == "i32")
+        if (typeName == "i32"_hsv)
         {
             return "int";
         }
-        if (typeName == "u32")
+        if (typeName == "u32"_hsv)
         {
             return "uint";
         }
-        if (typeName == "vec2")
+        if (typeName == "vec2"_hsv)
         {
             return "float2";
         }
-        if (typeName == "vec3")
+        if (typeName == "vec3"_hsv)
         {
             return "float3";
         }
-        if (typeName == "vec4")
+        if (typeName == "vec4"_hsv)
         {
             return "float4";
         }

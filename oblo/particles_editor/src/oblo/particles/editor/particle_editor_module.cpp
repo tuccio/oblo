@@ -665,46 +665,63 @@ namespace oblo::editor
                                                    .build(u.get_layout());
                                     ui::label(u, {}, "Blend Mode"_hsv, {.textColor = t.textDisabled});
 
-                                    auto btnRow = ui::container_builder{}
-                                                      .direction(ui::layout_direction::left_to_right)
-                                                      .width(ui::percent_size(1.f))
-                                                      .gap(6.f)
-                                                      .build(u.get_layout());
-
-                                    const auto blendBtn =
-                                        [&](ui::layout_id id, hashed_string_view label, particle_blend_mode mode)
+                                    const hashed_string_view blendOptions[] = {"Alpha"_hsv, "Additive"_hsv};
+                                    u32 blendIdx = u32(desc.blendMode);
+                                    if (ui::radio_switch(u, u.make_id("ps_blend"), blendOptions, blendIdx))
                                     {
-                                        const bool selected = desc.blendMode == mode;
-                                        const bool hov = u.is_hovered(id);
-                                        const ui::color bg = selected
-                                            ? ui::color{t.accent.r, t.accent.g, t.accent.b, hov ? 0.28f : 0.20f}
-                                            : (hov ? t.frameBgHovered : t.frameBg);
-                                        const ui::color border =
-                                            selected ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.55f} : t.border;
-                                        {
-                                            auto btn = ui::container_builder{}
-                                                           .id(id)
-                                                           .direction(ui::layout_direction::left_to_right)
-                                                           .width(ui::percent_size(0.5f))
-                                                           .height(ui::fixed_size(24.f))
-                                                           .background_color(bg)
-                                                           .border_color(border)
-                                                           .border_width(1.f)
-                                                           .corner_radius(4.f)
-                                                           .align_x(ui::alignment_x::center)
-                                                           .align_y(ui::alignment_y::center)
-                                                           .build(u.get_layout());
-                                            ui::label(u, {}, label, {.textColor = selected ? t.text : t.textDisabled});
-                                        }
+                                        desc.blendMode = static_cast<particle_blend_mode>(blendIdx);
+                                    }
+                                }
 
-                                        if (u.was_clicked(id))
-                                        {
-                                            desc.blendMode = mode;
-                                        }
-                                    };
+                                // Shape
+                                {
+                                    auto row = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::percent_size(1.f))
+                                                   .gap(4.f)
+                                                   .build(u.get_layout());
+                                    ui::label(u, {}, "Shape"_hsv, {.textColor = t.textDisabled});
 
-                                    blendBtn(u.make_id("ps_blend_alpha"), "Alpha"_hsv, particle_blend_mode::alpha);
-                                    blendBtn(u.make_id("ps_blend_add"), "Additive"_hsv, particle_blend_mode::additive);
+                                    const hashed_string_view shapeOptions[] = {"Soft"_hsv, "Circle"_hsv, "Rect"_hsv};
+                                    u32 shapeIdx = u32(desc.shape);
+                                    if (ui::radio_switch(u, u.make_id("ps_shape"), shapeOptions, shapeIdx))
+                                    {
+                                        desc.shape = static_cast<particle_shape>(shapeIdx);
+                                    }
+                                }
+
+                                // Alignment
+                                {
+                                    auto row = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::percent_size(1.f))
+                                                   .gap(4.f)
+                                                   .build(u.get_layout());
+                                    ui::label(u, {}, "Alignment"_hsv, {.textColor = t.textDisabled});
+
+                                    const hashed_string_view alignOptions[] = {"Billboard"_hsv, "Velocity"_hsv};
+                                    u32 alignIdx = u32(desc.alignment);
+                                    if (ui::radio_switch(u, u.make_id("ps_align"), alignOptions, alignIdx))
+                                    {
+                                        desc.alignment = static_cast<particle_alignment>(alignIdx);
+                                    }
+                                }
+
+                                if (desc.alignment == particle_alignment::velocity_stretched)
+                                {
+                                    auto row = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::percent_size(1.f))
+                                                   .gap(4.f)
+                                                   .build(u.get_layout());
+                                    ui::label(u, {}, "Stretch Factor"_hsv, {.textColor = t.textDisabled});
+                                    ui::drag_float(u,
+                                        u.make_id("ps_stretch"),
+                                        desc.stretchFactor,
+                                        0.01f,
+                                        0.f,
+                                        5.f,
+                                        ui::percent_size(1.f));
                                 }
 
                                 // Soft Fade Distance
@@ -927,6 +944,9 @@ namespace oblo::editor
                         .totalTime = step.totalTime,
                         .capacity = capacity,
                         .spawnCount = m_previewPlaying ? step.spawnCount : 0u,
+                        .shape = u32(pg->desc.shape),
+                        .alignment = u32(pg->desc.alignment),
+                        .stretchFactor = pg->desc.stretchFactor,
                         .softFadeDistance = pg->desc.softFadeDistance,
                         .additive = pg->desc.blendMode == particle_blend_mode::additive,
                         .spawnSpirv = m_previewSpirv.spawn,

@@ -13,7 +13,7 @@ namespace oblo
 
         const h32 root = ast.get_root();
         const h32 fn = ast.add_node(root, ast_function_declaration{.name = "particle_update", .returnType = "void"});
-        ast.add_node(fn, ast_function_parameter{.name = "p", .type = "Particle", .qualifier = "inout"});
+        ast.add_node(fn, ast_function_parameter{.name = "p", .type = "particle", .qualifier = "inout"});
         ast.add_node(fn, ast_function_parameter{.name = "dt", .type = "f32"});
 
         const h32 body = ast.add_node(fn, ast_function_body{});
@@ -39,7 +39,7 @@ namespace oblo
         const auto res = printer.emit(ast, out);
         ASSERT_TRUE(res) << res.error().message;
 
-        const string_view expected = "void particle_update(inout Particle p, float dt)\n"
+        const string_view expected = "void particle_update(inout particle p, float dt)\n"
                                      "{\n"
                                      "    p.position = (p.position + (p.velocity * dt));\n"
                                      "}\n\n";
@@ -54,7 +54,7 @@ namespace oblo
 
         const h32 root = ast.get_root();
         const h32 fn = ast.add_node(root, ast_function_declaration{.name = "check_kill", .returnType = "void"});
-        ast.add_node(fn, ast_function_parameter{.name = "p", .type = "Particle", .qualifier = "inout"});
+        ast.add_node(fn, ast_function_parameter{.name = "p", .type = "particle", .qualifier = "inout"});
         ast.add_node(fn, ast_function_parameter{.name = "alive", .type = "bool", .qualifier = "inout"});
 
         const h32 body = ast.add_node(fn, ast_function_body{});
@@ -77,7 +77,7 @@ namespace oblo
         const auto res = printer.emit(ast, out);
         ASSERT_TRUE(res) << res.error().message;
 
-        const string_view expected = "void check_kill(inout Particle p, inout bool alive)\n"
+        const string_view expected = "void check_kill(inout particle p, inout bool alive)\n"
                                      "{\n"
                                      "    if ((p.position.y < 0.0f))\n"
                                      "    {\n"
@@ -133,6 +133,6 @@ namespace oblo
         EXPECT_EQ(slang_printer::map_type_name("vec3"), "float3");
         EXPECT_EQ(slang_printer::map_type_name("vec4"), "float4");
         EXPECT_EQ(slang_printer::map_type_name("bool"), "bool");
-        EXPECT_EQ(slang_printer::map_type_name("Particle"), "Particle");
+        EXPECT_EQ(slang_printer::map_type_name("particle"), "particle");
     }
 }

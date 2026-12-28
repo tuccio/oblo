@@ -13,6 +13,9 @@ namespace oblo
 
         constexpr hashed_string_view kCapacity = "capacity"_hsv;
         constexpr hashed_string_view kBlendMode = "blendMode"_hsv;
+        constexpr hashed_string_view kShape = "shape"_hsv;
+        constexpr hashed_string_view kAlignment = "alignment"_hsv;
+        constexpr hashed_string_view kStretchFactor = "stretchFactor"_hsv;
         constexpr hashed_string_view kSoftFadeDistance = "softFadeDistance"_hsv;
         constexpr hashed_string_view kInjectIntoFog = "injectIntoFog"_hsv;
         constexpr hashed_string_view kTextureAsset = "textureAsset"_hsv;
@@ -27,6 +30,9 @@ namespace oblo
         const u32 descNode = doc.child_object(root, kDesc);
         doc.child_value(descNode, kCapacity, property_value_wrapper{asset.desc.capacity});
         doc.child_value(descNode, kBlendMode, property_value_wrapper{u32(asset.desc.blendMode)});
+        doc.child_value(descNode, kShape, property_value_wrapper{u32(asset.desc.shape)});
+        doc.child_value(descNode, kAlignment, property_value_wrapper{u32(asset.desc.alignment)});
+        doc.child_value(descNode, kStretchFactor, property_value_wrapper{asset.desc.stretchFactor});
         doc.child_value(descNode, kSoftFadeDistance, property_value_wrapper{asset.desc.softFadeDistance});
         doc.child_value(descNode, kInjectIntoFog, property_value_wrapper{asset.desc.injectIntoFog});
         doc.child_value(descNode, kTextureAsset, property_value_wrapper{asset.desc.textureAsset});
@@ -63,6 +69,21 @@ namespace oblo
             if (const u32 n = doc.find_child(descNode, kBlendMode); n != data_node::Invalid)
             {
                 asset.desc.blendMode = static_cast<particle_blend_mode>(doc.read_u32(n).value_or(0u));
+            }
+
+            if (const u32 n = doc.find_child(descNode, kShape); n != data_node::Invalid)
+            {
+                asset.desc.shape = static_cast<particle_shape>(doc.read_u32(n).value_or(0u));
+            }
+
+            if (const u32 n = doc.find_child(descNode, kAlignment); n != data_node::Invalid)
+            {
+                asset.desc.alignment = static_cast<particle_alignment>(doc.read_u32(n).value_or(0u));
+            }
+
+            if (const u32 n = doc.find_child(descNode, kStretchFactor); n != data_node::Invalid)
+            {
+                asset.desc.stretchFactor = doc.read_f32(n).value_or(asset.desc.stretchFactor);
             }
 
             if (const u32 n = doc.find_child(descNode, kSoftFadeDistance); n != data_node::Invalid)

@@ -4,7 +4,7 @@ import renderer.camera;
 [[vk::binding(0, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
 [[vk::binding(1, 0)]]
-ConstantBuffer<ParticleFrameParams> b_Params;
+ConstantBuffer<particle_frame_params> b_Params;
 [[vk::binding(4, 0)]]
 Texture2D<float> t_InDepthBuffer;
 
@@ -21,14 +21,30 @@ struct FragmentInput
 float4 main(FragmentInput input) : SV_Target0
 {
     const float2 centered = input.uv * 2.0f - 1.0f;
-    const float distSq = dot(centered, centered);
+    float shapeMask = 1.0f;
 
-    if (distSq > 1.0f)
+    if (b_Params.shape == particle_shape.soft_circle)
     {
-        discard;
-    }
+        const float distSq = dot(centered, centered);
 
-    const float softCircle = pow(saturate(1.0f - distSq), 1.5f);
+        if (distSq > 1.0f)
+        {
+            discard;
+        }
+
+        shapeMask = pow(saturate(1.0f - distSq), 1.5f);
+    }
+    else if (b_Params.shape == particle_shape.circle)
+    {
+        const float dist = length(centered);
+        const float aa = max(fwidth(dist), 0.001f);
+        shapeMask = 1.0f - smoothstep(1.0f - aa, 1.0f + aa, dist);
+
+        if (shapeMask <= 0.001f)
+        {
+            discard;
+        }
+    }
 
     float depthFade = 1.0f;
 
@@ -48,7 +64,7 @@ float4 main(FragmentInput input) : SV_Target0
         }
     }
 
-    const float alpha = saturate(input.color.a * softCircle * depthFade);
+    const float alpha = saturate(input.color.a * shapeMask * depthFade);
     const float3 hdrColor = input.color.rgb * (1.0f + max(0.0f, input.emissive));
     return float4(hdrColor, alpha);
 }

@@ -653,6 +653,13 @@ namespace oblo::ui
 
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3]);
 
+    /// @brief Horizontal mutually-exclusive selector (radio / segmented control).
+    bool radio_switch(context& ctx,
+        layout_id id,
+        span<const hashed_string_view> options,
+        u32& selectedIndex,
+        sizing width = fill_size());
+
     bool begin_table(context& ctx, layout_id id, u32 columnCount);
     void table_setup_column(
         context& ctx, u32 colIndex, hashed_string_view label, f32 widthWeight = 1.f, f32 fixedWidth = 0.f);

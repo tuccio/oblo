@@ -3010,6 +3010,78 @@ namespace oblo::ui
         }
     }
 
+    bool radio_switch(
+        context& ctx, layout_id id, span<const hashed_string_view> options, u32& selectedIndex, sizing width)
+    {
+        if (options.empty())
+        {
+            return false;
+        }
+
+        const theme& t = ctx.get_theme();
+        bool changed = false;
+
+        const id_scope scope{ctx, id.value};
+
+        auto row = container_builder{}
+                       .id(id)
+                       .direction(layout_direction::left_to_right)
+                       .width(width)
+                       .height(fixed_size(24.f))
+                       .background_color(t.frameBg)
+                       .border_color(t.border)
+                       .border_width(1.f)
+                       .corner_radius(4.f)
+                       .padding({2.f, 2.f, 2.f, 2.f})
+                       .gap(0.f)
+                       .clip_children(true)
+                       .build(ctx.get_layout());
+
+        const f32 itemWidthPct = 1.f / f32(options.size());
+
+        for (u32 i = 0; i < u32(options.size()); ++i)
+        {
+            ctx.push_id(i);
+            const layout_id btnId = ctx.make_id("seg");
+            const bool selected = selectedIndex == i;
+            const bool hov = ctx.is_hovered(btnId);
+
+            const color bg = selected ? color{t.accent.r, t.accent.g, t.accent.b, hov ? 0.30f : 0.22f}
+                                      : (hov ? t.frameBgHovered : color{0.f, 0.f, 0.f, 0.f});
+            const color border =
+                selected ? color{t.accent.r, t.accent.g, t.accent.b, 0.55f} : color{0.f, 0.f, 0.f, 0.f};
+
+            {
+                auto btn = container_builder{}
+                               .id(btnId)
+                               .direction(layout_direction::left_to_right)
+                               .width(percent_size(itemWidthPct))
+                               .height(percent_size(1.f))
+                               .background_color(bg)
+                               .border_color(border)
+                               .border_width(selected ? 1.f : 0.f)
+                               .corner_radius(3.f)
+                               .padding({4.f, 4.f, 0.f, 0.f})
+                               .align_x(alignment_x::center)
+                               .align_y(alignment_y::center)
+                               .clip_children(true)
+                               .build(ctx.get_layout());
+
+                label(ctx, {}, options[i], {.textColor = selected ? t.text : t.textDisabled});
+            }
+
+            if (!ctx.is_disabled() && ctx.was_clicked(btnId) && selectedIndex != i)
+            {
+                selectedIndex = i;
+                changed = true;
+            }
+
+            ctx.pop_id();
+        }
+
+        return changed;
+    }
+
     bool color_edit3(context& ctx, layout_id id, f32 rgb[3])
     {
         const theme& t = ctx.get_theme();

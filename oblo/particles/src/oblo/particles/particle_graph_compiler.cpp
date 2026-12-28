@@ -74,24 +74,24 @@ namespace oblo
                 hasSpawn = true;
                 n.node.functionDecl.name = "particle_init"_hsv;
                 ast.add_node_first(child,
-                    ast_function_parameter{.name = "params"_hsv, .type = "ParticleFrameParams"_hsv});
+                    ast_function_parameter{.name = "params"_hsv, .type = "particle_frame_params"_hsv});
                 ast.add_node_first(child,
                     ast_function_parameter{.name = "rng"_hsv, .type = "uint"_hsv, .qualifier = "inout"_hsv});
                 ast.add_node_first(child,
-                    ast_function_parameter{.name = "p"_hsv, .type = "Particle"_hsv, .qualifier = "inout"_hsv});
+                    ast_function_parameter{.name = "p"_hsv, .type = "particle"_hsv, .qualifier = "inout"_hsv});
             }
             else if (string_view{n.node.functionDecl.name} == updateGeneratedName.as<string_view>())
             {
                 hasUpdate = true;
                 n.node.functionDecl.name = "particle_update"_hsv;
                 ast.add_node_first(child,
-                    ast_function_parameter{.name = "params"_hsv, .type = "ParticleFrameParams"_hsv});
+                    ast_function_parameter{.name = "params"_hsv, .type = "particle_frame_params"_hsv});
                 ast.add_node_first(child,
                     ast_function_parameter{.name = "alive"_hsv, .type = "bool"_hsv, .qualifier = "inout"_hsv});
                 ast.add_node_first(child,
                     ast_function_parameter{.name = "rng"_hsv, .type = "uint"_hsv, .qualifier = "inout"_hsv});
                 ast.add_node_first(child,
-                    ast_function_parameter{.name = "p"_hsv, .type = "Particle"_hsv, .qualifier = "inout"_hsv});
+                    ast_function_parameter{.name = "p"_hsv, .type = "particle"_hsv, .qualifier = "inout"_hsv});
             }
         }
 
@@ -107,15 +107,15 @@ namespace oblo
 
         if (!hasSpawn)
         {
-            out.append("void particle_init(inout Particle p, inout uint rng, ParticleFrameParams params)\n"
+            out.append("void particle_init(inout particle p, inout uint rng, particle_frame_params params)\n"
                        "{\n"
                        "}\n\n");
         }
 
         if (!hasUpdate)
         {
-            out.append("void particle_update(inout Particle p, inout uint rng, inout bool alive, "
-                       "ParticleFrameParams params)\n"
+            out.append("void particle_update(inout particle p, inout uint rng, inout bool alive, "
+                       "particle_frame_params params)\n"
                        "{\n"
                        "}\n\n");
         }

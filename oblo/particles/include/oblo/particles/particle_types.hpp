@@ -14,10 +14,28 @@ namespace oblo
         additive,
     };
 
+    // Needs to match the slang equivalent
+    enum class particle_shape : u8
+    {
+        soft_circle,
+        circle,
+        rectangle,
+    };
+
+    // Needs to match the slang equivalent
+    enum class particle_alignment : u8
+    {
+        camera_billboard,
+        velocity_stretched,
+    };
+
     struct particle_system_desc
     {
         u32 capacity{4096};
         particle_blend_mode blendMode{particle_blend_mode::alpha};
+        particle_shape shape{particle_shape::soft_circle};
+        particle_alignment alignment{particle_alignment::camera_billboard};
+        f32 stretchFactor{0.25f};
         f32 softFadeDistance{0.25f};
         bool injectIntoFog{false};
         uuid textureAsset{};

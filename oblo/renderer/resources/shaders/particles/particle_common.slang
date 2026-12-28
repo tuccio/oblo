@@ -1,6 +1,6 @@
 module particle_common;
 
-public struct Particle
+public struct particle
 {
     public float3 position;
     public float age;
@@ -13,7 +13,7 @@ public struct Particle
     public uint seed;
 };
 
-public struct ParticleCounters
+public struct particle_counters
 {
     public uint deadCount;
     public uint aliveCountCurr;
@@ -21,7 +21,22 @@ public struct ParticleCounters
     public uint spawnCount;
 };
 
-public struct ParticleFrameParams
+// Needs to match the C++ equivalent (except the underlying type)
+public enum particle_shape : uint
+{
+    soft_circle,
+    circle,
+    rectangle,
+};
+
+// Needs to match the C++ equivalent (except the underlying type)
+public enum particle_alignment : uint
+{
+    camera_billboard,
+    velocity_stretched,
+};
+
+public struct particle_frame_params
 {
     public float deltaTime;
     public float totalTime;
@@ -30,12 +45,12 @@ public struct ParticleFrameParams
     public float3 emitterPosition;
     public float softFadeDistance;
     public uint spawnCount;
-    public uint _pad0;
-    public uint _pad1;
-    public uint _pad2;
+    public particle_shape shape;
+    public particle_alignment alignment;
+    public float stretchFactor;
 };
 
-public struct ParticleIndirectArgs
+public struct particle_indirect_args
 {
     public uint updateDispatchX;
     public uint updateDispatchY;

@@ -38,9 +38,9 @@ namespace oblo
         vec3 emitterPosition;
         f32 softFadeDistance;
         u32 spawnCount;
-        u32 _pad0;
-        u32 _pad1;
-        u32 _pad2;
+        u32 shape;
+        u32 alignment;
+        f32 stretchFactor;
     };
 
     struct gpu_particle_indirect_args

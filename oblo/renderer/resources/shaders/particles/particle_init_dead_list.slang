@@ -1,11 +1,11 @@
 import particles.particle_common;
 
 [[vk::binding(0, 0)]]
-ConstantBuffer<ParticleFrameParams> b_Params;
+ConstantBuffer<particle_frame_params> b_Params;
 [[vk::binding(1, 0)]]
 RWStructuredBuffer<uint> b_DeadList;
 [[vk::binding(2, 0)]]
-RWStructuredBuffer<ParticleCounters> b_Counters;
+RWStructuredBuffer<particle_counters> b_Counters;
 
 [shader("compute")]
 [numthreads(64, 1, 1)]

@@ -2,15 +2,15 @@ import particles.particle_common;
 import particle_graph;
 
 [[vk::binding(0, 0)]]
-ConstantBuffer<ParticleFrameParams> b_Params;
+ConstantBuffer<particle_frame_params> b_Params;
 [[vk::binding(1, 0)]]
-RWStructuredBuffer<Particle> b_Particles;
+RWStructuredBuffer<particle> b_Particles;
 [[vk::binding(2, 0)]]
 RWStructuredBuffer<uint> b_DeadList;
 [[vk::binding(3, 0)]]
 RWStructuredBuffer<uint> b_AliveListCurr;
 [[vk::binding(4, 0)]]
-RWStructuredBuffer<ParticleCounters> b_Counters;
+RWStructuredBuffer<particle_counters> b_Counters;
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
@@ -37,7 +37,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 
     uint rng = (particleIndex * 1973u + b_Params.frameSeed * 9277u + spawnIndex * 26699u) | 1u;
 
-    Particle p;
+    particle p;
     p.position = b_Params.emitterPosition;
     p.age = 0.0f;
     p.velocity = float3(0.0f, 1.0f, 0.0f);

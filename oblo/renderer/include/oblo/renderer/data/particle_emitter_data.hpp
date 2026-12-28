@@ -14,6 +14,9 @@ namespace oblo
         f32 totalTime{0.f};
         u32 capacity{0};
         u32 spawnCount{0};
+        u32 shape{0};
+        u32 alignment{0};
+        f32 stretchFactor{0.25f};
         f32 softFadeDistance{0.25f};
         bool additive{false};
         span<const byte> spawnSpirv{};

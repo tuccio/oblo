@@ -1,9 +1,9 @@
 import particles.particle_common;
 
 [[vk::binding(0, 0)]]
-RWStructuredBuffer<ParticleCounters> b_Counters;
+RWStructuredBuffer<particle_counters> b_Counters;
 [[vk::binding(1, 0)]]
-RWStructuredBuffer<ParticleIndirectArgs> b_IndirectArgs;
+RWStructuredBuffer<particle_indirect_args> b_IndirectArgs;
 
 [shader("compute")]
 [numthreads(1, 1, 1)]

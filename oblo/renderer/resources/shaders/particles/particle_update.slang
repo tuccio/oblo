@@ -2,9 +2,9 @@ import particles.particle_common;
 import particle_graph;
 
 [[vk::binding(0, 0)]]
-ConstantBuffer<ParticleFrameParams> b_Params;
+ConstantBuffer<particle_frame_params> b_Params;
 [[vk::binding(1, 0)]]
-RWStructuredBuffer<Particle> b_Particles;
+RWStructuredBuffer<particle> b_Particles;
 [[vk::binding(2, 0)]]
 RWStructuredBuffer<uint> b_DeadList;
 [[vk::binding(3, 0)]]
@@ -12,7 +12,7 @@ StructuredBuffer<uint> b_AliveListCurr;
 [[vk::binding(4, 0)]]
 RWStructuredBuffer<uint> b_AliveListNext;
 [[vk::binding(5, 0)]]
-RWStructuredBuffer<ParticleCounters> b_Counters;
+RWStructuredBuffer<particle_counters> b_Counters;
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
@@ -26,7 +26,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     }
 
     const uint particleIndex = b_AliveListCurr[aliveIdx];
-    Particle p = b_Particles[particleIndex];
+    particle p = b_Particles[particleIndex];
 
     uint rng = p.seed ^ (b_Params.frameSeed * 747796405u);
     bool alive = true;

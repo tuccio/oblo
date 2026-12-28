@@ -11,6 +11,9 @@ namespace oblo
     {
         constexpr hashed_string_view kResCapacity = "capacity"_hsv;
         constexpr hashed_string_view kResBlendMode = "blendMode"_hsv;
+        constexpr hashed_string_view kResShape = "shape"_hsv;
+        constexpr hashed_string_view kResAlignment = "alignment"_hsv;
+        constexpr hashed_string_view kResStretchFactor = "stretchFactor"_hsv;
         constexpr hashed_string_view kResSoftFadeDistance = "softFadeDistance"_hsv;
         constexpr hashed_string_view kResInjectIntoFog = "injectIntoFog"_hsv;
         constexpr hashed_string_view kResTextureAsset = "textureAsset"_hsv;
@@ -30,6 +33,9 @@ namespace oblo
         const u32 root = doc.get_root();
         doc.child_value(root, kResCapacity, property_value_wrapper{system.desc.capacity});
         doc.child_value(root, kResBlendMode, property_value_wrapper{u32(system.desc.blendMode)});
+        doc.child_value(root, kResShape, property_value_wrapper{u32(system.desc.shape)});
+        doc.child_value(root, kResAlignment, property_value_wrapper{u32(system.desc.alignment)});
+        doc.child_value(root, kResStretchFactor, property_value_wrapper{system.desc.stretchFactor});
         doc.child_value(root, kResSoftFadeDistance, property_value_wrapper{system.desc.softFadeDistance});
         doc.child_value(root, kResInjectIntoFog, property_value_wrapper{system.desc.injectIntoFog});
         doc.child_value(root, kResTextureAsset, property_value_wrapper{system.desc.textureAsset});
@@ -63,6 +69,21 @@ namespace oblo
         if (const u32 n = doc.find_child(root, kResBlendMode); n != data_node::Invalid)
         {
             system.desc.blendMode = static_cast<particle_blend_mode>(doc.read_u32(n).value_or(0u));
+        }
+
+        if (const u32 n = doc.find_child(root, kResShape); n != data_node::Invalid)
+        {
+            system.desc.shape = static_cast<particle_shape>(doc.read_u32(n).value_or(0u));
+        }
+
+        if (const u32 n = doc.find_child(root, kResAlignment); n != data_node::Invalid)
+        {
+            system.desc.alignment = static_cast<particle_alignment>(doc.read_u32(n).value_or(0u));
+        }
+
+        if (const u32 n = doc.find_child(root, kResStretchFactor); n != data_node::Invalid)
+        {
+            system.desc.stretchFactor = doc.read_f32(n).value_or(system.desc.stretchFactor);
         }
 
         if (const u32 n = doc.find_child(root, kResSoftFadeDistance); n != data_node::Invalid)

@@ -89,10 +89,10 @@ namespace oblo
 
         const string_view src = compiled->slangSource.as<string_view>();
         EXPECT_NE(src.find("import particles.particle_common;"), string_view::npos);
-        EXPECT_NE(src.find("void particle_init(inout Particle p, inout uint rng, ParticleFrameParams params)"),
+        EXPECT_NE(src.find("void particle_init(inout particle p, inout uint rng, particle_frame_params params)"),
             string_view::npos);
-        EXPECT_NE(src.find("void particle_update(inout Particle p, inout uint rng, inout bool alive, "
-                           "ParticleFrameParams params)"),
+        EXPECT_NE(src.find("void particle_update(inout particle p, inout uint rng, inout bool alive, "
+                           "particle_frame_params params)"),
             string_view::npos);
         EXPECT_NE(src.find("p.position ="), string_view::npos);
         EXPECT_NE(src.find("p.lifetime = 2.5f;"), string_view::npos);

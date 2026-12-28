@@ -97,6 +97,9 @@ namespace oblo
                 .emitterPosition = emitter.position,
                 .softFadeDistance = emitter.softFadeDistance,
                 .spawnCount = emitter.spawnCount,
+                .shape = emitter.shape,
+                .alignment = emitter.alignment,
+                .stretchFactor = emitter.stretchFactor,
             };
 
             const auto paramsSpan = span{reinterpret_cast<const byte*>(&params), sizeof(params)};
