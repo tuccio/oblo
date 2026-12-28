@@ -10,6 +10,7 @@
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
 #include <oblo/renderer/nodes/drawing/frustum_culling.hpp>
 #include <oblo/renderer/nodes/fog/volumetric_fog.hpp>
+#include <oblo/renderer/nodes/particles/particle_preview_setup.hpp>
 #include <oblo/renderer/nodes/particles/particle_render.hpp>
 #include <oblo/renderer/nodes/particles/particle_simulate.hpp>
 #include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
@@ -1616,6 +1617,32 @@ namespace oblo::surfels_gi
 
 namespace oblo
 {
+    namespace particle_preview
+    {
+        frame_graph_template create(const frame_graph_registry& registry)
+        {
+            frame_graph_template graph;
+            graph.init(registry);
+
+            const auto setup = graph.add_node<particle_preview_setup>();
+            graph.make_input(setup, &particle_preview_setup::inResolution, InResolution);
+            graph.make_input(setup, &particle_preview_setup::inCameraBuffer, InCameraBuffer);
+
+            const auto sim = graph.add_node<particle_simulate>();
+            graph.make_input(sim, &particle_simulate::inEmitters, InParticleEmitters);
+
+            const auto render = graph.add_node<particle_render>();
+            graph.connect(sim, &particle_simulate::outRenderItems, render, &particle_render::inEmitters);
+            graph.connect(setup, &particle_preview_setup::outCameraBuffer, render, &particle_render::inCameraBuffer);
+            graph.connect(setup, &particle_preview_setup::outDepth, render, &particle_render::inDepthBuffer);
+            graph.connect(setup, &particle_preview_setup::outColor, render, &particle_render::inOutShadedImage);
+
+            graph.make_output(render, &particle_render::outShadedImage, OutColor);
+
+            return graph;
+        }
+    }
+
     frame_graph_registry create_frame_graph_registry()
     {
         frame_graph_registry registry;
@@ -1648,6 +1675,7 @@ namespace oblo
         registry.register_node<volumetric_fog_inject>();
         registry.register_node<volumetric_fog_integrate>();
         registry.register_node<volumetric_fog_composite>();
+        registry.register_node<particle_preview_setup>();
         registry.register_node<particle_simulate>();
         registry.register_node<particle_render>();
 

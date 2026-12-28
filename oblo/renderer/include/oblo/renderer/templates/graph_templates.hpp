@@ -223,6 +223,16 @@ namespace oblo::swapchain_graph
     frame_graph_template create(const frame_graph_registry& registry);
 }
 
+namespace oblo::particle_preview
+{
+    constexpr string_view InResolution{"Resolution"};
+    constexpr string_view InCameraBuffer{"CameraBuffer"};
+    constexpr string_view InParticleEmitters{"ParticleEmitters"};
+    constexpr string_view OutColor{"Color"};
+
+    frame_graph_template create(const frame_graph_registry& registry);
+}
+
 namespace oblo
 {
     frame_graph_registry create_frame_graph_registry();

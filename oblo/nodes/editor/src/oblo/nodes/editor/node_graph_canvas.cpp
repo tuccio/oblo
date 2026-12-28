@@ -755,382 +755,396 @@ namespace oblo
             }
         }
 
-        // Pass 3: draw nodes and pins on top of wires
-        for (const h32<node_graph_node> nodeId : nodes)
+        // Pass 3: draw nodes and pins on top of wires, clipped strictly to the canvas bounds
         {
-            const vec2 gPos = m_graph->get_ui_position(nodeId);
-            inPins.clear();
-            outPins.clear();
-            m_graph->fetch_in_pins(nodeId, inPins);
-            m_graph->fetch_out_pins(nodeId, outPins);
-            const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
+            auto nodesClip = ui::container_builder{}
+                                 .id(ctx.make_id("node_canvas_clip"))
+                                 .floating({
+                                     .offset = {bounds.x, bounds.y},
+                                     .anchorToViewport = true,
+                                 })
+                                 .width(ui::fixed_size(bounds.width))
+                                 .height(ui::fixed_size(bounds.height))
+                                 .clip_children(true)
+                                 .build(ctx.get_layout());
 
-            const vec2 sPos = graph_to_screen(bounds, gPos);
-            const bool isSelected = isNodeSelected(nodeId);
-
-            // Node card as a real UI container inside push_transform/pop_transform
-            // so layout, clipping, hit-testing, and inline properties are all managed by oblo::ui.
-            dynamic_array<node_property_descriptor> nodeProps;
-            m_graph->fetch_properties_descriptors(nodeId, nodeProps);
-
-            const f32 nodeWidthUnscaled = compute_node_width(*m_graph, registry, nodeId);
-
-            data_document doc;
-            bool propModified = false;
-            if (!nodeProps.empty())
+            for (const h32<node_graph_node> nodeId : nodes)
             {
-                doc.init();
-                m_graph->store(nodeId, doc, doc.get_root());
-            }
+                const vec2 gPos = m_graph->get_ui_position(nodeId);
+                inPins.clear();
+                outPins.clear();
+                m_graph->fetch_in_pins(nodeId, inPins);
+                m_graph->fetch_out_pins(nodeId, outPins);
+                const u32 rows = max(u32(inPins.size()), u32(outPins.size()));
 
-            const uuid boolId = registry.find_primitive_type_id(node_primitive_kind::boolean);
-            const uuid i32Id = registry.find_primitive_type_id(node_primitive_kind::i32);
-            const uuid f32Id = registry.find_primitive_type_id(node_primitive_kind::f32);
-            const uuid vec3Id = registry.find_primitive_type_id(node_primitive_kind::vec3);
-            const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
+                const vec2 sPos = graph_to_screen(bounds, gPos);
+                const bool isSelected = isNodeSelected(nodeId);
 
-            const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
-            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
-            const ui::color headerCol =
-                desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 0.90f};
+                // Node card as a real UI container inside push_transform/pop_transform
+                // so layout, clipping, hit-testing, and inline properties are all managed by oblo::ui.
+                dynamic_array<node_property_descriptor> nodeProps;
+                m_graph->fetch_properties_descriptors(nodeId, nodeProps);
 
-            ctx.push_id(nodeId.value);
-            const ui::layout_id nodeCardId = ctx.make_id("node_card");
-            const ui::layout_id propsBoxId = ctx.make_id("node_props");
-            ctx.push_transform(sPos, m_zoom);
-            {
-                auto nodeCard = ui::container_builder{}
-                                    .id(nodeCardId)
-                                    .floating({
-                                        .offset = sPos,
-                                        .anchorToViewport = true,
-                                    })
-                                    .width(ui::fixed_size(nodeWidthUnscaled))
-                                    .direction(ui::layout_direction::top_to_bottom)
-                                    .background_color({0.12f, 0.13f, 0.17f, 0.84f})
-                                    .corner_radius(6.f)
-                                    .border_color(isSelected ? t.accent : t.border)
-                                    .border_width(isSelected ? 2.f : 1.f)
-                                    .build(ctx.get_layout());
+                const f32 nodeWidthUnscaled = compute_node_width(*m_graph, registry, nodeId);
 
-                // Title bar
-                {
-                    auto titleBar = ui::container_builder{}
-                                        .width(ui::percent_size(1.f))
-                                        .height(ui::fixed_size(title_height))
-                                        .direction(ui::layout_direction::left_to_right)
-                                        .align_y(ui::alignment_y::center)
-                                        .padding({8.f, 8.f, 0.f, 0.f})
-                                        .background_color(headerCol)
-                                        .corner_radius({6.f, 6.f, 0.f, 0.f})
-                                        .build(ctx.get_layout());
-                    ui::label(ctx, {}, hashed_string_view{title});
-                }
-
-                // Pin rows
-                if (rows > 0)
-                {
-                    auto pinsBox = ui::container_builder{}
-                                       .width(ui::percent_size(1.f))
-                                       .direction(ui::layout_direction::top_to_bottom)
-                                       .padding({pin_radius + 6.f, pin_radius + 6.f, 4.f, 4.f})
-                                       .build(ctx.get_layout());
-
-                    for (u32 i = 0; i < rows; ++i)
-                    {
-                        auto pinRow = ui::container_builder{}
-                                          .width(ui::percent_size(1.f))
-                                          .height(ui::fixed_size(pin_row_height))
-                                          .direction(ui::layout_direction::left_to_right)
-                                          .align_y(ui::alignment_y::center)
-                                          .build(ctx.get_layout());
-
-                        if (i < inPins.size())
-                        {
-                            const cstring_view pinName = m_graph->get_name(inPins[i]);
-                            if (!pinName.empty())
-                            {
-                                ui::label(ctx,
-                                    {},
-                                    hashed_string_view{pinName.as<string_view>()},
-                                    {.textColor = t.textDisabled});
-                            }
-                        }
-                    }
-                }
-
-                // Inline editable properties rendered directly inside the node card container
+                data_document doc;
+                bool propModified = false;
                 if (!nodeProps.empty())
                 {
-                    auto propsBox = ui::container_builder{}
-                                        .id(propsBoxId)
-                                        .width(ui::percent_size(1.f))
+                    doc.init();
+                    m_graph->store(nodeId, doc, doc.get_root());
+                }
+
+                const uuid boolId = registry.find_primitive_type_id(node_primitive_kind::boolean);
+                const uuid i32Id = registry.find_primitive_type_id(node_primitive_kind::i32);
+                const uuid f32Id = registry.find_primitive_type_id(node_primitive_kind::f32);
+                const uuid vec3Id = registry.find_primitive_type_id(node_primitive_kind::vec3);
+                const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
+
+                const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
+                const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+                const ui::color headerCol =
+                    desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 0.90f};
+
+                ctx.push_id(nodeId.value);
+                const ui::layout_id nodeCardId = ctx.make_id("node_card");
+                const ui::layout_id propsBoxId = ctx.make_id("node_props");
+                ctx.push_transform(sPos, m_zoom);
+                {
+                    auto nodeCard = ui::container_builder{}
+                                        .id(nodeCardId)
+                                        .floating({
+                                            .offset = {sPos.x - bounds.x, sPos.y - bounds.y},
+                                            .anchorToViewport = false,
+                                        })
+                                        .width(ui::fixed_size(nodeWidthUnscaled))
                                         .direction(ui::layout_direction::top_to_bottom)
-                                        .padding({8.f, 8.f, 4.f, 8.f})
-                                        .gap(4.f)
+                                        .background_color({0.12f, 0.13f, 0.17f, 0.84f})
+                                        .corner_radius(6.f)
+                                        .border_color(isSelected ? t.accent : t.border)
+                                        .border_width(isSelected ? 2.f : 1.f)
                                         .build(ctx.get_layout());
 
-                    for (u32 pi = 0; pi < nodeProps.size(); ++pi)
+                    // Title bar
                     {
-                        const auto& prop = nodeProps[pi];
-                        const hashed_string_view key{prop.name.as<string_view>()};
-                        const u32 valNode = doc.find_child(doc.get_root(), key);
+                        auto titleBar = ui::container_builder{}
+                                            .width(ui::percent_size(1.f))
+                                            .height(ui::fixed_size(title_height))
+                                            .direction(ui::layout_direction::left_to_right)
+                                            .align_y(ui::alignment_y::center)
+                                            .padding({8.f, 8.f, 0.f, 0.f})
+                                            .background_color(headerCol)
+                                            .corner_radius({6.f, 6.f, 0.f, 0.f})
+                                            .build(ctx.get_layout());
+                        ui::label(ctx, {}, hashed_string_view{title});
+                    }
 
-                        ctx.push_id(pi);
-
-                        if (prop.typeId == vec4Id && prop.hint == node_property_hint::color)
-                        {
-                            f32 rgba[4]{1.f, 1.f, 1.f, 1.f};
-                            if (valNode != data_node::Invalid && doc.is_array(valNode))
-                            {
-                                u32 idx = 0;
-                                for (const u32 c : doc.children(valNode))
-                                {
-                                    if (idx < 4)
-                                    {
-                                        rgba[idx++] = doc.read_f32(c).value_or(idx == 3 ? 1.f : 0.f);
-                                    }
-                                }
-                            }
-
-                            // Row 1: color_edit3 (swatch + hex picker)
-                            {
-                                auto rgbRow = ui::container_builder{}
-                                                  .direction(ui::layout_direction::left_to_right)
-                                                  .width(ui::percent_size(1.f))
-                                                  .align_y(ui::alignment_y::center)
-                                                  .build(ctx.get_layout());
-                                propModified |= ui::color_edit3(ctx, ctx.make_id("rgb"), rgba);
-                            }
-
-                            // Row 2: Alpha numeric input
-                            {
-                                auto alphaRow = ui::container_builder{}
-                                                    .direction(ui::layout_direction::left_to_right)
-                                                    .width(ui::percent_size(1.f))
-                                                    .gap(6.f)
-                                                    .align_y(ui::alignment_y::center)
-                                                    .build(ctx.get_layout());
-                                ui::label(ctx, {}, "A"_hsv);
-                                propModified |= ui::drag_float(ctx, ctx.make_id("alpha"), rgba[3], 0.01f, 0.f, 1.f);
-                            }
-
-                            if (propModified)
-                            {
-                                const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
-                                                    doc.children_count(valNode) == 4)
-                                    ? valNode
-                                    : doc.child_array(doc.get_root(), key, 4);
-                                u32 idx = 0;
-                                for (const u32 c : doc.children(arr))
-                                {
-                                    if (idx < 4)
-                                    {
-                                        doc.make_value(c, property_value_wrapper{rgba[idx++]});
-                                    }
-                                }
-                            }
-                        }
-                        else if (prop.typeId == f32Id)
-                        {
-                            f32 v = valNode != data_node::Invalid ? doc.read_f32(valNode).value_or(0.f) : 0.f;
-                            if (ui::drag_float(ctx, ctx.make_id("f"), v, 0.05f, 0.f, 0.f, ui::percent_size(1.f)))
-                            {
-                                if (valNode != data_node::Invalid)
-                                {
-                                    doc.make_value(valNode, property_value_wrapper{v});
-                                }
-                                else
-                                {
-                                    doc.child_value(doc.get_root(), key, property_value_wrapper{v});
-                                }
-                                propModified = true;
-                            }
-                        }
-                        else if (prop.typeId == i32Id)
-                        {
-                            i64 v = valNode != data_node::Invalid ? i64(i32(doc.read_u32(valNode).value_or(0u))) : 0;
-                            if (ui::drag_int(ctx, ctx.make_id("i"), v, 1.f, 0, 0, ui::percent_size(1.f)))
-                            {
-                                if (valNode != data_node::Invalid)
-                                {
-                                    doc.make_value(valNode, property_value_wrapper{i32(v)});
-                                }
-                                else
-                                {
-                                    doc.child_value(doc.get_root(), key, property_value_wrapper{i32(v)});
-                                }
-                                propModified = true;
-                            }
-                        }
-                        else if (prop.typeId == boolId)
-                        {
-                            bool v = valNode != data_node::Invalid ? doc.read_bool(valNode).value_or(false) : false;
-                            if (ui::checkbox(ctx, ctx.make_id("b"), v, key))
-                            {
-                                if (valNode != data_node::Invalid)
-                                {
-                                    doc.make_value(valNode, property_value_wrapper{v});
-                                }
-                                else
-                                {
-                                    doc.child_value(doc.get_root(), key, property_value_wrapper{v});
-                                }
-                                propModified = true;
-                            }
-                        }
-                        else if (prop.typeId == vec3Id)
-                        {
-                            f32 xyz[3]{0.f, 0.f, 0.f};
-                            if (valNode != data_node::Invalid && doc.is_array(valNode))
-                            {
-                                u32 idx = 0;
-                                for (const u32 c : doc.children(valNode))
-                                {
-                                    if (idx < 3)
-                                    {
-                                        xyz[idx++] = doc.read_f32(c).value_or(0.f);
-                                    }
-                                }
-                            }
-
-                            const ui::color axisColors[3]{
-                                {0.85f, 0.25f, 0.25f, 1.f},
-                                {0.25f, 0.80f, 0.30f, 1.f},
-                                {0.25f, 0.50f, 0.90f, 1.f},
-                            };
-
-                            auto row = ui::container_builder{}
-                                           .direction(ui::layout_direction::left_to_right)
+                    // Pin rows
+                    if (rows > 0)
+                    {
+                        auto pinsBox = ui::container_builder{}
                                            .width(ui::percent_size(1.f))
-                                           .gap(2.f)
+                                           .direction(ui::layout_direction::top_to_bottom)
+                                           .padding({pin_radius + 6.f, pin_radius + 6.f, 4.f, 4.f})
                                            .build(ctx.get_layout());
-                            for (u32 c = 0; c < 3; ++c)
-                            {
-                                ctx.push_id(c);
-                                propModified |= ui::drag_float(ctx,
-                                    ctx.make_id("v3"),
-                                    xyz[c],
-                                    0.05f,
-                                    0.f,
-                                    0.f,
-                                    ui::percent_size(0.333f),
-                                    axisColors[c]);
-                                ctx.pop_id();
-                            }
 
-                            if (propModified)
-                            {
-                                const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
-                                                    doc.children_count(valNode) == 3)
-                                    ? valNode
-                                    : doc.child_array(doc.get_root(), key, 3);
-                                u32 idx = 0;
-                                for (const u32 c : doc.children(arr))
-                                {
-                                    if (idx < 3)
-                                    {
-                                        doc.make_value(c, property_value_wrapper{xyz[idx++]});
-                                    }
-                                }
-                            }
-                        }
-                        else if (prop.typeId == vec4Id)
+                        for (u32 i = 0; i < rows; ++i)
                         {
-                            f32 xyzw[4]{0.f, 0.f, 0.f, 0.f};
-                            if (valNode != data_node::Invalid && doc.is_array(valNode))
+                            auto pinRow = ui::container_builder{}
+                                              .width(ui::percent_size(1.f))
+                                              .height(ui::fixed_size(pin_row_height))
+                                              .direction(ui::layout_direction::left_to_right)
+                                              .align_y(ui::alignment_y::center)
+                                              .build(ctx.get_layout());
+
+                            if (i < inPins.size())
                             {
-                                u32 idx = 0;
-                                for (const u32 c : doc.children(valNode))
+                                const cstring_view pinName = m_graph->get_name(inPins[i]);
+                                if (!pinName.empty())
                                 {
-                                    if (idx < 4)
-                                    {
-                                        xyzw[idx++] = doc.read_f32(c).value_or(0.f);
-                                    }
-                                }
-                            }
-
-                            const ui::color axisColors[4]{
-                                {0.85f, 0.25f, 0.25f, 1.f},
-                                {0.25f, 0.80f, 0.30f, 1.f},
-                                {0.25f, 0.50f, 0.90f, 1.f},
-                                {0.75f, 0.75f, 0.75f, 1.f},
-                            };
-
-                            auto row = ui::container_builder{}
-                                           .direction(ui::layout_direction::left_to_right)
-                                           .width(ui::percent_size(1.f))
-                                           .gap(2.f)
-                                           .build(ctx.get_layout());
-                            for (u32 c = 0; c < 4; ++c)
-                            {
-                                ctx.push_id(c);
-                                propModified |= ui::drag_float(ctx,
-                                    ctx.make_id("v4"),
-                                    xyzw[c],
-                                    0.05f,
-                                    0.f,
-                                    0.f,
-                                    ui::percent_size(0.25f),
-                                    axisColors[c]);
-                                ctx.pop_id();
-                            }
-
-                            if (propModified)
-                            {
-                                const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
-                                                    doc.children_count(valNode) == 4)
-                                    ? valNode
-                                    : doc.child_array(doc.get_root(), key, 4);
-                                u32 idx = 0;
-                                for (const u32 c : doc.children(arr))
-                                {
-                                    if (idx < 4)
-                                    {
-                                        doc.make_value(c, property_value_wrapper{xyzw[idx++]});
-                                    }
+                                    ui::label(ctx,
+                                        {},
+                                        hashed_string_view{pinName.as<string_view>()},
+                                        {.textColor = t.textDisabled});
                                 }
                             }
                         }
+                    }
 
-                        ctx.pop_id();
+                    // Inline editable properties rendered directly inside the node card container
+                    if (!nodeProps.empty())
+                    {
+                        auto propsBox = ui::container_builder{}
+                                            .id(propsBoxId)
+                                            .width(ui::percent_size(1.f))
+                                            .direction(ui::layout_direction::top_to_bottom)
+                                            .padding({8.f, 8.f, 4.f, 8.f})
+                                            .gap(4.f)
+                                            .build(ctx.get_layout());
+
+                        for (u32 pi = 0; pi < nodeProps.size(); ++pi)
+                        {
+                            const auto& prop = nodeProps[pi];
+                            const hashed_string_view key{prop.name.as<string_view>()};
+                            const u32 valNode = doc.find_child(doc.get_root(), key);
+
+                            ctx.push_id(pi);
+
+                            if (prop.typeId == vec4Id && prop.hint == node_property_hint::color)
+                            {
+                                f32 rgba[4]{1.f, 1.f, 1.f, 1.f};
+                                if (valNode != data_node::Invalid && doc.is_array(valNode))
+                                {
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(valNode))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            rgba[idx++] = doc.read_f32(c).value_or(idx == 3 ? 1.f : 0.f);
+                                        }
+                                    }
+                                }
+
+                                // Row 1: color_edit3 (swatch + hex picker)
+                                {
+                                    auto rgbRow = ui::container_builder{}
+                                                      .direction(ui::layout_direction::left_to_right)
+                                                      .width(ui::percent_size(1.f))
+                                                      .align_y(ui::alignment_y::center)
+                                                      .build(ctx.get_layout());
+                                    propModified |= ui::color_edit3(ctx, ctx.make_id("rgb"), rgba);
+                                }
+
+                                // Row 2: Alpha numeric input
+                                {
+                                    auto alphaRow = ui::container_builder{}
+                                                        .direction(ui::layout_direction::left_to_right)
+                                                        .width(ui::percent_size(1.f))
+                                                        .gap(6.f)
+                                                        .align_y(ui::alignment_y::center)
+                                                        .build(ctx.get_layout());
+                                    ui::label(ctx, {}, "A"_hsv);
+                                    propModified |= ui::drag_float(ctx, ctx.make_id("alpha"), rgba[3], 0.01f, 0.f, 1.f);
+                                }
+
+                                if (propModified)
+                                {
+                                    const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
+                                                        doc.children_count(valNode) == 4)
+                                        ? valNode
+                                        : doc.child_array(doc.get_root(), key, 4);
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(arr))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            doc.make_value(c, property_value_wrapper{rgba[idx++]});
+                                        }
+                                    }
+                                }
+                            }
+                            else if (prop.typeId == f32Id)
+                            {
+                                f32 v = valNode != data_node::Invalid ? doc.read_f32(valNode).value_or(0.f) : 0.f;
+                                if (ui::drag_float(ctx, ctx.make_id("f"), v, 0.05f, 0.f, 0.f, ui::percent_size(1.f)))
+                                {
+                                    if (valNode != data_node::Invalid)
+                                    {
+                                        doc.make_value(valNode, property_value_wrapper{v});
+                                    }
+                                    else
+                                    {
+                                        doc.child_value(doc.get_root(), key, property_value_wrapper{v});
+                                    }
+                                    propModified = true;
+                                }
+                            }
+                            else if (prop.typeId == i32Id)
+                            {
+                                i64 v =
+                                    valNode != data_node::Invalid ? i64(i32(doc.read_u32(valNode).value_or(0u))) : 0;
+                                if (ui::drag_int(ctx, ctx.make_id("i"), v, 1.f, 0, 0, ui::percent_size(1.f)))
+                                {
+                                    if (valNode != data_node::Invalid)
+                                    {
+                                        doc.make_value(valNode, property_value_wrapper{i32(v)});
+                                    }
+                                    else
+                                    {
+                                        doc.child_value(doc.get_root(), key, property_value_wrapper{i32(v)});
+                                    }
+                                    propModified = true;
+                                }
+                            }
+                            else if (prop.typeId == boolId)
+                            {
+                                bool v = valNode != data_node::Invalid ? doc.read_bool(valNode).value_or(false) : false;
+                                if (ui::checkbox(ctx, ctx.make_id("b"), v, key))
+                                {
+                                    if (valNode != data_node::Invalid)
+                                    {
+                                        doc.make_value(valNode, property_value_wrapper{v});
+                                    }
+                                    else
+                                    {
+                                        doc.child_value(doc.get_root(), key, property_value_wrapper{v});
+                                    }
+                                    propModified = true;
+                                }
+                            }
+                            else if (prop.typeId == vec3Id)
+                            {
+                                f32 xyz[3]{0.f, 0.f, 0.f};
+                                if (valNode != data_node::Invalid && doc.is_array(valNode))
+                                {
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(valNode))
+                                    {
+                                        if (idx < 3)
+                                        {
+                                            xyz[idx++] = doc.read_f32(c).value_or(0.f);
+                                        }
+                                    }
+                                }
+
+                                const ui::color axisColors[3]{
+                                    {0.85f, 0.25f, 0.25f, 1.f},
+                                    {0.25f, 0.80f, 0.30f, 1.f},
+                                    {0.25f, 0.50f, 0.90f, 1.f},
+                                };
+
+                                auto row = ui::container_builder{}
+                                               .direction(ui::layout_direction::left_to_right)
+                                               .width(ui::percent_size(1.f))
+                                               .gap(2.f)
+                                               .build(ctx.get_layout());
+                                for (u32 c = 0; c < 3; ++c)
+                                {
+                                    ctx.push_id(c);
+                                    propModified |= ui::drag_float(ctx,
+                                        ctx.make_id("v3"),
+                                        xyz[c],
+                                        0.05f,
+                                        0.f,
+                                        0.f,
+                                        ui::percent_size(0.333f),
+                                        axisColors[c]);
+                                    ctx.pop_id();
+                                }
+
+                                if (propModified)
+                                {
+                                    const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
+                                                        doc.children_count(valNode) == 3)
+                                        ? valNode
+                                        : doc.child_array(doc.get_root(), key, 3);
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(arr))
+                                    {
+                                        if (idx < 3)
+                                        {
+                                            doc.make_value(c, property_value_wrapper{xyz[idx++]});
+                                        }
+                                    }
+                                }
+                            }
+                            else if (prop.typeId == vec4Id)
+                            {
+                                f32 xyzw[4]{0.f, 0.f, 0.f, 0.f};
+                                if (valNode != data_node::Invalid && doc.is_array(valNode))
+                                {
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(valNode))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            xyzw[idx++] = doc.read_f32(c).value_or(0.f);
+                                        }
+                                    }
+                                }
+
+                                const ui::color axisColors[4]{
+                                    {0.85f, 0.25f, 0.25f, 1.f},
+                                    {0.25f, 0.80f, 0.30f, 1.f},
+                                    {0.25f, 0.50f, 0.90f, 1.f},
+                                    {0.75f, 0.75f, 0.75f, 1.f},
+                                };
+
+                                auto row = ui::container_builder{}
+                                               .direction(ui::layout_direction::left_to_right)
+                                               .width(ui::percent_size(1.f))
+                                               .gap(2.f)
+                                               .build(ctx.get_layout());
+                                for (u32 c = 0; c < 4; ++c)
+                                {
+                                    ctx.push_id(c);
+                                    propModified |= ui::drag_float(ctx,
+                                        ctx.make_id("v4"),
+                                        xyzw[c],
+                                        0.05f,
+                                        0.f,
+                                        0.f,
+                                        ui::percent_size(0.25f),
+                                        axisColors[c]);
+                                    ctx.pop_id();
+                                }
+
+                                if (propModified)
+                                {
+                                    const u32 arr = (valNode != data_node::Invalid && doc.is_array(valNode) &&
+                                                        doc.children_count(valNode) == 4)
+                                        ? valNode
+                                        : doc.child_array(doc.get_root(), key, 4);
+                                    u32 idx = 0;
+                                    for (const u32 c : doc.children(arr))
+                                    {
+                                        if (idx < 4)
+                                        {
+                                            doc.make_value(c, property_value_wrapper{xyzw[idx++]});
+                                        }
+                                    }
+                                }
+                            }
+
+                            ctx.pop_id();
+                        }
                     }
                 }
-            }
-            ctx.pop_transform();
+                ctx.pop_transform();
 
-            if (!nodeProps.empty() && (ctx.is_hovered_or_descendant(propsBoxId) || propModified))
-            {
-                hoveredPropWidget = true;
-            }
+                if (!nodeProps.empty() && (ctx.is_hovered_or_descendant(propsBoxId) || propModified))
+                {
+                    hoveredPropWidget = true;
+                }
 
-            ctx.pop_id();
+                ctx.pop_id();
 
-            if (propModified)
-            {
-                m_graph->load(nodeId, doc, doc.get_root());
-                modified = true;
-            }
+                if (propModified)
+                {
+                    m_graph->load(nodeId, doc, doc.get_root());
+                    modified = true;
+                }
 
-            // Input & output pin sockets drawn on top of the node card edges
-            for (u32 i = 0; i < inPins.size(); ++i)
-            {
-                const h32<node_graph_in_pin> pin = inPins[i];
-                const vec2 p = inPinPos[pin];
-                const bool hov = hoveredInPin == pin;
-                const uuid pinType = m_graph->get_deduced_type(pin);
-                const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
-                draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
-            }
+                // Input & output pin sockets drawn on top of the node card edges
+                for (u32 i = 0; i < inPins.size(); ++i)
+                {
+                    const h32<node_graph_in_pin> pin = inPins[i];
+                    const vec2 p = inPinPos[pin];
+                    const bool hov = hoveredInPin == pin;
+                    const uuid pinType = m_graph->get_deduced_type(pin);
+                    const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
+                    draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                }
 
-            for (u32 i = 0; i < outPins.size(); ++i)
-            {
-                const h32<node_graph_out_pin> pin = outPins[i];
-                const vec2 p = outPinPos[pin];
-                const bool hov = hoveredOutPin == pin;
-                const uuid pinType = m_graph->get_deduced_type(pin);
-                const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
-                draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                for (u32 i = 0; i < outPins.size(); ++i)
+                {
+                    const h32<node_graph_out_pin> pin = outPins[i];
+                    const vec2 p = outPinPos[pin];
+                    const bool hov = hoveredOutPin == pin;
+                    const uuid pinType = m_graph->get_deduced_type(pin);
+                    const ui::color pCol = hov ? ui::color{1.f, 1.f, 1.f, 1.f} : pin_type_color(registry, pinType);
+                    draw_pin_shape(ctx, p, pr, pCol, is_execution_pin(registry, pinType), bounds);
+                }
             }
         }
 

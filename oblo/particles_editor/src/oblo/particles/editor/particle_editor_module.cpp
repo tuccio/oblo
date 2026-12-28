@@ -16,6 +16,7 @@
 #include <oblo/editor/services/asset_editor.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/log/log.hpp>
+#include <oblo/math/view_projection.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_interface.hpp>
 #include <oblo/modules/module_manager.hpp>
@@ -23,16 +24,71 @@
 #include <oblo/nodes/editor/node_editor.hpp>
 #include <oblo/nodes/node_graph_registry.hpp>
 #include <oblo/particles/particle_asset.hpp>
+#include <oblo/particles/particle_emitter_runtime.hpp>
 #include <oblo/particles/particle_graph_compiler.hpp>
 #include <oblo/particles/particle_nodes.hpp>
 #include <oblo/particles/particle_resources.hpp>
+#include <oblo/renderer/data/camera_buffer.hpp>
+#include <oblo/renderer/data/particle_emitter_data.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
+#include <oblo/renderer/graph/frame_graph_registry.hpp>
+#include <oblo/renderer/templates/graph_templates.hpp>
 #include <oblo/vulkan/compiler/compiler_module.hpp>
 #include <oblo/vulkan/compiler/shader_compiler.hpp>
+
+#include <chrono>
+#include <cmath>
 
 namespace oblo::editor
 {
     namespace
     {
+        struct compiled_preview_spirv
+        {
+            dynamic_array<byte> spawn;
+            dynamic_array<byte> update;
+            dynamic_array<byte> renderVert;
+            dynamic_array<byte> renderFrag;
+            bool valid{false};
+        };
+
+        bool compile_particle_stage_spirv(vk::shader_compiler& slang,
+            const vk::shader_source_module& particleModule,
+            cstring_view shaderPath,
+            vk::shader_stage stage,
+            dynamic_array<byte>& outSpirv,
+            string* outError = nullptr)
+        {
+            auto* const alloc = get_global_allocator();
+
+            const vk::shader_preprocessor_options prepOpts{
+                .extraModules = {&particleModule, 1},
+            };
+
+            auto result = slang.preprocess_from_file(*alloc, shaderPath, stage, prepOpts);
+            if (!result.has_errors())
+            {
+                result = slang.compile(std::move(result), {});
+            }
+
+            if (result.has_errors())
+            {
+                if (outError)
+                {
+                    *outError = string{result.get_error_message()};
+                }
+                else
+                {
+                    log::error("Particle shader compile failed ({}):\n{}", shaderPath, result.get_error_message());
+                }
+                return false;
+            }
+
+            const auto bytes = as_bytes(result.get_spirv());
+            outSpirv.assign(bytes.begin(), bytes.end());
+            return true;
+        }
+
         class particle_graph_importer final : public file_importer
         {
             static constexpr cstring_view artifact_manifest = "particle_system.json";
@@ -338,6 +394,15 @@ namespace oblo::editor
                 m_title = "Particle Graph";
             }
 
+            ~particle_graph_window()
+            {
+                if (m_frameGraph && m_previewGraph)
+                {
+                    m_frameGraph->remove(m_previewGraph);
+                    m_previewGraph = {};
+                }
+            }
+
             bool init(const window_update_context&)
             {
                 auto asset = m_assetRegistry.load_asset(m_assetId);
@@ -356,6 +421,8 @@ namespace oblo::editor
                 }
 
                 m_editor.init(pg->graph);
+                m_previewNodeRegistry = create_frame_graph_registry();
+                compile_preview();
                 return true;
             }
 
@@ -428,6 +495,19 @@ namespace oblo::editor
                             {
                                 log::error("Failed to save particle asset {}", m_assetId);
                             }
+                            else
+                            {
+                                compile_preview();
+                            }
+                        }
+
+                        if (toolbarButton(u.make_id("pe_preview"), "Preview"_hsv, m_showPreview))
+                        {
+                            m_showPreview = !m_showPreview;
+                            if (m_showPreview && !m_previewSpirv.valid)
+                            {
+                                compile_preview();
+                            }
                         }
 
                         if (toolbarButton(u.make_id("pe_settings"), "Settings"_hsv, m_showSettings))
@@ -455,12 +535,18 @@ namespace oblo::editor
                     };
 
                     const ui::layout_id graphPanelId = u.make_id("p_graph");
+                    const ui::layout_id previewPanelId = u.make_id("p_preview");
                     const ui::layout_id settingsPanelId = u.make_id("p_settings");
                     const ui::layout_id slangPanelId = u.make_id("p_slang");
 
                     if (!m_dockSpace.find_panel_leaf(graphPanelId))
                     {
                         m_dockSpace.add_panel(graphPanelId, "Graph"_hsv, {}, ui::dock_zone::center, false);
+                    }
+
+                    if (m_showPreview && !m_dockSpace.find_panel_leaf(previewPanelId))
+                    {
+                        m_dockSpace.add_panel(previewPanelId, "Preview"_hsv, {}, ui::dock_zone::right, true);
                     }
 
                     if (m_showSettings && !m_dockSpace.find_panel_leaf(settingsPanelId))
@@ -474,6 +560,11 @@ namespace oblo::editor
                     }
 
                     m_dockSpace.begin_dock_space(u, dockRect);
+
+                    if (m_showPreview && !m_dockSpace.find_panel_leaf(previewPanelId))
+                    {
+                        m_showPreview = false;
+                    }
 
                     if (m_showSettings && !m_dockSpace.find_panel_leaf(settingsPanelId))
                     {
@@ -490,6 +581,10 @@ namespace oblo::editor
                         if (vp.panelId == graphPanelId)
                         {
                             m_editor.update(u, vp.contentRect);
+                        }
+                        else if (vp.panelId == previewPanelId && m_showPreview)
+                        {
+                            update_preview_panel(ctx, *shell, u, vp.contentRect);
                         }
                         else if (vp.panelId == settingsPanelId && m_showSettings)
                         {
@@ -676,10 +771,221 @@ namespace oblo::editor
             }
 
         private:
+            void update_preview_panel(
+                const window_update_context& ctx, ui_shell& shell, ui::context& u, const ui::rect& rect)
+            {
+                const ui::theme& t = u.get_theme();
+                auto* const pg = m_asset.as<particle_graph>();
+                if (!pg)
+                {
+                    return;
+                }
+
+                constexpr f32 ctrlH = 30.f;
+                const ui::rect imgRect{rect.x, rect.y + ctrlH, rect.width, max(rect.height - ctrlH, 1.f)};
+
+                auto previewBox = ui::container_builder{}
+                                      .id(u.make_id("p_preview_panel"))
+                                      .floating({
+                                          .offset = {rect.x, rect.y},
+                                          .anchorToViewport = true,
+                                      })
+                                      .width(ui::fixed_size(rect.width))
+                                      .height(ui::fixed_size(rect.height))
+                                      .background_color(t.panelBg)
+                                      .direction(ui::layout_direction::top_to_bottom)
+                                      .clip_children(true)
+                                      .build(u.get_layout());
+
+                {
+                    auto ctrlBar = ui::container_builder{}
+                                       .direction(ui::layout_direction::left_to_right)
+                                       .width(ui::percent_size(1.f))
+                                       .height(ui::fixed_size(ctrlH))
+                                       .padding({6.f, 6.f, 0.f, 0.f})
+                                       .gap(6.f)
+                                       .align_y(ui::alignment_y::center)
+                                       .build(u.get_layout());
+
+                    const auto smallBtn = [&](ui::layout_id id, hashed_string_view label, bool active) -> bool
+                    {
+                        const bool hov = u.is_hovered(id);
+                        const ui::color bg = active ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.24f}
+                                                    : (hov ? t.frameBgHovered : t.frameBg);
+                        {
+                            auto pill = ui::container_builder{}
+                                            .id(id)
+                                            .direction(ui::layout_direction::left_to_right)
+                                            .width(ui::fit_size())
+                                            .height(ui::fixed_size(20.f))
+                                            .background_color(bg)
+                                            .border_color(t.border)
+                                            .border_width(1.f)
+                                            .corner_radius(4.f)
+                                            .padding({8.f, 8.f, 0.f, 0.f})
+                                            .align_y(ui::alignment_y::center)
+                                            .build(u.get_layout());
+                            ui::label(u, {}, label, {.textColor = active ? t.text : t.textDisabled});
+                        }
+                        return u.was_clicked(id);
+                    };
+
+                    if (smallBtn(u.make_id("pp_play"), m_previewPlaying ? "Pause"_hsv : "Play"_hsv, m_previewPlaying))
+                    {
+                        m_previewPlaying = !m_previewPlaying;
+                    }
+
+                    if (smallBtn(u.make_id("pp_reset"), "Reset"_hsv, false))
+                    {
+                        m_previewRuntime = {};
+                        m_previewCapacityOverride = 0;
+                    }
+
+                    if (smallBtn(u.make_id("pp_recompile"), "Recompile"_hsv, false))
+                    {
+                        compile_preview();
+                    }
+
+                    ui::label(u, {}, "Rate"_hsv, {.textColor = t.textDisabled});
+                    ui::drag_float(u,
+                        u.make_id("pp_rate"),
+                        m_previewSpawnRate,
+                        1.f,
+                        0.f,
+                        10000.f,
+                        ui::fixed_size(56.f));
+                }
+
+                // Orbit camera controls inside the preview image rect
+                const vec2 mp = u.mouse_position();
+                const bool imgHovered = imgRect.contains(mp) && !u.is_any_popup_open();
+                if (imgHovered && u.mouse_wheel().y != 0.f)
+                {
+                    m_previewDistance = max(0.5f, min(50.f, m_previewDistance * (1.f - u.mouse_wheel().y * 0.1f)));
+                }
+
+                if (imgHovered && u.mouse_clicked_this_frame(mouse_key::left))
+                {
+                    m_previewOrbiting = true;
+                }
+
+                if (m_previewOrbiting)
+                {
+                    if (u.mouse_down_this_frame(mouse_key::left))
+                    {
+                        const vec2 delta = u.mouse_delta();
+                        m_previewYaw -= delta.x * 0.008f;
+                        m_previewPitch = max(-1.4f, min(1.4f, m_previewPitch + delta.y * 0.008f));
+                    }
+                    else
+                    {
+                        m_previewOrbiting = false;
+                    }
+                }
+
+                if (!m_frameGraph)
+                {
+                    m_frameGraph = ctx.services.find<frame_graph>();
+                }
+
+                if (!m_frameGraph)
+                {
+                    ui::label(u, {}, "Frame graph unavailable."_hsv, {.textColor = t.textDisabled});
+                    return;
+                }
+
+                if (!m_previewGraph)
+                {
+                    const auto tmpl = particle_preview::create(m_previewNodeRegistry);
+                    m_previewGraph = m_frameGraph->instantiate(tmpl, "Particle Preview");
+                }
+
+                const f32 dpiScale = u.dpi_scale();
+                const vec2u res{max(1u, u32(imgRect.width * dpiScale)), max(1u, u32(imgRect.height * dpiScale))};
+                const f32 aspect = f32(res.y) / f32(res.x);
+
+                const f32 cp = std::cos(m_previewPitch);
+                const vec3 camPos{
+                    m_previewDistance * cp * std::sin(m_previewYaw),
+                    m_previewDistance * std::sin(m_previewPitch),
+                    m_previewDistance * cp * std::cos(m_previewYaw),
+                };
+
+                const mat4 view = make_look_at(camPos, {0.f, 1.f, 0.f}, {0.f, 0.f, 0.f});
+                mat4 invProj{};
+                const mat4 proj = make_perspective_matrix(60_deg, aspect, 0.05f, 200.f, &invProj);
+                const mat4 vp = proj * view;
+
+                camera_buffer cam{};
+                cam.view = view;
+                cam.projection = proj;
+                cam.viewProjection = vp;
+                cam.invProjection = invProj;
+                cam.lastFrameViewProjection = vp;
+                cam.position = camPos;
+                cam.lastFramePosition = camPos;
+                cam.near = 0.05f;
+                cam.far = 200.f;
+
+                const auto now = std::chrono::steady_clock::now();
+                const f32 dt = m_previewHasTime ? min(0.1f, std::chrono::duration<f32>(now - m_previewLastTime).count())
+                                                : (1.f / 60.f);
+                m_previewLastTime = now;
+                m_previewHasTime = true;
+                const particle_emitter_settings settings{
+                    .playing = m_previewPlaying,
+                    .looping = true,
+                    .duration = 5.f,
+                    .spawnRate = m_previewSpawnRate,
+                };
+
+                const u32 capacity = m_previewCapacityOverride > 0 ? m_previewCapacityOverride : pg->desc.capacity;
+                const auto step = m_previewRuntime.step(settings, capacity, dt);
+
+                m_previewEmitterData.clear();
+                if (m_previewSpirv.valid && capacity > 0)
+                {
+                    m_previewEmitterData.push_back({
+                        .entityId = hash_xxh32(&m_assetId, sizeof(m_assetId)),
+                        .position = {0.f, 0.f, 0.f},
+                        .deltaTime = m_previewPlaying ? dt : 0.f,
+                        .totalTime = step.totalTime,
+                        .capacity = capacity,
+                        .spawnCount = m_previewPlaying ? step.spawnCount : 0u,
+                        .softFadeDistance = pg->desc.softFadeDistance,
+                        .additive = pg->desc.blendMode == particle_blend_mode::additive,
+                        .spawnSpirv = m_previewSpirv.spawn,
+                        .updateSpirv = m_previewSpirv.update,
+                        .renderVertSpirv = m_previewSpirv.renderVert,
+                        .renderFragSpirv = m_previewSpirv.renderFrag,
+                    });
+                }
+
+                m_frameGraph->set_input(m_previewGraph, particle_preview::InResolution, res).assert_value();
+                m_frameGraph->set_input(m_previewGraph, particle_preview::InCameraBuffer, cam).assert_value();
+                m_frameGraph
+                    ->set_input(m_previewGraph,
+                        particle_preview::InParticleEmitters,
+                        span<const particle_emitter_data>{m_previewEmitterData})
+                    .assert_value();
+
+                const auto texId = shell.add_external_image(*m_frameGraph, m_previewGraph, particle_preview::OutColor);
+                ui::draw_command imgCmd{};
+                imgCmd.kind = ui::draw_command_kind::textured_rect;
+                imgCmd.fill = {1.f, 1.f, 1.f, 1.f};
+                imgCmd.texturedRect = {
+                    .bounds = imgRect,
+                    .uvRect = {0.f, 0.f, 1.f, 1.f},
+                    .texture = texId,
+                };
+                u.add_layer_draw_command(imgCmd, ui::draw_layer::floating, &imgRect);
+            }
+
             void compile_preview()
             {
                 m_slangError.clear();
                 m_slangPreview.clear();
+                m_previewSpirv = {};
 
                 auto* const pg = m_asset.as<particle_graph>();
 
@@ -699,6 +1005,55 @@ namespace oblo::editor
                 }
 
                 m_slangPreview = compiled->slangSource;
+
+                auto* const compilerMod = module_manager::get().find<vk::compiler_module>();
+                unique_ptr<vk::shader_compiler> slang =
+                    compilerMod ? compilerMod->make_slang_compiler() : unique_ptr<vk::shader_compiler>{};
+
+                if (!slang)
+                {
+                    return;
+                }
+
+                const string_view includeDirs[] = {"./vulkan/shaders"};
+                slang->init({.includeDirectories = includeDirs});
+
+                const vk::shader_source_module particleModule{
+                    .name = "particle_graph",
+                    .source = compiled->slangSource.as<string_view>(),
+                };
+
+                string err;
+                const bool ok = compile_particle_stage_spirv(*slang,
+                                    particleModule,
+                                    "./vulkan/shaders/particles/particle_spawn.slang",
+                                    vk::shader_stage::compute,
+                                    m_previewSpirv.spawn,
+                                    &err) &&
+                    compile_particle_stage_spirv(*slang,
+                        particleModule,
+                        "./vulkan/shaders/particles/particle_update.slang",
+                        vk::shader_stage::compute,
+                        m_previewSpirv.update,
+                        &err) &&
+                    compile_particle_stage_spirv(*slang,
+                        particleModule,
+                        "./vulkan/shaders/particles/particle_render.vert.slang",
+                        vk::shader_stage::vertex,
+                        m_previewSpirv.renderVert,
+                        &err) &&
+                    compile_particle_stage_spirv(*slang,
+                        particleModule,
+                        "./vulkan/shaders/particles/particle_render.frag.slang",
+                        vk::shader_stage::fragment,
+                        m_previewSpirv.renderFrag,
+                        &err);
+
+                m_previewSpirv.valid = ok;
+                if (!ok && !err.empty())
+                {
+                    m_slangError = std::move(err);
+                }
             }
 
         private:
@@ -711,6 +1066,22 @@ namespace oblo::editor
             ui::dock_space m_dockSpace;
             string m_slangPreview;
             string m_slangError;
+            frame_graph* m_frameGraph{};
+            frame_graph_registry m_previewNodeRegistry;
+            h32<frame_graph_subgraph> m_previewGraph{};
+            compiled_preview_spirv m_previewSpirv;
+            particle_emitter_runtime m_previewRuntime;
+            dynamic_array<particle_emitter_data> m_previewEmitterData;
+            f32 m_previewYaw{0.6f};
+            f32 m_previewPitch{0.35f};
+            f32 m_previewDistance{5.f};
+            f32 m_previewSpawnRate{50.f};
+            u32 m_previewCapacityOverride{0};
+            std::chrono::steady_clock::time_point m_previewLastTime{};
+            bool m_previewHasTime{false};
+            bool m_previewPlaying{true};
+            bool m_previewOrbiting{false};
+            bool m_showPreview{true};
             bool m_showSettings{true};
             bool m_showSlang{false};
         };
