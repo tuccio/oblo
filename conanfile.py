@@ -44,6 +44,7 @@ class ObloConanRecipe(ConanFile):
         self.requires("vulkan-memory-allocator/3.3.0")
         self.requires("spirv-cross/1.4.313.0")
         self.requires("stb/cci.20230920")
+        self.requires("tinyexr/1.0.7")
         self.requires("tinygltf/2.8.13")
         self.requires("utfcpp/4.0.1")
         self.requires("xxhash/0.8.2")
@@ -66,6 +67,9 @@ class ObloConanRecipe(ConanFile):
         tinygltf = self.options["tinygltf/*"]
         tinygltf.stb_image = False
         tinygltf.stb_image_write = False
+
+        tinyexr = self.options["tinyexr/*"]
+        tinyexr.with_z = "zlib"
 
         stb = self.options["stb/*"]
         stb.with_deprecated = False
