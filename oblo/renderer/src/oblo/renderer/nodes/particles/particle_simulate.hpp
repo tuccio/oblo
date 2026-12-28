@@ -12,7 +12,7 @@ namespace oblo
     struct particle_simulate
     {
         pin::data<span<const particle_emitter_data>> inEmitters;
-        pin::data_sink<particle_emitter_render_item> outRenderItems;
+        pin::data<span<const particle_emitter_render_item>> outRenderItems;
 
         h32<compute_pass> initDeadListPass;
         h32<compute_pass> spawnPass;
@@ -29,6 +29,7 @@ namespace oblo
         };
 
         dynamic_array<particle_emitter_sim_item> simItems;
+        dynamic_array<particle_emitter_render_item> renderItems;
         dynamic_array<emitter_instances> emitterInstances;
 
         void init(const frame_graph_init_context& ctx);

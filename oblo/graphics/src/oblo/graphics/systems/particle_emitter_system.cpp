@@ -110,6 +110,7 @@ namespace oblo
                     .stretchFactor = state.system->desc.stretchFactor,
                     .softFadeDistance = state.system->desc.softFadeDistance,
                     .additive = state.system->desc.blendMode == particle_blend_mode::additive,
+                    .injectIntoFog = state.system->desc.injectIntoFog,
                     .spawnSpirv = state.spawnBlob->data,
                     .updateSpirv = state.updateBlob->data,
                     .renderVertSpirv = state.vertBlob->data,

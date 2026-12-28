@@ -42,16 +42,19 @@ namespace oblo
         const u32 currentFrame = ctx.get_current_frames_count();
 
         simItems.clear();
+        renderItems.clear();
         emitterInstances.clear();
         initDeadListInstance = {};
         buildArgsInstance = {};
 
         if (emitters.empty())
         {
+            ctx.access(outRenderItems) = {};
             return;
         }
 
         simItems.reserve(emitters.size());
+        renderItems.reserve(emitters.size());
 
         const auto paramsUploadPass = ctx.transfer_pass();
 
@@ -133,29 +136,31 @@ namespace oblo
                 .needsInit = needsInit,
             });
 
-            ctx.push(outRenderItems,
-                particle_emitter_render_item{
-                    .paramsBuffer = paramsBuf,
-                    .particlesBuffer = particlesBuf,
-                    .aliveListBuffer = aliveNextBuf,
-                    .indirectArgsBuffer = indirectArgsBuf,
-                    .vertexBytecode =
-                        {
-                            .format = gpu::shader_module_format::spirv,
-                            .data = emitter.renderVertSpirv,
-                            .entryPoint = "main",
-                            .contentHash = hash_xxh64(emitter.renderVertSpirv.data(), emitter.renderVertSpirv.size()),
-                        },
-                    .fragmentBytecode =
-                        {
-                            .format = gpu::shader_module_format::spirv,
-                            .data = emitter.renderFragSpirv,
-                            .entryPoint = "main",
-                            .contentHash = hash_xxh64(emitter.renderFragSpirv.data(), emitter.renderFragSpirv.size()),
-                        },
-                    .additive = emitter.additive,
-                });
+            renderItems.push_back(particle_emitter_render_item{
+                .paramsBuffer = paramsBuf,
+                .particlesBuffer = particlesBuf,
+                .aliveListBuffer = aliveNextBuf,
+                .indirectArgsBuffer = indirectArgsBuf,
+                .vertexBytecode =
+                    {
+                        .format = gpu::shader_module_format::spirv,
+                        .data = emitter.renderVertSpirv,
+                        .entryPoint = "main",
+                        .contentHash = hash_xxh64(emitter.renderVertSpirv.data(), emitter.renderVertSpirv.size()),
+                    },
+                .fragmentBytecode =
+                    {
+                        .format = gpu::shader_module_format::spirv,
+                        .data = emitter.renderFragSpirv,
+                        .entryPoint = "main",
+                        .contentHash = hash_xxh64(emitter.renderFragSpirv.data(), emitter.renderFragSpirv.size()),
+                    },
+                .additive = emitter.additive,
+                .injectIntoFog = emitter.injectIntoFog,
+            });
         }
+
+        ctx.access(outRenderItems) = renderItems;
 
         if (simItems.empty())
         {

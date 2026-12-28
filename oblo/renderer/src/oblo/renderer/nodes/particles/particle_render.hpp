@@ -12,7 +12,7 @@ namespace oblo
         pin::texture inDepthBuffer;
         pin::texture inOutShadedImage;
         pin::texture outShadedImage;
-        pin::data_sink<particle_emitter_render_item> inEmitters;
+        pin::data<span<const particle_emitter_render_item>> inEmitters;
 
         h32<render_pass> renderPass;
         dynamic_array<h32<render_pass_instance>> passInstances;

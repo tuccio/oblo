@@ -70,6 +70,7 @@ namespace oblo
         shader_bytecode vertexBytecode;
         shader_bytecode fragmentBytecode;
         bool additive{false};
+        bool injectIntoFog{false};
     };
 
     struct particle_emitter_sim_item

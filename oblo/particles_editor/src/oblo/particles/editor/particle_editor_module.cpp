@@ -624,11 +624,16 @@ namespace oblo::editor
                                                    .width(ui::fixed_size(vp.contentRect.width))
                                                    .height(ui::fixed_size(vp.contentRect.height))
                                                    .background_color(u.get_theme().panelBg)
-                                                   .padding({12.f, 12.f, 12.f, 12.f})
-                                                   .gap(10.f)
                                                    .direction(ui::layout_direction::top_to_bottom)
                                                    .clip_children(true)
                                                    .build(u.get_layout());
+
+                            const auto scroll = ui::scroll_area(u,
+                                u.make_id("p_settings_scroll"),
+                                {
+                                    .width = ui::fill_size(),
+                                    .height = ui::fill_size(),
+                                });
 
                             auto* const pg = m_asset.as<particle_graph>();
                             if (pg)

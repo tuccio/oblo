@@ -149,7 +149,7 @@ namespace oblo
                 return true;
             }
 
-            return registry.find_promotion_rule(srcType, dstType) != uuid{};
+            return registry.find_promotion_rule(srcType, dstType) == dstType;
         }
 
         f32 compute_node_width(

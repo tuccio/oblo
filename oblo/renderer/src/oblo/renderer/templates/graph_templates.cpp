@@ -10,6 +10,7 @@
 #include <oblo/renderer/nodes/drawing/draw_call_generator.hpp>
 #include <oblo/renderer/nodes/drawing/frustum_culling.hpp>
 #include <oblo/renderer/nodes/fog/volumetric_fog.hpp>
+#include <oblo/renderer/nodes/particles/particle_fog_inject.hpp>
 #include <oblo/renderer/nodes/particles/particle_render.hpp>
 #include <oblo/renderer/nodes/particles/particle_simulate.hpp>
 #include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
@@ -447,6 +448,31 @@ namespace oblo::main_view
             fogInject,
             &volumetric_fog_inject::inDepthBuffer);
 
+        const auto particleSim = graph.add_node<particle_simulate>();
+        graph.make_input(particleSim, &particle_simulate::inEmitters, InParticleEmitters);
+
+        const auto particleFogInject = graph.add_node<particle_fog_inject>();
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            particleFogInject,
+            &particle_fog_inject::inCameraBuffer);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettings,
+            particleFogInject,
+            &particle_fog_inject::inFogSettings);
+        graph.connect(viewLightData,
+            &view_light_data_provider::inFogSettingsBuffer,
+            particleFogInject,
+            &particle_fog_inject::inFogSettingsBuffer);
+        graph.connect(fogInject,
+            &volumetric_fog_inject::outScatteringVolume,
+            particleFogInject,
+            &particle_fog_inject::inOutScatteringVolume);
+        graph.connect(particleSim,
+            &particle_simulate::outRenderItems,
+            particleFogInject,
+            &particle_fog_inject::inEmitters);
+
         const auto fogIntegrate = graph.add_node<volumetric_fog_integrate>();
         graph.connect(viewBuffers,
             &view_buffers_node::outCameraBuffer,
@@ -460,8 +486,8 @@ namespace oblo::main_view
             &view_light_data_provider::inFogSettingsBuffer,
             fogIntegrate,
             &volumetric_fog_integrate::inFogSettingsBuffer);
-        graph.connect(fogInject,
-            &volumetric_fog_inject::outScatteringVolume,
+        graph.connect(particleFogInject,
+            &particle_fog_inject::outScatteringVolume,
             fogIntegrate,
             &volumetric_fog_integrate::inScatteringVolume);
 
@@ -488,9 +514,6 @@ namespace oblo::main_view
             &volumetric_fog_composite::inOutShadedImage);
 
         // Forward transparent GPU particles (after volumetric fog composite, before tone mapping)
-        const auto particleSim = graph.add_node<particle_simulate>();
-        graph.make_input(particleSim, &particle_simulate::inEmitters, InParticleEmitters);
-
         const auto particleRender = graph.add_node<particle_render>();
         graph.connect(particleSim, &particle_simulate::outRenderItems, particleRender, &particle_render::inEmitters);
         graph.connect(viewBuffers,
@@ -1675,6 +1698,7 @@ namespace oblo
         registry.register_node<volumetric_fog_integrate>();
         registry.register_node<volumetric_fog_composite>();
         registry.register_node<asset_preview_setup>();
+        registry.register_node<particle_fog_inject>();
         registry.register_node<particle_simulate>();
         registry.register_node<particle_render>();
 

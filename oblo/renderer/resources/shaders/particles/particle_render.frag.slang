@@ -57,9 +57,7 @@ float4 main(FragmentInput input) : SV_Target0
 
         if (!camera_depth_no_hit(sceneDepth))
         {
-            const float2 uv = input.position.xy / float2(depthRes);
-            const float3 sceneWS = camera_unproject_world_space(b_CameraBuffer, uv * 2.0f - 1.0f, sceneDepth);
-            const float sceneViewDepth = -mul(b_CameraBuffer.view, float4(sceneWS, 1.0f)).z;
+            const float sceneViewDepth = camera_linearize_depth_ndc(b_CameraBuffer, sceneDepth);
             depthFade = saturate((sceneViewDepth - input.viewDepth) / b_Params.softFadeDistance);
         }
     }
