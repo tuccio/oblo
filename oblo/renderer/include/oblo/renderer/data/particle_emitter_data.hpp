@@ -19,7 +19,7 @@ namespace oblo
         f32 stretchFactor{0.25f};
         f32 softFadeDistance{0.25f};
         bool additive{false};
-        bool injectIntoFog{false};
+        bool emitLightIntoFog{false};
         span<const byte> spawnSpirv{};
         span<const byte> updateSpirv{};
         span<const byte> renderVertSpirv{};

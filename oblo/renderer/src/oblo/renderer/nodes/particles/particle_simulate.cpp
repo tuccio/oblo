@@ -157,7 +157,7 @@ namespace oblo
                     },
                 .capacity = emitter.capacity,
                 .additive = emitter.additive,
-                .injectIntoFog = emitter.injectIntoFog,
+                .emitLightIntoFog = emitter.emitLightIntoFog,
             });
         }
 

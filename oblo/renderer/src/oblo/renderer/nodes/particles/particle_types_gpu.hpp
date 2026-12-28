@@ -71,7 +71,7 @@ namespace oblo
         shader_bytecode fragmentBytecode;
         u32 capacity{0};
         bool additive{false};
-        bool injectIntoFog{false};
+        bool emitLightIntoFog{false};
     };
 
     struct particle_emitter_sim_item

@@ -15,7 +15,7 @@ namespace oblo
         constexpr hashed_string_view kResAlignment = "alignment"_hsv;
         constexpr hashed_string_view kResStretchFactor = "stretchFactor"_hsv;
         constexpr hashed_string_view kResSoftFadeDistance = "softFadeDistance"_hsv;
-        constexpr hashed_string_view kResInjectIntoFog = "injectIntoFog"_hsv;
+        constexpr hashed_string_view kResInjectIntoFog = "emitLightIntoFog"_hsv;
         constexpr hashed_string_view kResTextureAsset = "textureAsset"_hsv;
 
         constexpr hashed_string_view kVulkanSpirv = "vulkanSpirv"_hsv;
@@ -37,7 +37,7 @@ namespace oblo
         doc.child_value(root, kResAlignment, property_value_wrapper{u32(system.desc.alignment)});
         doc.child_value(root, kResStretchFactor, property_value_wrapper{system.desc.stretchFactor});
         doc.child_value(root, kResSoftFadeDistance, property_value_wrapper{system.desc.softFadeDistance});
-        doc.child_value(root, kResInjectIntoFog, property_value_wrapper{system.desc.injectIntoFog});
+        doc.child_value(root, kResInjectIntoFog, property_value_wrapper{system.desc.emitLightIntoFog});
         doc.child_value(root, kResTextureAsset, property_value_wrapper{system.desc.textureAsset});
 
         const u32 spv = doc.child_object(root, kVulkanSpirv);
@@ -93,7 +93,7 @@ namespace oblo
 
         if (const u32 n = doc.find_child(root, kResInjectIntoFog); n != data_node::Invalid)
         {
-            system.desc.injectIntoFog = doc.read_bool(n).value_or(system.desc.injectIntoFog);
+            system.desc.emitLightIntoFog = doc.read_bool(n).value_or(system.desc.emitLightIntoFog);
         }
 
         if (const u32 n = doc.find_child(root, kResTextureAsset); n != data_node::Invalid)

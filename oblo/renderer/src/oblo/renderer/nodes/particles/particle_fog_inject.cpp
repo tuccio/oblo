@@ -64,7 +64,7 @@ namespace oblo
         bool anyFogEmitter = false;
         for (const auto& e : emitters)
         {
-            if (e.injectIntoFog)
+            if (e.emitLightIntoFog)
             {
                 anyFogEmitter = true;
                 break;
@@ -120,7 +120,7 @@ namespace oblo
 
         for (const auto& e : emitters)
         {
-            if (!e.injectIntoFog)
+            if (!e.emitLightIntoFog)
             {
                 continue;
             }
@@ -166,7 +166,7 @@ namespace oblo
         {
             for (const auto& e : emitters)
             {
-                if (!e.injectIntoFog)
+                if (!e.emitLightIntoFog)
                 {
                     continue;
                 }

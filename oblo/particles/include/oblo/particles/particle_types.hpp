@@ -37,7 +37,7 @@ namespace oblo
         particle_alignment alignment{particle_alignment::camera_billboard};
         f32 stretchFactor{0.25f};
         f32 softFadeDistance{0.25f};
-        bool injectIntoFog{false};
+        bool emitLightIntoFog{false};
         uuid textureAsset{};
     };
 

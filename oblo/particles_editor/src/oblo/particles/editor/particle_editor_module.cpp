@@ -746,8 +746,8 @@ namespace oblo::editor
                                         ui::percent_size(1.f));
                                 }
 
-                                // Inject Into Fog
-                                ui::checkbox(u, u.make_id("ps_fog"), desc.injectIntoFog, "Inject Into Fog"_hsv);
+                                // Emit Light
+                                ui::checkbox(u, u.make_id("ps_fog"), desc.emitLightIntoFog, "Emit Light Into Fog"_hsv);
                             }
                         }
                         else if (vp.panelId == slangPanelId && m_showSlang)

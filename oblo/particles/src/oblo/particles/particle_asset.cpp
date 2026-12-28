@@ -17,7 +17,7 @@ namespace oblo
         constexpr hashed_string_view kAlignment = "alignment"_hsv;
         constexpr hashed_string_view kStretchFactor = "stretchFactor"_hsv;
         constexpr hashed_string_view kSoftFadeDistance = "softFadeDistance"_hsv;
-        constexpr hashed_string_view kInjectIntoFog = "injectIntoFog"_hsv;
+        constexpr hashed_string_view kInjectIntoFog = "emitLightIntoFog"_hsv;
         constexpr hashed_string_view kTextureAsset = "textureAsset"_hsv;
     }
 
@@ -34,7 +34,7 @@ namespace oblo
         doc.child_value(descNode, kAlignment, property_value_wrapper{u32(asset.desc.alignment)});
         doc.child_value(descNode, kStretchFactor, property_value_wrapper{asset.desc.stretchFactor});
         doc.child_value(descNode, kSoftFadeDistance, property_value_wrapper{asset.desc.softFadeDistance});
-        doc.child_value(descNode, kInjectIntoFog, property_value_wrapper{asset.desc.injectIntoFog});
+        doc.child_value(descNode, kInjectIntoFog, property_value_wrapper{asset.desc.emitLightIntoFog});
         doc.child_value(descNode, kTextureAsset, property_value_wrapper{asset.desc.textureAsset});
 
         const u32 graphNode = doc.child_object(root, kGraph);
@@ -93,7 +93,7 @@ namespace oblo
 
             if (const u32 n = doc.find_child(descNode, kInjectIntoFog); n != data_node::Invalid)
             {
-                asset.desc.injectIntoFog = doc.read_bool(n).value_or(asset.desc.injectIntoFog);
+                asset.desc.emitLightIntoFog = doc.read_bool(n).value_or(asset.desc.emitLightIntoFog);
             }
 
             if (const u32 n = doc.find_child(descNode, kTextureAsset); n != data_node::Invalid)

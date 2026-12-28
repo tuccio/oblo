@@ -23,7 +23,7 @@ namespace oblo
             .capacity = 8192,
             .blendMode = particle_blend_mode::additive,
             .softFadeDistance = 0.75f,
-            .injectIntoFog = true,
+            .emitLightIntoFog = true,
             .textureAsset = "d0e083b0-b51e-4449-89d6-a7a46edad3e5"_uuid,
         };
         original.graph.init(registry);
@@ -49,7 +49,7 @@ namespace oblo
         EXPECT_EQ(loaded.desc.capacity, original.desc.capacity);
         EXPECT_EQ(loaded.desc.blendMode, original.desc.blendMode);
         EXPECT_FLOAT_EQ(loaded.desc.softFadeDistance, original.desc.softFadeDistance);
-        EXPECT_EQ(loaded.desc.injectIntoFog, original.desc.injectIntoFog);
+        EXPECT_EQ(loaded.desc.emitLightIntoFog, original.desc.emitLightIntoFog);
         EXPECT_EQ(loaded.desc.textureAsset, original.desc.textureAsset);
 
         const particle_graph_compiler compiler;
@@ -68,7 +68,7 @@ namespace oblo
             .capacity = 2048,
             .blendMode = particle_blend_mode::alpha,
             .softFadeDistance = 0.35f,
-            .injectIntoFog = true,
+            .emitLightIntoFog = true,
             .textureAsset = "5022c4ba-64e4-4181-a79e-ae86d5cc8007"_uuid,
         };
         original.vulkanSpirv = {
@@ -89,7 +89,7 @@ namespace oblo
         EXPECT_EQ(loaded.desc.capacity, original.desc.capacity);
         EXPECT_EQ(loaded.desc.blendMode, original.desc.blendMode);
         EXPECT_FLOAT_EQ(loaded.desc.softFadeDistance, original.desc.softFadeDistance);
-        EXPECT_EQ(loaded.desc.injectIntoFog, original.desc.injectIntoFog);
+        EXPECT_EQ(loaded.desc.emitLightIntoFog, original.desc.emitLightIntoFog);
         EXPECT_EQ(loaded.desc.textureAsset, original.desc.textureAsset);
         EXPECT_EQ(loaded.vulkanSpirv.spawn.id, original.vulkanSpirv.spawn.id);
         EXPECT_EQ(loaded.vulkanSpirv.update.id, original.vulkanSpirv.update.id);
