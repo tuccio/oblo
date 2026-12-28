@@ -8,7 +8,7 @@ namespace oblo
 {
     struct particle_emitter_data
     {
-        u64 entityId{0};
+        u32 entityId{0};
         vec3 position{};
         f32 deltaTime{0.f};
         f32 totalTime{0.f};

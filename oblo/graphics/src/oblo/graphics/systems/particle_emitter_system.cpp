@@ -28,23 +28,26 @@ namespace oblo
     void particle_emitter_system::update(const ecs::system_update_context& ctx)
     {
         m_emitters.clear();
-        const f32 dt = f32(ctx.dt.hns) * 1e-7f;
+
+        const f32 dt = to_f32_seconds(ctx.dt);
 
         for (auto&& chunk : ctx.entities->range<const particle_emitter_component, const global_transform_component>())
         {
-            const auto entities = chunk.get<ecs::entity>();
-            const auto emitters = chunk.get<const particle_emitter_component>();
-            const auto transforms = chunk.get<const global_transform_component>();
+            const span entities = chunk.get<ecs::entity>();
+            const span emitters = chunk.get<const particle_emitter_component>();
+            const span transforms = chunk.get<const global_transform_component>();
 
             for (usize i = 0; i < emitters.size(); ++i)
             {
-                const auto& emitter = emitters[i];
+                const particle_emitter_component& emitter = emitters[i];
+
                 if (!emitter.system)
                 {
                     continue;
                 }
 
-                auto sysPtr = m_resourceRegistry->get_resource(emitter.system);
+                resource_ptr sysPtr = m_resourceRegistry->get_resource(emitter.system);
+
                 if (!sysPtr)
                 {
                     continue;
@@ -56,10 +59,10 @@ namespace oblo
                     continue;
                 }
 
-                auto spawnBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.spawn);
-                auto updateBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.update);
-                auto vertBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.renderVert);
-                auto fragBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.renderFrag);
+                resource_ptr spawnBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.spawn);
+                resource_ptr updateBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.update);
+                resource_ptr vertBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.renderVert);
+                resource_ptr fragBlob = m_resourceRegistry->get_resource(sysPtr->vulkanSpirv.renderFrag);
 
                 if (!spawnBlob || !updateBlob || !vertBlob || !fragBlob)
                 {
@@ -96,7 +99,7 @@ namespace oblo
                 const auto& col3 = transforms[i].localToWorld.columns[3];
 
                 m_emitters.push_back({
-                    .entityId = u64(entities[i].value),
+                    .entityId = entities[i].value,
                     .position = {col3.x, col3.y, col3.z},
                     .deltaTime = dt,
                     .totalTime = step.totalTime,
