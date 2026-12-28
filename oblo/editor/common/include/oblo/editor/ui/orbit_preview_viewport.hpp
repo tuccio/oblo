@@ -2,13 +2,12 @@
 
 #include <oblo/core/handle.hpp>
 #include <oblo/core/string/string_view.hpp>
+#include <oblo/core/time/time.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/math/vec2u.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/renderer/data/camera_buffer.hpp>
 #include <oblo/renderer/graph/forward.hpp>
-
-#include <chrono>
 
 namespace oblo::ui
 {
@@ -23,15 +22,7 @@ namespace oblo::editor
     class orbit_preview_viewport
     {
     public:
-        f32 yaw{0.6f};
-        f32 pitch{0.35f};
-        f32 distance{5.f};
-        f32 minDistance{0.5f};
-        f32 maxDistance{50.f};
-        vec3 target{0.f, 0.f, 0.f};
-
         f32 tick_dt();
-        void update_controls(ui::context& ui, const ui::rect& imgRect);
 
         camera_buffer build_camera_buffer(vec2u resolution, f32 nearPlane = 0.05f, f32 farPlane = 200.f) const;
 
@@ -40,10 +31,18 @@ namespace oblo::editor
             frame_graph& fg,
             h32<frame_graph_subgraph> graph,
             string_view outputPin,
-            const ui::rect& imgRect) const;
+            const ui::rect& imgRect);
 
     private:
-        std::chrono::steady_clock::time_point m_lastTime{};
+        void update_controls(ui::context& ui, const ui::rect& imgRect);
+
+        f32 m_yaw{0.6f};
+        f32 m_pitch{0.35f};
+        f32 m_distance{5.f};
+        f32 m_minDistance{0.5f};
+        f32 m_maxDistance{50.f};
+        vec3 m_target{0.f, 0.f, 0.f};
+        time m_lastTime{};
         bool m_hasTime{false};
         bool m_orbiting{false};
     };

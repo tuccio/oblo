@@ -905,9 +905,6 @@ namespace oblo::editor
                         ui::fixed_size(56.f));
                 }
 
-                // Orbit camera controls inside the preview image rect
-                m_previewViewport.update_controls(u, imgRect);
-
                 if (!m_frameGraph)
                 {
                     m_frameGraph = ctx.services.find<frame_graph>();

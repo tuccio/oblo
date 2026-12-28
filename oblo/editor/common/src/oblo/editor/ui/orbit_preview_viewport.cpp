@@ -1,5 +1,6 @@
 #include <oblo/editor/ui/orbit_preview_viewport.hpp>
 
+#include <oblo/core/time/clock.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/math/angle.hpp>
 #include <oblo/math/view_projection.hpp>
@@ -11,8 +12,8 @@ namespace oblo::editor
 {
     f32 orbit_preview_viewport::tick_dt()
     {
-        const auto now = std::chrono::steady_clock::now();
-        const f32 dt = m_hasTime ? min(0.1f, std::chrono::duration<f32>(now - m_lastTime).count()) : (1.f / 60.f);
+        const time now = clock::now();
+        const f32 dt = m_hasTime ? min(0.1f, to_f32_seconds(now - m_lastTime)) : (1.f / 60.f);
         m_lastTime = now;
         m_hasTime = true;
         return dt;
@@ -25,7 +26,7 @@ namespace oblo::editor
 
         if (imgHovered && u.mouse_wheel().y != 0.f)
         {
-            distance = max(minDistance, min(maxDistance, distance * (1.f - u.mouse_wheel().y * 0.1f)));
+            m_distance = max(m_minDistance, min(m_maxDistance, m_distance * (1.f - u.mouse_wheel().y * 0.1f)));
         }
 
         if (imgHovered && u.mouse_clicked_this_frame(mouse_key::left))
@@ -38,8 +39,8 @@ namespace oblo::editor
             if (u.mouse_down_this_frame(mouse_key::left))
             {
                 const vec2 delta = u.mouse_delta();
-                yaw -= delta.x * 0.008f;
-                pitch = max(-1.4f, min(1.4f, pitch + delta.y * 0.008f));
+                m_yaw -= delta.x * 0.008f;
+                m_pitch = max(-1.4f, min(1.4f, m_pitch + delta.y * 0.008f));
             }
             else
             {
@@ -51,15 +52,15 @@ namespace oblo::editor
     camera_buffer orbit_preview_viewport::build_camera_buffer(vec2u resolution, f32 nearPlane, f32 farPlane) const
     {
         const f32 aspect = f32(max(1u, resolution.y)) / f32(max(1u, resolution.x));
-        const f32 cp = std::cos(pitch);
-        const vec3 camPos = target +
+        const f32 cp = std::cos(m_pitch);
+        const vec3 camPos = m_target +
             vec3{
-                distance * cp * std::sin(yaw),
-                distance * std::sin(pitch),
-                distance * cp * std::cos(yaw),
+                m_distance * cp * std::sin(m_yaw),
+                m_distance * std::sin(m_pitch),
+                m_distance * cp * std::cos(m_yaw),
             };
 
-        const mat4 view = make_look_at(camPos, {0.f, 1.f, 0.f}, target);
+        const mat4 view = make_look_at(camPos, {0.f, 1.f, 0.f}, m_target);
         mat4 invProj{};
         const mat4 proj = make_perspective_matrix(60_deg, aspect, nearPlane, farPlane, &invProj);
         const mat4 vp = proj * view;
@@ -82,8 +83,10 @@ namespace oblo::editor
         frame_graph& fg,
         h32<frame_graph_subgraph> graph,
         string_view outputPin,
-        const ui::rect& imgRect) const
+        const ui::rect& imgRect)
     {
+        update_controls(u, imgRect);
+
         const auto texId = shell.add_external_image(fg, graph, outputPin);
         ui::draw_command imgCmd{};
         imgCmd.kind = ui::draw_command_kind::textured_rect;
