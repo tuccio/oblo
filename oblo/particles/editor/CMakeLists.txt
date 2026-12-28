@@ -1,6 +1,9 @@
-oblo_add_library(particles_editor SHARED)
+oblo_add_library(
+    editor SHARED
+    NAMESPACE oblo::particles
+)
 
-oblo_register_editor_module(oblo::particles_editor)
+oblo_register_editor_module(oblo::particles::editor)
 
 target_link_libraries(
     oblo_particles_editor
@@ -9,5 +12,6 @@ target_link_libraries(
     oblo::editor::common
     oblo::nodes::editor
     oblo::particles
+    oblo::particles::asset
     oblo::vulkan::compiler
 )
