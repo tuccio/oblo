@@ -430,6 +430,11 @@ namespace oblo::editor
                             }
                         }
 
+                        if (toolbarButton(u.make_id("pe_settings"), "Settings"_hsv, m_showSettings))
+                        {
+                            m_showSettings = !m_showSettings;
+                        }
+
                         if (toolbarButton(u.make_id("pe_slang"), "Slang"_hsv, m_showSlang))
                         {
                             compile_preview();
@@ -450,11 +455,17 @@ namespace oblo::editor
                     };
 
                     const ui::layout_id graphPanelId = u.make_id("p_graph");
+                    const ui::layout_id settingsPanelId = u.make_id("p_settings");
                     const ui::layout_id slangPanelId = u.make_id("p_slang");
 
                     if (!m_dockSpace.find_panel_leaf(graphPanelId))
                     {
                         m_dockSpace.add_panel(graphPanelId, "Graph"_hsv, {}, ui::dock_zone::center, false);
+                    }
+
+                    if (m_showSettings && !m_dockSpace.find_panel_leaf(settingsPanelId))
+                    {
+                        m_dockSpace.add_panel(settingsPanelId, "Settings"_hsv, {}, ui::dock_zone::right, true);
                     }
 
                     if (m_showSlang && !m_dockSpace.find_panel_leaf(slangPanelId))
@@ -463,6 +474,11 @@ namespace oblo::editor
                     }
 
                     m_dockSpace.begin_dock_space(u, dockRect);
+
+                    if (m_showSettings && !m_dockSpace.find_panel_leaf(settingsPanelId))
+                    {
+                        m_showSettings = false;
+                    }
 
                     if (m_showSlang && !m_dockSpace.find_panel_leaf(slangPanelId))
                     {
@@ -474,6 +490,121 @@ namespace oblo::editor
                         if (vp.panelId == graphPanelId)
                         {
                             m_editor.update(u, vp.contentRect);
+                        }
+                        else if (vp.panelId == settingsPanelId && m_showSettings)
+                        {
+                            auto settingsBox = ui::container_builder{}
+                                                   .id(u.make_id("p_settings_panel"))
+                                                   .floating({
+                                                       .offset = {vp.contentRect.x, vp.contentRect.y},
+                                                       .anchorToViewport = true,
+                                                   })
+                                                   .width(ui::fixed_size(vp.contentRect.width))
+                                                   .height(ui::fixed_size(vp.contentRect.height))
+                                                   .background_color(u.get_theme().panelBg)
+                                                   .padding({12.f, 12.f, 12.f, 12.f})
+                                                   .gap(10.f)
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .clip_children(true)
+                                                   .build(u.get_layout());
+
+                            auto* const pg = m_asset.as<particle_graph>();
+                            if (pg)
+                            {
+                                auto& desc = pg->desc;
+
+                                // Capacity
+                                {
+                                    auto row = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::percent_size(1.f))
+                                                   .gap(4.f)
+                                                   .build(u.get_layout());
+                                    ui::label(u, {}, "Capacity"_hsv, {.textColor = t.textDisabled});
+                                    i64 cap = i64(desc.capacity);
+                                    if (ui::drag_int(u,
+                                            u.make_id("ps_capacity"),
+                                            cap,
+                                            16.f,
+                                            1,
+                                            1000000,
+                                            ui::percent_size(1.f)))
+                                    {
+                                        desc.capacity = u32(max<i64>(1, cap));
+                                    }
+                                }
+
+                                // Blend Mode
+                                {
+                                    auto row = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::percent_size(1.f))
+                                                   .gap(4.f)
+                                                   .build(u.get_layout());
+                                    ui::label(u, {}, "Blend Mode"_hsv, {.textColor = t.textDisabled});
+
+                                    auto btnRow = ui::container_builder{}
+                                                      .direction(ui::layout_direction::left_to_right)
+                                                      .width(ui::percent_size(1.f))
+                                                      .gap(6.f)
+                                                      .build(u.get_layout());
+
+                                    const auto blendBtn =
+                                        [&](ui::layout_id id, hashed_string_view label, particle_blend_mode mode)
+                                    {
+                                        const bool selected = desc.blendMode == mode;
+                                        const bool hov = u.is_hovered(id);
+                                        const ui::color bg = selected
+                                            ? ui::color{t.accent.r, t.accent.g, t.accent.b, hov ? 0.28f : 0.20f}
+                                            : (hov ? t.frameBgHovered : t.frameBg);
+                                        const ui::color border =
+                                            selected ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.55f} : t.border;
+                                        {
+                                            auto btn = ui::container_builder{}
+                                                           .id(id)
+                                                           .direction(ui::layout_direction::left_to_right)
+                                                           .width(ui::percent_size(0.5f))
+                                                           .height(ui::fixed_size(24.f))
+                                                           .background_color(bg)
+                                                           .border_color(border)
+                                                           .border_width(1.f)
+                                                           .corner_radius(4.f)
+                                                           .align_x(ui::alignment_x::center)
+                                                           .align_y(ui::alignment_y::center)
+                                                           .build(u.get_layout());
+                                            ui::label(u, {}, label, {.textColor = selected ? t.text : t.textDisabled});
+                                        }
+
+                                        if (u.was_clicked(id))
+                                        {
+                                            desc.blendMode = mode;
+                                        }
+                                    };
+
+                                    blendBtn(u.make_id("ps_blend_alpha"), "Alpha"_hsv, particle_blend_mode::alpha);
+                                    blendBtn(u.make_id("ps_blend_add"), "Additive"_hsv, particle_blend_mode::additive);
+                                }
+
+                                // Soft Fade Distance
+                                {
+                                    auto row = ui::container_builder{}
+                                                   .direction(ui::layout_direction::top_to_bottom)
+                                                   .width(ui::percent_size(1.f))
+                                                   .gap(4.f)
+                                                   .build(u.get_layout());
+                                    ui::label(u, {}, "Soft Fade Distance"_hsv, {.textColor = t.textDisabled});
+                                    ui::drag_float(u,
+                                        u.make_id("ps_soft_fade"),
+                                        desc.softFadeDistance,
+                                        0.01f,
+                                        0.f,
+                                        10.f,
+                                        ui::percent_size(1.f));
+                                }
+
+                                // Inject Into Fog
+                                ui::checkbox(u, u.make_id("ps_fog"), desc.injectIntoFog, "Inject Into Fog"_hsv);
+                            }
                         }
                         else if (vp.panelId == slangPanelId && m_showSlang)
                         {
@@ -580,6 +711,7 @@ namespace oblo::editor
             ui::dock_space m_dockSpace;
             string m_slangPreview;
             string m_slangError;
+            bool m_showSettings{true};
             bool m_showSlang{false};
         };
 
