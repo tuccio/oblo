@@ -188,6 +188,21 @@ namespace oblo::importers
             return u16((u32(exp) << 10) | (mant >> 13));
         }
 
+        u16 half_to_half_unsigned(u16 h)
+        {
+            if ((h & 0x8000u) != 0u)
+            {
+                return 0;
+            }
+
+            if ((h & 0x7C00u) == 0x7C00u)
+            {
+                return (h & 0x03FFu) != 0u ? u16{0} : u16{0x7BFF};
+            }
+
+            return h;
+        }
+
         u32 quantize_bc6h_10bit_uf16(u16 halfVal)
         {
             const u32 unquant = min(0xFFFFu, (u32(halfVal) * 64u + 15u) / 31u);
@@ -338,9 +353,28 @@ namespace oblo::importers
         bool encode_to_bc6h(texture& tex)
         {
             const texture_desc srcDesc = tex.get_description();
-            const u32 srcChannels = srcDesc.vkFormat == texture_format::r32g32b32_sfloat ? 3u
-                : srcDesc.vkFormat == texture_format::r32g32b32a32_sfloat                ? 4u
-                                                                                         : 0u;
+            bool isHalf = false;
+            u32 srcChannels = 0u;
+
+            switch (srcDesc.vkFormat)
+            {
+            case texture_format::r16g16b16_sfloat:
+                isHalf = true;
+                srcChannels = 3u;
+                break;
+            case texture_format::r16g16b16a16_sfloat:
+                isHalf = true;
+                srcChannels = 4u;
+                break;
+            case texture_format::r32g32b32_sfloat:
+                srcChannels = 3u;
+                break;
+            case texture_format::r32g32b32a32_sfloat:
+                srcChannels = 4u;
+                break;
+            default:
+                break;
+            }
 
             if (srcChannels < 3 || srcDesc.dimensions != 2)
             {
@@ -387,18 +421,29 @@ namespace oblo::importers
                                         for (u32 py = 0; py < 4u; ++py)
                                         {
                                             const u32 y = min(by * 4u + py, mipHeight - 1u);
-                                            const auto* rowPtr =
-                                                reinterpret_cast<const f32*>(srcBytes + usize(y) * srcRowPitch);
+                                            const u8* rowBytes = srcBytes + usize(y) * srcRowPitch;
 
                                             for (u32 px = 0; px < 4u; ++px)
                                             {
                                                 const u32 x = min(bx * 4u + px, mipWidth - 1u);
-                                                const f32* pixel = rowPtr + usize(x) * srcChannels;
-
                                                 const u32 dstIdx = py * 4u + px;
-                                                blockPixels[dstIdx][0] = float_to_half_unsigned(pixel[0]);
-                                                blockPixels[dstIdx][1] = float_to_half_unsigned(pixel[1]);
-                                                blockPixels[dstIdx][2] = float_to_half_unsigned(pixel[2]);
+
+                                                if (isHalf)
+                                                {
+                                                    const auto* pixel =
+                                                        reinterpret_cast<const u16*>(rowBytes) + usize(x) * srcChannels;
+                                                    blockPixels[dstIdx][0] = half_to_half_unsigned(pixel[0]);
+                                                    blockPixels[dstIdx][1] = half_to_half_unsigned(pixel[1]);
+                                                    blockPixels[dstIdx][2] = half_to_half_unsigned(pixel[2]);
+                                                }
+                                                else
+                                                {
+                                                    const auto* pixel =
+                                                        reinterpret_cast<const f32*>(rowBytes) + usize(x) * srcChannels;
+                                                    blockPixels[dstIdx][0] = float_to_half_unsigned(pixel[0]);
+                                                    blockPixels[dstIdx][1] = float_to_half_unsigned(pixel[1]);
+                                                    blockPixels[dstIdx][2] = float_to_half_unsigned(pixel[2]);
+                                                }
                                             }
                                         }
 
@@ -869,6 +914,8 @@ namespace oblo::importers
             case texture_format::r8g8b8a8_srgb:
                 return encode_to_bc7(tex, true);
 
+            case texture_format::r16g16b16_sfloat:
+            case texture_format::r16g16b16a16_sfloat:
             case texture_format::r32g32b32_sfloat:
             case texture_format::r32g32b32a32_sfloat:
                 return encode_to_bc6h(tex);
