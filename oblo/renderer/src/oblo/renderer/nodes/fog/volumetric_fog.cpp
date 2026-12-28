@@ -117,7 +117,7 @@ namespace oblo
             .width = grid.width,
             .height = grid.height,
             .format = gpu::image_format::r16g16b16a16_sfloat,
-            .isStable = true,
+            .stableId = stable_id_gen{}.make_texture(0),
             .debugLabel = "Volumetric Fog Scattering",
             .depth = grid.depth,
             .extraUsages = gpu::image_usage::storage,

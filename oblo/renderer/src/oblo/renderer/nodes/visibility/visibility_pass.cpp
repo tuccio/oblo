@@ -109,7 +109,8 @@ namespace oblo
             acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
         };
 
-        const auto acquireDrawBuffers = [&](const frame_graph_pass_builder<render_pass_instance>& pass, bool alphaMasked)
+        const auto acquireDrawBuffers =
+            [&](const frame_graph_pass_builder<render_pass_instance>& pass, bool alphaMasked)
         {
             for (usize drawCallIndex = 0; drawCallIndex < drawDataSpan.size(); ++drawCallIndex)
             {
@@ -152,12 +153,14 @@ namespace oblo
                 depthBuffer1,
             };
 
+            const h64 depthId = isPickingInstance ? h64<stable_texture_resource>{} : stable_id_gen{}.make_texture(0);
+
             basePass.create(depthBuffers[writeDepthIndex],
                 {
                     .width = resolution.x,
                     .height = resolution.y,
                     .format = gpu::image_format::d24_unorm_s8_uint,
-                    .isStable = !isPickingInstance,
+                    .stableId = depthId,
                 },
                 texture_usage::depth_stencil_write);
 
@@ -170,7 +173,7 @@ namespace oblo
                         .width = resolution.x,
                         .height = resolution.y,
                         .format = gpu::image_format::d24_unorm_s8_uint,
-                        .isStable = true,
+                        .stableId = stable_id_gen{}.make_texture(0),
                     },
                     texture_usage::depth_stencil_read);
 
@@ -187,8 +190,7 @@ namespace oblo
 
         if (hasAlphaMaskedDraws)
         {
-            const auto alphaPass =
-                createPipeline(make_span_initializer<hashed_string_view>({"OBLO_ALPHA_MASK"_hsv}));
+            const auto alphaPass = createPipeline(make_span_initializer<hashed_string_view>({"OBLO_ALPHA_MASK"_hsv}));
             alphaMaskedPassInstance = alphaPass.get();
 
             alphaPass.acquire(outVisibilityBuffer, texture_usage::render_target_write);

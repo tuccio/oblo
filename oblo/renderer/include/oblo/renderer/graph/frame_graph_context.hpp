@@ -132,8 +132,6 @@ namespace oblo
 
         void register_texture(pin::texture resource, h32<gpu::image> externalTexture) const;
 
-        [[nodiscard]] pin::buffer register_buffer(h32<gpu::buffer> externalBuffer, u64 size) const;
-
         void register_acceleration_structure(pin::acceleration_structure resource,
             h32<gpu::acceleration_structure> accelerationStructure) const;
 
@@ -152,6 +150,10 @@ namespace oblo
 
         /// @brief Determines whether the pin has an incoming edge.
         bool has_source(pin::texture texture) const;
+
+        /// @brief Returns true if a stable buffer matching (stableId, size, usage) is already resident in the pool
+        /// for the current frame graph node.
+        bool has_stable_buffer(h64<stable_buffer_resource> stableId, u64 size, buffer_access usage) const;
 
         template <typename T>
         T& access(pin::data<T> data) const

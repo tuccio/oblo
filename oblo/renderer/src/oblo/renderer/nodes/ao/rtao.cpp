@@ -50,7 +50,7 @@ namespace oblo
                 .width = gbufferInit.width,
                 .height = gbufferInit.height,
                 .format = gpu::image_format::r8_unorm,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_texture(0),
             },
             texture_usage::storage_read);
 
@@ -59,7 +59,7 @@ namespace oblo
                 .width = gbufferInit.width,
                 .height = gbufferInit.height,
                 .format = gpu::image_format::r8_uint,
-                .isStable = true,
+                .stableId = stable_id_gen{}.make_texture(0),
             },
             texture_usage::storage_write);
 

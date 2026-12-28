@@ -265,6 +265,18 @@ namespace oblo
             return access_storage_as<frame_graph_buffer_impl>(frameGraph, h);
         }
 
+        template <typename T>
+        h64<T> make_unique_stable_id(h64<T> baseId, frame_graph_node* currentNode)
+        {
+            if (!baseId)
+            {
+                return {};
+            }
+
+            const u64 h = hash_all64<hash>(baseId, reinterpret_cast<uintptr>(currentNode));
+            return {h ? h : 1u};
+        }
+
         [[maybe_unused]] bool check_buffer_usage(const frame_graph_impl& frameGraph,
             h32<frame_graph_pass> currentPass,
             h32<frame_graph_pin_storage> h,
@@ -409,13 +421,8 @@ namespace oblo
         // TODO: (#29) Reuse and alias texture memory
         constexpr lifetime_range range{0, 0};
 
-        h32<stable_texture_resource> stableId{};
-
-        if (initializer.isStable)
-        {
-            // We use the resource handle as id, since it's unique and stable as long as graph topology doesn't change
-            stableId = std::bit_cast<h32<stable_texture_resource>>(texture);
-        }
+        const h64<stable_texture_resource> stableId =
+            make_unique_stable_id(initializer.stableId, m_frameGraph.currentNode);
 
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_texture(imageInitializer, range, stableId);
 
@@ -439,16 +446,11 @@ namespace oblo
             allUsages |= gpu::buffer_usage::transfer_destination;
         }
 
-        h32<stable_buffer_resource> stableId{};
+        OBLO_ASSERT(!initializer.stableId || initializer.data.empty(),
+            "Uploading at initialization time on stable buffers is currently not supported");
 
-        if (initializer.isStable)
-        {
-            // We use the resource handle as id, since it's unique and stable as long as graph topology doesn't change
-            stableId = std::bit_cast<h32<stable_buffer_resource>>(buffer);
-
-            OBLO_ASSERT(initializer.data.empty(),
-                "Uploading at initialization time on stable buffers is currently not supported");
-        }
+        const h64<stable_buffer_resource> stableId =
+            make_unique_stable_id(initializer.stableId, m_frameGraph.currentNode);
 
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_buffer(initializer.size, allUsages, stableId);
 
@@ -499,7 +501,7 @@ namespace oblo
             allUsages |= gpu::buffer_usage::transfer_destination;
         }
 
-        constexpr h32<stable_buffer_resource> notStable{};
+        constexpr h64<stable_buffer_resource> notStable{};
 
         const auto poolIndex = m_frameGraph.resourcePool.add_transient_buffer(stagedDataSize, allUsages, notStable);
 
@@ -543,15 +545,6 @@ namespace oblo
     {
         const auto poolIndex = m_frameGraph.resourcePool.add_external_texture(*m_state.gpu, externalTexture);
         m_frameGraph.add_transient_resource(resource, poolIndex);
-    }
-
-    pin::buffer frame_graph_build_context::register_buffer(h32<gpu::buffer> externalBuffer, u64 size) const
-    {
-        const auto pinHandle = m_frameGraph.allocate_dynamic_resource_pin();
-        const pin::buffer resource{pinHandle.value};
-        const auto poolIndex = m_frameGraph.resourcePool.add_external_buffer(externalBuffer, size);
-        m_frameGraph.add_transient_buffer(resource, poolIndex, nullptr);
-        return resource;
     }
 
     void frame_graph_build_context::register_acceleration_structure(pin::acceleration_structure resource,
@@ -652,6 +645,13 @@ namespace oblo
     {
         auto* const owner = m_frameGraph.get_owner_node(texture);
         return m_frameGraph.currentNode != owner;
+    }
+
+    bool frame_graph_build_context::has_stable_buffer(
+        h64<stable_buffer_resource> stableId, u64 size, buffer_access usage) const
+    {
+        const h64 uniqueId = make_unique_stable_id(stableId, m_frameGraph.currentNode);
+        return m_frameGraph.resourcePool.has_stable_buffer(uniqueId, size, convert_buffer_usage(usage));
     }
 
     pin::buffer frame_graph_build_context::create_dynamic_buffer(
