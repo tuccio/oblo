@@ -353,21 +353,22 @@ namespace oblo::ui
             layout_direction parentDirection,
             bool feedAnimations,
             bool applyAnimated,
-            const rect* inheritedClip = nullptr)
+            const rect* inheritedClip = nullptr,
+            f32 mainFillSizeOverride = -1.f)
         {
             auto& elements = state.elements;
             auto& element = elements[index];
 
             // Percentage sizing is resolved against the parent's inner size (the parent's
-            // padding has already been removed). Along the main axis, fill sizing takes the
-            // remaining space after preceding siblings.
+            // padding has already been removed). Along the main axis, fill sizing uses the
+            // remaining space shared across fill siblings (when computed by the parent).
             const f32 availW =
                 (parentDirection == layout_direction::left_to_right && element.width.kind == sizing_kind::fill)
-                ? max(parentInnerSize.x - mainCursor, 0.f)
+                ? (mainFillSizeOverride >= 0.f ? mainFillSizeOverride : max(parentInnerSize.x - mainCursor, 0.f))
                 : parentInnerSize.x;
             const f32 availH =
                 (parentDirection == layout_direction::top_to_bottom && element.height.kind == sizing_kind::fill)
-                ? max(parentInnerSize.y - mainCursor, 0.f)
+                ? (mainFillSizeOverride >= 0.f ? mainFillSizeOverride : max(parentInnerSize.y - mainCursor, 0.f))
                 : parentInnerSize.y;
             const vec2 resolved{
                 resolve_axis_size(element.width, element.contentSize.x, availW),
@@ -509,8 +510,11 @@ namespace oblo::ui
                 };
 
                 // Measure the children's content extent along the main axis so the group can be aligned as a whole
+                // and fill children share only the space left after non-fill siblings and gaps.
                 f32 contentMain = 0.f;
+                f32 nonFillMain = 0.f;
                 u32 childCount = 0;
+                u32 fillCount = 0;
 
                 dynamic_array<u32> floatingChildren;
 
@@ -523,18 +527,36 @@ namespace oblo::ui
                         continue;
                     }
 
-                    const vec2 childSize = resolveChildSize(child);
-                    contentMain += isHorizontal ? childSize.x : childSize.y;
+                    const auto& cd = elements[child];
+                    const bool isMainFill =
+                        isHorizontal ? (cd.width.kind == sizing_kind::fill) : (cd.height.kind == sizing_kind::fill);
+
+                    if (isMainFill)
+                    {
+                        ++fillCount;
+                    }
+                    else
+                    {
+                        const vec2 childSize = resolveChildSize(child);
+                        const f32 childMain = isHorizontal ? childSize.x : childSize.y;
+                        nonFillMain += childMain;
+                        contentMain += childMain;
+                    }
+
                     ++childCount;
                 }
 
-                if (childCount > 1)
-                {
-                    contentMain += (childCount - 1) * desc.childGap;
-                }
+                const f32 totalGaps = childCount > 1 ? (childCount - 1) * desc.childGap : 0.f;
+                nonFillMain += totalGaps;
+                contentMain += totalGaps;
 
                 // On-axis alignment: shift the whole child group along the main axis.
                 const f32 innerMain = isHorizontal ? innerSize.x : innerSize.y;
+                const f32 fillShare = fillCount > 0 ? max(0.f, (innerMain - nonFillMain) / f32(fillCount)) : 0.f;
+                if (fillCount > 0)
+                {
+                    contentMain = nonFillMain + fillShare * f32(fillCount);
+                }
                 const f32 extraSpace = max(0.f, innerMain - contentMain);
 
                 f32 mainOffset = 0.f;
@@ -577,8 +599,11 @@ namespace oblo::ui
                         continue;
                     }
 
+                    const auto& cd = elements[child];
+                    const bool isMainFill =
+                        isHorizontal ? (cd.width.kind == sizing_kind::fill) : (cd.height.kind == sizing_kind::fill);
                     const vec2 childSize = resolveChildSize(child);
-                    const f32 childMain = isHorizontal ? childSize.x : childSize.y;
+                    const f32 childMain = isMainFill ? fillShare : (isHorizontal ? childSize.x : childSize.y);
                     const f32 childCross = isHorizontal ? childSize.y : childSize.x;
 
                     // Cross-axis alignment: shift each child along the cross axis independently.
@@ -635,7 +660,8 @@ namespace oblo::ui
                         desc.direction,
                         feedAnimations,
                         applyAnimated,
-                        childClip);
+                        childClip,
+                        isMainFill ? fillShare : -1.f);
 
                     cursor += childMain + desc.childGap;
                 }

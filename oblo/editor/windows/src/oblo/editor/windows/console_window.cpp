@@ -9,15 +9,17 @@
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/ui/constants.hpp>
 #include <oblo/editor/ui/editor_theme.hpp>
+#include <oblo/editor/ui/editor_widgets.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
+
+#include <IconsFontAwesome6.h>
 
 namespace oblo::editor
 {
     namespace
     {
-        constexpr f32 g_filterWidth = 240.f;
-        constexpr f32 g_badgeWidth = 52.f;
+        constexpr f32 g_badgeWidth = 8.f;
         constexpr f32 g_dotSize = 6.f;
 
         constexpr u32 g_severityCount = 4;
@@ -27,13 +29,6 @@ namespace oblo::editor
             "[INFO]  ",
             "[WARN]  ",
             "[ERROR] ",
-        };
-
-        constexpr hashed_string_view g_severityNames[g_severityCount]{
-            "Debug"_hsv,
-            "Info"_hsv,
-            "Warn"_hsv,
-            "Error"_hsv,
         };
 
         constexpr ui::color g_severityColors[g_severityCount]{
@@ -142,15 +137,15 @@ namespace oblo::editor
                         });
 
                     filterId = u.make_id("filter");
+
                     ui::filter_input(u,
                         filterId,
                         m_state->filterBuf,
                         m_state->filterLen,
                         array_size32(m_state->filterBuf) - 1,
                         "Filter logs..."_hsv,
-                        {.width = ui::fixed_size(g_filterWidth)});
+                        {.width = ui::fill_size()});
 
-                    string_builder pillText;
                     {
                         const ui::id_scope pillScope{u, "severity_pills"};
                         for (u32 s = 0; s < g_severityCount; ++s)
@@ -170,13 +165,13 @@ namespace oblo::editor
                                                 .id(pillId)
                                                 .direction(ui::layout_direction::left_to_right)
                                                 .width(ui::fit_size())
-                                                .height(ui::fit_size())
+                                                .height(ui::fill_size())
                                                 .background_color(bg)
                                                 .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f}
                                                                       : th.border)
                                                 .border_width(1.f)
                                                 .corner_radius(6.f)
-                                                .padding({8.f, 8.f, 3.f, 3.f})
+                                                .padding({10.f, 10.f, 3.f, 3.f})
                                                 .gap(5.f)
                                                 .align_y(ui::alignment_y::center)
                                                 .build(u.get_layout());
@@ -189,17 +184,6 @@ namespace oblo::editor
                                                    .corner_radius(g_dotSize * 0.5f)
                                                    .build(u.get_layout());
                                 }
-
-                                pillText.clear().format("{} {}",
-                                    g_severityNames[s].as<string_view>(),
-                                    severityCounts[s]);
-                                ui::label(u,
-                                    {},
-                                    hashed_string_view{pillText.view()},
-                                    {
-                                        .textColor = enabled ? th.text : th.textDisabled,
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                    });
                             }
 
                             if (u.was_clicked(pillId))
@@ -216,68 +200,41 @@ namespace oblo::editor
                         }
                     }
 
-                    {
-                        const ui::layout_id autoId = u.make_id("autoscroll");
-                        const bool hov = u.is_hovered(autoId);
-                        const ui::color bg = m_autoScroll
-                            ? ui::color{th.accent.r, th.accent.g, th.accent.b, hov ? 0.24f : 0.16f}
-                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
-                        {
-                            auto pill =
-                                ui::container_builder{}
-                                    .id(autoId)
-                                    .width(ui::fit_size())
-                                    .height(ui::fit_size())
-                                    .background_color(bg)
-                                    .border_color(m_autoScroll ? ui::color{th.accent.r, th.accent.g, th.accent.b, 0.4f}
-                                                               : th.border)
-                                    .border_width(1.f)
-                                    .corner_radius(6.f)
-                                    .padding({8.f, 8.f, 3.f, 3.f})
-                                    .build(u.get_layout());
+                    const ui::layout_id settingsBtnId = u.make_id("settings"_hsv);
+                    const ui::layout_id settingsPopupId = u.make_id("settings_popup"_hsv);
 
-                            ui::label(u,
-                                {},
-                                "Auto-scroll"_hsv,
-                                {
-                                    .textColor = m_autoScroll ? th.text : th.textDisabled,
-                                    .padding = {0.f, 0.f, 0.f, 0.f},
-                                });
-                        }
-                        if (u.was_clicked(autoId))
+                    const bool openSettings = u.is_popup_open(settingsPopupId);
+
+                    if (overlay_icon_button(u, settingsBtnId, hashed_string_view{ICON_FA_GEAR}, openSettings))
+                    {
+                        ui::toggle_popup(u, settingsPopupId);
+                    }
+
+                    if (ui::begin_popup_anchored(u,
+                            settingsPopupId,
+                            settingsBtnId,
+                            ui::alignment::bottom_right(),
+                            ui::alignment::top_right(),
+                            {0.f, 2.f}))
+                    {
+                        const ui::id_scope settingsScope{u, "console_settings"};
+
+                        if (ui::menu_item(u, u.make_id("autoscroll"_hsv), "Auto-scroll", {}, m_autoScroll))
                         {
                             m_autoScroll = !m_autoScroll;
                         }
-                    }
 
-                    {
-                        const ui::layout_id clearId = u.make_id("clear");
-                        const bool hov = u.is_hovered(clearId);
-                        const ui::color bg = hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f};
+                        if (ui::menu_item(u, u.make_id("show_timestamps"_hsv), "Show Timestamps", {}))
                         {
-                            auto pill = ui::container_builder{}
-                                            .id(clearId)
-                                            .width(ui::fit_size())
-                                            .height(ui::fit_size())
-                                            .background_color(bg)
-                                            .border_color(th.border)
-                                            .border_width(1.f)
-                                            .corner_radius(6.f)
-                                            .padding({8.f, 8.f, 3.f, 3.f})
-                                            .build(u.get_layout());
-
-                            ui::label(u,
-                                {},
-                                "Clear"_hsv,
-                                {
-                                    .textColor = th.text,
-                                    .padding = {0.f, 0.f, 0.f, 0.f},
-                                });
+                            m_timestamps = !m_timestamps;
                         }
-                        if (u.was_clicked(clearId))
+
+                        if (ui::menu_item(u, u.make_id("clear"_hsv), "Clear Console", {}))
                         {
                             m_state->clearRequested = true;
                         }
+
+                        ui::end_popup(u);
                     }
 
                     ui::rect barRect{};
@@ -363,14 +320,6 @@ namespace oblo::editor
                     const u32 displayStart =
                         totalFiltered > maxVisibleMessages ? totalFiltered - u32(maxVisibleMessages) : 0u;
 
-                    ui::rect scrollRect{};
-                    const f32 scrollW =
-                        u.get_last_frame_rect(scrollId, scrollRect) ? scrollRect.width : panelRect.width;
-                    // Leave room for badge, row padding, gap, and vertical scrollbar.
-                    const f32 wrapWidth = max(60.f, scrollW - g_badgeWidth - 6.f * 2.f - 8.f - 18.f);
-
-                    dynamic_array<string_view> wrappedLines;
-                    const ui::font_state currentFont = u.get_current_font();
                     const ui::id_scope rowsScope{u, "log_rows"};
 
                     for (u32 displayIdx = displayStart; displayIdx < totalFiltered; ++displayIdx)
@@ -399,13 +348,6 @@ namespace oblo::editor
 
                         const ui::color sevCol = g_severityColors[sevIdx];
 
-                        ui::wrap_text_lines(u.get_layout(),
-                            msg.content,
-                            currentFont.font,
-                            currentFont.fontSize,
-                            wrapWidth,
-                            wrappedLines);
-
                         {
                             auto row = ui::container_builder{}
                                            .id(rowId)
@@ -422,42 +364,37 @@ namespace oblo::editor
                             {
                                 auto badge =
                                     ui::container_builder{}
-                                        .width(ui::fixed_size(g_badgeWidth))
-                                        .height(ui::fit_size())
+                                        .width(m_timestamps ? ui::fit_size() : ui::fixed_size(g_badgeWidth))
+                                        .height(ui::fill_size())
                                         .background_color({sevCol.r, sevCol.g, sevCol.b, g_editorTheme.subtleTintAlpha})
+                                        .border_width(1.f)
+                                        .border_color({sevCol.r, sevCol.g, sevCol.b, 1.f})
                                         .corner_radius(g_editorTheme.smallCornerRadius)
                                         .padding({4.f, 4.f, 1.f, 1.f})
                                         .align(ui::alignment::center())
                                         .build(u.get_layout());
 
-                                ui::label(u,
-                                    {},
-                                    g_severityNames[sevIdx],
-                                    {
-                                        .textColor = sevCol,
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                    });
-                            }
-
-                            {
-                                auto textCol = ui::container_builder{}
-                                                   .direction(ui::layout_direction::top_to_bottom)
-                                                   .width(ui::fill_size())
-                                                   .height(ui::fit_size())
-                                                   .gap(1.f)
-                                                   .build(u.get_layout());
-
-                                for (const string_view line : wrappedLines)
+                                if (m_timestamps)
                                 {
                                     ui::label(u,
                                         {},
-                                        hashed_string_view{line},
+                                        string_builder{}
+                                            .format("{:.3f}", to_f32_seconds(msg.timestamp))
+                                            .as<hashed_string_view>(),
                                         {
-                                            .textColor = th.text,
-                                            .padding = {0.f, 0.f, 0.f, 0.f},
+                                            .textColor = sevCol,
                                         });
                                 }
                             }
+
+                            ui::label(u,
+                                u.make_id(u32(i) ^ 0x9e3779b9u),
+                                hashed_string_view{msg.content},
+                                {
+                                    .textColor = th.text,
+                                    .width = ui::fill_size(),
+                                    .wrap = true,
+                                });
                         }
 
                         if (u.right_pressed_id() == rowId)

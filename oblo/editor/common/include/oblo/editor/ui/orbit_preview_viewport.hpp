@@ -24,8 +24,6 @@ namespace oblo::editor
 
         static bool toolbar_button(ui::context& ui, ui::layout_id id, hashed_string_view label, bool active);
 
-        static bool overlay_icon_button(ui::context& ui, ui::layout_id id, hashed_string_view icon, bool active);
-
         void set_orbit(f32 yaw, f32 pitch, f32 distance);
         void set_distance_range(f32 minDistance, f32 maxDistance);
         void set_target(const vec3& target);

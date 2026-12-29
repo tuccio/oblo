@@ -1989,6 +1989,18 @@ namespace oblo::ui
         ctx.set_popup_open(id, false);
     }
 
+    void toggle_popup(context& ctx, layout_id id)
+    {
+        if (ctx.is_popup_open(id))
+        {
+            close_popup(ctx, id);
+        }
+        else
+        {
+            open_popup(ctx, id);
+        }
+    }
+
     bool begin_popup(context& ctx, layout_id id, vec2 position, bool modal)
     {
         if (!ctx.is_popup_open(id))
@@ -3602,10 +3614,11 @@ namespace oblo::ui
     {
         const container_descriptor desc{
             .elementId = id,
-            .direction = layout_direction::left_to_right,
+            .direction = style.wrap ? layout_direction::top_to_bottom : layout_direction::left_to_right,
             .width = style.width,
             .height = style.height,
             .backgroundColor = style.backgroundColor,
+            .childGap = style.wrap ? 1.f : 0.f,
             .padding = style.padding,
         };
 
@@ -3618,6 +3631,25 @@ namespace oblo::ui
         hashed_string_view shown = text;
 
         rect lastRect{};
+        if (style.wrap && id != layout_id{} && ctx.get_last_frame_rect(id, lastRect) && lastRect.width > 8.f)
+        {
+            const f32 maxW = lastRect.width - style.padding.left - style.padding.right;
+            dynamic_array<string_view> wrappedLines;
+            wrap_text_lines(ctx.get_layout(), text, currentFont.font, currentFont.fontSize, maxW, wrappedLines);
+            for (const string_view line : wrappedLines)
+            {
+                add_text(ctx.get_layout(),
+                    {
+                        .text = hashed_string_view{line},
+                        .color = style.textColor,
+                        .font = currentFont.font,
+                        .fontSize = currentFont.fontSize,
+                    });
+            }
+            ui::end_container(ctx.get_layout());
+            return;
+        }
+
         if (style.ellipsis && id != layout_id{} && ctx.get_last_frame_rect(id, lastRect) && lastRect.width > 8.f)
         {
             const f32 maxW = lastRect.width - style.padding.left - style.padding.right;

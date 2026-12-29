@@ -27,6 +27,7 @@ namespace oblo::editor
     private:
         const log_queue* m_logQueue{};
         bool m_autoScroll{true};
+        bool m_timestamps{false};
         unique_ptr<state> m_state;
     };
 }

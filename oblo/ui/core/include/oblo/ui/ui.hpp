@@ -219,6 +219,10 @@ namespace oblo::ui
         // Truncates the text with "..." to fit the width the label had last frame.
         // Requires a non-empty id and a non-fit width (e.g. percent_size) to be meaningful.
         bool ellipsis{};
+
+        // Wraps the text across multiple lines to fit the width the label had last frame.
+        // Requires a non-empty id and a non-fit width (e.g. fill_size or percent_size).
+        bool wrap{};
     };
 
     struct checkbox_style
@@ -592,6 +596,7 @@ namespace oblo::ui
 
     void open_popup(context& ctx, layout_id id);
     void close_popup(context& ctx, layout_id id);
+    void toggle_popup(context& ctx, layout_id id);
     bool begin_popup(context& ctx, layout_id id, vec2 position = {}, bool modal = false);
     bool begin_popup_anchored(context& ctx,
         layout_id id,

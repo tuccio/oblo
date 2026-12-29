@@ -16,6 +16,7 @@
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
+#include <oblo/editor/ui/editor_widgets.hpp>
 #include <oblo/editor/ui/orbit_preview_viewport.hpp>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
@@ -662,7 +663,7 @@ namespace oblo::editor
                                   .gap(4.f)
                                   .build(uiCtx.get_layout());
 
-            if (orbit_preview_viewport::overlay_icon_button(uiCtx,
+            if (overlay_icon_button(uiCtx,
                     uiCtx.make_id("mp_skybox"),
                     hashed_string_view{ICON_FA_SUN},
                     m_previewUseSkybox))
@@ -670,10 +671,7 @@ namespace oblo::editor
                 m_previewUseSkybox = !m_previewUseSkybox;
             }
 
-            if (orbit_preview_viewport::overlay_icon_button(uiCtx,
-                    uiCtx.make_id("mp_reset"),
-                    hashed_string_view{ICON_FA_ROTATE_LEFT},
-                    false))
+            if (overlay_icon_button(uiCtx, uiCtx.make_id("mp_reset"), hashed_string_view{ICON_FA_ROTATE_LEFT}, false))
             {
                 m_previewViewport.set_target(m_defaultTarget);
                 m_previewViewport.set_orbit(0.6f, 0.35f, m_defaultDistance);

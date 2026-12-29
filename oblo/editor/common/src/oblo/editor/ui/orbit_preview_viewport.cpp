@@ -45,34 +45,6 @@ namespace oblo::editor
         return u.was_clicked(id);
     }
 
-    bool orbit_preview_viewport::overlay_icon_button(
-        ui::context& u, ui::layout_id id, hashed_string_view icon, bool active)
-    {
-        const ui::theme& t = u.get_theme();
-        const bool hov = u.is_hovered(id);
-        {
-            auto box = ui::container_builder{}
-                           .id(id)
-                           .width(ui::fixed_size(24.f))
-                           .height(ui::fixed_size(24.f))
-                           .background_color((hov || active) ? t.frameBgHovered : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
-                           .border_color(active ? t.accent : t.border)
-                           .border_width(1.f)
-                           .corner_radius(t.cornerRadius)
-                           .align(ui::alignment::center())
-                           .build(u.get_layout());
-
-            ui::label(u,
-                {},
-                icon,
-                {
-                    .textColor = (hov || active) ? t.text : t.textDisabled,
-                    .padding = {},
-                });
-        }
-        return u.was_clicked(id);
-    }
-
     void orbit_preview_viewport::set_orbit(f32 yaw, f32 pitch, f32 distance)
     {
         m_yaw = yaw;
