@@ -58,14 +58,14 @@ namespace oblo::editor
         EXPECT_FALSE(stack.can_redo());
         EXPECT_FALSE(stack.is_dirty());
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 0, 10, "A"));
+        stack.push_and_execute<set_value_command>(value, 0, 10, "A");
         EXPECT_EQ(value, 10);
         EXPECT_TRUE(stack.can_undo());
         EXPECT_FALSE(stack.can_redo());
         EXPECT_TRUE(stack.is_dirty());
         EXPECT_EQ(stack.next_undo_description(), "A");
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 10, 20, "B"));
+        stack.push_and_execute<set_value_command>(value, 10, 20, "B");
         EXPECT_EQ(value, 20);
         EXPECT_EQ(stack.size(), 2u);
 
@@ -74,7 +74,7 @@ namespace oblo::editor
         EXPECT_TRUE(stack.can_redo());
         EXPECT_EQ(stack.next_redo_description(), "B");
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 10, 30, "C"));
+        stack.push_and_execute<set_value_command>(value, 10, 30, "C");
         EXPECT_EQ(value, 30);
         EXPECT_FALSE(stack.can_redo());
         EXPECT_EQ(stack.size(), 2u);
@@ -92,8 +92,8 @@ namespace oblo::editor
         int value = 1;
 
         stack.begin_group("Double Add");
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 1, 2, "Step1"));
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 2, 5, "Step2"));
+        stack.push_and_execute<set_value_command>(value, 1, 2, "Step1");
+        stack.push_and_execute<set_value_command>(value, 2, 5, "Step2");
         stack.end_group();
 
         EXPECT_EQ(value, 5);
@@ -112,9 +112,9 @@ namespace oblo::editor
         undo_stack stack;
         int value = 0;
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 0, 1, "Drag"));
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 1, 2, "Drag"));
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 2, 3, "Drag"));
+        stack.push_and_execute<set_value_command>(value, 0, 1, "Drag");
+        stack.push_and_execute<set_value_command>(value, 1, 2, "Drag");
+        stack.push_and_execute<set_value_command>(value, 2, 3, "Drag");
 
         EXPECT_EQ(value, 3);
         EXPECT_EQ(stack.size(), 1u);
@@ -129,14 +129,14 @@ namespace oblo::editor
         stack.set_max_commands(2);
         int value = 0;
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 0, 1, "1"));
+        stack.push_and_execute<set_value_command>(value, 0, 1, "1");
         stack.mark_saved();
         EXPECT_FALSE(stack.is_dirty());
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 1, 2, "2"));
+        stack.push_and_execute<set_value_command>(value, 1, 2, "2");
         EXPECT_TRUE(stack.is_dirty());
 
-        stack.push_and_execute(allocate_unique<set_value_command>(value, 2, 3, "3"));
+        stack.push_and_execute<set_value_command>(value, 2, 3, "3");
         EXPECT_EQ(stack.size(), 2u);
         EXPECT_TRUE(stack.is_dirty());
     }

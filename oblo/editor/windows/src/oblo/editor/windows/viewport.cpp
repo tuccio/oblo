@@ -282,7 +282,7 @@ namespace oblo::editor
                                     break;
                                 }
 
-                                undoStack->push_executed(allocate_unique<transform_command>(*undoCtx,
+                                undoStack->push_executed<transform_command>(*undoCtx,
                                     commit.entity,
                                     transform_command::trs{
                                         .position = commit.beforePosition,
@@ -296,7 +296,7 @@ namespace oblo::editor
                                     },
                                     commit.isJoint,
                                     commit.jointIndex,
-                                    desc));
+                                    desc);
                             }
                         }
                     }

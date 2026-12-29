@@ -228,9 +228,8 @@ namespace oblo::editor
                 u32 spawnIdx = 0;
                 for (const auto& spawnCmd : m_commands->spawnEntityCommands)
                 {
-                    sb.clear()
-                        .append("Spawn: ")
-                        .append(spawnCmd.name ? string_view{spawnCmd.name} : string_view{"Entity"});
+                    sb.clear().append("Spawn: ").append(
+                        spawnCmd.name ? string_view{spawnCmd.name} : string_view{"Entity"});
                     m_entries.push_back({
                         .action = builtin_action::spawn_registered,
                         .label = string{sb.view()},
@@ -305,9 +304,8 @@ namespace oblo::editor
             });
     }
 
-    bool command_palette_window::execute_command(const window_update_context& ctx,
-        const active_scene_context& scene,
-        const palette_entry& entry)
+    bool command_palette_window::execute_command(
+        const window_update_context& ctx, const active_scene_context& scene, const palette_entry& entry)
     {
         if (!entry.enabled)
         {
@@ -368,7 +366,7 @@ namespace oblo::editor
 
                 if (undoStack && undoCtx)
                 {
-                    undoStack->push_executed(allocate_unique<create_entity_command>(*undoCtx, e, "Create Entity"));
+                    undoStack->push_executed<create_entity_command>(*undoCtx, e, "Create Entity");
                 }
 
                 if (selection)
@@ -396,9 +394,9 @@ namespace oblo::editor
                 const span selected = selection->get();
                 if (undoStack && undoCtx)
                 {
-                    undoStack->push_and_execute(allocate_unique<delete_entities_command>(*undoCtx,
+                    undoStack->push_and_execute<delete_entities_command>(*undoCtx,
                         selected,
-                        selected.size() == 1 ? "Delete Entity" : "Delete Entities"));
+                        selected.size() == 1 ? "Delete Entity" : "Delete Entities");
                 }
                 else
                 {
@@ -503,9 +501,9 @@ namespace oblo::editor
 
                 if (undoStack && undoCtx)
                 {
-                    undoStack->push_executed(allocate_unique<create_entity_command>(*undoCtx,
+                    undoStack->push_executed<create_entity_command>(*undoCtx,
                         e,
-                        spawnCmd.name ? string_view{spawnCmd.name} : string_view{"Spawn Entity"}));
+                        spawnCmd.name ? string_view{spawnCmd.name} : string_view{"Spawn Entity"});
                 }
 
                 if (selection)
@@ -604,12 +602,7 @@ namespace oblo::editor
                     placeholder = "Open scene... (Esc to go back)"_hsv;
                 }
 
-                ui::text_input(u,
-                    searchId,
-                    m_filterBuf,
-                    m_filterLen,
-                    u32(array_size(m_filterBuf) - 1),
-                    placeholder);
+                ui::text_input(u, searchId, m_filterBuf, m_filterLen, u32(array_size(m_filterBuf) - 1), placeholder);
 
                 auto scroll = ui::scroll_area(u,
                     u.make_id("cmd_list"),
@@ -675,10 +668,8 @@ namespace oblo::editor
                             u.begin_disabled();
                         }
 
-                        const bool clicked = ui::selectable(u,
-                            rowId,
-                            hashed_string_view{entry.label.c_str()},
-                            isSelected);
+                        const bool clicked =
+                            ui::selectable(u, rowId, hashed_string_view{entry.label.c_str()}, isSelected);
 
                         if (!entry.shortcut.empty())
                         {
@@ -738,18 +729,15 @@ namespace oblo::editor
                         }
 
                         const bool isSelected = (visibleIdx == m_selectedIndex);
-                        const bool clicked = ui::selectable(u,
-                            u.make_id(idx),
-                            hashed_string_view{s.name.c_str()},
-                            isSelected);
+                        const bool clicked =
+                            ui::selectable(u, u.make_id(idx), hashed_string_view{s.name.c_str()}, isSelected);
 
                         if (clicked || (isSelected && activateSelected))
                         {
                             if (m_assetEditorManager)
                             {
-                                const auto res = m_assetEditorManager->open_asset(ctx.windowManager,
-                                    s.assetId,
-                                    g_sceneAssetType);
+                                const auto res =
+                                    m_assetEditorManager->open_asset(ctx.windowManager, s.assetId, g_sceneAssetType);
                                 if (!res)
                                 {
                                     log::error("Failed to open scene {}", s.name);
@@ -814,9 +802,9 @@ namespace oblo::editor
                                 {
                                     if (undoStack && undoCtx)
                                     {
-                                        undoStack->push_and_execute(allocate_unique<delete_entities_command>(*undoCtx,
+                                        undoStack->push_and_execute<delete_entities_command>(*undoCtx,
                                             span<const ecs::entity>{&e, 1},
-                                            "Delete Entity"));
+                                            "Delete Entity");
                                     }
                                     else
                                     {

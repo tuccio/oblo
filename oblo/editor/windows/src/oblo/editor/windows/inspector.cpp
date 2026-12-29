@@ -223,11 +223,10 @@ namespace oblo::editor
                                             m_factory->add(*entityRegistry, e, type);
                                             if (undoStack && undoCtx)
                                             {
-                                                undoStack->push_executed(
-                                                    allocate_unique<add_component_command>(*undoCtx,
-                                                        e,
-                                                        type,
-                                                        component.type.name));
+                                                undoStack->push_executed<add_component_command>(*undoCtx,
+                                                    e,
+                                                    type,
+                                                    component.type.name);
                                             }
                                         }
                                     }
@@ -345,10 +344,10 @@ namespace oblo::editor
                                 {
                                     if (undoStack && undoCtx)
                                     {
-                                        undoStack->push_and_execute(allocate_unique<reset_component_command>(*undoCtx,
+                                        undoStack->push_and_execute<reset_component_command>(*undoCtx,
                                             e,
                                             type,
-                                            desc.type.name));
+                                            desc.type.name);
                                     }
                                     else
                                     {
@@ -367,10 +366,10 @@ namespace oblo::editor
                                 {
                                     if (undoStack && undoCtx)
                                     {
-                                        undoStack->push_and_execute(allocate_unique<remove_component_command>(*undoCtx,
+                                        undoStack->push_and_execute<remove_component_command>(*undoCtx,
                                             e,
                                             type,
-                                            desc.type.name));
+                                            desc.type.name);
                                     }
                                     else
                                     {

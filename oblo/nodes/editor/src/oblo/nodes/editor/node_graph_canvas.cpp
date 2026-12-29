@@ -574,11 +574,11 @@ namespace oblo
                         if (const auto newNode = spawn_graph_input_node(*m_graph, varId, dropPos))
                         {
                             m_selectedNode = newNode;
-                            m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                            m_undoStack.push_executed<add_node_command>(*m_graph,
                                 m_nodeRemap,
                                 newNode,
                                 kInputNodeId,
-                                dropPos));
+                                dropPos);
                             modified = true;
                         }
                     }
@@ -669,8 +669,7 @@ namespace oblo
         {
             if (!m_multiSelected.empty())
             {
-                m_undoStack.push_and_execute(
-                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, m_multiSelected));
+                m_undoStack.push_and_execute<remove_nodes_command>(*m_graph, m_nodeRemap, m_multiSelected);
                 m_multiSelected.clear();
                 m_selectedNode = {};
                 m_draggingNode = {};
@@ -684,8 +683,7 @@ namespace oblo
             {
                 dynamic_array<h32<node_graph_node>> single;
                 single.push_back(m_selectedNode);
-                m_undoStack.push_and_execute(
-                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, std::move(single)));
+                m_undoStack.push_and_execute<remove_nodes_command>(*m_graph, m_nodeRemap, std::move(single));
                 m_selectedNode = {};
                 m_draggingNode = {};
                 m_wiringFromOut = {};
@@ -1237,8 +1235,10 @@ namespace oblo
             const auto prevOut = m_graph->get_connected_output(hoveredInPin);
             if (prevOut)
             {
-                m_undoStack.push_and_execute(
-                    allocate_unique<connect_pins_command>(*m_graph, prevOut, h32<node_graph_out_pin>{}, hoveredInPin));
+                m_undoStack.push_and_execute<connect_pins_command>(*m_graph,
+                    prevOut,
+                    h32<node_graph_out_pin>{},
+                    hoveredInPin);
                 modified = true;
             }
         }
@@ -1329,8 +1329,7 @@ namespace oblo
                 }
                 if (!entries.empty())
                 {
-                    m_undoStack.push_executed(
-                        allocate_unique<move_nodes_command>(*m_graph, m_nodeRemap, std::move(entries)));
+                    m_undoStack.push_executed<move_nodes_command>(*m_graph, m_nodeRemap, std::move(entries));
                 }
                 m_dragNodes.clear();
                 m_dragStartPositions.clear();
@@ -1408,8 +1407,10 @@ namespace oblo
                             m_graph->get_deduced_type(hoveredInPin)))
                     {
                         const auto prevOut = m_graph->get_connected_output(hoveredInPin);
-                        m_undoStack.push_and_execute(
-                            allocate_unique<connect_pins_command>(*m_graph, prevOut, m_wiringFromOut, hoveredInPin));
+                        m_undoStack.push_and_execute<connect_pins_command>(*m_graph,
+                            prevOut,
+                            m_wiringFromOut,
+                            hoveredInPin);
                         modified = true;
                     }
                 }
@@ -1420,8 +1421,10 @@ namespace oblo
                             m_graph->get_deduced_type(m_wiringFromIn)))
                     {
                         const auto prevOut = m_graph->get_connected_output(m_wiringFromIn);
-                        m_undoStack.push_and_execute(
-                            allocate_unique<connect_pins_command>(*m_graph, prevOut, hoveredOutPin, m_wiringFromIn));
+                        m_undoStack.push_and_execute<connect_pins_command>(*m_graph,
+                            prevOut,
+                            hoveredOutPin,
+                            m_wiringFromIn);
                         modified = true;
                     }
                 }
@@ -1617,11 +1620,11 @@ namespace oblo
                                 }
                             }
 
-                            m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                            m_undoStack.push_executed<add_node_command>(*m_graph,
                                 m_nodeRemap,
                                 newNode,
                                 desc->id,
-                                m_addPopupGraphPos));
+                                m_addPopupGraphPos);
 
                             modified = true;
                         }
@@ -1707,11 +1710,11 @@ namespace oblo
                                             }
                                         }
 
-                                        m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                                        m_undoStack.push_executed<add_node_command>(*m_graph,
                                             m_nodeRemap,
                                             newNode,
                                             kInputNodeId,
-                                            m_addPopupGraphPos));
+                                            m_addPopupGraphPos);
                                         modified = true;
                                     }
 

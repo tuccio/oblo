@@ -42,46 +42,45 @@ namespace oblo::editor
                         .height = ui::percent_size(1.f),
                     });
 
-            if (ui::button(u, u.make_id("history_clear"), "Clear History"_hsv, {.width = ui::percent_size(1.f)}))
-            {
-                m_undoStack->clear();
-            }
-
-            auto scroll = ui::scroll_area(u,
-                u.make_id("history_scroll"),
-                {.gap = 2.f, .width = ui::percent_size(1.f), .height = ui::fill_size()});
-
-            const usize count = m_undoStack->size();
-            const usize cursor = m_undoStack->current_index();
-
-            if (ui::selectable(u, u.make_id(0u), "<Initial State>"_hsv, cursor == 0))
-            {
-                while (m_undoStack->current_index() > 0)
+                if (ui::button(u, u.make_id("history_clear"), "Clear History"_hsv, {.width = ui::percent_size(1.f)}))
                 {
-                    m_undoStack->undo();
-                }
-            }
-
-            string_builder sb;
-            for (usize i = 0; i < count; ++i)
-            {
-                const auto& cmd = m_undoStack->command_at(i);
-                const bool isCurrent = (i + 1 == cursor);
-                const bool isUndone = (i >= cursor);
-
-                sb.clear().append(cmd.description());
-                if (isUndone)
-                {
-                    sb.append(" (undone)");
+                    m_undoStack->clear();
                 }
 
-                if (ui::selectable(u, u.make_id(u32(i + 1)), sb.as<hashed_string_view>(), isCurrent))
+                auto scroll = ui::scroll_area(u,
+                    u.make_id("history_scroll"),
+                    {.gap = 2.f, .width = ui::percent_size(1.f), .height = ui::fill_size()});
+
+                const usize count = m_undoStack->size();
+                const usize cursor = m_undoStack->current_index();
+
+                if (ui::selectable(u, u.make_id(0u), "<Initial State>"_hsv, cursor == 0))
                 {
-                    const usize target = i + 1;
-                    while (m_undoStack->current_index() > target)
+                    while (m_undoStack->current_index() > 0)
                     {
                         m_undoStack->undo();
                     }
+                }
+
+                string_builder sb;
+                for (usize i = 0; i < count; ++i)
+                {
+                    const bool isCurrent = (i + 1 == cursor);
+                    const bool isUndone = (i >= cursor);
+
+                    sb.clear().append(m_undoStack->description_at(i));
+                    if (isUndone)
+                    {
+                        sb.append(" (undone)");
+                    }
+
+                    if (ui::selectable(u, u.make_id(u32(i + 1)), sb.as<hashed_string_view>(), isCurrent))
+                    {
+                        const usize target = i + 1;
+                        while (m_undoStack->current_index() > target)
+                        {
+                            m_undoStack->undo();
+                        }
                         while (m_undoStack->current_index() < target)
                         {
                             m_undoStack->redo();

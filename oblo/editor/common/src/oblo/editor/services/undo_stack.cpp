@@ -4,48 +4,9 @@
 
 namespace oblo::editor
 {
-    compound_command::compound_command(string_view description) : m_description{description} {}
-
-    void compound_command::add(unique_ptr<undo_command> cmd)
+    undo_stack::~undo_stack()
     {
-        if (cmd)
-        {
-            m_commands.push_back(std::move(cmd));
-        }
-    }
-
-    bool compound_command::empty() const
-    {
-        return m_commands.empty();
-    }
-
-    void compound_command::execute()
-    {
-        for (auto& cmd : m_commands)
-        {
-            cmd->execute();
-        }
-    }
-
-    void compound_command::undo()
-    {
-        for (usize i = m_commands.size(); i > 0; --i)
-        {
-            m_commands[i - 1]->undo();
-        }
-    }
-
-    void compound_command::redo()
-    {
-        for (auto& cmd : m_commands)
-        {
-            cmd->redo();
-        }
-    }
-
-    string_view compound_command::description() const
-    {
-        return m_description;
+        destroy_command_range(0, m_commands.size());
     }
 
     void undo_stack::set_max_commands(usize maxCommands)
@@ -59,49 +20,41 @@ namespace oblo::editor
         return m_maxCommands;
     }
 
-    void undo_stack::push_and_execute(unique_ptr<undo_command> cmd)
-    {
-        if (!cmd)
-        {
-            return;
-        }
-
-        push_internal(std::move(cmd), true);
-    }
-
-    void undo_stack::push_executed(unique_ptr<undo_command> cmd)
-    {
-        if (!cmd)
-        {
-            return;
-        }
-
-        push_internal(std::move(cmd), false);
-    }
-
-    void undo_stack::push_internal(unique_ptr<undo_command> cmd, bool executeFirst)
+    void undo_stack::push_internal(command_node node, bool executeFirst)
     {
         if (executeFirst)
         {
-            cmd->execute();
+            node.cmd->execute();
         }
 
         if (!m_groupStack.empty())
         {
-            m_groupStack.back().command->add(std::move(cmd));
+            truncate_redo();
+            m_commands.push_back(node);
             return;
         }
 
         truncate_redo();
 
-        if (m_cursor > 0 && m_commands[m_cursor - 1]->merge_with(*cmd))
+        if (m_cursor > 0 && !m_entries[m_cursor - 1].isGroup)
         {
-            ++m_version;
-            return;
+            const auto& prevNode = m_commands[m_entries[m_cursor - 1].firstCommand];
+            if (prevNode.cmd->merge_with(*node.cmd))
+            {
+                destroy_node(node);
+                ++m_version;
+                return;
+            }
         }
 
-        m_commands.push_back(std::move(cmd));
-        m_cursor = m_commands.size();
+        const usize firstCommand = m_commands.size();
+        m_commands.push_back(node);
+        m_entries.push_back({
+            .firstCommand = firstCommand,
+            .commandCount = 1,
+            .isGroup = false,
+        });
+        m_cursor = m_entries.size();
         enforce_limit();
         ++m_version;
     }
@@ -115,7 +68,12 @@ namespace oblo::editor
         }
 
         --m_cursor;
-        m_commands[m_cursor]->undo();
+        const auto& entry = m_entries[m_cursor];
+        for (usize i = entry.commandCount; i > 0; --i)
+        {
+            m_commands[entry.firstCommand + i - 1].cmd->undo();
+        }
+
         ++m_version;
         return true;
     }
@@ -128,7 +86,12 @@ namespace oblo::editor
             return false;
         }
 
-        m_commands[m_cursor]->redo();
+        const auto& entry = m_entries[m_cursor];
+        for (usize i = 0; i < entry.commandCount; ++i)
+        {
+            m_commands[entry.firstCommand + i].cmd->redo();
+        }
+
         ++m_cursor;
         ++m_version;
         return true;
@@ -141,22 +104,24 @@ namespace oblo::editor
 
     bool undo_stack::can_redo() const
     {
-        return m_cursor < m_commands.size() && m_groupStack.empty();
+        return m_cursor < m_entries.size() && m_groupStack.empty();
     }
 
     string_view undo_stack::next_undo_description() const
     {
-        return can_undo() ? m_commands[m_cursor - 1]->description() : string_view{};
+        return can_undo() ? entry_description(m_entries[m_cursor - 1]) : string_view{};
     }
 
     string_view undo_stack::next_redo_description() const
     {
-        return can_redo() ? m_commands[m_cursor]->description() : string_view{};
+        return can_redo() ? entry_description(m_entries[m_cursor]) : string_view{};
     }
 
     void undo_stack::clear()
     {
+        destroy_command_range(0, m_commands.size());
         m_commands.clear();
+        m_entries.clear();
         m_groupStack.clear();
         m_cursor = 0;
         m_savedIndex = 0;
@@ -166,7 +131,13 @@ namespace oblo::editor
 
     void undo_stack::begin_group(string_view description)
     {
-        m_groupStack.push_back({.command = allocate_unique<compound_command>(description)});
+        const usize firstCommand = m_groupStack.empty()
+            ? (m_cursor < m_entries.size() ? m_entries[m_cursor].firstCommand : m_commands.size())
+            : m_commands.size();
+        m_groupStack.push_back({
+            .firstCommand = firstCommand,
+            .description = string{description},
+        });
     }
 
     void undo_stack::end_group()
@@ -177,14 +148,30 @@ namespace oblo::editor
             return;
         }
 
-        auto group = std::move(m_groupStack.back().command);
+        open_group group = std::move(m_groupStack.back());
         m_groupStack.pop_back();
 
-        if (!group->empty())
+        // Nested groups flatten into the outermost group's command range.
+        if (!m_groupStack.empty())
         {
-            // Sub-commands were already executed as they were added.
-            push_internal(std::move(group), false);
+            return;
         }
+
+        if (m_commands.size() <= group.firstCommand)
+        {
+            return;
+        }
+
+        const usize commandCount = m_commands.size() - group.firstCommand;
+        m_entries.push_back({
+            .firstCommand = group.firstCommand,
+            .commandCount = commandCount,
+            .description = std::move(group.description),
+            .isGroup = true,
+        });
+        m_cursor = m_entries.size();
+        enforce_limit();
+        ++m_version;
     }
 
     bool undo_stack::is_in_group() const
@@ -194,7 +181,7 @@ namespace oblo::editor
 
     usize undo_stack::size() const
     {
-        return m_commands.size();
+        return m_entries.size();
     }
 
     usize undo_stack::current_index() const
@@ -202,10 +189,10 @@ namespace oblo::editor
         return m_cursor;
     }
 
-    const undo_command& undo_stack::command_at(usize idx) const
+    string_view undo_stack::description_at(usize idx) const
     {
-        OBLO_ASSERT(idx < m_commands.size());
-        return *m_commands[idx];
+        OBLO_ASSERT(idx < m_entries.size());
+        return entry_description(m_entries[idx]);
     }
 
     u64 undo_stack::get_version() const
@@ -224,28 +211,59 @@ namespace oblo::editor
         return !m_savedIndexValid || m_cursor != m_savedIndex;
     }
 
+    void undo_stack::destroy_node(command_node& node)
+    {
+        if (node.cmd && node.destroy)
+        {
+            node.destroy(m_pool, node.cmd);
+            node.cmd = nullptr;
+            node.destroy = nullptr;
+        }
+    }
+
+    void undo_stack::destroy_command_range(usize first, usize end)
+    {
+        for (usize i = first; i < end; ++i)
+        {
+            destroy_node(m_commands[i]);
+        }
+    }
+
     void undo_stack::truncate_redo()
     {
-        if (m_cursor < m_commands.size())
+        if (m_cursor < m_entries.size())
         {
             if (m_savedIndexValid && m_savedIndex > m_cursor)
             {
                 m_savedIndexValid = false;
             }
 
-            m_commands.resize(m_cursor);
+            const usize firstToRemove = m_entries[m_cursor].firstCommand;
+            destroy_command_range(firstToRemove, m_commands.size());
+            m_commands.resize(firstToRemove);
+            m_entries.resize(m_cursor);
         }
     }
 
     void undo_stack::enforce_limit()
     {
-        if (m_maxCommands == 0 || m_commands.size() <= m_maxCommands)
+        if (m_maxCommands == 0 || m_entries.size() <= m_maxCommands)
         {
             return;
         }
 
-        const usize toRemove = m_commands.size() - m_maxCommands;
-        m_commands.erase(m_commands.begin(), m_commands.begin() + toRemove);
+        const usize toRemove = m_entries.size() - m_maxCommands;
+        const usize commandsToRemove = m_entries[toRemove].firstCommand;
+
+        destroy_command_range(0, commandsToRemove);
+        m_commands.erase(m_commands.begin(), m_commands.begin() + commandsToRemove);
+        m_entries.erase(m_entries.begin(), m_entries.begin() + toRemove);
+
+        for (auto& entry : m_entries)
+        {
+            entry.firstCommand -= commandsToRemove;
+        }
+
         m_cursor = m_cursor > toRemove ? m_cursor - toRemove : 0;
 
         if (m_savedIndexValid)
@@ -259,5 +277,16 @@ namespace oblo::editor
                 m_savedIndex -= toRemove;
             }
         }
+    }
+
+    string_view undo_stack::entry_description(const history_entry& entry) const
+    {
+        if (entry.isGroup)
+        {
+            return entry.description;
+        }
+
+        OBLO_ASSERT(entry.commandCount == 1);
+        return m_commands[entry.firstCommand].cmd->description();
     }
 }

@@ -681,13 +681,13 @@ namespace oblo::editor
 
             if (m_undoStack && m_undoCtx)
             {
-                m_undoStack->push_executed(allocate_unique<property_edit_command>(*m_undoCtx,
+                m_undoStack->push_executed<property_edit_command>(*m_undoCtx,
                     m_pendingEntity,
                     m_pendingComponentType,
                     m_pendingOffset,
                     std::move(m_pendingBefore),
                     std::move(m_pendingAfter),
-                    m_pendingDescription));
+                    m_pendingDescription);
             }
 
             discard_pending_edit();

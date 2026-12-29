@@ -1,10 +1,14 @@
 #pragma once
 
 #include <oblo/core/dynamic_array.hpp>
+#include <oblo/core/memory_pool.hpp>
 #include <oblo/core/string/string.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/types.hpp>
-#include <oblo/core/unique_ptr.hpp>
+
+#include <concepts>
+#include <new>
+#include <utility>
 
 namespace oblo::editor
 {
@@ -31,24 +35,6 @@ namespace oblo::editor
         }
     };
 
-    class compound_command final : public undo_command
-    {
-    public:
-        explicit compound_command(string_view description);
-
-        void add(unique_ptr<undo_command> cmd);
-        bool empty() const;
-
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
-
-    private:
-        string m_description;
-        dynamic_array<unique_ptr<undo_command>> m_commands;
-    };
-
     class undo_stack
     {
     public:
@@ -56,20 +42,30 @@ namespace oblo::editor
 
         undo_stack() = default;
         undo_stack(const undo_stack&) = delete;
-        undo_stack(undo_stack&&) noexcept = default;
-        ~undo_stack() = default;
+        undo_stack(undo_stack&&) = delete;
+        ~undo_stack();
 
         undo_stack& operator=(const undo_stack&) = delete;
-        undo_stack& operator=(undo_stack&&) noexcept = default;
+        undo_stack& operator=(undo_stack&&) = delete;
 
         void set_max_commands(usize maxCommands);
         usize get_max_commands() const;
 
-        /// @brief Executes @p cmd and pushes it onto the stack, clearing any redo history.
-        void push_and_execute(unique_ptr<undo_command> cmd);
+        /// @brief Allocates @p T in the stack's pool, executes it, and pushes it onto the stack, clearing any redo
+        /// history.
+        template <std::derived_from<undo_command> T, typename... Args>
+        void push_and_execute(Args&&... args)
+        {
+            push_impl<T>(true, std::forward<Args>(args)...);
+        }
 
-        /// @brief Pushes an already-executed command onto the stack (e.g. committed after an interactive drag).
-        void push_executed(unique_ptr<undo_command> cmd);
+        /// @brief Allocates @p T in the stack's pool and pushes it as an already-executed command (e.g. after an
+        /// interactive drag).
+        template <std::derived_from<undo_command> T, typename... Args>
+        void push_executed(Args&&... args)
+        {
+            push_impl<T>(false, std::forward<Args>(args)...);
+        }
 
         bool undo();
         bool redo();
@@ -82,14 +78,14 @@ namespace oblo::editor
 
         void clear();
 
-        /// @brief Starts grouping subsequent commands into a single compound command (nestable).
+        /// @brief Starts grouping subsequent commands into a single history entry (nestable).
         void begin_group(string_view description);
         void end_group();
         bool is_in_group() const;
 
         usize size() const;
         usize current_index() const;
-        const undo_command& command_at(usize idx) const;
+        string_view description_at(usize idx) const;
 
         u64 get_version() const;
 
@@ -97,23 +93,55 @@ namespace oblo::editor
         bool is_dirty() const;
 
     private:
-        void push_internal(unique_ptr<undo_command> cmd, bool executeFirst);
+        using destroy_fn = void (*)(memory_pool& pool, undo_command* cmd);
+
+        struct command_node
+        {
+            undo_command* cmd{};
+            destroy_fn destroy{};
+        };
+
+        struct history_entry
+        {
+            usize firstCommand{};
+            usize commandCount{};
+            string description{};
+            bool isGroup{};
+        };
+
+        struct open_group
+        {
+            usize firstCommand{};
+            string description{};
+        };
+
+        template <std::derived_from<undo_command> T, typename... Args>
+        void push_impl(bool executeFirst, Args&&... args)
+        {
+            T* const cmd = new (m_pool.allocate<T>()) T(std::forward<Args>(args)...);
+            const command_node node{
+                .cmd = cmd,
+                .destroy = [](memory_pool& pool, undo_command* ptr) { pool.destroy(static_cast<T*>(ptr)); },
+            };
+            push_internal(node, executeFirst);
+        }
+
+        void push_internal(command_node node, bool executeFirst);
+        void destroy_node(command_node& node);
+        void destroy_command_range(usize first, usize end);
         void truncate_redo();
         void enforce_limit();
+        string_view entry_description(const history_entry& entry) const;
 
     private:
-        dynamic_array<unique_ptr<undo_command>> m_commands;
+        memory_pool m_pool;
+        dynamic_array<command_node> m_commands;
+        dynamic_array<history_entry> m_entries;
+        dynamic_array<open_group> m_groupStack;
         usize m_cursor{};
         usize m_savedIndex{};
         bool m_savedIndexValid{true};
         usize m_maxCommands{default_max_commands};
         u64 m_version{};
-
-        struct open_group
-        {
-            unique_ptr<compound_command> command;
-        };
-
-        dynamic_array<open_group> m_groupStack;
     };
 }
