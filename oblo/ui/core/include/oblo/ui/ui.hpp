@@ -592,6 +592,7 @@ namespace oblo::ui
 
     void open_popup(context& ctx, layout_id id);
     void close_popup(context& ctx, layout_id id);
+    void toggle_popup(context& ctx, layout_id id);
     bool begin_popup(context& ctx, layout_id id, vec2 position = {}, bool modal = false);
     bool begin_popup_anchored(context& ctx,
         layout_id id,

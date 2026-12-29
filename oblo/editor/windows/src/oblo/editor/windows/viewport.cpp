@@ -21,6 +21,8 @@
 #include <oblo/editor/services/selected_entities.hpp>
 #include <oblo/editor/services/shortcut_registry.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
+#include <oblo/editor/ui/editor_theme.hpp>
+#include <oblo/editor/ui/editor_widgets.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 #include <oblo/graphics/components/camera_component.hpp>
@@ -426,7 +428,7 @@ namespace oblo::editor
                                           .direction(ui::layout_direction::left_to_right)
                                           .width(ui::fit_size())
                                           .height(ui::fixed_size(24.f))
-                                          .background_color(ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                          .background_color(g_editorTheme.overlayBg)
                                           .border_color(t.border)
                                           .border_width(1.f)
                                           .corner_radius(t.cornerRadius)
@@ -459,14 +461,14 @@ namespace oblo::editor
                         }
 
                         const ui::color borderCol =
-                            captured ? ui::color{0.25f, 0.78f, 0.45f, 0.95f} : ui::color{0.92f, 0.65f, 0.22f, 0.95f};
+                            captured ? g_editorTheme.statusSuccess : g_editorTheme.statusWarning;
 
                         auto capBox = ui::container_builder{}
                                           .id(uiCtx.make_id("vp_capture"))
                                           .direction(ui::layout_direction::left_to_right)
                                           .width(ui::fit_size())
                                           .height(ui::fixed_size(24.f))
-                                          .background_color(ui::color{0.11f, 0.12f, 0.15f, 0.92f})
+                                          .background_color(g_editorTheme.overlayBgStrong)
                                           .border_color(borderCol)
                                           .border_width(1.f)
                                           .corner_radius(t.cornerRadius)
@@ -544,7 +546,7 @@ namespace oblo::editor
                                                .build(uiCtx.get_layout());
 
                         {
-                            const ui::color idleBg{0.11f, 0.12f, 0.15f, 0.88f};
+                            const ui::color idleBg = g_editorTheme.overlayBg;
                             ui::combo_box_builder modeCombo{
                                 uiCtx,
                                 modeBtnId,
@@ -589,40 +591,12 @@ namespace oblo::editor
                             }
                         }
 
-                        {
-                            auto settingsBox = ui::container_builder{}
-                                                   .id(settingsBtnId)
-                                                   .width(ui::fixed_size(24.f))
-                                                   .height(ui::fixed_size(24.f))
-                                                   .background_color((hovSettings || openSettings)
-                                                           ? t.frameBgHovered
-                                                           : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
-                                                   .border_color(openSettings ? t.accent : t.border)
-                                                   .border_width(1.f)
-                                                   .corner_radius(t.cornerRadius)
-                                                   .align(ui::alignment::center())
-                                                   .build(uiCtx.get_layout());
-
-                            ui::label(uiCtx,
-                                {},
-                                hashed_string_view{ICON_FA_GEAR},
-                                {
-                                    .textColor = (hovSettings || openSettings) ? t.text : t.textDisabled,
-                                    .padding = {},
-                                });
-                        }
+                        overlay_icon_button(uiCtx, settingsBtnId, hashed_string_view{ICON_FA_GEAR}, openSettings);
                     }
 
                     if (uiCtx.was_clicked(settingsBtnId))
                     {
-                        if (openSettings)
-                        {
-                            ui::close_popup(uiCtx, settingsPopupId);
-                        }
-                        else
-                        {
-                            ui::open_popup(uiCtx, settingsPopupId);
-                        }
+                        ui::toggle_popup(uiCtx, settingsPopupId);
                     }
 
                     if (ui::begin_popup_anchored(uiCtx,

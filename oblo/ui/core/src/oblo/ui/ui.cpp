@@ -1989,6 +1989,18 @@ namespace oblo::ui
         ctx.set_popup_open(id, false);
     }
 
+    void toggle_popup(context& ctx, layout_id id)
+    {
+        if (ctx.is_popup_open(id))
+        {
+            close_popup(ctx, id);
+        }
+        else
+        {
+            open_popup(ctx, id);
+        }
+    }
+
     bool begin_popup(context& ctx, layout_id id, vec2 position, bool modal)
     {
         if (!ctx.is_popup_open(id))

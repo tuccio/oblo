@@ -9,6 +9,7 @@
 #include <oblo/editor/services/log_queue.hpp>
 #include <oblo/editor/ui/constants.hpp>
 #include <oblo/editor/ui/editor_theme.hpp>
+#include <oblo/editor/ui/editor_widgets.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 
@@ -202,44 +203,11 @@ namespace oblo::editor
                     const ui::layout_id settingsBtnId = u.make_id("settings"_hsv);
                     const ui::layout_id settingsPopupId = u.make_id("settings_popup"_hsv);
 
-                    const bool hovSettings = u.is_hovered(settingsBtnId);
                     const bool openSettings = u.is_popup_open(settingsPopupId);
 
-                    const ui::theme& t = u.get_theme();
-
+                    if (overlay_icon_button(u, settingsBtnId, hashed_string_view{ICON_FA_GEAR}, openSettings))
                     {
-                        auto settingsBox =
-                            ui::container_builder{}
-                                .id(settingsBtnId)
-                                .width(ui::fixed_size(24.f))
-                                .height(ui::fixed_size(24.f))
-                                .background_color((hovSettings || openSettings) ? t.frameBgHovered
-                                                                                : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
-                                .border_color(openSettings ? t.accent : t.border)
-                                .border_width(1.f)
-                                .corner_radius(t.cornerRadius)
-                                .align(ui::alignment::center())
-                                .build(u.get_layout());
-
-                        ui::label(u,
-                            {},
-                            hashed_string_view{ICON_FA_GEAR},
-                            {
-                                .textColor = (hovSettings || openSettings) ? t.text : t.textDisabled,
-                                .padding = {},
-                            });
-                    }
-
-                    if (u.was_clicked(settingsBtnId))
-                    {
-                        if (openSettings)
-                        {
-                            ui::close_popup(u, settingsPopupId);
-                        }
-                        else
-                        {
-                            ui::open_popup(u, settingsPopupId);
-                        }
+                        ui::toggle_popup(u, settingsPopupId);
                     }
 
                     if (ui::begin_popup_anchored(u,
