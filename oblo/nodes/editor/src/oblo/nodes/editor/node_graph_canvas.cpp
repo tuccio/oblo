@@ -363,11 +363,6 @@ namespace oblo
                 }
             }
 
-            string_view description() const
-            {
-                return m_entries.size() == 1 ? "Move Node" : "Move Nodes";
-            }
-
         private:
             node_graph& m_graph;
             unordered_map<h32<node_graph_node>, h32<node_graph_node>>& m_remap;
@@ -408,11 +403,6 @@ namespace oblo
                 }
             }
 
-            string_view description() const
-            {
-                return m_newOut ? "Connect Pins" : "Disconnect Pin";
-            }
-
         private:
             node_graph& m_graph;
             h32<node_graph_out_pin> m_prevOut;
@@ -451,11 +441,6 @@ namespace oblo
                     m_graph.set_ui_position(recreated, m_pos);
                     m_remap.emplace(m_logicalNode, recreated);
                 }
-            }
-
-            string_view description() const
-            {
-                return "Add Node";
             }
 
         private:
@@ -520,11 +505,6 @@ namespace oblo
                 }
             }
 
-            string_view description() const
-            {
-                return m_nodes.size() == 1 ? "Delete Node" : "Delete Nodes";
-            }
-
         private:
             node_graph& m_graph;
             unordered_map<h32<node_graph_node>, h32<node_graph_node>>& m_remap;
@@ -574,7 +554,8 @@ namespace oblo
                         if (const auto newNode = spawn_graph_input_node(*m_graph, varId, dropPos))
                         {
                             m_selectedNode = newNode;
-                            m_undoStack.push_executed<add_node_command>(*m_graph,
+                            m_undoStack.push_executed<add_node_command>("Add Node",
+                                *m_graph,
                                 m_nodeRemap,
                                 newNode,
                                 kInputNodeId,
@@ -669,7 +650,11 @@ namespace oblo
         {
             if (!m_multiSelected.empty())
             {
-                m_undoStack.push_and_execute<remove_nodes_command>(*m_graph, m_nodeRemap, m_multiSelected);
+                m_undoStack.push_and_execute<remove_nodes_command>(m_multiSelected.size() == 1 ? "Delete Node"
+                                                                                               : "Delete Nodes",
+                    *m_graph,
+                    m_nodeRemap,
+                    m_multiSelected);
                 m_multiSelected.clear();
                 m_selectedNode = {};
                 m_draggingNode = {};
@@ -683,7 +668,10 @@ namespace oblo
             {
                 dynamic_array<h32<node_graph_node>> single;
                 single.push_back(m_selectedNode);
-                m_undoStack.push_and_execute<remove_nodes_command>(*m_graph, m_nodeRemap, std::move(single));
+                m_undoStack.push_and_execute<remove_nodes_command>("Delete Node",
+                    *m_graph,
+                    m_nodeRemap,
+                    std::move(single));
                 m_selectedNode = {};
                 m_draggingNode = {};
                 m_wiringFromOut = {};
@@ -1235,7 +1223,8 @@ namespace oblo
             const auto prevOut = m_graph->get_connected_output(hoveredInPin);
             if (prevOut)
             {
-                m_undoStack.push_and_execute<connect_pins_command>(*m_graph,
+                m_undoStack.push_and_execute<connect_pins_command>("Disconnect Pin",
+                    *m_graph,
                     prevOut,
                     h32<node_graph_out_pin>{},
                     hoveredInPin);
@@ -1329,7 +1318,10 @@ namespace oblo
                 }
                 if (!entries.empty())
                 {
-                    m_undoStack.push_executed<move_nodes_command>(*m_graph, m_nodeRemap, std::move(entries));
+                    m_undoStack.push_executed<move_nodes_command>(entries.size() == 1 ? "Move Node" : "Move Nodes",
+                        *m_graph,
+                        m_nodeRemap,
+                        std::move(entries));
                 }
                 m_dragNodes.clear();
                 m_dragStartPositions.clear();
@@ -1407,7 +1399,8 @@ namespace oblo
                             m_graph->get_deduced_type(hoveredInPin)))
                     {
                         const auto prevOut = m_graph->get_connected_output(hoveredInPin);
-                        m_undoStack.push_and_execute<connect_pins_command>(*m_graph,
+                        m_undoStack.push_and_execute<connect_pins_command>("Connect Pins",
+                            *m_graph,
                             prevOut,
                             m_wiringFromOut,
                             hoveredInPin);
@@ -1421,7 +1414,8 @@ namespace oblo
                             m_graph->get_deduced_type(m_wiringFromIn)))
                     {
                         const auto prevOut = m_graph->get_connected_output(m_wiringFromIn);
-                        m_undoStack.push_and_execute<connect_pins_command>(*m_graph,
+                        m_undoStack.push_and_execute<connect_pins_command>("Connect Pins",
+                            *m_graph,
                             prevOut,
                             hoveredOutPin,
                             m_wiringFromIn);
@@ -1620,7 +1614,8 @@ namespace oblo
                                 }
                             }
 
-                            m_undoStack.push_executed<add_node_command>(*m_graph,
+                            m_undoStack.push_executed<add_node_command>("Add Node",
+                                *m_graph,
                                 m_nodeRemap,
                                 newNode,
                                 desc->id,
@@ -1710,7 +1705,8 @@ namespace oblo
                                             }
                                         }
 
-                                        m_undoStack.push_executed<add_node_command>(*m_graph,
+                                        m_undoStack.push_executed<add_node_command>("Add Node",
+                                            *m_graph,
                                             m_nodeRemap,
                                             newNode,
                                             kInputNodeId,

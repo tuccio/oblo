@@ -112,9 +112,10 @@ namespace oblo::editor
                 {
                     if (undoStack && undoCtx)
                     {
-                        undoStack->push_and_execute<delete_entities_command>(*undoCtx,
-                            selectedEntities,
-                            selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities");
+                        undoStack->push_and_execute<delete_entities_command>(
+                            selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities",
+                            *undoCtx,
+                            selectedEntities);
                     }
                     else
                     {
@@ -307,7 +308,8 @@ namespace oblo::editor
                                     {
                                         if (!hadName || oldName != newName)
                                         {
-                                            undoStack->push_and_execute<rename_entity_command>(*undoCtx,
+                                            undoStack->push_and_execute<rename_entity_command>("Rename Entity",
+                                                *undoCtx,
                                                 e,
                                                 oldName,
                                                 newName,
@@ -378,7 +380,7 @@ namespace oblo::editor
                             vec3::splat(1));
                         if (undoStack && undoCtx)
                         {
-                            undoStack->push_executed<create_entity_command>(*undoCtx, e, "Create Entity");
+                            undoStack->push_executed<create_entity_command>("Create Entity", *undoCtx, e);
                         }
                         selection->clear();
                         selection->add(e);
@@ -424,9 +426,10 @@ namespace oblo::editor
                         {
                             if (undoStack && undoCtx)
                             {
-                                undoStack->push_and_execute<delete_entities_command>(*undoCtx,
-                                    selectedEntities,
-                                    selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities");
+                                undoStack->push_and_execute<delete_entities_command>(
+                                    selectedEntities.size() == 1 ? "Delete Entity" : "Delete Entities",
+                                    *undoCtx,
+                                    selectedEntities);
                             }
                             else
                             {
@@ -468,7 +471,8 @@ namespace oblo::editor
 
                     if (oldParent != reparentNewParent)
                     {
-                        undoStack->push_and_execute<reparent_entity_command>(*undoCtx,
+                        undoStack->push_and_execute<reparent_entity_command>("Reparent Entity",
+                            *undoCtx,
                             reparentChild,
                             oldParent,
                             oldSiblingIndex,

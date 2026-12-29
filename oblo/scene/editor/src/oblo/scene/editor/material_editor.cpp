@@ -655,9 +655,6 @@ namespace oblo::editor
                 const value_type& before,
                 const value_type& after) : m_material{mat}, m_name{name}, m_type{type}, m_before{before}, m_after{after}
             {
-                string_builder sb;
-                sb.format("Edit Material {}", name);
-                m_description = sb.view();
             }
 
             void execute()
@@ -668,11 +665,6 @@ namespace oblo::editor
             void undo()
             {
                 apply(m_before);
-            }
-
-            string_view description() const
-            {
-                return m_description;
             }
 
         private:
@@ -721,10 +713,11 @@ namespace oblo::editor
             material_property_type m_type;
             value_type m_before;
             value_type m_after;
-            string m_description;
         };
 
-        m_undoStack.push_executed<material_property_command>(*mat,
+        m_undoStack.push_executed<material_property_command>(
+            string_builder{}.format("Edit Material {}", m_pendingName).view(),
+            *mat,
             m_pendingName,
             m_pendingType,
             m_pendingBefore,

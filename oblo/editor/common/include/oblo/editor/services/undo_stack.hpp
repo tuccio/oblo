@@ -14,10 +14,9 @@
 namespace oblo::editor
 {
     template <typename T>
-    concept undo_command_type = requires(T& cmd, const T& constCmd) {
+    concept undo_command_type = requires(T& cmd) {
         { cmd.execute() } -> std::same_as<void>;
         { cmd.undo() } -> std::same_as<void>;
-        { constCmd.description() } -> std::convertible_to<string_view>;
     };
 
     class undo_stack
@@ -39,17 +38,17 @@ namespace oblo::editor
         /// @brief Allocates @p T in the stack's pool, executes it, and pushes it onto the stack, clearing any redo
         /// history.
         template <undo_command_type T, typename... Args>
-        void push_and_execute(Args&&... args)
+        void push_and_execute(string_view description, Args&&... args)
         {
-            push_impl<T>(true, std::forward<Args>(args)...);
+            push_impl<T>(description, true, std::forward<Args>(args)...);
         }
 
         /// @brief Allocates @p T in the stack's pool and pushes it as an already-executed command (e.g. after an
         /// interactive drag).
         template <undo_command_type T, typename... Args>
-        void push_executed(Args&&... args)
+        void push_executed(string_view description, Args&&... args)
         {
-            push_impl<T>(false, std::forward<Args>(args)...);
+            push_impl<T>(description, false, std::forward<Args>(args)...);
         }
 
         bool undo();
@@ -83,7 +82,6 @@ namespace oblo::editor
             void (*execute)(void* cmd);
             void (*undo)(void* cmd);
             void (*redo)(void* cmd);
-            string_view (*description)(const void* cmd);
             bool (*merge_with)(void* cmd, const void* other);
             void (*destroy)(memory_pool& pool, void* cmd);
         };
@@ -127,7 +125,6 @@ namespace oblo::editor
                         static_cast<T*>(ptr)->execute();
                     }
                 },
-                .description = [](const void* ptr) -> string_view { return static_cast<const T*>(ptr)->description(); },
                 .merge_with = []() -> bool (*)(void*, const void*)
                 {
                     if constexpr (requires(T& cmd, const T& other) {
@@ -149,7 +146,7 @@ namespace oblo::editor
         }
 
         template <undo_command_type T, typename... Args>
-        void push_impl(bool executeFirst, Args&&... args)
+        void push_impl(string_view description, bool executeFirst, Args&&... args)
         {
             T* const cmd = new (m_pool.allocate<T>()) T(std::forward<Args>(args)...);
             const command_node node{
@@ -157,15 +154,14 @@ namespace oblo::editor
                 .ops = get_command_ops<T>(),
                 .type = get_type_id<T>(),
             };
-            push_internal(node, executeFirst);
+            push_internal(node, description, executeFirst);
         }
 
-        void push_internal(command_node node, bool executeFirst);
+        void push_internal(command_node node, string_view description, bool executeFirst);
         void destroy_node(command_node& node);
         void destroy_command_range(usize first, usize end);
         void truncate_redo();
         void enforce_limit();
-        string_view entry_description(const history_entry& entry) const;
 
     private:
         memory_pool m_pool;

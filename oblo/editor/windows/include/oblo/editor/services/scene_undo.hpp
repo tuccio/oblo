@@ -135,13 +135,11 @@ namespace oblo::editor
             const trs& before,
             const trs& after,
             bool isJoint = false,
-            u32 jointIndex = 0,
-            string_view description = "Transform Entity");
+            u32 jointIndex = 0);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         void apply(const trs& value);
@@ -153,43 +151,36 @@ namespace oblo::editor
         trs m_after{};
         bool m_isJoint{};
         u32 m_jointIndex{};
-        string m_description;
     };
 
     class create_entity_command final
     {
     public:
-        create_entity_command(
-            scene_undo_context& ctx, ecs::entity createdEntity, string_view description = "Create Entity");
+        create_entity_command(scene_undo_context& ctx, ecs::entity createdEntity);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
         ecs::entity m_logicalId{};
         saved_entity_subtree m_saved;
-        string m_description;
     };
 
     class delete_entities_command final
     {
     public:
-        delete_entities_command(
-            scene_undo_context& ctx, span<const ecs::entity> liveEntities, string_view description = "Delete Entity");
+        delete_entities_command(scene_undo_context& ctx, span<const ecs::entity> liveEntities);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
         dynamic_array<ecs::entity> m_logicalRoots;
         dynamic_array<saved_entity_subtree> m_savedSubtrees;
-        string m_description;
     };
 
     class rename_entity_command final
@@ -204,7 +195,6 @@ namespace oblo::editor
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         void apply(string_view name, bool keepComponent);
@@ -229,7 +219,6 @@ namespace oblo::editor
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -242,58 +231,49 @@ namespace oblo::editor
     class add_component_command final
     {
     public:
-        add_component_command(
-            scene_undo_context& ctx, ecs::entity entity, ecs::component_type type, string_view componentName);
+        add_component_command(scene_undo_context& ctx, ecs::entity entity, ecs::component_type type);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
         ecs::entity m_entity{};
         ecs::component_type m_type{};
         saved_component m_saved;
-        string m_description;
     };
 
     class remove_component_command final
     {
     public:
-        remove_component_command(
-            scene_undo_context& ctx, ecs::entity entity, ecs::component_type type, string_view componentName);
+        remove_component_command(scene_undo_context& ctx, ecs::entity entity, ecs::component_type type);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
         ecs::entity m_entity{};
         ecs::component_type m_type{};
         saved_component m_saved;
-        string m_description;
     };
 
     class reset_component_command final
     {
     public:
-        reset_component_command(
-            scene_undo_context& ctx, ecs::entity entity, ecs::component_type type, string_view componentName);
+        reset_component_command(scene_undo_context& ctx, ecs::entity entity, ecs::component_type type);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
         ecs::entity m_entity{};
         ecs::component_type m_type{};
         saved_component m_otherState;
-        string m_description;
     };
 
     /// @brief Undo command for a single reflected property value inside a component (supports non-trivially-copyable
@@ -331,13 +311,11 @@ namespace oblo::editor
             ecs::component_type componentType,
             usize byteOffset,
             value_data before,
-            value_data after,
-            string_view description = "Edit Property");
+            value_data after);
 
         void execute();
         void undo();
         void redo();
-        string_view description() const;
 
     private:
         void apply(const value_data& data);
@@ -349,6 +327,5 @@ namespace oblo::editor
         usize m_byteOffset{};
         value_data m_before;
         value_data m_after;
-        string m_description;
     };
 }

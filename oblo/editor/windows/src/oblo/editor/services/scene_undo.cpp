@@ -77,9 +77,8 @@ namespace oblo::editor
             cc.children.insert(cc.children.begin() + clamped, child);
         }
 
-        void remap_entity_fields_in_component(const property_tree& tree,
-            byte* data,
-            const unordered_map<ecs::entity, ecs::entity>& remap)
+        void remap_entity_fields_in_component(
+            const property_tree& tree, byte* data, const unordered_map<ecs::entity, ecs::entity>& remap)
         {
             const type_id entityTypeId = get_type_id<ecs::entity>();
             byte* ptr = data;
@@ -125,9 +124,8 @@ namespace oblo::editor
 
     // --- scene_undo_context ---
 
-    void scene_undo_context::set_world(ecs::entity_registry* registry,
-        selected_entities* selection,
-        const property_registry* propertyRegistry)
+    void scene_undo_context::set_world(
+        ecs::entity_registry* registry, selected_entities* selection, const property_registry* propertyRegistry)
     {
         m_registry = registry;
         m_selection = selection;
@@ -575,15 +573,8 @@ namespace oblo::editor
         const trs& before,
         const trs& after,
         bool isJoint,
-        u32 jointIndex,
-        string_view description) :
-        m_ctx{ctx},
-        m_entity{entity},
-        m_before{before},
-        m_after{after},
-        m_isJoint{isJoint},
-        m_jointIndex{jointIndex},
-        m_description{description}
+        u32 jointIndex) :
+        m_ctx{ctx}, m_entity{entity}, m_before{before}, m_after{after}, m_isJoint{isJoint}, m_jointIndex{jointIndex}
     {
     }
 
@@ -600,11 +591,6 @@ namespace oblo::editor
     void transform_command::redo()
     {
         apply(m_after);
-    }
-
-    string_view transform_command::description() const
-    {
-        return m_description;
     }
 
     void transform_command::apply(const trs& value)
@@ -654,10 +640,8 @@ namespace oblo::editor
 
     // --- create_entity_command ---
 
-    create_entity_command::create_entity_command(scene_undo_context& ctx,
-        ecs::entity createdEntity,
-        string_view description) :
-        m_ctx{ctx}, m_logicalId{createdEntity}, m_description{description}
+    create_entity_command::create_entity_command(scene_undo_context& ctx, ecs::entity createdEntity) :
+        m_ctx{ctx}, m_logicalId{createdEntity}
     {
     }
 
@@ -685,17 +669,10 @@ namespace oblo::editor
         }
     }
 
-    string_view create_entity_command::description() const
-    {
-        return m_description;
-    }
-
     // --- delete_entities_command ---
 
-    delete_entities_command::delete_entities_command(scene_undo_context& ctx,
-        span<const ecs::entity> liveEntities,
-        string_view description) :
-        m_ctx{ctx}, m_description{description}
+    delete_entities_command::delete_entities_command(scene_undo_context& ctx, span<const ecs::entity> liveEntities) :
+        m_ctx{ctx}
     {
         m_logicalRoots.reserve(liveEntities.size());
         for (const ecs::entity e : liveEntities)
@@ -754,18 +731,10 @@ namespace oblo::editor
         execute();
     }
 
-    string_view delete_entities_command::description() const
-    {
-        return m_description;
-    }
-
     // --- rename_entity_command ---
 
-    rename_entity_command::rename_entity_command(scene_undo_context& ctx,
-        ecs::entity entity,
-        string_view oldName,
-        string_view newName,
-        bool hadNameComponent) :
+    rename_entity_command::rename_entity_command(
+        scene_undo_context& ctx, ecs::entity entity, string_view oldName, string_view newName, bool hadNameComponent) :
         m_ctx{ctx}, m_entity{entity}, m_oldName{oldName}, m_newName{newName}, m_hadNameComponent{hadNameComponent}
     {
     }
@@ -783,11 +752,6 @@ namespace oblo::editor
     void rename_entity_command::redo()
     {
         apply(m_newName, true);
-    }
-
-    string_view rename_entity_command::description() const
-    {
-        return "Rename Entity";
     }
 
     void rename_entity_command::apply(string_view name, bool keepComponent)
@@ -824,11 +788,7 @@ namespace oblo::editor
         ecs::entity oldParent,
         usize oldSiblingIndex,
         ecs::entity newParent) :
-        m_ctx{ctx},
-        m_child{child},
-        m_oldParent{oldParent},
-        m_oldSiblingIndex{oldSiblingIndex},
-        m_newParent{newParent}
+        m_ctx{ctx}, m_child{child}, m_oldParent{oldParent}, m_oldSiblingIndex{oldSiblingIndex}, m_newParent{newParent}
     {
     }
 
@@ -888,22 +848,12 @@ namespace oblo::editor
         execute();
     }
 
-    string_view reparent_entity_command::description() const
-    {
-        return "Reparent Entity";
-    }
-
     // --- add_component_command ---
 
     add_component_command::add_component_command(scene_undo_context& ctx,
         ecs::entity entity,
-        ecs::component_type type,
-        string_view componentName) :
-        m_ctx{ctx}, m_entity{entity}, m_type{type}
+        ecs::component_type type) : m_ctx{ctx}, m_entity{entity}, m_type{type}
     {
-        string_builder sb;
-        sb.format("Add {}", componentName);
-        m_description = sb.view();
     }
 
     void add_component_command::execute()
@@ -956,22 +906,12 @@ namespace oblo::editor
         reg->notify(live);
     }
 
-    string_view add_component_command::description() const
-    {
-        return m_description;
-    }
-
     // --- remove_component_command ---
 
     remove_component_command::remove_component_command(scene_undo_context& ctx,
         ecs::entity entity,
-        ecs::component_type type,
-        string_view componentName) :
-        m_ctx{ctx}, m_entity{entity}, m_type{type}
+        ecs::component_type type) : m_ctx{ctx}, m_entity{entity}, m_type{type}
     {
-        string_builder sb;
-        sb.format("Remove {}", componentName);
-        m_description = sb.view();
     }
 
     void remove_component_command::execute()
@@ -1024,22 +964,12 @@ namespace oblo::editor
         execute();
     }
 
-    string_view remove_component_command::description() const
-    {
-        return m_description;
-    }
-
     // --- reset_component_command ---
 
     reset_component_command::reset_component_command(scene_undo_context& ctx,
         ecs::entity entity,
-        ecs::component_type type,
-        string_view componentName) :
-        m_ctx{ctx}, m_entity{entity}, m_type{type}
+        ecs::component_type type) : m_ctx{ctx}, m_entity{entity}, m_type{type}
     {
-        string_builder sb;
-        sb.format("Reset {}", componentName);
-        m_description = sb.view();
     }
 
     void reset_component_command::execute()
@@ -1089,11 +1019,6 @@ namespace oblo::editor
         undo();
     }
 
-    string_view reset_component_command::description() const
-    {
-        return m_description;
-    }
-
     // --- property_edit_command ---
 
     property_edit_command::property_edit_command(scene_undo_context& ctx,
@@ -1101,15 +1026,9 @@ namespace oblo::editor
         ecs::component_type componentType,
         usize byteOffset,
         value_data before,
-        value_data after,
-        string_view description) :
-        m_ctx{ctx},
-        m_entity{entity},
-        m_componentType{componentType},
-        m_byteOffset{byteOffset},
-        m_before{std::move(before)},
-        m_after{std::move(after)},
-        m_description{description}
+        value_data after) :
+        m_ctx{ctx}, m_entity{entity}, m_componentType{componentType}, m_byteOffset{byteOffset},
+        m_before{std::move(before)}, m_after{std::move(after)}
     {
     }
 
@@ -1126,11 +1045,6 @@ namespace oblo::editor
     void property_edit_command::redo()
     {
         apply(m_after);
-    }
-
-    string_view property_edit_command::description() const
-    {
-        return m_description;
     }
 
     void property_edit_command::apply(const value_data& data)

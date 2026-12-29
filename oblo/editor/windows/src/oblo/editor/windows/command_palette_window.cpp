@@ -366,7 +366,7 @@ namespace oblo::editor
 
                 if (undoStack && undoCtx)
                 {
-                    undoStack->push_executed<create_entity_command>(*undoCtx, e, "Create Entity");
+                    undoStack->push_executed<create_entity_command>("Create Entity", *undoCtx, e);
                 }
 
                 if (selection)
@@ -394,9 +394,10 @@ namespace oblo::editor
                 const span selected = selection->get();
                 if (undoStack && undoCtx)
                 {
-                    undoStack->push_and_execute<delete_entities_command>(*undoCtx,
-                        selected,
-                        selected.size() == 1 ? "Delete Entity" : "Delete Entities");
+                    undoStack->push_and_execute<delete_entities_command>(selected.size() == 1 ? "Delete Entity"
+                                                                                              : "Delete Entities",
+                        *undoCtx,
+                        selected);
                 }
                 else
                 {
@@ -501,9 +502,10 @@ namespace oblo::editor
 
                 if (undoStack && undoCtx)
                 {
-                    undoStack->push_executed<create_entity_command>(*undoCtx,
-                        e,
-                        spawnCmd.name ? string_view{spawnCmd.name} : string_view{"Spawn Entity"});
+                    undoStack->push_executed<create_entity_command>(spawnCmd.name ? string_view{spawnCmd.name}
+                                                                                  : string_view{"Spawn Entity"},
+                        *undoCtx,
+                        e);
                 }
 
                 if (selection)
@@ -802,9 +804,9 @@ namespace oblo::editor
                                 {
                                     if (undoStack && undoCtx)
                                     {
-                                        undoStack->push_and_execute<delete_entities_command>(*undoCtx,
-                                            span<const ecs::entity>{&e, 1},
-                                            "Delete Entity");
+                                        undoStack->push_and_execute<delete_entities_command>("Delete Entity",
+                                            *undoCtx,
+                                            span<const ecs::entity>{&e, 1});
                                     }
                                     else
                                     {

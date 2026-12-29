@@ -20,7 +20,7 @@ namespace oblo::editor
         return m_maxCommands;
     }
 
-    void undo_stack::push_internal(command_node node, bool executeFirst)
+    void undo_stack::push_internal(command_node node, string_view description, bool executeFirst)
     {
         if (executeFirst)
         {
@@ -38,8 +38,9 @@ namespace oblo::editor
 
         if (m_cursor > 0 && !m_entries[m_cursor - 1].isGroup)
         {
-            const auto& prevNode = m_commands[m_entries[m_cursor - 1].firstCommand];
-            if (prevNode.type == node.type && prevNode.ops->merge_with &&
+            const auto& prevEntry = m_entries[m_cursor - 1];
+            const auto& prevNode = m_commands[prevEntry.firstCommand];
+            if (prevEntry.description == description && prevNode.type == node.type && prevNode.ops->merge_with &&
                 prevNode.ops->merge_with(prevNode.cmd, node.cmd))
             {
                 destroy_node(node);
@@ -53,6 +54,7 @@ namespace oblo::editor
         m_entries.push_back({
             .firstCommand = firstCommand,
             .commandCount = 1,
+            .description = string{description},
             .isGroup = false,
         });
         m_cursor = m_entries.size();
@@ -112,12 +114,12 @@ namespace oblo::editor
 
     string_view undo_stack::next_undo_description() const
     {
-        return can_undo() ? entry_description(m_entries[m_cursor - 1]) : string_view{};
+        return can_undo() ? string_view{m_entries[m_cursor - 1].description} : string_view{};
     }
 
     string_view undo_stack::next_redo_description() const
     {
-        return can_redo() ? entry_description(m_entries[m_cursor]) : string_view{};
+        return can_redo() ? string_view{m_entries[m_cursor].description} : string_view{};
     }
 
     void undo_stack::clear()
@@ -195,7 +197,7 @@ namespace oblo::editor
     string_view undo_stack::description_at(usize idx) const
     {
         OBLO_ASSERT(idx < m_entries.size());
-        return entry_description(m_entries[idx]);
+        return m_entries[idx].description;
     }
 
     u64 undo_stack::get_version() const
@@ -281,17 +283,5 @@ namespace oblo::editor
                 m_savedIndex -= toRemove;
             }
         }
-    }
-
-    string_view undo_stack::entry_description(const history_entry& entry) const
-    {
-        if (entry.isGroup)
-        {
-            return entry.description;
-        }
-
-        OBLO_ASSERT(entry.commandCount == 1);
-        const auto& node = m_commands[entry.firstCommand];
-        return node.ops->description(node.cmd);
     }
 }

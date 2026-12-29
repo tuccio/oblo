@@ -223,10 +223,11 @@ namespace oblo::editor
                                             m_factory->add(*entityRegistry, e, type);
                                             if (undoStack && undoCtx)
                                             {
-                                                undoStack->push_executed<add_component_command>(*undoCtx,
+                                                undoStack->push_executed<add_component_command>(
+                                                    string_builder{}.format("Add {}", component.type.name).view(),
+                                                    *undoCtx,
                                                     e,
-                                                    type,
-                                                    component.type.name);
+                                                    type);
                                             }
                                         }
                                     }
@@ -344,10 +345,11 @@ namespace oblo::editor
                                 {
                                     if (undoStack && undoCtx)
                                     {
-                                        undoStack->push_and_execute<reset_component_command>(*undoCtx,
+                                        undoStack->push_and_execute<reset_component_command>(
+                                            string_builder{}.format("Reset {}", desc.type.name).view(),
+                                            *undoCtx,
                                             e,
-                                            type,
-                                            desc.type.name);
+                                            type);
                                     }
                                     else
                                     {
@@ -366,10 +368,11 @@ namespace oblo::editor
                                 {
                                     if (undoStack && undoCtx)
                                     {
-                                        undoStack->push_and_execute<remove_component_command>(*undoCtx,
+                                        undoStack->push_and_execute<remove_component_command>(
+                                            string_builder{}.format("Remove {}", desc.type.name).view(),
+                                            *undoCtx,
                                             e,
-                                            type,
-                                            desc.type.name);
+                                            type);
                                     }
                                     else
                                     {
