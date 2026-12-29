@@ -70,5 +70,6 @@ namespace oblo::editor
         f32 m_smoothedFps{};
         f32 m_smoothedFrameMs{};
         bool m_showFps{true};
+        bool m_needsAutoFrame{false};
     };
 }

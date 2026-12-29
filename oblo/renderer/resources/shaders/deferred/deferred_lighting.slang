@@ -10,6 +10,7 @@ import renderer.quad;
 import renderer.shading.pbr;
 import renderer.textures;
 import skybox.skybox_sample;
+import skybox.skybox_utility;
 import visibility.visibility_buffer;
 
 struct skybox_settings
@@ -57,6 +58,76 @@ Texture2D<float4> t_InSurfelGI;
 Texture2D<float4> t_InReflections;
 #endif
 
+float3 sample_skybox_dir(float3 dir, float lod)
+{
+    const float2 uv = skybox_uv_from_ray_direction(dir);
+    return texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, lod).xyz *
+        b_SkyboxSettings.g_SkyboxMultiplier;
+}
+
+void apply_indirect_lighting<F : pbr_features_interface>(float3 normalWS,
+    float3 viewWS,
+    pbr_material pbr,
+    float ao,
+    float3 diffuseIrradiance,
+    float3 specularRadiance,
+    float3 coatSpecularRadiance,
+    bool hasSSS,
+    inout float3 sssDiffuse,
+    inout float3 reflected)
+{
+    const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
+    const float3 effectiveAlbedo =
+        F.kHasCoat ? pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening) : pbr.albedo;
+    const float3 baseF0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+    const float3 F0 = F.kHasThinFilm
+        ? pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight)
+        : baseF0;
+    const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
+    const float3 baseSpecWeight = pbr_env_brdf_multiscatter(F0, dfg);
+    const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
+    const float3 kD = saturate(1.0f - baseSpecWeight);
+
+    pbr_material indirectPbr = pbr;
+    indirectPbr.albedo = effectiveAlbedo;
+
+    float3 indirectDiffuse = kD * ao * diffuseIrradiance * pbr_brdf_diffuse(normalWS, viewWS, normalWS, indirectPbr);
+    float3 indirectSpecular = specAO * specularRadiance * baseSpecWeight;
+
+    if (F.kHasTransmission && pbr.transmissionWeight > 0.0f)
+    {
+        // Transmissive glass pixels receive their refracted background in the rt_refraction pass.
+        indirectDiffuse *= (1.0f - saturate(pbr.transmissionWeight));
+    }
+
+    if (F.kHasCoat && pbr.coatWeight > 0.0f)
+    {
+        const float coatF = pbr_fresnel_schlick(NdotV, pbr_f0(pbr.coatIOR)) * pbr.coatWeight;
+        const float3 coatTint = lerp(float3(1.0f), pbr.coatColor, pbr.coatWeight);
+        const float3 coatAtten = coatTint * (1.0f - coatF);
+        indirectDiffuse *= coatAtten;
+        indirectSpecular = indirectSpecular * coatAtten + coatSpecularRadiance * coatF;
+    }
+
+    if (F.kHasFuzz && pbr.fuzzWeight > 0.0f)
+    {
+        const float sheenTerm = pbr.fuzzWeight * (0.25f + 0.75f * pow5(1.0f - NdotV));
+        const float sheenAtten = saturate(1.0f - pbr.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
+        indirectDiffuse *= sheenAtten;
+        indirectSpecular = indirectSpecular * sheenAtten + ao * diffuseIrradiance * pbr.fuzzColor * sheenTerm;
+    }
+
+    if (hasSSS)
+    {
+        sssDiffuse += indirectDiffuse;
+        reflected += indirectSpecular;
+    }
+    else
+    {
+        reflected += indirectDiffuse + indirectSpecular;
+    }
+}
+
 void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 groupId, uint groupIndex)
 {
     const uint packedTile = b_TileList[groupId.x];
@@ -80,11 +151,13 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
         cameraRay.origin = b_CameraBuffer.position;
         cameraRay.direction = camera_ray_direction(b_CameraBuffer, ndc);
 
-        const float4 skybox = skybox_sample_screenspace(b_SkyboxSettings.g_SkyboxTexture,
-            b_SkyboxSettings.g_SkyboxMultiplier,
-            cameraRay,
-            screenPos,
-            resolution);
+        const float4 skybox = b_SkyboxSettings.g_SkyboxTexture != 0u
+            ? skybox_sample_screenspace(b_SkyboxSettings.g_SkyboxTexture,
+                  b_SkyboxSettings.g_SkyboxMultiplier,
+                  cameraRay,
+                  screenPos,
+                  resolution)
+            : float4(0.05f, 0.055f, 0.065f, 1.0f);
 
         t_OutShadedImage[screenPos] = skybox;
         t_OutDiffuseSSS[screenPos] = float4(0.0f);
@@ -167,7 +240,8 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
 
     if (UseSurfelsGI)
     {
-        const float ao = t_InAmbientOcclusion.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f).r;
+        const float ao =
+            t_InAmbientOcclusion.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f).r;
         const float4 giSample =
             t_InSurfelGI.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f);
         const float3 giContribution = giSample.a > 0.0f ? giSample.rgb / giSample.a : float3(0.0f);
@@ -176,58 +250,10 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
         const float4 reflPacked =
             t_InReflections.SampleLevel(g_Samplers[uint(sampler_id.linear_clamp_edge)], screenUV, 0.0f);
         const float3 reflRadiance = nrd_reblur_unpack_radiance_and_norm_hit_dist(reflPacked).xyz;
-        const float NdotV = max(dot(g1.normal, viewWS), 1e-5f);
-        const float3 effectiveAlbedo =
-            F.kHasCoat ? pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening) : pbr.albedo;
-        const float3 baseF0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
-        const float3 F0 = F.kHasThinFilm
-            ? pbr_fresnel_thin_film(NdotV, baseF0, pbr.thinFilmIOR, pbr.thinFilmThickness, pbr.thinFilmWeight)
-            : baseF0;
-        const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
-        const float3 baseSpecWeight = pbr_env_brdf_multiscatter(F0, dfg);
-        const float specAO = pbr_specular_occlusion(NdotV, ao, pbr.roughness);
-        const float3 kD = saturate(1.0f - baseSpecWeight);
 
-        pbr_material giPbr = pbr;
-        giPbr.albedo = effectiveAlbedo;
-
-        float3 indirectDiffuse = kD * ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, giPbr);
-        float3 indirectSpecular = specAO * reflRadiance * baseSpecWeight;
-
-        // Transmissive glass pixels receive their refracted background in the rt_refraction pass.
-        if (F.kHasTransmission && pbr.transmissionWeight > 0.0f)
-        {
-            indirectDiffuse *= (1.0f - saturate(pbr.transmissionWeight));
-        }
-
-        if (F.kHasCoat && pbr.coatWeight > 0.0f)
-        {
-            // Attenuate the base layer by coat Fresnel + tint; the sharp clearcoat reflection lobe
-            // itself is traced and added in-place by rt_coat_reflections.
-            const float coatF = pbr_fresnel_schlick(NdotV, pbr_f0(pbr.coatIOR)) * pbr.coatWeight;
-            const float3 coatTint = lerp(float3(1.0f), pbr.coatColor, pbr.coatWeight);
-            const float3 coatAtten = coatTint * (1.0f - coatF);
-            indirectDiffuse *= coatAtten;
-            indirectSpecular *= coatAtten;
-        }
-
-        if (F.kHasFuzz && pbr.fuzzWeight > 0.0f)
-        {
-            const float sheenTerm = pbr.fuzzWeight * (0.25f + 0.75f * pow5(1.0f - NdotV));
-            const float sheenAtten = saturate(1.0f - pbr.fuzzWeight * 0.5f * pow5(1.0f - NdotV));
-            indirectDiffuse *= sheenAtten;
-            indirectSpecular = indirectSpecular * sheenAtten + ao * giContribution * pbr.fuzzColor * sheenTerm;
-        }
-
-        if (hasSSS)
-        {
-            sssDiffuse += indirectDiffuse;
-            reflected += indirectSpecular;
-        }
-        else
-        {
-            reflected += indirectDiffuse + indirectSpecular;
-        }
+        // Sharp clearcoat reflections are added by rt_coat_reflections; refraction is added by rt_refraction.
+        apply_indirect_lighting<
+            F>(g1.normal, viewWS, pbr, ao, giContribution, reflRadiance, float3(0.0f), hasSSS, sssDiffuse, reflected);
 #else
         const float3 giDiffuse = ao * giContribution * pbr_brdf_diffuse(g1.normal, viewWS, g1.normal, pbr);
         if (hasSSS)
@@ -240,6 +266,21 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
         }
 #endif
     }
+
+#if USE_SKYBOX_IBL
+    if (!UseSurfelsGI && b_SkyboxSettings.g_SkyboxTexture != 0u)
+    {
+        const float3 reflDir = reflect(-viewWS, g1.normal);
+        const float3 skySpec = sample_skybox_dir(reflDir, pbr.roughness * 6.0f);
+        const float3 skyIrradiance =
+            lerp(sample_skybox_dir(g1.normal, 7.0f), sample_skybox_dir(float3(0.0f, 1.0f, 0.0f), 7.0f), 0.35f);
+        const float3 coatSpec =
+            (F.kHasCoat && pbr.coatWeight > 0.0f) ? sample_skybox_dir(reflDir, pbr.coatRoughness * 6.0f) : float3(0.0f);
+
+        apply_indirect_lighting<
+            F>(g1.normal, viewWS, pbr, 1.0f, skyIrradiance, skySpec, coatSpec, hasSSS, sssDiffuse, reflected);
+    }
+#endif
 
     if (hasSSS)
     {

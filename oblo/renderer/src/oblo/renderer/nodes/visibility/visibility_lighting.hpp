@@ -45,6 +45,7 @@ namespace oblo
     {
         pin::data<vec2u> inResolution;
         pin::data<bool> inLayered;
+        pin::data<bool> inSkyboxIBL;
 
         pin::data<span<const light_data>> inLights;
 

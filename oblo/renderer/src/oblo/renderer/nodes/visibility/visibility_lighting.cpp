@@ -115,10 +115,12 @@ namespace oblo
         const bool withGI = ctx.has_source(inSurfelGI);
         const bool withReflections = withGI && ctx.has_source(inReflections);
         const bool isLayered = ctx.access(inLayered);
+        const bool withSkyboxIBL = !withGI && ctx.access(inSkyboxIBL);
 
         const hashed_string_view defines[] = {
             withReflections ? "USE_REFLECTIONS 1"_hsv : "USE_REFLECTIONS 0"_hsv,
             isLayered ? "USE_LAYERED 1"_hsv : "USE_LAYERED 0"_hsv,
+            withSkyboxIBL ? "USE_SKYBOX_IBL 1"_hsv : "USE_SKYBOX_IBL 0"_hsv,
         };
 
         const auto pass = ctx.compute_pass(withGI ? lightingGIPass : lightingPass, {.defines = defines});
