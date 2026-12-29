@@ -2,6 +2,7 @@
 
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/types.hpp>
+#include <oblo/ui/ui.hpp>
 
 namespace oblo
 {
@@ -88,6 +89,6 @@ namespace oblo::editor
             const type_id& typeId,
             const reflection::reflection_registry& reflection);
 
-        bool add_input_text(id_t id, string_view name, char* buffer, u32& length, u32 capacity);
+        ui::text_input_result add_input_text(id_t id, string_view name, char* buffer, u32& length, u32 capacity);
     };
 }

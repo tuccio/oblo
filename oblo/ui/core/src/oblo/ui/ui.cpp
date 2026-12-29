@@ -4094,7 +4094,7 @@ namespace oblo::ui
         return changed;
     }
 
-    bool text_input(context& ctx,
+    text_input_result text_input(context& ctx,
         layout_id id,
         char* buffer,
         u32& length,
@@ -4104,6 +4104,8 @@ namespace oblo::ui
     {
         auto& state = context_access::get(ctx).textInputs[id];
         bool changed = false;
+        bool submitted = false;
+        bool cancelled = false;
 
         if (state.cursor > length)
         {
@@ -4195,6 +4197,13 @@ namespace oblo::ui
             {
                 state.focused = false;
                 state.selectAll = false;
+                cancelled = true;
+            }
+            else if (ctx.key_pressed_this_frame(keyboard_key::enter))
+            {
+                state.focused = false;
+                state.selectAll = false;
+                submitted = true;
             }
             else if (primaryMod && !shiftMod && ctx.key_pressed_this_frame(keyboard_key::z))
             {
@@ -4682,7 +4691,11 @@ namespace oblo::ui
             }
         }
 
-        return changed;
+        return text_input_result{
+            .changed = changed,
+            .submitted = submitted,
+            .cancelled = cancelled,
+        };
     }
 
     bool filter_input(context& ctx,
@@ -4700,7 +4713,7 @@ namespace oblo::ui
         }
 
         const bool wasFocused = ctx.is_text_input_focused(id);
-        bool changed = text_input(ctx, id, buffer, length, capacity, placeholder, s);
+        bool changed = bool(text_input(ctx, id, buffer, length, capacity, placeholder, s));
 
         if (wasFocused && ctx.key_pressed_this_frame(keyboard_key::escape) && length > 0)
         {

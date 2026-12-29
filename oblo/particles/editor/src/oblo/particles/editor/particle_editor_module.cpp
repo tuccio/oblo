@@ -930,7 +930,7 @@ namespace oblo::editor
                                                     m_focusRenameVar = false;
                                                 }
 
-                                                ui::text_input(u,
+                                                const ui::text_input_result res = ui::text_input(u,
                                                     renameInputId,
                                                     m_renameVarBuf,
                                                     m_renameVarLen,
@@ -938,7 +938,7 @@ namespace oblo::editor
                                                     "Name"_hsv,
                                                     {.width = ui::fixed_size(140.f)});
 
-                                                if (u.key_pressed_this_frame(keyboard_key::enter))
+                                                if (res.submitted)
                                                 {
                                                     if (m_renameVarLen > 0)
                                                     {
@@ -947,7 +947,7 @@ namespace oblo::editor
                                                     }
                                                     m_renamingVarId = {};
                                                 }
-                                                else if (u.key_pressed_this_frame(keyboard_key::escape))
+                                                else if (res.cancelled)
                                                 {
                                                     m_renamingVarId = {};
                                                 }
