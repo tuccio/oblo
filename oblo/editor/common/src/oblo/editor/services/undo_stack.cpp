@@ -24,7 +24,7 @@ namespace oblo::editor
     {
         if (executeFirst)
         {
-            node.cmd->execute();
+            node.ops->execute(node.cmd);
         }
 
         if (!m_groupStack.empty())
@@ -39,7 +39,8 @@ namespace oblo::editor
         if (m_cursor > 0 && !m_entries[m_cursor - 1].isGroup)
         {
             const auto& prevNode = m_commands[m_entries[m_cursor - 1].firstCommand];
-            if (prevNode.cmd->merge_with(*node.cmd))
+            if (prevNode.type == node.type && prevNode.ops->merge_with &&
+                prevNode.ops->merge_with(prevNode.cmd, node.cmd))
             {
                 destroy_node(node);
                 ++m_version;
@@ -71,7 +72,8 @@ namespace oblo::editor
         const auto& entry = m_entries[m_cursor];
         for (usize i = entry.commandCount; i > 0; --i)
         {
-            m_commands[entry.firstCommand + i - 1].cmd->undo();
+            const auto& node = m_commands[entry.firstCommand + i - 1];
+            node.ops->undo(node.cmd);
         }
 
         ++m_version;
@@ -89,7 +91,8 @@ namespace oblo::editor
         const auto& entry = m_entries[m_cursor];
         for (usize i = 0; i < entry.commandCount; ++i)
         {
-            m_commands[entry.firstCommand + i].cmd->redo();
+            const auto& node = m_commands[entry.firstCommand + i];
+            node.ops->redo(node.cmd);
         }
 
         ++m_cursor;
@@ -213,11 +216,12 @@ namespace oblo::editor
 
     void undo_stack::destroy_node(command_node& node)
     {
-        if (node.cmd && node.destroy)
+        if (node.cmd && node.ops)
         {
-            node.destroy(m_pool, node.cmd);
+            node.ops->destroy(m_pool, node.cmd);
             node.cmd = nullptr;
-            node.destroy = nullptr;
+            node.ops = nullptr;
+            node.type = {};
         }
     }
 
@@ -287,6 +291,7 @@ namespace oblo::editor
         }
 
         OBLO_ASSERT(entry.commandCount == 1);
-        return m_commands[entry.firstCommand].cmd->description();
+        const auto& node = m_commands[entry.firstCommand];
+        return node.ops->description(node.cmd);
     }
 }

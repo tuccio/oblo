@@ -120,7 +120,7 @@ namespace oblo::editor
 
     // --- Concrete Scene Undo Commands ---
 
-    class transform_command final : public undo_command
+    class transform_command final
     {
     public:
         struct trs
@@ -138,10 +138,10 @@ namespace oblo::editor
             u32 jointIndex = 0,
             string_view description = "Transform Entity");
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         void apply(const trs& value);
@@ -156,15 +156,16 @@ namespace oblo::editor
         string m_description;
     };
 
-    class create_entity_command final : public undo_command
+    class create_entity_command final
     {
     public:
-        create_entity_command(scene_undo_context& ctx, ecs::entity createdEntity, string_view description = "Create Entity");
+        create_entity_command(
+            scene_undo_context& ctx, ecs::entity createdEntity, string_view description = "Create Entity");
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -173,17 +174,16 @@ namespace oblo::editor
         string m_description;
     };
 
-    class delete_entities_command final : public undo_command
+    class delete_entities_command final
     {
     public:
-        delete_entities_command(scene_undo_context& ctx,
-            span<const ecs::entity> liveEntities,
-            string_view description = "Delete Entity");
+        delete_entities_command(
+            scene_undo_context& ctx, span<const ecs::entity> liveEntities, string_view description = "Delete Entity");
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -192,7 +192,7 @@ namespace oblo::editor
         string m_description;
     };
 
-    class rename_entity_command final : public undo_command
+    class rename_entity_command final
     {
     public:
         rename_entity_command(scene_undo_context& ctx,
@@ -201,10 +201,10 @@ namespace oblo::editor
             string_view newName,
             bool hadNameComponent);
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         void apply(string_view name, bool keepComponent);
@@ -217,7 +217,7 @@ namespace oblo::editor
         bool m_hadNameComponent{};
     };
 
-    class reparent_entity_command final : public undo_command
+    class reparent_entity_command final
     {
     public:
         reparent_entity_command(scene_undo_context& ctx,
@@ -226,10 +226,10 @@ namespace oblo::editor
             usize oldSiblingIndex,
             ecs::entity newParent);
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -239,18 +239,16 @@ namespace oblo::editor
         ecs::entity m_newParent{};
     };
 
-    class add_component_command final : public undo_command
+    class add_component_command final
     {
     public:
-        add_component_command(scene_undo_context& ctx,
-            ecs::entity entity,
-            ecs::component_type type,
-            string_view componentName);
+        add_component_command(
+            scene_undo_context& ctx, ecs::entity entity, ecs::component_type type, string_view componentName);
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -260,18 +258,16 @@ namespace oblo::editor
         string m_description;
     };
 
-    class remove_component_command final : public undo_command
+    class remove_component_command final
     {
     public:
-        remove_component_command(scene_undo_context& ctx,
-            ecs::entity entity,
-            ecs::component_type type,
-            string_view componentName);
+        remove_component_command(
+            scene_undo_context& ctx, ecs::entity entity, ecs::component_type type, string_view componentName);
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -281,18 +277,16 @@ namespace oblo::editor
         string m_description;
     };
 
-    class reset_component_command final : public undo_command
+    class reset_component_command final
     {
     public:
-        reset_component_command(scene_undo_context& ctx,
-            ecs::entity entity,
-            ecs::component_type type,
-            string_view componentName);
+        reset_component_command(
+            scene_undo_context& ctx, ecs::entity entity, ecs::component_type type, string_view componentName);
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         scene_undo_context& m_ctx;
@@ -304,7 +298,7 @@ namespace oblo::editor
 
     /// @brief Undo command for a single reflected property value inside a component (supports non-trivially-copyable
     /// strings as well as scalar/vector/quaternion/matrix/uuid/enum values via explicit typed assignment).
-    class property_edit_command final : public undo_command
+    class property_edit_command final
     {
     public:
         enum class value_kind : u8
@@ -340,10 +334,10 @@ namespace oblo::editor
             value_data after,
             string_view description = "Edit Property");
 
-        void execute() override;
-        void undo() override;
-        void redo() override;
-        string_view description() const override;
+        void execute();
+        void undo();
+        void redo();
+        string_view description() const;
 
     private:
         void apply(const value_data& data);

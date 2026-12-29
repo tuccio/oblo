@@ -644,7 +644,7 @@ namespace oblo::editor
             return;
         }
 
-        class material_property_command final : public undo_command
+        class material_property_command final
         {
         public:
             using value_type = variant<f32, vec2, vec3, resource_ref<texture>>;
@@ -660,17 +660,17 @@ namespace oblo::editor
                 m_description = sb.view();
             }
 
-            void execute() override
+            void execute()
             {
                 apply(m_after);
             }
 
-            void undo() override
+            void undo()
             {
                 apply(m_before);
             }
 
-            string_view description() const override
+            string_view description() const
             {
                 return m_description;
             }

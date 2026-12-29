@@ -7,7 +7,7 @@ namespace oblo::editor
 {
     namespace
     {
-        class set_value_command final : public undo_command
+        class set_value_command final
         {
         public:
             set_value_command(int& target, int before, int after, string_view desc = "Set Value") :
@@ -15,29 +15,28 @@ namespace oblo::editor
             {
             }
 
-            void execute() override
+            void execute()
             {
                 m_target = m_after;
             }
 
-            void undo() override
+            void undo()
             {
                 m_target = m_before;
             }
 
-            string_view description() const override
+            string_view description() const
             {
                 return m_desc;
             }
 
-            bool merge_with(const undo_command& other) override
+            bool merge_with(const set_value_command& other)
             {
-                const auto* rhs = dynamic_cast<const set_value_command*>(&other);
-                if (!rhs || &rhs->m_target != &m_target || m_desc != rhs->m_desc)
+                if (&other.m_target != &m_target || m_desc != other.m_desc)
                 {
                     return false;
                 }
-                m_after = rhs->m_after;
+                m_after = other.m_after;
                 return true;
             }
 

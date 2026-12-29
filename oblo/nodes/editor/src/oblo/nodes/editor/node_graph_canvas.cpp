@@ -331,7 +331,7 @@ namespace oblo
             return cur;
         }
 
-        class move_nodes_command final : public editor::undo_command
+        class move_nodes_command final
         {
         public:
             struct entry
@@ -347,7 +347,7 @@ namespace oblo
             {
             }
 
-            void execute() override
+            void execute()
             {
                 for (const auto& e : m_entries)
                 {
@@ -355,7 +355,7 @@ namespace oblo
                 }
             }
 
-            void undo() override
+            void undo()
             {
                 for (const auto& e : m_entries)
                 {
@@ -363,7 +363,7 @@ namespace oblo
                 }
             }
 
-            string_view description() const override
+            string_view description() const
             {
                 return m_entries.size() == 1 ? "Move Node" : "Move Nodes";
             }
@@ -374,7 +374,7 @@ namespace oblo
             dynamic_array<entry> m_entries;
         };
 
-        class connect_pins_command final : public editor::undo_command
+        class connect_pins_command final
         {
         public:
             connect_pins_command(node_graph& g,
@@ -384,7 +384,7 @@ namespace oblo
             {
             }
 
-            void execute() override
+            void execute()
             {
                 if (m_newOut)
                 {
@@ -396,7 +396,7 @@ namespace oblo
                 }
             }
 
-            void undo() override
+            void undo()
             {
                 if (m_prevOut)
                 {
@@ -408,7 +408,7 @@ namespace oblo
                 }
             }
 
-            string_view description() const override
+            string_view description() const
             {
                 return m_newOut ? "Connect Pins" : "Disconnect Pin";
             }
@@ -420,7 +420,7 @@ namespace oblo
             h32<node_graph_in_pin> m_inPin;
         };
 
-        class add_node_command final : public editor::undo_command
+        class add_node_command final
         {
         public:
             add_node_command(node_graph& g,
@@ -431,9 +431,9 @@ namespace oblo
             {
             }
 
-            void execute() override {}
+            void execute() {}
 
-            void undo() override
+            void undo()
             {
                 const auto live = resolve_node(m_remap, m_logicalNode);
                 if (live)
@@ -443,7 +443,7 @@ namespace oblo
                 }
             }
 
-            void redo() override
+            void redo()
             {
                 const auto recreated = m_graph.add_node(m_typeId);
                 if (recreated)
@@ -453,7 +453,7 @@ namespace oblo
                 }
             }
 
-            string_view description() const override
+            string_view description() const
             {
                 return "Add Node";
             }
@@ -466,7 +466,7 @@ namespace oblo
             vec2 m_pos;
         };
 
-        class remove_nodes_command final : public editor::undo_command
+        class remove_nodes_command final
         {
         public:
             struct saved_node
@@ -495,7 +495,7 @@ namespace oblo
                 }
             }
 
-            void execute() override
+            void execute()
             {
                 for (const auto& sn : m_nodes)
                 {
@@ -507,7 +507,7 @@ namespace oblo
                 }
             }
 
-            void undo() override
+            void undo()
             {
                 for (const auto& sn : m_nodes)
                 {
@@ -520,7 +520,7 @@ namespace oblo
                 }
             }
 
-            string_view description() const override
+            string_view description() const
             {
                 return m_nodes.size() == 1 ? "Delete Node" : "Delete Nodes";
             }
