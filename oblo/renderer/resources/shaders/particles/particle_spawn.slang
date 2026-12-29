@@ -1,6 +1,16 @@
 import particles.particle_common;
 import particle_graph;
 
+struct particle_spawn_request
+{
+    float3 emitterPosition;
+    uint prefixSumEnd;
+    float totalTime;
+    uint seed;
+    uint _pad0;
+    uint _pad1;
+};
+
 [[vk::binding(0, 0)]]
 ConstantBuffer<particle_frame_params> b_Params;
 [[vk::binding(1, 0)]]
@@ -11,6 +21,8 @@ RWStructuredBuffer<uint> b_DeadList;
 RWStructuredBuffer<uint> b_AliveListCurr;
 [[vk::binding(4, 0)]]
 RWStructuredBuffer<particle_counters> b_Counters;
+[[vk::binding(5, 0)]]
+StructuredBuffer<particle_spawn_request> b_SpawnRequests;
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
@@ -22,6 +34,27 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     {
         return;
     }
+
+    uint requestCount;
+    uint requestStride;
+    b_SpawnRequests.GetDimensions(requestCount, requestStride);
+
+    if (requestCount == 0u)
+    {
+        return;
+    }
+
+    uint reqIdx = 0u;
+    for (uint i = 0u; i < requestCount; ++i)
+    {
+        if (spawnIndex < b_SpawnRequests[i].prefixSumEnd)
+        {
+            reqIdx = i;
+            break;
+        }
+    }
+
+    const particle_spawn_request req = b_SpawnRequests[reqIdx];
 
     // Pop one free index from the dead list.
     uint prevDead;
@@ -35,10 +68,15 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 
     const uint particleIndex = b_DeadList[prevDead - 1u];
 
-    uint rng = (particleIndex * 1973u + b_Params.frameSeed * 9277u + spawnIndex * 26699u) | 1u;
+    uint rng = (particleIndex * 1973u + req.seed * 9277u + spawnIndex * 26699u) | 1u;
+
+    particle_frame_params params = b_Params;
+    params.emitterPosition = req.emitterPosition;
+    params.totalTime = req.totalTime;
+    params.frameSeed = req.seed;
 
     particle p;
-    p.position = b_Params.emitterPosition;
+    p.position = req.emitterPosition;
     p.age = 0.0f;
     p.velocity = float3(0.0f, 1.0f, 0.0f);
     p.lifetime = 2.0f;
@@ -48,7 +86,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     p.emissive = 0.0f;
     p.seed = rng;
 
-    particle_init(p, rng, b_Params);
+    particle_init(p, rng, params);
     p.seed = rng;
 
     b_Particles[particleIndex] = p;

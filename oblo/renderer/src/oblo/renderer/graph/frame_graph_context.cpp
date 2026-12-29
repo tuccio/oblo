@@ -739,6 +739,20 @@ namespace oblo
         return {*this, h32<compute_pass_instance>{h.value}};
     }
 
+    h32<render_pipeline> frame_graph_build_context::get_or_create_render_pipeline(h32<oblo::render_pass> pass,
+        const render_pipeline_initializer& initializer) const
+    {
+        auto& pm = m_args.rendererPlatform.passManager;
+        return pm.get_or_create_pipeline(pass, initializer);
+    }
+
+    frame_graph_pass_builder<render_pass_instance> frame_graph_build_context::render_pass() const
+    {
+        const auto h = m_frameGraph.begin_pass_build(pass_kind::graphics);
+        m_frameGraph.passes[h.value].dynamicPipeline = true;
+        return {*this, h32<render_pass_instance>{h.value}};
+    }
+
     frame_graph_pass_builder<render_pass_instance> frame_graph_build_context::render_pass(h32<oblo::render_pass> pass,
         const render_pipeline_initializer& initializer) const
     {
@@ -839,8 +853,8 @@ namespace oblo
         return no_error;
     }
 
-    expected<> frame_graph_execute_context::begin_pass(h32<render_pass_instance> handle,
-        const gpu::graphics_pass_descriptor& cfg) const
+    expected<> frame_graph_execute_context::begin_pass(
+        h32<render_pass_instance> handle, const gpu::graphics_pass_descriptor& cfg, const debug_label& debugLabel) const
     {
         OBLO_ASSERT(handle);
         OBLO_ASSERT(m_frameGraph.passes[handle.value].kind == pass_kind::graphics);
@@ -850,8 +864,10 @@ namespace oblo
 
         auto& pm = m_args.rendererPlatform.passManager;
 
-        const auto pipeline = m_frameGraph.passes[handle.value].renderPipeline;
-        const auto renderCtx = pm.begin_render_pass(m_state.commandBuffer, pipeline, cfg);
+        const auto& fgPass = m_frameGraph.passes[handle.value];
+        const auto renderCtx = fgPass.dynamicPipeline
+            ? pm.begin_render_pass(m_state.commandBuffer, cfg, debugLabel)
+            : pm.begin_render_pass(m_state.commandBuffer, fgPass.renderPipeline, cfg);
 
         if (!renderCtx)
         {
@@ -862,8 +878,27 @@ namespace oblo
 
         m_state.passKind = pass_kind::graphics;
         m_state.renderCtx = *renderCtx;
-        m_state.basePipeline = pm.get_base_pipeline(renderCtx->internalPipeline);
+        m_state.basePipeline =
+            renderCtx->internalPipeline ? pm.get_base_pipeline(renderCtx->internalPipeline) : nullptr;
 
+        return no_error;
+    }
+
+    expected<> frame_graph_execute_context::bind_render_pipeline(h32<render_pipeline> pipeline) const
+    {
+        OBLO_ASSERT(pipeline);
+        OBLO_ASSERT(m_state.passKind == pass_kind::graphics);
+
+        auto& pm = m_args.rendererPlatform.passManager;
+        const auto renderCtx = pm.bind_render_pipeline(m_state.commandBuffer, pipeline);
+
+        if (!renderCtx)
+        {
+            return "Graphics pipeline context not found"_err;
+        }
+
+        m_state.renderCtx.internalPipeline = renderCtx->internalPipeline;
+        m_state.basePipeline = pm.get_base_pipeline(renderCtx->internalPipeline);
         return no_error;
     }
 

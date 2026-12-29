@@ -79,6 +79,13 @@ namespace oblo
             h32<render_pipeline> pipeline,
             const gpu::graphics_pass_descriptor& renderingInfo) const;
 
+        [[nodiscard]] expected<render_pass_context> begin_render_pass(hptr<gpu::command_buffer> commandBuffer,
+            const gpu::graphics_pass_descriptor& renderingInfo,
+            const debug_label& debugLabel = std::source_location::current()) const;
+
+        [[nodiscard]] expected<render_pass_context> bind_render_pipeline(hptr<gpu::command_buffer> commandBuffer,
+            h32<render_pipeline> pipeline) const;
+
         void end_render_pass(const render_pass_context& context) const;
 
         expected<compute_pass_context> begin_compute_pass(hptr<gpu::command_buffer> commandBuffer,

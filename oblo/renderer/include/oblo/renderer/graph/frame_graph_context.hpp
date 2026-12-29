@@ -6,6 +6,7 @@
 #include <oblo/core/flat_dense_forward.hpp>
 #include <oblo/core/handle.hpp>
 #include <oblo/core/span.hpp>
+#include <oblo/core/string/debug_label.hpp>
 #include <oblo/core/string/string_view.hpp>
 #include <oblo/core/type_id.hpp>
 #include <oblo/core/types.hpp>
@@ -114,6 +115,11 @@ namespace oblo
             const compute_pipeline_initializer& initializer) const;
 
         [[nodiscard]] frame_graph_pass_builder<render_pass_instance> render_pass(h32<render_pass> pass,
+            const render_pipeline_initializer& initializer) const;
+
+        [[nodiscard]] frame_graph_pass_builder<render_pass_instance> render_pass() const;
+
+        [[nodiscard]] h32<render_pipeline> get_or_create_render_pipeline(h32<oblo::render_pass> pass,
             const render_pipeline_initializer& initializer) const;
 
         [[nodiscard]] frame_graph_pass_builder<raytracing_pass_instance> raytracing_pass(h32<raytracing_pass> pass,
@@ -268,7 +274,11 @@ namespace oblo
 
         expected<> begin_pass(h32<compute_pass_instance> handle) const;
 
-        expected<> begin_pass(h32<render_pass_instance> handle, const gpu::graphics_pass_descriptor& cfg) const;
+        expected<> begin_pass(h32<render_pass_instance> handle,
+            const gpu::graphics_pass_descriptor& cfg,
+            const debug_label& debugLabel = std::source_location::current()) const;
+
+        expected<> bind_render_pipeline(h32<render_pipeline> pipeline) const;
 
         expected<> begin_pass(h32<raytracing_pass_instance> handle) const;
 

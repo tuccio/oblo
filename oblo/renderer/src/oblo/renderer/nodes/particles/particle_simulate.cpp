@@ -11,6 +11,21 @@ namespace oblo
     namespace
     {
         const stable_id_gen s_idGen{};
+
+        u64 compute_graph_pool_key(
+            const particle_emitter_data& emitter, u64 spawnHash, u64 updateHash, u64 vertHash, u64 fragHash)
+        {
+            const u64 words[] = {
+                spawnHash,
+                updateHash,
+                vertHash,
+                fragHash,
+                u64(emitter.additive),
+                u64(emitter.shape),
+                u64(emitter.alignment),
+            };
+            return hash_xxh64(words, sizeof(words));
+        }
     }
 
     void particle_simulate::init(const frame_graph_init_context& ctx)
@@ -53,24 +68,102 @@ namespace oblo
             return;
         }
 
-        simItems.reserve(emitters.size());
-        renderItems.reserve(emitters.size());
-
         const auto paramsUploadPass = ctx.transfer_pass();
 
-        for (const auto& emitter : emitters)
+        struct pool_group
         {
+            u64 key{0};
+            u32 capacity{0};
+            usize firstEmitterIdx{0};
+            u64 spawnHash{0};
+            u64 updateHash{0};
+            u64 vertHash{0};
+            u64 fragHash{0};
+            u32 totalSpawnCount{0};
+            dynamic_array<gpu_particle_spawn_request> spawnRequests;
+        };
+
+        dynamic_array<pool_group> groups;
+
+        // Group emitters that share the exact same compiled particle graph into a single GPU pool.
+        for (usize i = 0; i < emitters.size(); ++i)
+        {
+            const auto& emitter = emitters[i];
             if (emitter.capacity == 0 || emitter.spawnSpirv.empty() || emitter.updateSpirv.empty() ||
                 emitter.renderVertSpirv.empty() || emitter.renderFragSpirv.empty())
             {
                 continue;
             }
 
-            const u32 currIdx = currentFrame & 1u;
-            const u32 nextIdx = currIdx ^ 1u;
-            const u64 particlesSize = u64(emitter.capacity) * sizeof(gpu_particle);
-            const u64 indexListSize = u64(emitter.capacity) * sizeof(u32);
-            const bool needsInit = !ctx.has_stable_buffer(s_idGen.make_buffer(emitter.entityId, u64{0u}),
+            const u64 spawnHash = hash_xxh64(emitter.spawnSpirv.data(), emitter.spawnSpirv.size());
+            const u64 updateHash = hash_xxh64(emitter.updateSpirv.data(), emitter.updateSpirv.size());
+            const u64 vertHash = hash_xxh64(emitter.renderVertSpirv.data(), emitter.renderVertSpirv.size());
+            const u64 fragHash = hash_xxh64(emitter.renderFragSpirv.data(), emitter.renderFragSpirv.size());
+            const u64 key = compute_graph_pool_key(emitter, spawnHash, updateHash, vertHash, fragHash);
+
+            u32 poolIdx = ~0u;
+            for (u32 g = 0; g < u32(groups.size()); ++g)
+            {
+                if (groups[g].key == key)
+                {
+                    poolIdx = g;
+                    break;
+                }
+            }
+
+            if (poolIdx == ~0u)
+            {
+                poolIdx = u32(groups.size());
+                groups.push_back(pool_group{
+                    .key = key,
+                    .capacity = emitter.capacity,
+                    .firstEmitterIdx = i,
+                    .spawnHash = spawnHash,
+                    .updateHash = updateHash,
+                    .vertHash = vertHash,
+                    .fragHash = fragHash,
+                });
+            }
+            else if (emitter.capacity > groups[poolIdx].capacity)
+            {
+                groups[poolIdx].capacity = emitter.capacity;
+            }
+
+            auto& grp = groups[poolIdx];
+            if (emitter.spawnCount > 0)
+            {
+                grp.totalSpawnCount += emitter.spawnCount;
+                grp.spawnRequests.push_back(gpu_particle_spawn_request{
+                    .emitterPosition = emitter.position,
+                    .prefixSumEnd = grp.totalSpawnCount,
+                    .totalTime = emitter.totalTime,
+                    .seed = currentFrame * 1664525u + u32(emitter.entityId) * 26699u,
+                });
+            }
+        }
+
+        if (groups.empty())
+        {
+            ctx.access(outRenderItems) = {};
+            return;
+        }
+
+        simItems.reserve(groups.size());
+        renderItems.reserve(groups.size());
+        emitterInstances.resize(groups.size());
+
+        const u32 currIdx = currentFrame & 1u;
+        const u32 nextIdx = currIdx ^ 1u;
+
+        // Allocate ONE shared particle pool per unique compiled graph.
+        for (u32 g = 0; g < u32(groups.size()); ++g)
+        {
+            const pool_group& grp = groups[g];
+            const auto& rep = emitters[grp.firstEmitterIdx];
+
+            const u64 particlesSize = u64(grp.capacity) * sizeof(gpu_particle);
+            const u64 indexListSize = u64(grp.capacity) * sizeof(u32);
+            const bool needsInit = !ctx.has_stable_buffer(s_idGen.make_buffer(grp.key, u64{0u}),
                 particlesSize,
                 buffer_usage::storage_write);
 
@@ -79,7 +172,7 @@ namespace oblo
                 return paramsUploadPass.create_dynamic_buffer(
                     {
                         .size = size,
-                        .stableId = s_idGen.make_buffer(emitter.entityId, slot),
+                        .stableId = s_idGen.make_buffer(grp.key, slot),
                     },
                     usage);
             };
@@ -93,21 +186,28 @@ namespace oblo
                 makeStable(5u, sizeof(gpu_particle_indirect_args), buffer_usage::storage_write);
 
             const gpu_particle_frame_params params{
-                .deltaTime = emitter.deltaTime,
-                .totalTime = emitter.totalTime,
-                .capacity = emitter.capacity,
-                .frameSeed = currentFrame * 1664525u + u32(emitter.entityId),
-                .emitterPosition = emitter.position,
-                .softFadeDistance = emitter.softFadeDistance,
-                .spawnCount = emitter.spawnCount,
-                .shape = emitter.shape,
-                .alignment = emitter.alignment,
-                .stretchFactor = emitter.stretchFactor,
+                .deltaTime = rep.deltaTime,
+                .totalTime = rep.totalTime,
+                .capacity = grp.capacity,
+                .frameSeed = currentFrame * 1664525u + u32(grp.key),
+                .emitterPosition = rep.position,
+                .softFadeDistance = rep.softFadeDistance,
+                .spawnCount = grp.totalSpawnCount,
+                .shape = rep.shape,
+                .alignment = rep.alignment,
+                .stretchFactor = rep.stretchFactor,
             };
 
             const auto paramsSpan = span{reinterpret_cast<const byte*>(&params), sizeof(params)};
             const pin::buffer paramsBuf =
                 paramsUploadPass.create_dynamic_buffer(ctx.stage_upload(paramsSpan), buffer_usage::uniform);
+
+            if (!grp.spawnRequests.empty())
+            {
+                emitterInstances[g].spawnRequestsBuffer =
+                    paramsUploadPass.create_dynamic_buffer(ctx.stage_upload(as_bytes(span{grp.spawnRequests})),
+                        buffer_usage::storage_read);
+            }
 
             simItems.push_back({
                 .paramsBuffer = paramsBuf,
@@ -120,19 +220,19 @@ namespace oblo
                 .spawnBytecode =
                     {
                         .format = gpu::shader_module_format::spirv,
-                        .data = emitter.spawnSpirv,
+                        .data = rep.spawnSpirv,
                         .entryPoint = "main",
-                        .contentHash = hash_xxh64(emitter.spawnSpirv.data(), emitter.spawnSpirv.size()),
+                        .contentHash = grp.spawnHash,
                     },
                 .updateBytecode =
                     {
                         .format = gpu::shader_module_format::spirv,
-                        .data = emitter.updateSpirv,
+                        .data = rep.updateSpirv,
                         .entryPoint = "main",
-                        .contentHash = hash_xxh64(emitter.updateSpirv.data(), emitter.updateSpirv.size()),
+                        .contentHash = grp.updateHash,
                     },
-                .capacity = emitter.capacity,
-                .spawnCount = emitter.spawnCount,
+                .capacity = grp.capacity,
+                .spawnCount = grp.totalSpawnCount,
                 .needsInit = needsInit,
             });
 
@@ -144,31 +244,24 @@ namespace oblo
                 .vertexBytecode =
                     {
                         .format = gpu::shader_module_format::spirv,
-                        .data = emitter.renderVertSpirv,
+                        .data = rep.renderVertSpirv,
                         .entryPoint = "main",
-                        .contentHash = hash_xxh64(emitter.renderVertSpirv.data(), emitter.renderVertSpirv.size()),
+                        .contentHash = grp.vertHash,
                     },
                 .fragmentBytecode =
                     {
                         .format = gpu::shader_module_format::spirv,
-                        .data = emitter.renderFragSpirv,
+                        .data = rep.renderFragSpirv,
                         .entryPoint = "main",
-                        .contentHash = hash_xxh64(emitter.renderFragSpirv.data(), emitter.renderFragSpirv.size()),
+                        .contentHash = grp.fragHash,
                     },
-                .capacity = emitter.capacity,
-                .additive = emitter.additive,
-                .emitLightIntoFog = emitter.emitLightIntoFog,
+                .capacity = grp.capacity,
+                .additive = rep.additive,
+                .emitLightIntoFog = rep.emitLightIntoFog,
             });
         }
 
         ctx.access(outRenderItems) = renderItems;
-
-        if (simItems.empty())
-        {
-            return;
-        }
-
-        emitterInstances.resize(simItems.size());
 
         bool anyNeedsInit = false;
         for (const auto& e : simItems)
@@ -195,10 +288,10 @@ namespace oblo
             }
         }
 
+        // 1 Update dispatch per unique compiled graph pool.
         for (usize i = 0; i < simItems.size(); ++i)
         {
             const auto& e = simItems[i];
-
             if (!e.needsInit && !e.updateBytecode.data.empty())
             {
                 const auto pass = ctx.compute_pass(updatePass, {.bytecode = e.updateBytecode});
@@ -211,8 +304,13 @@ namespace oblo
                 pass.acquire(e.countersBuffer, buffer_usage::storage_write);
                 pass.acquire(e.indirectArgsBuffer, buffer_usage::indirect);
             }
+        }
 
-            if (!e.spawnBytecode.data.empty() && e.spawnCount > 0)
+        // 1 batched Spawn dispatch per unique compiled graph pool.
+        for (usize i = 0; i < simItems.size(); ++i)
+        {
+            const auto& e = simItems[i];
+            if (!e.spawnBytecode.data.empty() && e.spawnCount > 0 && emitterInstances[i].spawnRequestsBuffer)
             {
                 const auto pass = ctx.compute_pass(spawnPass, {.bytecode = e.spawnBytecode});
                 emitterInstances[i].spawn = pass.get();
@@ -221,6 +319,7 @@ namespace oblo
                 pass.acquire(e.deadListBuffer, buffer_usage::storage_write);
                 pass.acquire(e.aliveListNextBuffer, buffer_usage::storage_write);
                 pass.acquire(e.countersBuffer, buffer_usage::storage_write);
+                pass.acquire(emitterInstances[i].spawnRequestsBuffer, buffer_usage::storage_read);
             }
         }
 
@@ -291,6 +390,12 @@ namespace oblo
                     ctx.end_pass();
                 }
             }
+        }
+
+        for (usize i = 0; i < simItems.size(); ++i)
+        {
+            const auto& e = simItems[i];
+            const auto& inst = emitterInstances[i];
 
             if (inst.spawn)
             {
@@ -303,6 +408,7 @@ namespace oblo
                         {"b_DeadList"_hsv, e.deadListBuffer},
                         {"b_AliveListCurr"_hsv, e.aliveListNextBuffer},
                         {"b_Counters"_hsv, e.countersBuffer},
+                        {"b_SpawnRequests"_hsv, inst.spawnRequestsBuffer},
                     });
 
                     ctx.bind_descriptor_sets(bt);

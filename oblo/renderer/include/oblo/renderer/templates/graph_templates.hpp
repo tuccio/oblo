@@ -61,6 +61,7 @@ namespace oblo::main_view
     constexpr string_view InFogHistoryWeight{"FogHistoryWeight"};
     constexpr string_view InSSSEnabled{"SSSEnabled"};
     constexpr string_view InParticleEmitters{"ParticleEmitters"};
+    constexpr string_view InPostTransparentHDR{"PostTransparentHDR"};
 
     constexpr string_view InDebugMode{"Debug Mode"};
 
@@ -71,6 +72,7 @@ namespace oblo::main_view
     constexpr string_view OutDepthBuffer{"DepthBuffer"};
     constexpr string_view OutLastFrameDepthBuffer{"LastFrameDepthBuffer"};
     constexpr string_view OutVisibilityBuffer{"VisibilityBuffer"};
+    constexpr string_view OutPreToneMapHDR{"PreToneMapHDR"};
     constexpr string_view OutLitImage{"LitOutput"};
     constexpr string_view OutDebugImage{"DebugOutput"};
     constexpr string_view OutGISurfelsImage{"DebugGISurfelsOutput"};

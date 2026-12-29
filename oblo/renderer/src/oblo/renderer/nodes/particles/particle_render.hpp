@@ -1,5 +1,6 @@
 #pragma once
 
+#include <oblo/core/dynamic_array.hpp>
 #include <oblo/renderer/graph/forward.hpp>
 #include <oblo/renderer/graph/pins.hpp>
 #include <oblo/renderer/nodes/particles/particle_types_gpu.hpp>
@@ -42,7 +43,8 @@ namespace oblo
 
         h32<compute_pass_instance> radixInitInstance;
         dynamic_array<radix_pass_instances> radixPasses;
-        dynamic_array<h32<render_pass_instance>> passInstances;
+        h32<render_pass_instance> passInstance;
+        dynamic_array<h32<render_pipeline>> pipelineHandles;
         dynamic_array<emitter_sort_resources> sortResources;
         bool hasDepthAttachment{false};
 
