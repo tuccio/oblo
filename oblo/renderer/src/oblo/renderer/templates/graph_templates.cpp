@@ -45,6 +45,23 @@
 #include <oblo/renderer/nodes/visibility/visibility_lighting.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_pass.hpp>
 
+namespace oblo
+{
+    struct optional_texture_override
+    {
+        pin::texture inDefault;
+        pin::texture inOverride;
+        pin::texture outTexture;
+
+        void build(const frame_graph_build_context& ctx)
+        {
+            const bool hasOverride = ctx.has_source(inOverride);
+            const pin::texture source = hasOverride ? inOverride : inDefault;
+            ctx.reroute(source, outTexture);
+        }
+    };
+}
+
 namespace oblo::main_view
 {
     frame_graph_template create(const frame_graph_registry& registry, const config& cfg)
@@ -529,9 +546,21 @@ namespace oblo::main_view
             particleRender,
             &particle_render::inOutShadedImage);
 
+        // Optional post-transparent HDR hook for games
+        const auto postTransparentSelect = graph.add_node<optional_texture_override>();
+        graph.connect(particleRender,
+            &particle_render::outShadedImage,
+            postTransparentSelect,
+            &optional_texture_override::inDefault);
+        graph.make_output(particleRender, &particle_render::outShadedImage, OutPreToneMapHDR);
+        graph.make_input(postTransparentSelect, &optional_texture_override::inOverride, InPostTransparentHDR);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
-        graph.connect(particleRender, &particle_render::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.connect(postTransparentSelect,
+            &optional_texture_override::outTexture,
+            toneMapping,
+            &tone_mapping_node::inHDR);
         graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
         graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
 
@@ -1701,6 +1730,7 @@ namespace oblo
         registry.register_node<particle_fog_inject>();
         registry.register_node<particle_simulate>();
         registry.register_node<particle_render>();
+        registry.register_node<optional_texture_override>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();
