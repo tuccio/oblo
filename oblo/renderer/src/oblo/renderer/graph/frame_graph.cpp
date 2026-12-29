@@ -254,6 +254,11 @@ namespace oblo
         h32<frame_graph_subgraph> dstGraph,
         string_view dstName)
     {
+        if (!m_impl)
+        {
+            return false;
+        }
+
         auto* const srcGraphPtr = m_impl->subgraphs.try_find(srcGraph);
         auto* const dstGraphPtr = m_impl->subgraphs.try_find(dstGraph);
 
@@ -304,6 +309,11 @@ namespace oblo
         h32<frame_graph_subgraph> dstGraph,
         string_view dstName)
     {
+        if (!m_impl)
+        {
+            return false;
+        }
+
         auto* const srcGraphPtr = m_impl->subgraphs.try_find(srcGraph);
         auto* const dstGraphPtr = m_impl->subgraphs.try_find(dstGraph);
 
@@ -338,16 +348,34 @@ namespace oblo
             m_impl->graph.remove_edge(srcPinVertex, dstPinVertex);
         }
 
-        // Remove node-level dependency ONLY if no other pin connections exist
+        // Remove node-level dependency ONLY if no other pin connections exist between srcNode and dstNode.
         bool stillConnected = false;
 
-        for (const auto& edge : m_impl->graph.get_out_edges(srcNode))
+        for (const auto& srcEdge : m_impl->graph.get_out_edges(srcNode))
         {
-            const h32 edgeDst = m_impl->graph.get_destination(edge.handle);
-
-            if (edgeDst == dstNode)
+            const auto& outPinVertex = m_impl->graph[srcEdge.vertex];
+            if (outPinVertex.kind != frame_graph_vertex_kind::pin || !outPinVertex.pin)
             {
-                stillConnected = true;
+                continue;
+            }
+
+            for (const auto& pinEdge : m_impl->graph.get_out_edges(srcEdge.vertex))
+            {
+                const auto& inPinVertex = m_impl->graph[pinEdge.vertex];
+                if (inPinVertex.kind != frame_graph_vertex_kind::pin || !inPinVertex.pin)
+                {
+                    continue;
+                }
+
+                if (m_impl->pins.try_find(inPinVertex.pin)->nodeHandle == dstNode)
+                {
+                    stillConnected = true;
+                    break;
+                }
+            }
+
+            if (stillConnected)
+            {
                 break;
             }
         }
@@ -512,6 +540,11 @@ namespace oblo
 
     void frame_graph::remove(h32<frame_graph_subgraph> graph)
     {
+        if (!m_impl)
+        {
+            return;
+        }
+
         auto* const g = m_impl->subgraphs.try_find(graph);
 
         if (!g)
@@ -598,6 +631,158 @@ namespace oblo
         m_impl->subgraphs.erase(graph);
     }
 
+    bool frame_graph::swap_node_desc(h32<frame_graph_subgraph> graph, const frame_graph_node_desc& desc)
+    {
+        if (!m_impl)
+        {
+            return false;
+        }
+
+        auto* const g = m_impl->subgraphs.try_find(graph);
+
+        if (!g)
+        {
+            return false;
+        }
+
+        bool patchedAny = false;
+
+        // First validate that every matching node has an identical struct layout and pin layout.
+        for (const h32 v : g->vertices)
+        {
+            const auto& vertexData = m_impl->graph[v];
+
+            if (vertexData.kind == frame_graph_vertex_kind::node && vertexData.node)
+            {
+                const auto& node = m_impl->nodes.at(vertexData.node);
+
+                if (node.typeId != desc.typeDesc.typeId)
+                {
+                    continue;
+                }
+
+                if (node.size != desc.typeDesc.size || node.alignment != desc.typeDesc.alignment)
+                {
+                    return false;
+                }
+
+                patchedAny = true;
+            }
+            else if (vertexData.kind == frame_graph_vertex_kind::pin && vertexData.pin)
+            {
+                const auto& pin = m_impl->pins.at(vertexData.pin);
+
+                if (!pin.nodeHandle)
+                {
+                    continue;
+                }
+
+                const auto& ownerVertex = m_impl->graph[pin.nodeHandle];
+
+                if (!ownerVertex.node)
+                {
+                    continue;
+                }
+
+                const auto& ownerNode = m_impl->nodes.at(ownerVertex.node);
+
+                if (ownerNode.typeId != desc.typeDesc.typeId)
+                {
+                    continue;
+                }
+
+                const auto* const storage = m_impl->pinStorage.try_find(pin.ownedStorage);
+
+                if (!storage)
+                {
+                    return false;
+                }
+
+                bool matchedPin = false;
+
+                for (const frame_graph_node_pin& descPin : desc.pins)
+                {
+                    if (descPin.offset == pin.pinMemberOffset && storage->typeDesc.typeId == descPin.typeDesc.typeId)
+                    {
+                        matchedPin = true;
+                        break;
+                    }
+                }
+
+                if (!matchedPin)
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (!patchedAny)
+        {
+            return false;
+        }
+
+        for (const h32 v : g->vertices)
+        {
+            const auto& vertexData = m_impl->graph[v];
+
+            if (vertexData.kind == frame_graph_vertex_kind::node && vertexData.node)
+            {
+                auto& node = m_impl->nodes.at(vertexData.node);
+
+                if (node.typeId == desc.typeDesc.typeId)
+                {
+                    node.init = desc.init;
+                    node.build = desc.build;
+                    node.execute = desc.execute;
+                    node.destruct = desc.typeDesc.destruct;
+                }
+            }
+            else if (vertexData.kind == frame_graph_vertex_kind::pin && vertexData.pin)
+            {
+                auto& pin = m_impl->pins.at(vertexData.pin);
+
+                if (!pin.nodeHandle)
+                {
+                    continue;
+                }
+
+                const auto& ownerVertex = m_impl->graph[pin.nodeHandle];
+
+                if (!ownerVertex.node)
+                {
+                    continue;
+                }
+
+                const auto& ownerNode = m_impl->nodes.at(ownerVertex.node);
+
+                if (ownerNode.typeId != desc.typeDesc.typeId)
+                {
+                    continue;
+                }
+
+                auto* const storage = m_impl->pinStorage.try_find(pin.ownedStorage);
+
+                if (!storage)
+                {
+                    continue;
+                }
+
+                for (const frame_graph_node_pin& descPin : desc.pins)
+                {
+                    if (descPin.offset == pin.pinMemberOffset && storage->typeDesc.typeId == descPin.typeDesc.typeId)
+                    {
+                        storage->typeDesc.construct = descPin.typeDesc.construct;
+                        storage->typeDesc.destruct = descPin.typeDesc.destruct;
+                        pin.clearDataSink = descPin.clearSink;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
     void frame_graph::disable_all_outputs(h32<frame_graph_subgraph> graph)
     {
         const auto& sg = m_impl->subgraphs.at(graph);
@@ -641,7 +826,7 @@ namespace oblo
         m_impl->gpuInfo.maxGroupsZ = deviceInfo.maxGroupsZ;
 
         return m_impl->dynamicAllocator.init(maxAllocationSize) && m_impl->resourcePool.init(gpu) &&
-               m_impl->downloadStaging.init(gpu, g_downloadStagingSize).has_value();
+            m_impl->downloadStaging.init(gpu, g_downloadStagingSize).has_value();
     }
 
     void frame_graph::shutdown(gpu::gpu_instance& ctx)
@@ -1038,10 +1223,10 @@ namespace oblo
                                         rb.height = desc.height;
                                         rb.format = desc.format;
 
-                                        if (const auto transition = executionState.imageStateTracker.add_transition(
-                                                texImpl->handle,
-                                                gpu::pipeline_sync_stage::transfer,
-                                                gpu::image_resource_state::transfer_source))
+                                        if (const auto transition =
+                                                executionState.imageStateTracker.add_transition(texImpl->handle,
+                                                    gpu::pipeline_sync_stage::transfer,
+                                                    gpu::image_resource_state::transfer_source))
                                         {
                                             const gpu::image_state_transition barriers[] = {*transition};
                                             gpu.cmd_apply_barriers(commandBuffer, {.images = barriers});
