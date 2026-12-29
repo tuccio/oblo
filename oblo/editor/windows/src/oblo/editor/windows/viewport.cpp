@@ -165,6 +165,98 @@ namespace oblo::editor
                 camera.fovy = 75_deg;
             }
 
+            if (m_needsAutoFrame && m_entity && m_resources)
+            {
+                aabb bounds = aabb::make_invalid();
+                bool hasAnyMesh = false;
+                bool anyPending = false;
+
+                for (const auto& chunk : m_entities->range<const mesh_component, const global_transform_component>())
+                {
+                    const auto meshes = chunk.get<const mesh_component>();
+                    const auto transforms = chunk.get<const global_transform_component>();
+                    for (usize i = 0; i < meshes.size(); ++i)
+                    {
+                        const auto& mc = meshes[i];
+                        const auto& gt = transforms[i];
+                        if (!mc.mesh)
+                        {
+                            continue;
+                        }
+
+                        resource_ptr<mesh> meshRes = m_resources->get_resource(mc.mesh);
+                        if (!meshRes)
+                        {
+                            continue;
+                        }
+
+                        meshRes.load_start_async();
+                        if (!meshRes.is_successfully_loaded())
+                        {
+                            if (meshRes.is_currently_loading())
+                            {
+                                anyPending = true;
+                            }
+                            continue;
+                        }
+
+                        const aabb localBounds = meshRes->get_aabb();
+                        if (is_valid(localBounds))
+                        {
+                            const mat4& m = gt.localToWorld;
+                            const vec3 corners[8] = {
+                                {localBounds.min.x, localBounds.min.y, localBounds.min.z},
+                                {localBounds.max.x, localBounds.min.y, localBounds.min.z},
+                                {localBounds.min.x, localBounds.max.y, localBounds.min.z},
+                                {localBounds.max.x, localBounds.max.y, localBounds.min.z},
+                                {localBounds.min.x, localBounds.min.y, localBounds.max.z},
+                                {localBounds.max.x, localBounds.min.y, localBounds.max.z},
+                                {localBounds.min.x, localBounds.max.y, localBounds.max.z},
+                                {localBounds.max.x, localBounds.max.y, localBounds.max.z},
+                            };
+                            for (const vec3& c : corners)
+                            {
+                                const vec4 tc = m * vec4{c.x, c.y, c.z, 1.f};
+                                const vec3 wp{tc.x, tc.y, tc.z};
+                                bounds = extend(bounds, aabb{.min = wp, .max = wp});
+                            }
+                            hasAnyMesh = true;
+                        }
+                    }
+                }
+
+                if (hasAnyMesh && !anyPending)
+                {
+                    const vec3 center = (bounds.min + bounds.max) * 0.5f;
+                    const vec3 extents = (bounds.max - bounds.min) * 0.5f;
+                    const f32 radius = max(1.0f, length(extents));
+
+                    f32 fovyRad = 75.f * 3.14159265f / 180.f;
+                    if (const auto* cam = m_entities->try_get<camera_component>(m_entity))
+                    {
+                        fovyRad = cam->fovy.value;
+                    }
+
+                    const f32 sinHalfFov = max(0.1f, std::sin(fovyRad * 0.5f));
+                    const f32 distance = (radius / sinHalfFov) * 0.85f;
+                    const quaternion orientation = quaternion::from_axis_angle({1.f, 0.f, 0.f}, radians{-0.35f});
+                    const vec3 forward = transform(orientation, vec3{.z = -1.f});
+                    const vec3 newPos = center - forward * distance;
+
+                    m_cameraController.reset(newPos, orientation);
+                    if (auto* p = m_entities->try_get<position_component>(m_entity))
+                    {
+                        p->value = newPos;
+                    }
+                    if (auto* r = m_entities->try_get<rotation_component>(m_entity))
+                    {
+                        r->value = orientation;
+                    }
+
+                    m_needsAutoFrame = false;
+                }
+            }
+
             if (!m_viewGraph)
             {
                 m_viewGraph = m_sceneRenderer->create_scene_view(scene_view_kind::editor);
@@ -809,7 +901,16 @@ namespace oblo::editor
                 if (m_editorState->try_get_viewport_camera(activeSceneId, m_viewportSlot, saved))
                 {
                     m_cameraController.reset(saved.position, saved.orientation);
+                    m_needsAutoFrame = false;
                 }
+                else
+                {
+                    m_needsAutoFrame = true;
+                }
+            }
+            else
+            {
+                m_needsAutoFrame = true;
             }
         }
     }
