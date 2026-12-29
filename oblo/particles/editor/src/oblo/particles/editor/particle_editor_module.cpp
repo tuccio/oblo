@@ -1231,8 +1231,8 @@ namespace oblo::editor
                     return;
                 }
 
-                constexpr f32 ctrlH = 30.f;
-                const ui::rect imgRect{rect.x, rect.y + ctrlH, rect.width, max(rect.height - ctrlH, 1.f)};
+                constexpr f32 ctrlH = orbit_preview_viewport::default_toolbar_height;
+                const ui::rect imgRect = orbit_preview_viewport::image_rect(rect, ctrlH);
 
                 auto previewBox = ui::container_builder{}
                                       .id(u.make_id("p_preview_panel"))
@@ -1257,41 +1257,21 @@ namespace oblo::editor
                                        .align_y(ui::alignment_y::center)
                                        .build(u.get_layout());
 
-                    const auto smallBtn = [&](ui::layout_id id, hashed_string_view label, bool active) -> bool
-                    {
-                        const bool hov = u.is_hovered(id);
-                        const ui::color bg = active ? ui::color{t.accent.r, t.accent.g, t.accent.b, 0.24f}
-                                                    : (hov ? t.frameBgHovered : t.frameBg);
-                        {
-                            auto pill = ui::container_builder{}
-                                            .id(id)
-                                            .direction(ui::layout_direction::left_to_right)
-                                            .width(ui::fit_size())
-                                            .height(ui::fixed_size(20.f))
-                                            .background_color(bg)
-                                            .border_color(t.border)
-                                            .border_width(1.f)
-                                            .corner_radius(4.f)
-                                            .padding({8.f, 8.f, 0.f, 0.f})
-                                            .align_y(ui::alignment_y::center)
-                                            .build(u.get_layout());
-                            ui::label(u, {}, label, {.textColor = active ? t.text : t.textDisabled});
-                        }
-                        return u.was_clicked(id);
-                    };
-
-                    if (smallBtn(u.make_id("pp_play"), m_previewPlaying ? "Pause"_hsv : "Play"_hsv, m_previewPlaying))
+                    if (orbit_preview_viewport::toolbar_button(u,
+                            u.make_id("pp_play"),
+                            m_previewPlaying ? "Pause"_hsv : "Play"_hsv,
+                            m_previewPlaying))
                     {
                         m_previewPlaying = !m_previewPlaying;
                     }
 
-                    if (smallBtn(u.make_id("pp_reset"), "Reset"_hsv, false))
+                    if (orbit_preview_viewport::toolbar_button(u, u.make_id("pp_reset"), "Reset"_hsv, false))
                     {
                         m_previewRuntime = {};
                         m_previewCapacityOverride = 0;
                     }
 
-                    if (smallBtn(u.make_id("pp_recompile"), "Recompile"_hsv, false))
+                    if (orbit_preview_viewport::toolbar_button(u, u.make_id("pp_recompile"), "Recompile"_hsv, false))
                     {
                         compile_preview();
                     }

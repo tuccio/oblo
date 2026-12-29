@@ -230,9 +230,15 @@ namespace oblo::asset_preview
     constexpr string_view InResolution{"Resolution"};
     constexpr string_view InCameraBuffer{"CameraBuffer"};
     constexpr string_view InParticleEmitters{"ParticleEmitters"};
+    constexpr string_view InRenderWorld{"RenderWorld"};
+    constexpr string_view InLights{"LightData"};
+    constexpr string_view InSkyboxResource{"InSkyboxResource"};
+    constexpr string_view InSkyboxSettings{"SkyboxSettings"};
+    constexpr string_view InExposure{"Exposure"};
     constexpr string_view OutColor{"Color"};
 
     frame_graph_template create_particle_preview(const frame_graph_registry& registry);
+    frame_graph_template create_material_preview(const frame_graph_registry& registry);
 }
 
 namespace oblo

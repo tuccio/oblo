@@ -328,6 +328,11 @@ namespace oblo
 
     void draw_registry::shutdown()
     {
+        if (!m_ctx || !m_rt)
+        {
+            return;
+        }
+
         m_ctx->wait_idle().assert_value();
 
         m_meshes.shutdown();
@@ -358,6 +363,7 @@ namespace oblo
         }
 
         m_rt.reset();
+        m_ctx = nullptr;
     }
 
     h32<draw_mesh> draw_registry::try_get_mesh(const resource_ref<mesh>& resourceId) const

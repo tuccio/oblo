@@ -5,36 +5,264 @@
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/core/array_size.hpp>
 #include <oblo/core/formatters/uuid_formatter.hpp>
+#include <oblo/core/frame_allocator.hpp>
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/struct_apply.hpp>
 #include <oblo/core/unordered_set.hpp>
+#include <oblo/ecs/entity_registry.hpp>
+#include <oblo/ecs/type_registry.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/incremental_id_pool.hpp>
 #include <oblo/editor/services/undo_stack.hpp>
 #include <oblo/editor/ui/artifact_picker.hpp>
+#include <oblo/editor/ui/orbit_preview_viewport.hpp>
 #include <oblo/editor/ui/property_table.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_manager.hpp>
 #include <oblo/editor/window_update_context.hpp>
+#include <oblo/graphics/components/gpu_components.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/math/vec3.hpp>
 #include <oblo/math/vec4.hpp>
+#include <oblo/modules/module_manager.hpp>
 #include <oblo/properties/property_kind.hpp>
 #include <oblo/properties/serialization/data_document.hpp>
+#include <oblo/renderer/data/camera_buffer.hpp>
+#include <oblo/renderer/data/components.hpp>
+#include <oblo/renderer/data/light_data.hpp>
+#include <oblo/renderer/data/render_world.hpp>
+#include <oblo/renderer/data/skybox_settings.hpp>
+#include <oblo/renderer/draw/draw_registry.hpp>
+#include <oblo/renderer/draw/resource_cache.hpp>
+#include <oblo/renderer/graph/frame_graph.hpp>
+#include <oblo/renderer/graph/frame_graph_registry.hpp>
+#include <oblo/renderer/renderer.hpp>
+#include <oblo/renderer/templates/graph_templates.hpp>
 #include <oblo/resource/resource_ptr.hpp>
 #include <oblo/resource/resource_ref.hpp>
 #include <oblo/resource/resource_registry.hpp>
 #include <oblo/scene/assets/traits.hpp>
+#include <oblo/scene/components/global_transform_component.hpp>
 #include <oblo/scene/resources/material.hpp>
+#include <oblo/scene/resources/mesh.hpp>
 #include <oblo/scene/resources/pbr_properties.hpp>
+#include <oblo/scene/resources/texture.hpp>
 #include <oblo/scene/resources/traits.hpp>
 
 #include <IconsFontAwesome6.h>
 
+#include <cmath>
+
 namespace oblo::editor
 {
+    namespace
+    {
+        constexpr uuid kShaderballAssetId = "46cfa230-48d2-4c42-8f93-f2bda5873e14"_uuid;
+        constexpr uuid kSkyboxAssetId = "9d968285-92f5-4f87-af29-48b8d85704f9"_uuid;
+
+        uuid find_artifact_by_type(const asset_registry& assetRegistry, const uuid& assetId, const uuid& artifactType)
+        {
+            dynamic_array<uuid> artifacts;
+            if (!assetRegistry.find_asset_artifacts(assetId, artifacts))
+            {
+                return {};
+            }
+
+            for (const uuid& id : artifacts)
+            {
+                artifact_meta meta{};
+                if (assetRegistry.find_artifact_by_id(id, meta) && meta.type == artifactType)
+                {
+                    return id;
+                }
+            }
+
+            return {};
+        }
+
+        gpu_material convert_material_to_gpu(
+            const resource_registry& resources, resource_cache& cache, const material& m)
+        {
+            gpu_material out{};
+
+            if (auto* const albedo = m.get_property(pbr::Albedo))
+            {
+                out.albedo = albedo->as<vec3>().value_or({});
+            }
+            if (auto* const metalness = m.get_property(pbr::Metalness))
+            {
+                out.metalness = metalness->as<f32>().value_or({});
+            }
+            if (auto* const roughness = m.get_property(pbr::Roughness))
+            {
+                out.roughness = roughness->as<f32>().value_or({});
+            }
+            if (auto* const emissive = m.get_property(pbr::Emissive))
+            {
+                out.emissive = emissive->as<vec3>().value_or({});
+            }
+            if (auto* const emissiveMultiplier = m.get_property(pbr::EmissiveMultiplier))
+            {
+                out.emissive = out.emissive * emissiveMultiplier->as<f32>().value_or(1.f);
+            }
+            if (auto* const albedoTexture = m.get_property(pbr::AlbedoTexture))
+            {
+                const auto t = albedoTexture->as<resource_ref<texture>>().value_or({});
+                if (t)
+                {
+                    out.albedoTexture = cache.get_or_add(resources.get_resource(t));
+                }
+            }
+            if (auto* const normalMapTexture = m.get_property(pbr::NormalMapTexture))
+            {
+                const auto t = normalMapTexture->as<resource_ref<texture>>().value_or({});
+                if (t)
+                {
+                    out.normalMapTexture = cache.get_or_add(resources.get_resource(t));
+                }
+            }
+            if (auto* const mrTexture = m.get_property(pbr::MetalnessRoughnessTexture))
+            {
+                const auto t = mrTexture->as<resource_ref<texture>>().value_or({});
+                if (t)
+                {
+                    out.metalnessRoughnessTexture = cache.get_or_add(resources.get_resource(t));
+                }
+            }
+            if (auto* const emissiveTexture = m.get_property(pbr::EmissiveTexture))
+            {
+                const auto t = emissiveTexture->as<resource_ref<texture>>().value_or({});
+                if (t)
+                {
+                    out.emissiveTexture = cache.get_or_add(resources.get_resource(t));
+                }
+            }
+            if (auto* const ior = m.get_property(pbr::IndexOfRefraction))
+            {
+                const f32 value = ior->as<f32>().value_or(1.5f);
+                out.ior = value < 1.f ? 1.5f : value;
+            }
+            else
+            {
+                out.ior = 1.5f;
+            }
+            if (auto* const alphaCutoff = m.get_property(pbr::AlphaCutoff))
+            {
+                out.alphaCutoff = alphaCutoff->as<f32>().value_or(0.f);
+            }
+            if (auto* const coatWeight = m.get_property(pbr::CoatWeight))
+            {
+                out.coatWeight = coatWeight->as<f32>().value_or(0.f);
+            }
+            if (auto* const coatRoughness = m.get_property(pbr::CoatRoughness))
+            {
+                out.coatRoughness = coatRoughness->as<f32>().value_or(0.03f);
+            }
+            if (auto* const coatIOR = m.get_property(pbr::CoatIOR))
+            {
+                const f32 value = coatIOR->as<f32>().value_or(1.5f);
+                out.coatIOR = value < 1.f ? 1.5f : value;
+            }
+            else
+            {
+                out.coatIOR = 1.5f;
+            }
+            if (auto* const coatDarkening = m.get_property(pbr::CoatDarkening))
+            {
+                out.coatDarkening = coatDarkening->as<f32>().value_or(1.f);
+            }
+            else
+            {
+                out.coatDarkening = 1.f;
+            }
+            if (auto* const coatColor = m.get_property(pbr::CoatColor))
+            {
+                out.coatColor = coatColor->as<vec3>().value_or(vec3::splat(1.f));
+            }
+            else
+            {
+                out.coatColor = vec3::splat(1.f);
+            }
+            if (auto* const fuzzWeight = m.get_property(pbr::FuzzWeight))
+            {
+                out.fuzzWeight = fuzzWeight->as<f32>().value_or(0.f);
+            }
+            if (auto* const fuzzColor = m.get_property(pbr::FuzzColor))
+            {
+                out.fuzzColor = fuzzColor->as<vec3>().value_or(vec3::splat(1.f));
+            }
+            else
+            {
+                out.fuzzColor = vec3::splat(1.f);
+            }
+            if (auto* const fuzzRoughness = m.get_property(pbr::FuzzRoughness))
+            {
+                out.fuzzRoughness = fuzzRoughness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.fuzzRoughness = 0.5f;
+            }
+            if (auto* const thinFilmWeight = m.get_property(pbr::ThinFilmWeight))
+            {
+                out.thinFilmWeight = thinFilmWeight->as<f32>().value_or(0.f);
+            }
+            if (auto* const thinFilmThickness = m.get_property(pbr::ThinFilmThickness))
+            {
+                out.thinFilmThickness = thinFilmThickness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.thinFilmThickness = 0.5f;
+            }
+            if (auto* const thinFilmIOR = m.get_property(pbr::ThinFilmIOR))
+            {
+                const f32 value = thinFilmIOR->as<f32>().value_or(1.5f);
+                out.thinFilmIOR = value < 1.f ? 1.5f : value;
+            }
+            else
+            {
+                out.thinFilmIOR = 1.5f;
+            }
+            if (auto* const subsurfaceWeight = m.get_property(pbr::SubsurfaceWeight))
+            {
+                out.subsurfaceWeight = subsurfaceWeight->as<f32>().value_or(0.f);
+            }
+            if (auto* const subsurfaceColor = m.get_property(pbr::SubsurfaceColor))
+            {
+                out.subsurfaceColor = subsurfaceColor->as<vec3>().value_or(vec3{1.f, 0.45f, 0.3f});
+            }
+            else
+            {
+                out.subsurfaceColor = {1.f, 0.45f, 0.3f};
+            }
+            if (auto* const subsurfaceRadius = m.get_property(pbr::SubsurfaceRadius))
+            {
+                const f32 value = subsurfaceRadius->as<f32>().value_or(0.02f);
+                out.subsurfaceRadius = value < 0.f ? 0.02f : value;
+            }
+            else
+            {
+                out.subsurfaceRadius = 0.02f;
+            }
+            if (auto* const subsurfaceThickness = m.get_property(pbr::SubsurfaceThickness))
+            {
+                out.subsurfaceThickness = subsurfaceThickness->as<f32>().value_or(0.5f);
+            }
+            else
+            {
+                out.subsurfaceThickness = 0.5f;
+            }
+            if (auto* const transmissionWeight = m.get_property(pbr::TransmissionWeight))
+            {
+                out.transmissionWeight = transmissionWeight->as<f32>().value_or(0.f);
+            }
+
+            return out;
+        }
+    }
     class material_editor_window final
     {
     public:
@@ -76,6 +304,29 @@ namespace oblo::editor
         char m_filterBuf[128]{};
         u32 m_filterLen{};
 
+        // Material preview state
+        frame_graph* m_frameGraph{};
+        renderer* m_renderer{};
+        frame_graph_registry m_previewNodeRegistry;
+        h32<frame_graph_subgraph> m_previewGraph{};
+        ecs::entity_registry m_previewEntities;
+        draw_registry m_previewDrawRegistry;
+        frame_allocator m_previewFrameAlloc;
+        ecs::entity m_previewEntity{};
+        resource_ref<mesh> m_previewMeshRef{};
+        resource_ptr<mesh> m_previewMeshPtr{};
+        resource_ptr<texture> m_previewSkyboxPtr{};
+        orbit_preview_viewport m_previewViewport;
+        light_data m_previewLights[1]{};
+        bool m_previewInitialized{false};
+        bool m_previewFramed{false};
+        bool m_previewUseSkybox{true};
+        vec3 m_defaultTarget{0.f, 0.f, 0.f};
+        f32 m_defaultDistance{2.4f};
+
+        void init_preview(const window_update_context& ctx);
+        void update_preview(
+            const window_update_context& ctx, ui_shell& shell, ui::context& uiCtx, const material* mat, f32 height);
         void flush_pending_edit(material* mat);
         void reload_override_state();
         void mark_override_key(hashed_string_view name);
@@ -95,6 +346,18 @@ namespace oblo::editor
 
     material_editor_window::~material_editor_window()
     {
+        if (m_frameGraph && m_previewGraph)
+        {
+            m_frameGraph->remove(m_previewGraph);
+            m_previewGraph = {};
+        }
+
+        if (m_previewInitialized)
+        {
+            m_previewDrawRegistry.shutdown();
+            m_previewInitialized = false;
+        }
+
         if (m_idPool)
         {
             m_idPool->release<material_editor_window>(m_id);
@@ -174,7 +437,248 @@ namespace oblo::editor
             m_artifactPicker = allocate_unique<artifact_picker>(*m_resourceRegistry, assetEditors);
         }
 
+        init_preview(ctx);
+
         return true;
+    }
+
+    void material_editor_window::init_preview(const window_update_context& ctx)
+    {
+        m_previewNodeRegistry = create_frame_graph_registry();
+        m_previewViewport.set_orbit(0.6f, 0.35f, m_defaultDistance);
+        m_previewViewport.set_distance_range(0.5f, 50.f);
+
+        m_previewLights[0] = {
+            .position = {},
+            .invSqrRadius = 0.f,
+            .direction = normalize(vec3{-0.45f, -0.7f, -0.55f}),
+            .type = gpu_light_type::directional,
+            .intensity = {2.5f, 2.4f, 2.25f},
+        };
+
+        auto* const assetRegistry = m_assetRegistry ? m_assetRegistry : ctx.services.find<asset_registry>();
+        auto* const resReg = m_resourceRegistry ? m_resourceRegistry : ctx.services.find<const resource_registry>();
+
+        if (assetRegistry && resReg)
+        {
+            const uuid meshArtifact = find_artifact_by_type(*assetRegistry, kShaderballAssetId, resource_type<mesh>);
+            if (!meshArtifact.is_nil())
+            {
+                m_previewMeshRef = {meshArtifact};
+                m_previewMeshPtr = resReg->get_resource(m_previewMeshRef);
+                if (m_previewMeshPtr)
+                {
+                    m_previewMeshPtr.load_start_async();
+                }
+            }
+
+            const uuid skyboxArtifact = find_artifact_by_type(*assetRegistry, kSkyboxAssetId, resource_type<texture>);
+            if (!skyboxArtifact.is_nil())
+            {
+                m_previewSkyboxPtr = resReg->get_resource(resource_ref<texture>{skyboxArtifact});
+                if (m_previewSkyboxPtr)
+                {
+                    m_previewSkyboxPtr.load_start_async();
+                }
+            }
+        }
+
+        m_renderer = ctx.services.find<renderer>();
+        m_frameGraph = ctx.services.find<frame_graph>();
+
+        auto* const typeRegistry = module_manager::get().find_unique_service<const ecs::type_registry>();
+        if (m_renderer && resReg && typeRegistry)
+        {
+            m_previewFrameAlloc.init(4u << 20, 64u << 10);
+            m_previewEntities.init(typeRegistry);
+            m_previewDrawRegistry.init(m_renderer->get_gpu_instance(),
+                m_renderer->get_staging_buffer(),
+                m_renderer->get_string_interner(),
+                m_previewEntities,
+                *resReg,
+                m_renderer->get_instance_data_type_registry());
+            m_previewInitialized = true;
+        }
+    }
+
+    void material_editor_window::update_preview(
+        const window_update_context& ctx, ui_shell& shell, ui::context& uiCtx, const material* mat, f32 height)
+    {
+        const ui::theme& t = uiCtx.get_theme();
+
+        auto previewBox = ui::container_builder{}
+                              .id(uiCtx.make_id("mat_preview_box"))
+                              .direction(ui::layout_direction::top_to_bottom)
+                              .width(ui::percent_size(1.f))
+                              .height(ui::fixed_size(height))
+                              .background_color(t.panelBg)
+                              .clip_children(true)
+                              .build(uiCtx.get_layout());
+
+        const ui::rect panelRect = shell.current_panel_rect();
+        const ui::rect imgRect{panelRect.x, panelRect.y, panelRect.width, height};
+
+        if (!m_frameGraph)
+        {
+            m_frameGraph = ctx.services.find<frame_graph>();
+        }
+
+        if (!m_renderer)
+        {
+            m_renderer = ctx.services.find<renderer>();
+        }
+
+        if (!m_previewInitialized && m_renderer)
+        {
+            auto* const resReg = m_resourceRegistry ? m_resourceRegistry : ctx.services.find<const resource_registry>();
+            auto* const typeRegistry = module_manager::get().find_unique_service<const ecs::type_registry>();
+            if (resReg && typeRegistry)
+            {
+                m_previewFrameAlloc.init(4u << 20, 64u << 10);
+                m_previewEntities.init(typeRegistry);
+                m_previewDrawRegistry.init(m_renderer->get_gpu_instance(),
+                    m_renderer->get_staging_buffer(),
+                    m_renderer->get_string_interner(),
+                    m_previewEntities,
+                    *resReg,
+                    m_renderer->get_instance_data_type_registry());
+                m_previewInitialized = true;
+            }
+        }
+
+        auto* const resReg = m_resourceRegistry ? m_resourceRegistry : ctx.services.find<const resource_registry>();
+        if (!m_frameGraph || !m_renderer || !m_previewInitialized || !resReg)
+        {
+            ui::label(uiCtx, {}, "Preview unavailable."_hsv, {.textColor = t.textDisabled});
+            return;
+        }
+
+        if (!m_previewGraph)
+        {
+            const auto tmpl = asset_preview::create_material_preview(m_previewNodeRegistry);
+            m_previewGraph = m_frameGraph->instantiate(tmpl, "Asset Preview (Material)");
+        }
+
+        if (m_previewMeshPtr && !m_previewMeshPtr.is_nor_loaded_or_loading())
+        {
+            m_previewMeshPtr.load_start_async();
+        }
+
+        if (m_previewSkyboxPtr && !m_previewSkyboxPtr.is_nor_loaded_or_loading())
+        {
+            m_previewSkyboxPtr.load_start_async();
+        }
+
+        if (m_previewMeshPtr && m_previewMeshPtr.is_successfully_loaded())
+        {
+            if (!m_previewFramed)
+            {
+                const aabb bounds = m_previewMeshPtr->get_aabb();
+                const vec3 center = (bounds.min + bounds.max) * 0.5f;
+                const vec3 half = (bounds.max - bounds.min) * 0.5f;
+                const f32 radius = std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z);
+                m_defaultTarget = center;
+                m_defaultDistance = max(0.5f, radius * 1.65f);
+                m_previewViewport.set_target(m_defaultTarget);
+                m_previewViewport.set_distance_range(max(0.2f, radius * 0.8f), max(10.f, radius * 12.f));
+                m_previewViewport.set_orbit(0.6f, 0.35f, m_defaultDistance);
+                m_previewFramed = true;
+            }
+
+            if (!m_previewEntity)
+            {
+                const h32<draw_mesh> drawMesh = m_previewDrawRegistry.get_or_create_mesh(m_previewMeshRef);
+                if (drawMesh)
+                {
+                    m_previewEntity = m_previewEntities.create<global_transform_component,
+                        gpu_material,
+                        entity_id_component,
+                        draw_mesh_component,
+                        draw_raytraced_tag>();
+
+                    auto& xform = m_previewEntities.get<global_transform_component>(m_previewEntity);
+                    xform.localToWorld = mat4::identity();
+                    xform.lastFrameLocalToWorld = mat4::identity();
+                    xform.normalMatrix = mat4::identity();
+
+                    m_previewEntities.get<entity_id_component>(m_previewEntity).entityId = m_previewEntity;
+                    m_previewEntities.get<draw_mesh_component>(m_previewEntity).mesh = drawMesh;
+                }
+            }
+        }
+
+        if (m_previewEntity && mat)
+        {
+            m_previewEntities.get<gpu_material>(m_previewEntity) =
+                convert_material_to_gpu(*resReg, m_renderer->get_resource_cache(), *mat);
+        }
+
+        const hptr cmd = m_renderer->get_active_command_buffer();
+        if (cmd)
+        {
+            m_previewDrawRegistry.flush_uploads(cmd);
+        }
+
+        m_previewFrameAlloc.restore_all();
+        m_previewDrawRegistry.generate_mesh_database(m_previewFrameAlloc);
+        m_previewDrawRegistry.generate_draw_calls(m_previewFrameAlloc);
+
+        const f32 dpiScale = uiCtx.dpi_scale();
+        const vec2u res{max(1u, u32(imgRect.width * dpiScale)), max(1u, u32(imgRect.height * dpiScale))};
+        const camera_buffer cam = m_previewViewport.build_camera_buffer(res);
+        (void) m_previewViewport.tick_dt();
+
+        const render_world world{
+            .entityRegistry = &m_previewEntities,
+            .drawRegistry = &m_previewDrawRegistry,
+        };
+
+        const resource_ptr<texture> skybox = m_previewUseSkybox ? m_previewSkyboxPtr : resource_ptr<texture>{};
+        const skybox_settings skySettings{.multiplier = {1.f, 1.f, 1.f}};
+
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InRenderWorld, world).assert_value();
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InLights, span<const light_data>{m_previewLights, 1})
+            .assert_value();
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InSkyboxResource, skybox).assert_value();
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InSkyboxSettings, skySettings).assert_value();
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InResolution, res).assert_value();
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InCameraBuffer, cam).assert_value();
+        m_frameGraph->set_input(m_previewGraph, asset_preview::InExposure, 1.f).assert_value();
+
+        m_previewViewport
+            .draw_graph_output(shell, uiCtx, *m_frameGraph, m_previewGraph, asset_preview::OutColor, imgRect, false);
+
+        {
+            auto overlayBar = ui::container_builder{}
+                                  .id(uiCtx.make_id("mp_overlay"))
+                                  .floating({
+                                      .anchorPoint = ui::alignment::top_right(),
+                                      .selfPoint = ui::alignment::top_right(),
+                                      .offset = {-6.f, 6.f},
+                                  })
+                                  .direction(ui::layout_direction::left_to_right)
+                                  .width(ui::fit_size())
+                                  .height(ui::fit_size())
+                                  .gap(4.f)
+                                  .build(uiCtx.get_layout());
+
+            if (orbit_preview_viewport::overlay_icon_button(uiCtx,
+                    uiCtx.make_id("mp_skybox"),
+                    hashed_string_view{ICON_FA_SUN},
+                    m_previewUseSkybox))
+            {
+                m_previewUseSkybox = !m_previewUseSkybox;
+            }
+
+            if (orbit_preview_viewport::overlay_icon_button(uiCtx,
+                    uiCtx.make_id("mp_reset"),
+                    hashed_string_view{ICON_FA_ROTATE_LEFT},
+                    false))
+            {
+                m_previewViewport.set_target(m_defaultTarget);
+                m_previewViewport.set_orbit(0.6f, 0.35f, m_defaultDistance);
+            }
+        }
     }
 
     void material_editor_window::reload_override_state()
@@ -339,6 +843,10 @@ namespace oblo::editor
                 };
 
                 {
+                    const ui::rect panelRect = shell->current_panel_rect();
+                    const f32 previewHeight = max(160.f, min(300.f, panelRect.height * 0.4f));
+                    update_preview(ctx, *shell, uiCtx, readOnlyMaterial, previewHeight);
+
                     ui::filter_input(uiCtx,
                         uiCtx.make_id("material_filter"),
                         m_filterBuf,

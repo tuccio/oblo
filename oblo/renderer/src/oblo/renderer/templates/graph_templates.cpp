@@ -1691,6 +1691,335 @@ namespace oblo::asset_preview
 
         return graph;
     }
+
+    frame_graph_template create_material_preview(const frame_graph_registry& registry)
+    {
+        frame_graph_template graph;
+        graph.init(registry);
+
+        const auto renderWorldData = graph.add_node<render_world_provider>();
+        const auto entitySet = graph.add_node<ecs_entity_set_provider>();
+        const auto instanceTables = graph.add_node<instance_table_node>();
+        const auto lightData = graph.add_node<light_provider>();
+        const auto envData = graph.add_node<environment_provider>();
+        const auto viewBuffers = graph.add_node<view_buffers_node>();
+        const auto frustumCulling = graph.add_node<frustum_culling>();
+        const auto drawCallGen = graph.add_node<draw_call_generator>();
+        const auto visibilityPass = graph.add_node<visibility_pass>();
+        const auto visibilityGBuffer = graph.add_node<visibility_gbuffer>();
+        const auto matClassify = graph.add_node<material_classify>();
+        const auto deferredLighting = graph.add_node<deferred_lighting>();
+        const auto deferredLightingLayered = graph.add_node<deferred_lighting>();
+        const auto toneMapping = graph.add_node<tone_mapping_node>();
+
+        // External inputs
+        graph.make_input(renderWorldData, &render_world_provider::inOutRenderWorld, InRenderWorld);
+        graph.make_input(lightData, &light_provider::inOutLights, InLights);
+        graph.make_input(envData, &environment_provider::inSkyboxResource, InSkyboxResource);
+        graph.make_input(envData, &environment_provider::inSkyboxSettings, InSkyboxSettings);
+        graph.make_input(viewBuffers, &view_buffers_node::inResolution, InResolution);
+        graph.make_input(viewBuffers, &view_buffers_node::inCameraData, InCameraBuffer);
+        graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
+        graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
+
+        // Scene data providers
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            entitySet,
+            &ecs_entity_set_provider::inRenderWorld);
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            instanceTables,
+            &instance_table_node::inRenderWorld);
+
+        // View buffers
+        graph.connect(instanceTables,
+            &instance_table_node::outMeshDatabase,
+            viewBuffers,
+            &view_buffers_node::inMeshDatabase);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            viewBuffers,
+            &view_buffers_node::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            viewBuffers,
+            &view_buffers_node::inInstanceBuffers);
+
+        // Frustum culling & draw call generation
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            frustumCulling,
+            &frustum_culling::inCameraBuffer);
+        graph.connect(instanceTables,
+            &instance_table_node::outMeshDatabase,
+            frustumCulling,
+            &frustum_culling::inMeshDatabase);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            frustumCulling,
+            &frustum_culling::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            frustumCulling,
+            &frustum_culling::inInstanceBuffers);
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            frustumCulling,
+            &frustum_culling::inRenderWorld);
+
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            drawCallGen,
+            &draw_call_generator::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            drawCallGen,
+            &draw_call_generator::inInstanceBuffers);
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            drawCallGen,
+            &draw_call_generator::inRenderWorld);
+        graph.connect(frustumCulling,
+            &frustum_culling::outDrawBufferData,
+            drawCallGen,
+            &draw_call_generator::inDrawBufferData);
+        graph.connect(instanceTables,
+            &instance_table_node::outMeshDatabase,
+            drawCallGen,
+            &draw_call_generator::inMeshDatabase);
+
+        // Visibility pass
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            visibilityPass,
+            &visibility_pass::inRenderWorld);
+        graph.connect(entitySet,
+            &ecs_entity_set_provider::outEntitySet,
+            visibilityPass,
+            &visibility_pass::inEntitySetBuffer);
+        graph.connect(viewBuffers, &view_buffers_node::inResolution, visibilityPass, &visibility_pass::inResolution);
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            visibilityPass,
+            &visibility_pass::inCameraBuffer);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            visibilityPass,
+            &visibility_pass::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            visibilityPass,
+            &visibility_pass::inInstanceBuffers);
+        graph.connect(instanceTables,
+            &instance_table_node::outMeshDatabase,
+            visibilityPass,
+            &visibility_pass::inMeshDatabase);
+        graph.connect(frustumCulling,
+            &frustum_culling::outDrawBufferData,
+            visibilityPass,
+            &visibility_pass::inDrawData);
+        graph.connect(drawCallGen,
+            &draw_call_generator::outDrawCallBuffer,
+            visibilityPass,
+            &visibility_pass::inDrawCallBuffer);
+
+        // GBuffer pass
+        graph.connect(viewBuffers,
+            &view_buffers_node::inResolution,
+            visibilityGBuffer,
+            &visibility_gbuffer::inResolution);
+        graph.connect(viewBuffers,
+            &view_buffers_node::outCameraBuffer,
+            visibilityGBuffer,
+            &visibility_gbuffer::inCameraBuffer);
+        graph.connect(instanceTables,
+            &instance_table_node::outMeshDatabase,
+            visibilityGBuffer,
+            &visibility_gbuffer::inMeshDatabase);
+        graph.connect(entitySet,
+            &ecs_entity_set_provider::outEntitySet,
+            visibilityGBuffer,
+            &visibility_gbuffer::inEntitySetBuffer);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            visibilityGBuffer,
+            &visibility_gbuffer::inVisibilityBuffer);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            visibilityGBuffer,
+            &visibility_gbuffer::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            visibilityGBuffer,
+            &visibility_gbuffer::inInstanceBuffers);
+
+        // Material classify
+        graph.connect(viewBuffers, &view_buffers_node::inResolution, matClassify, &material_classify::inResolution);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            matClassify,
+            &material_classify::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            matClassify,
+            &material_classify::inInstanceBuffers);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            matClassify,
+            &material_classify::inVisibilityBuffer);
+
+        // Deferred lighting (direct + skybox IBL, Standard + Layered)
+        const auto connectLighting = [&](frame_graph_template_vertex_handle pass)
+        {
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, pass, &deferred_lighting::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, pass, &deferred_lighting::inCameraBuffer);
+            graph.connect(lightData, &light_provider::inOutLights, pass, &deferred_lighting::inLights);
+            graph.connect(lightData, &light_provider::outLightConfig, pass, &deferred_lighting::inLightConfig);
+            graph.connect(lightData, &light_provider::outLightData, pass, &deferred_lighting::inLightBuffer);
+            graph.connect(envData,
+                &environment_provider::outSkyboxSettingsBuffer,
+                pass,
+                &deferred_lighting::inSkyboxSettingsBuffer);
+            graph.connect(instanceTables,
+                &instance_table_node::outInstanceTables,
+                pass,
+                &deferred_lighting::inInstanceTables);
+            graph.connect(instanceTables,
+                &instance_table_node::outInstanceBuffers,
+                pass,
+                &deferred_lighting::inInstanceBuffers);
+            graph.connect(visibilityPass,
+                &visibility_pass::outVisibilityBuffer,
+                pass,
+                &deferred_lighting::inVisibilityBuffer);
+            graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, pass, &deferred_lighting::inDepthBuffer);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer0, pass, &deferred_lighting::inGBuffer0);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, pass, &deferred_lighting::inGBuffer1);
+            graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer2, pass, &deferred_lighting::inGBuffer2);
+            graph.bind(pass, &deferred_lighting::inSkyboxIBL, true);
+        };
+
+        connectLighting(deferredLighting);
+        graph.bind(deferredLighting, &deferred_lighting::inLayered, false);
+        graph.connect(matClassify,
+            &material_classify::outStandardTiles,
+            deferredLighting,
+            &deferred_lighting::inTileList);
+        graph.connect(matClassify,
+            &material_classify::outIndirectArgs,
+            deferredLighting,
+            &deferred_lighting::inIndirectArgs);
+
+        connectLighting(deferredLightingLayered);
+        graph.bind(deferredLightingLayered, &deferred_lighting::inLayered, true);
+        graph.connect(matClassify,
+            &material_classify::outLayeredTiles,
+            deferredLightingLayered,
+            &deferred_lighting::inTileList);
+        graph.connect(matClassify,
+            &material_classify::outIndirectArgs,
+            deferredLightingLayered,
+            &deferred_lighting::inIndirectArgs);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outShadedImage,
+            deferredLightingLayered,
+            &deferred_lighting::inShadedImage);
+        graph.connect(deferredLighting,
+            &deferred_lighting::outDiffuseSSS,
+            deferredLightingLayered,
+            &deferred_lighting::inDiffuseSSS);
+
+        // Separable Subsurface Scattering (Horizontal + Vertical)
+        const auto sssHoriz = graph.add_node<separable_sss>();
+        const auto sssVert = graph.add_node<separable_sss>();
+        const auto sceneTlas = graph.add_node<scene_tlas_node>();
+        const auto refractNode = graph.add_node<rt_refraction>();
+
+        graph.connect(renderWorldData,
+            &render_world_provider::inOutRenderWorld,
+            sceneTlas,
+            &scene_tlas_node::inRenderWorld);
+
+        const auto connectSSS = [&](frame_graph_template_vertex_handle pass)
+        {
+            graph.connect(viewBuffers, &view_buffers_node::inResolution, pass, &separable_sss::inResolution);
+            graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, pass, &separable_sss::inCameraBuffer);
+            graph.connect(instanceTables,
+                &instance_table_node::outInstanceTables,
+                pass,
+                &separable_sss::inInstanceTables);
+            graph.connect(instanceTables,
+                &instance_table_node::outInstanceBuffers,
+                pass,
+                &separable_sss::inInstanceBuffers);
+            graph.connect(visibilityPass,
+                &visibility_pass::outVisibilityBuffer,
+                pass,
+                &separable_sss::inVisibilityBuffer);
+            graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, pass, &separable_sss::inDepthBuffer);
+            graph.connect(matClassify, &material_classify::outSSSTiles, pass, &separable_sss::inTileList);
+            graph.connect(matClassify, &material_classify::outIndirectArgs, pass, &separable_sss::inIndirectArgs);
+        };
+
+        connectSSS(sssHoriz);
+        graph.bind(sssHoriz, &separable_sss::inHorizontal, true);
+        graph.bind(sssHoriz, &separable_sss::inEnabled, true);
+        graph.connect(deferredLightingLayered,
+            &deferred_lighting::outDiffuseSSS,
+            sssHoriz,
+            &separable_sss::inDiffuseSSS);
+
+        connectSSS(sssVert);
+        graph.bind(sssVert, &separable_sss::inHorizontal, false);
+        graph.bind(sssVert, &separable_sss::inEnabled, true);
+        graph.connect(sssHoriz, &separable_sss::outDiffuseSSS, sssVert, &separable_sss::inDiffuseSSS);
+        graph.connect(deferredLightingLayered,
+            &deferred_lighting::outShadedImage,
+            sssVert,
+            &separable_sss::inOutShadedImage);
+
+        // Ray-Traced Refraction (no Surfels GI in preview)
+        graph.bind(refractNode, &rt_refraction::inEnabled, true);
+        graph.bind(refractNode, &rt_refraction::inDispersion, false);
+        graph.bind(refractNode, &rt_refraction::inSurfelGI, false);
+        graph.connect(viewBuffers, &view_buffers_node::inResolution, refractNode, &rt_refraction::inResolution);
+        graph.connect(viewBuffers, &view_buffers_node::outCameraBuffer, refractNode, &rt_refraction::inCameraBuffer);
+        graph.connect(lightData, &light_provider::outLightConfig, refractNode, &rt_refraction::inLightConfig);
+        graph.connect(lightData, &light_provider::outLightData, refractNode, &rt_refraction::inLightBuffer);
+        graph.connect(envData,
+            &environment_provider::outSkyboxSettingsBuffer,
+            refractNode,
+            &rt_refraction::inSkyboxSettingsBuffer);
+        graph.connect(instanceTables,
+            &instance_table_node::outMeshDatabase,
+            refractNode,
+            &rt_refraction::inMeshDatabase);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceTables,
+            refractNode,
+            &rt_refraction::inInstanceTables);
+        graph.connect(instanceTables,
+            &instance_table_node::outInstanceBuffers,
+            refractNode,
+            &rt_refraction::inInstanceBuffers);
+        graph.connect(sceneTlas, &scene_tlas_node::outSceneTlas, refractNode, &rt_refraction::inSceneTlas);
+        graph.connect(matClassify, &material_classify::outGlassTiles, refractNode, &rt_refraction::inTileList);
+        graph.connect(matClassify, &material_classify::outIndirectArgs, refractNode, &rt_refraction::inIndirectArgs);
+        graph.connect(visibilityPass,
+            &visibility_pass::outVisibilityBuffer,
+            refractNode,
+            &rt_refraction::inVisibilityBuffer);
+        graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, refractNode, &rt_refraction::inDepthBuffer);
+        graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, refractNode, &rt_refraction::inGBuffer1);
+        graph.connect(sssVert, &separable_sss::outShadedImage, refractNode, &rt_refraction::inOutShadedImage);
+
+        // Tone mapping
+        graph.connect(refractNode, &rt_refraction::outShadedImage, toneMapping, &tone_mapping_node::inHDR);
+        graph.make_output(toneMapping, &tone_mapping_node::outLDR, OutColor);
+
+        return graph;
+    }
 }
 namespace oblo
 {
