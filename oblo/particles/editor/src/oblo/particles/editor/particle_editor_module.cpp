@@ -1,3 +1,5 @@
+#include <IconsFontAwesome6.h>
+
 #include <oblo/asset/any_asset.hpp>
 #include <oblo/asset/asset_registry.hpp>
 #include <oblo/asset/import/file_importer.hpp>
@@ -11,16 +13,20 @@
 #include <oblo/core/frame_allocator.hpp>
 #include <oblo/core/service_registry.hpp>
 #include <oblo/core/string/string_builder.hpp>
+#include <oblo/core/uuid_generator.hpp>
 #include <oblo/editor/providers/asset_editor_provider.hpp>
+#include <oblo/editor/providers/inspector_extension_provider.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/asset_editor.hpp>
 #include <oblo/editor/ui/orbit_preview_viewport.hpp>
 #include <oblo/editor/ui/ui_shell.hpp>
+#include <oblo/graphics/components/particle_emitter_component.hpp>
 #include <oblo/log/log.hpp>
 #include <oblo/modules/module_initializer.hpp>
 #include <oblo/modules/module_interface.hpp>
 #include <oblo/modules/module_manager.hpp>
 #include <oblo/modules/utility/registration.hpp>
+#include <oblo/nodes/common/input_node.hpp>
 #include <oblo/nodes/editor/node_editor.hpp>
 #include <oblo/nodes/node_graph_registry.hpp>
 #include <oblo/particles/particle_asset.hpp>
@@ -28,11 +34,15 @@
 #include <oblo/particles/particle_graph_compiler.hpp>
 #include <oblo/particles/particle_nodes.hpp>
 #include <oblo/particles/particle_resources.hpp>
+#include <oblo/properties/property_value_wrapper.hpp>
+#include <oblo/properties/serialization/data_document.hpp>
 #include <oblo/renderer/data/camera_buffer.hpp>
 #include <oblo/renderer/data/particle_emitter_data.hpp>
 #include <oblo/renderer/graph/frame_graph.hpp>
 #include <oblo/renderer/graph/frame_graph_registry.hpp>
 #include <oblo/renderer/templates/graph_templates.hpp>
+#include <oblo/resource/resource_ptr.hpp>
+#include <oblo/resource/resource_registry.hpp>
 #include <oblo/vulkan/compiler/compiler_module.hpp>
 #include <oblo/vulkan/compiler/shader_compiler.hpp>
 
@@ -179,6 +189,7 @@ namespace oblo::editor
 
                 compiled_particle_system compiled;
                 compiled.desc = pg.desc;
+                compiled.variables = pg.graph.get_inputs();
 
                 const auto compileStage = [&](artifact_slot slot,
                                               cstring_view artifactName,
@@ -748,6 +759,396 @@ namespace oblo::editor
 
                                 // Emit Light
                                 ui::checkbox(u, u.make_id("ps_fog"), desc.emitLightIntoFog, "Emit Light Into Fog"_hsv);
+
+                                // Graph Input Variables
+                                {
+                                    auto varsSection = ui::container_builder{}
+                                                           .direction(ui::layout_direction::top_to_bottom)
+                                                           .width(ui::percent_size(1.f))
+                                                           .gap(6.f)
+                                                           .padding({0.f, 0.f, 8.f, 0.f})
+                                                           .build(u.get_layout());
+
+                                    // Header row: label + "+ Add Variable" popup button
+                                    const ui::layout_id addVarBtnId = u.make_id("var_add_btn");
+                                    const ui::layout_id addVarPopupId = u.make_id("var_add_popup");
+
+                                    {
+                                        auto sectionHdr = ui::container_builder{}
+                                                              .direction(ui::layout_direction::left_to_right)
+                                                              .width(ui::percent_size(1.f))
+                                                              .align_y(ui::alignment_y::center)
+                                                              .build(u.get_layout());
+
+                                        ui::label(u, {}, "Variables"_hsv, {.textColor = t.text});
+
+                                        auto spacer =
+                                            ui::container_builder{}.width(ui::fill_size()).build(u.get_layout());
+
+                                        if (ui::button(u, addVarBtnId, hashed_string_view{ICON_FA_PLUS " Add"}))
+                                        {
+                                            m_newVarName[0] = '\0';
+                                            m_newVarNameLen = 0;
+                                            ui::open_popup(u, addVarPopupId);
+                                        }
+                                    }
+
+                                    if (ui::begin_popup_anchored(u,
+                                            addVarPopupId,
+                                            addVarBtnId,
+                                            ui::alignment::bottom_right(),
+                                            ui::alignment::top_right(),
+                                            {0.f, 4.f}))
+                                    {
+                                        auto popupBody = ui::container_builder{}
+                                                             .direction(ui::layout_direction::top_to_bottom)
+                                                             .width(ui::fixed_size(200.f))
+                                                             .padding({8.f, 8.f, 8.f, 8.f})
+                                                             .gap(6.f)
+                                                             .build(u.get_layout());
+
+                                        ui::text_input(u,
+                                            u.make_id("var_new_name"),
+                                            m_newVarName,
+                                            m_newVarNameLen,
+                                            u32(sizeof(m_newVarName)),
+                                            "Variable name"_hsv,
+                                            {.width = ui::percent_size(1.f)});
+
+                                        const hashed_string_view typeOpts[] = {
+                                            "f32"_hsv,
+                                            "i32"_hsv,
+                                            "u32"_hsv,
+                                            "bool"_hsv,
+                                            "vec2"_hsv,
+                                            "vec3"_hsv,
+                                            "vec4"_hsv,
+                                            "color"_hsv,
+                                        };
+
+                                        for (u32 ti = 0; ti < 8; ++ti)
+                                        {
+                                            if (ui::selectable(u,
+                                                    u.make_id(100u + ti),
+                                                    typeOpts[ti],
+                                                    m_newVarTypeIdx == ti))
+                                            {
+                                                m_newVarTypeIdx = ti;
+                                            }
+                                        }
+
+                                        if (ui::button(u,
+                                                u.make_id("var_create_confirm"),
+                                                "Create"_hsv,
+                                                {.width = ui::percent_size(1.f)}))
+                                        {
+                                            if (m_newVarNameLen > 0)
+                                            {
+                                                graph_input_desc newDesc{};
+                                                newDesc.id = uuid_system_generator{}.generate();
+                                                newDesc.name = string{string_view{m_newVarName, m_newVarNameLen}};
+                                                switch (m_newVarTypeIdx)
+                                                {
+                                                case 0:
+                                                    newDesc.kind = node_primitive_kind::f32;
+                                                    break;
+                                                case 1:
+                                                    newDesc.kind = node_primitive_kind::i32;
+                                                    break;
+                                                case 2:
+                                                    newDesc.kind = node_primitive_kind::u32;
+                                                    break;
+                                                case 3:
+                                                    newDesc.kind = node_primitive_kind::boolean;
+                                                    break;
+                                                case 4:
+                                                    newDesc.kind = node_primitive_kind::vec2;
+                                                    break;
+                                                case 5:
+                                                    newDesc.kind = node_primitive_kind::vec3;
+                                                    break;
+                                                case 6:
+                                                    newDesc.kind = node_primitive_kind::vec4;
+                                                    break;
+                                                case 7:
+                                                    newDesc.kind = node_primitive_kind::vec4;
+                                                    newDesc.hint = graph_input_hint::color;
+                                                    newDesc.defaultValue =
+                                                        graph_input_value::from_vec4({1.f, 1.f, 1.f, 1.f});
+                                                    break;
+                                                default:
+                                                    break;
+                                                }
+                                                pg->graph.add_input(std::move(newDesc));
+                                                m_newVarName[0] = '\0';
+                                                m_newVarNameLen = 0;
+                                                ui::close_popup(u, addVarPopupId);
+                                            }
+                                        }
+
+                                        ui::end_popup(u);
+                                    }
+
+                                    uuid varToRemove{};
+                                    const auto& inputs = pg->graph.get_inputs();
+
+                                    for (u32 vi = 0; vi < u32(inputs.size()); ++vi)
+                                    {
+                                        const auto& var = inputs[vi];
+                                        auto* const mutableVar = pg->graph.find_input(var.id);
+                                        if (!mutableVar)
+                                        {
+                                            continue;
+                                        }
+
+                                        u.push_id(vi);
+                                        auto card = ui::container_builder{}
+                                                        .direction(ui::layout_direction::top_to_bottom)
+                                                        .width(ui::percent_size(1.f))
+                                                        .gap(3.f)
+                                                        .padding({6.f, 6.f, 4.f, 4.f})
+                                                        .background_color({1.f, 1.f, 1.f, 0.03f})
+                                                        .corner_radius(4.f)
+                                                        .build(u.get_layout());
+
+                                        {
+                                            const ui::layout_id dragId = u.make_id("var_drag");
+                                            auto hdr = ui::container_builder{}
+                                                           .id(dragId)
+                                                           .direction(ui::layout_direction::left_to_right)
+                                                           .width(ui::percent_size(1.f))
+                                                           .gap(4.f)
+                                                           .align_y(ui::alignment_y::center)
+                                                           .build(u.get_layout());
+
+                                            if (m_renamingVarId == var.id)
+                                            {
+                                                const ui::layout_id renameInputId = u.make_id("var_rename_input");
+                                                if (m_focusRenameVar)
+                                                {
+                                                    u.focus_text_input(renameInputId);
+                                                    m_focusRenameVar = false;
+                                                }
+
+                                                ui::text_input(u,
+                                                    renameInputId,
+                                                    m_renameVarBuf,
+                                                    m_renameVarLen,
+                                                    u32(sizeof(m_renameVarBuf) - 1),
+                                                    "Name"_hsv,
+                                                    {.width = ui::fixed_size(140.f)});
+
+                                                if (u.key_pressed_this_frame(keyboard_key::enter))
+                                                {
+                                                    if (m_renameVarLen > 0)
+                                                    {
+                                                        mutableVar->name =
+                                                            string{string_view{m_renameVarBuf, m_renameVarLen}};
+                                                    }
+                                                    m_renamingVarId = {};
+                                                }
+                                                else if (u.key_pressed_this_frame(keyboard_key::escape))
+                                                {
+                                                    m_renamingVarId = {};
+                                                }
+                                            }
+                                            else
+                                            {
+                                                ui::label(u,
+                                                    {},
+                                                    hashed_string_view{var.name.as<string_view>()},
+                                                    {.textColor = t.text});
+                                            }
+
+                                            // Right-aligned action icons (Rename pencil + Delete trash bin)
+                                            const ui::layout_id editId = u.make_id("var_edit");
+                                            const ui::layout_id delId = u.make_id("var_del");
+                                            const bool hovEdit = u.is_hovered(editId);
+                                            const bool hovDel = u.is_hovered(delId);
+
+                                            {
+                                                auto actions = ui::container_builder{}
+                                                                   .direction(ui::layout_direction::left_to_right)
+                                                                   .width(ui::fit_size())
+                                                                   .height(ui::fit_size())
+                                                                   .gap(2.f)
+                                                                   .align_y(ui::alignment_y::center)
+                                                                   .floating({
+                                                                       .anchorId = dragId,
+                                                                       .anchorPoint = {ui::alignment_x::right,
+                                                                           ui::alignment_y::center},
+                                                                       .selfPoint = {ui::alignment_x::right,
+                                                                           ui::alignment_y::center},
+                                                                       .offset = {-2.f, 0.f},
+                                                                   })
+                                                                   .build(u.get_layout());
+
+                                                {
+                                                    auto editBtn =
+                                                        ui::container_builder{}
+                                                            .id(editId)
+                                                            .width(ui::fixed_size(22.f))
+                                                            .height(ui::fixed_size(22.f))
+                                                            .background_color(hovEdit ? t.frameBgHovered
+                                                                                      : ui::color{0.f, 0.f, 0.f, 0.f})
+                                                            .corner_radius(3.f)
+                                                            .align(ui::alignment::center())
+                                                            .build(u.get_layout());
+
+                                                    ui::label(u,
+                                                        {},
+                                                        hashed_string_view{ICON_FA_PEN},
+                                                        {.textColor = hovEdit ? t.text : t.textDisabled,
+                                                            .padding = {}});
+                                                }
+
+                                                {
+                                                    auto delBtn =
+                                                        ui::container_builder{}
+                                                            .id(delId)
+                                                            .width(ui::fixed_size(22.f))
+                                                            .height(ui::fixed_size(22.f))
+                                                            .background_color(hovDel ? t.frameBgHovered
+                                                                                     : ui::color{0.f, 0.f, 0.f, 0.f})
+                                                            .corner_radius(3.f)
+                                                            .align(ui::alignment::center())
+                                                            .build(u.get_layout());
+
+                                                    ui::label(u,
+                                                        {},
+                                                        hashed_string_view{ICON_FA_TRASH},
+                                                        {.textColor = hovDel ? t.text : t.textDisabled, .padding = {}});
+                                                }
+                                            }
+
+                                            if (u.was_clicked(editId))
+                                            {
+                                                m_renamingVarId = var.id;
+                                                const string_view cur = var.name.as<string_view>();
+                                                m_renameVarLen = min(u32(cur.size()), u32(sizeof(m_renameVarBuf) - 1));
+                                                std::memcpy(m_renameVarBuf, cur.data(), m_renameVarLen);
+                                                m_renameVarBuf[m_renameVarLen] = '\0';
+                                                m_focusRenameVar = true;
+                                            }
+
+                                            if (u.was_clicked(delId))
+                                            {
+                                                varToRemove = var.id;
+                                            }
+
+                                            if (m_renamingVarId != var.id && u.begin_drag_drop_source(dragId))
+                                            {
+                                                u.set_drag_drop_payload("oblo_graph_input_uuid"_hsv,
+                                                    span{reinterpret_cast<const byte*>(&var.id), sizeof(uuid)});
+                                            }
+                                        }
+
+                                        switch (mutableVar->kind)
+                                        {
+                                        case node_primitive_kind::boolean: {
+                                            bool b = mutableVar->defaultValue.as_bool();
+                                            if (ui::checkbox(u, u.make_id("var_b"), b, "Default"_hsv))
+                                            {
+                                                mutableVar->defaultValue = graph_input_value::from_bool(b);
+                                            }
+                                            break;
+                                        }
+                                        case node_primitive_kind::i32: {
+                                            i64 v = mutableVar->defaultValue.as_i32();
+                                            if (ui::drag_int(u,
+                                                    u.make_id("var_i"),
+                                                    v,
+                                                    1.f,
+                                                    -1000000,
+                                                    1000000,
+                                                    ui::percent_size(1.f)))
+                                            {
+                                                mutableVar->defaultValue = graph_input_value::from_i32(i32(v));
+                                            }
+                                            break;
+                                        }
+                                        case node_primitive_kind::u32: {
+                                            i64 v = mutableVar->defaultValue.as_u32();
+                                            if (ui::drag_int(u,
+                                                    u.make_id("var_u"),
+                                                    v,
+                                                    1.f,
+                                                    0,
+                                                    1000000,
+                                                    ui::percent_size(1.f)))
+                                            {
+                                                mutableVar->defaultValue =
+                                                    graph_input_value::from_u32(u32(max<i64>(0, v)));
+                                            }
+                                            break;
+                                        }
+                                        case node_primitive_kind::f32:
+                                            ui::drag_float(u,
+                                                u.make_id("var_f"),
+                                                mutableVar->defaultValue.data[0],
+                                                0.01f,
+                                                -10000.f,
+                                                10000.f,
+                                                ui::percent_size(1.f));
+                                            break;
+                                        case node_primitive_kind::vec2:
+                                            for (u32 c = 0; c < 2; ++c)
+                                            {
+                                                u.push_id(c);
+                                                ui::drag_float(u,
+                                                    u.make_id("var_v2"),
+                                                    mutableVar->defaultValue.data[c],
+                                                    0.01f,
+                                                    -10000.f,
+                                                    10000.f,
+                                                    ui::percent_size(1.f));
+                                                u.pop_id();
+                                            }
+                                            break;
+                                        case node_primitive_kind::vec3:
+                                            for (u32 c = 0; c < 3; ++c)
+                                            {
+                                                u.push_id(c);
+                                                ui::drag_float(u,
+                                                    u.make_id("var_v3"),
+                                                    mutableVar->defaultValue.data[c],
+                                                    0.01f,
+                                                    -10000.f,
+                                                    10000.f,
+                                                    ui::percent_size(1.f));
+                                                u.pop_id();
+                                            }
+                                            break;
+                                        case node_primitive_kind::vec4:
+                                            for (u32 c = 0; c < 4; ++c)
+                                            {
+                                                u.push_id(c);
+                                                const f32 maxVal =
+                                                    mutableVar->hint == graph_input_hint::color ? 1.f : 10000.f;
+                                                const f32 minVal =
+                                                    mutableVar->hint == graph_input_hint::color ? 0.f : -10000.f;
+                                                ui::drag_float(u,
+                                                    u.make_id("var_v4"),
+                                                    mutableVar->defaultValue.data[c],
+                                                    0.01f,
+                                                    minVal,
+                                                    maxVal,
+                                                    ui::percent_size(1.f));
+                                                u.pop_id();
+                                            }
+                                            break;
+                                        default:
+                                            break;
+                                        }
+
+                                        u.pop_id();
+                                    }
+
+                                    if (!varToRemove.is_nil())
+                                    {
+                                        pg->graph.remove_input(varToRemove);
+                                    }
+                                }
                             }
                         }
                         else if (vp.panelId == slangPanelId && m_showSlang)
@@ -1068,6 +1469,13 @@ namespace oblo::editor
             bool m_showPreview{true};
             bool m_showSettings{true};
             bool m_showSlang{false};
+            char m_newVarName[64]{};
+            u32 m_newVarNameLen{0};
+            u32 m_newVarTypeIdx{0};
+            uuid m_renamingVarId{};
+            char m_renameVarBuf[64]{};
+            u32 m_renameVarLen{0};
+            bool m_focusRenameVar{false};
         };
 
         class particle_editor final : public asset_editor
@@ -1123,6 +1531,237 @@ namespace oblo::editor
                 });
             }
         };
+
+        bool draw_particle_emitter_variables(const inspector_extension_context& ctx)
+        {
+            auto* const emitter = reinterpret_cast<particle_emitter_component*>(ctx.data);
+            auto* const resReg = ctx.services.find<const resource_registry>();
+
+            if (!emitter || !emitter->system || !resReg)
+            {
+                return false;
+            }
+
+            resource_ptr sysPtr = resReg->get_resource(emitter->system);
+            if (!sysPtr)
+            {
+                return false;
+            }
+
+            sysPtr.load_start_async();
+            if (!sysPtr.is_successfully_loaded() || sysPtr->variables.empty())
+            {
+                return false;
+            }
+
+            ui::context& uiCtx = ctx.ui;
+            bool changed = false;
+
+            ui::label(uiCtx, {}, "Variables"_hsv, {.textColor = uiCtx.get_theme().text});
+
+            const auto findOverride = [&](const uuid& id) -> graph_input_override*
+            {
+                for (auto& ov : emitter->variables)
+                {
+                    if (ov.id == id)
+                    {
+                        return &ov;
+                    }
+                }
+                return nullptr;
+            };
+
+            const auto removeOverride = [&](const uuid& id)
+            {
+                for (usize oi = 0; oi < emitter->variables.size(); ++oi)
+                {
+                    if (emitter->variables[oi].id == id)
+                    {
+                        emitter->variables.erase(emitter->variables.begin() + oi);
+                        return;
+                    }
+                }
+            };
+
+            for (u32 vi = 0; vi < u32(sysPtr->variables.size()); ++vi)
+            {
+                const auto& var = sysPtr->variables[vi];
+                uiCtx.push_id(vi);
+
+                auto* existing = findOverride(var.id);
+                graph_input_value val = existing ? existing->value : var.defaultValue;
+                bool edited = false;
+
+                {
+                    auto row = ui::container_builder{}
+                                   .direction(ui::layout_direction::left_to_right)
+                                   .width(ui::percent_size(1.f))
+                                   .gap(6.f)
+                                   .align_y(ui::alignment_y::center)
+                                   .build(uiCtx.get_layout());
+
+                    ui::label(uiCtx,
+                        {},
+                        hashed_string_view{var.name.as<string_view>()},
+                        {.textColor = existing ? uiCtx.get_theme().text : uiCtx.get_theme().textDisabled});
+
+                    auto spacer = ui::container_builder{}.width(ui::fill_size()).build(uiCtx.get_layout());
+
+                    if (existing)
+                    {
+                        const ui::layout_id rstId = uiCtx.make_id("pe_var_rst");
+                        const bool hovRst = uiCtx.is_hovered(rstId);
+                        {
+                            auto rstBtn = ui::container_builder{}
+                                              .id(rstId)
+                                              .width(ui::fixed_size(20.f))
+                                              .height(ui::fixed_size(20.f))
+                                              .background_color(hovRst ? uiCtx.get_theme().frameBgHovered
+                                                                       : ui::color{0.f, 0.f, 0.f, 0.f})
+                                              .corner_radius(3.f)
+                                              .align(ui::alignment::center())
+                                              .build(uiCtx.get_layout());
+
+                            ui::label(uiCtx,
+                                {},
+                                hashed_string_view{ICON_FA_ROTATE_LEFT},
+                                {.textColor = hovRst ? uiCtx.get_theme().text : uiCtx.get_theme().textDisabled,
+                                    .padding = {}});
+                        }
+                        if (uiCtx.was_clicked(rstId))
+                        {
+                            removeOverride(var.id);
+                            changed = true;
+                            uiCtx.pop_id();
+                            continue;
+                        }
+                    }
+                }
+
+                switch (var.kind)
+                {
+                case node_primitive_kind::boolean: {
+                    bool b = val.as_bool();
+                    if (ui::checkbox(uiCtx, uiCtx.make_id("pe_var_b"), b, "Value"_hsv))
+                    {
+                        val = graph_input_value::from_bool(b);
+                        edited = true;
+                    }
+                    break;
+                }
+                case node_primitive_kind::i32: {
+                    i64 v = val.as_i32();
+                    if (ui::drag_int(uiCtx,
+                            uiCtx.make_id("pe_var_i"),
+                            v,
+                            1.f,
+                            -1000000,
+                            1000000,
+                            ui::percent_size(1.f)))
+                    {
+                        val = graph_input_value::from_i32(i32(v));
+                        edited = true;
+                    }
+                    break;
+                }
+                case node_primitive_kind::u32: {
+                    i64 v = val.as_u32();
+                    if (ui::drag_int(uiCtx, uiCtx.make_id("pe_var_u"), v, 1.f, 0, 1000000, ui::percent_size(1.f)))
+                    {
+                        val = graph_input_value::from_u32(u32(max<i64>(0, v)));
+                        edited = true;
+                    }
+                    break;
+                }
+                case node_primitive_kind::f32:
+                    if (ui::drag_float(uiCtx,
+                            uiCtx.make_id("pe_var_f"),
+                            val.data[0],
+                            0.01f,
+                            -10000.f,
+                            10000.f,
+                            ui::percent_size(1.f)))
+                    {
+                        edited = true;
+                    }
+                    break;
+                case node_primitive_kind::vec2:
+                    for (u32 c = 0; c < 2; ++c)
+                    {
+                        uiCtx.push_id(c);
+                        edited |= ui::drag_float(uiCtx,
+                            uiCtx.make_id("pe_var_v2"),
+                            val.data[c],
+                            0.01f,
+                            -10000.f,
+                            10000.f,
+                            ui::percent_size(1.f));
+                        uiCtx.pop_id();
+                    }
+                    break;
+                case node_primitive_kind::vec3:
+                    for (u32 c = 0; c < 3; ++c)
+                    {
+                        uiCtx.push_id(c);
+                        edited |= ui::drag_float(uiCtx,
+                            uiCtx.make_id("pe_var_v3"),
+                            val.data[c],
+                            0.01f,
+                            -10000.f,
+                            10000.f,
+                            ui::percent_size(1.f));
+                        uiCtx.pop_id();
+                    }
+                    break;
+                case node_primitive_kind::vec4:
+                    for (u32 c = 0; c < 4; ++c)
+                    {
+                        uiCtx.push_id(c);
+                        const f32 minVal = var.hint == graph_input_hint::color ? 0.f : -10000.f;
+                        const f32 maxVal = var.hint == graph_input_hint::color ? 1.f : 10000.f;
+                        edited |= ui::drag_float(uiCtx,
+                            uiCtx.make_id("pe_var_v4"),
+                            val.data[c],
+                            0.01f,
+                            minVal,
+                            maxVal,
+                            ui::percent_size(1.f));
+                        uiCtx.pop_id();
+                    }
+                    break;
+                default:
+                    break;
+                }
+
+                if (edited)
+                {
+                    if (existing)
+                    {
+                        existing->value = val;
+                    }
+                    else
+                    {
+                        emitter->variables.push_back({var.id, val});
+                    }
+                    changed = true;
+                }
+
+                uiCtx.pop_id();
+            }
+
+            return changed;
+        }
+
+        class particle_inspector_extension_provider final : public inspector_extension_provider
+        {
+            void fetch(deque<inspector_extension_descriptor>& out) const override
+            {
+                out.push_back(inspector_extension_descriptor{
+                    .componentType = get_type_id<particle_emitter_component>(),
+                    .draw = &draw_particle_emitter_variables,
+                });
+            }
+        };
     }
 
     class particle_editor_module final : public module_interface
@@ -1134,6 +1773,9 @@ namespace oblo::editor
             particle_nodes::register_particle_nodes(m_particleRegistry);
             initializer.services->add<particle_graph_provider>().as<native_asset_provider>().unique(m_particleRegistry);
             initializer.services->add<particle_asset_editor_provider>().as<asset_editor_provider>().unique();
+            initializer.services->add<particle_inspector_extension_provider>()
+                .as<inspector_extension_provider>()
+                .unique();
             return true;
         }
 

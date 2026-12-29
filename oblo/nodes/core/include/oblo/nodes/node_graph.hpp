@@ -1,8 +1,10 @@
 #pragma once
 
+#include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/expected.hpp>
 #include <oblo/core/graph/directed_graph.hpp>
 #include <oblo/core/span.hpp>
+#include <oblo/nodes/graph_input.hpp>
 
 namespace oblo
 {
@@ -11,6 +13,7 @@ namespace oblo
     class data_document;
     class node_graph_context;
     class node_graph_registry;
+    class string_builder;
 
     struct node_graph_node;
     struct node_graph_in_pin;
@@ -47,6 +50,14 @@ namespace oblo
         void remove_node(h32<node_graph_node> nodeHandle);
 
         void fetch_nodes(dynamic_array<h32<node_graph_node>>& nodes) const;
+
+        const dynamic_array<graph_input_desc>& get_inputs() const;
+        void add_input(graph_input_desc desc);
+        bool remove_input(const uuid& id);
+        graph_input_desc* find_input(const uuid& id);
+        const graph_input_desc* find_input(const uuid& id) const;
+
+        static void format_input_var_name(const uuid& id, string_builder& out);
 
         void fetch_in_pins(h32<node_graph_node> nodeHandle, dynamic_array<h32<node_graph_in_pin>>& pins) const;
         void fetch_out_pins(h32<node_graph_node> nodeHandle, dynamic_array<h32<node_graph_out_pin>>& pins) const;
@@ -90,6 +101,7 @@ namespace oblo
     private:
         const node_graph_registry* m_registry{};
         graph_type m_graph;
+        dynamic_array<graph_input_desc> m_inputs;
     };
 
     class node_graph_context
@@ -115,10 +127,13 @@ namespace oblo
         void set_deduced_type(h32<node_graph_out_pin> h, const uuid& type) const;
 
         uuid find_promotion_rule(const uuid& lhs, const uuid& rhs) const;
+        uuid find_primitive_type_id(node_primitive_kind kind) const;
+        const graph_input_desc* find_input(const uuid& id) const;
 
     private:
         const node_graph_registry* m_registry{};
         node_graph::graph_type* m_graph{};
+        const dynamic_array<graph_input_desc>* m_inputs{};
         node_graph::graph_type::vertex_handle m_node{};
     };
 }

@@ -3,6 +3,7 @@
 #include <oblo/core/span.hpp>
 #include <oblo/core/types.hpp>
 #include <oblo/math/vec3.hpp>
+#include <oblo/math/vec4.hpp>
 
 namespace oblo
 {
@@ -24,5 +25,6 @@ namespace oblo
         span<const byte> updateSpirv{};
         span<const byte> renderVertSpirv{};
         span<const byte> renderFragSpirv{};
+        span<const vec4> variables{};
     };
 }

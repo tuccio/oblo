@@ -7,8 +7,8 @@ struct particle_spawn_request
     uint prefixSumEnd;
     float totalTime;
     uint seed;
+    uint emitterIndex;
     uint _pad0;
-    uint _pad1;
 };
 
 [[vk::binding(0, 0)]]
@@ -85,6 +85,10 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     p.rotation = 0.0f;
     p.emissive = 0.0f;
     p.seed = rng;
+    p.emitterIndex = req.emitterIndex;
+    p._pad0 = 0u;
+    p._pad1 = 0u;
+    p._pad2 = 0u;
 
     particle_init(p, rng, params);
     p.seed = rng;

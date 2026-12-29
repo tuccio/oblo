@@ -8,6 +8,7 @@
 #include <oblo/nodes/common/constant_nodes.hpp>
 #include <oblo/nodes/common/execution.hpp>
 #include <oblo/nodes/common/fundamental_types.hpp>
+#include <oblo/nodes/common/input_node.hpp>
 #include <oblo/nodes/common/register_common_nodes.hpp>
 #include <oblo/nodes/common/vec_nodes.hpp>
 #include <oblo/nodes/common/zero_properties_node.hpp>
@@ -781,6 +782,14 @@ namespace oblo::particle_nodes
     {
         // Shared primitives, constants, binary operators, vector helpers, and math intrinsics
         register_common_nodes(registry);
+
+        register_node_checked(registry,
+            {
+                .id = input_node::id,
+                .name = string{input_node::name},
+                .category = string{input_node::category},
+                .instantiate = [](const any&) -> unique_ptr<node_interface> { return allocate_unique<input_node>(); },
+            });
 
         constexpr uuid f32Id = get_node_primitive_type_id<node_primitive_kind::f32>();
         constexpr uuid vec3Id = get_node_primitive_type_id<node_primitive_kind::vec3>();

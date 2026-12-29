@@ -408,6 +408,11 @@ namespace oblo::ecs_serializer
                                         ? nodeStack.back()
                                         : doc.find_child(nodeStack.back(), hashed_string_view{node.name});
 
+                                    if (newNode == data_node::Invalid)
+                                    {
+                                        return visit_result::sibling;
+                                    }
+
                                     OBLO_ASSERT(doc.is_array(newNode));
 
                                     byte* const arrayPtr = ptrStack.back() + node.offset;

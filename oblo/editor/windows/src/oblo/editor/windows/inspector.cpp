@@ -3,6 +3,7 @@
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/ecs/component_type_desc.hpp>
 #include <oblo/ecs/entity_registry.hpp>
+#include <oblo/editor/providers/inspector_extension_provider.hpp>
 #include <oblo/editor/service_context.hpp>
 #include <oblo/editor/services/component_factory.hpp>
 #include <oblo/editor/services/editor_world.hpp>
@@ -15,6 +16,7 @@
 #include <oblo/editor/utility/data_inspector.hpp>
 #include <oblo/editor/utility/entity_utility.hpp>
 #include <oblo/editor/window_update_context.hpp>
+#include <oblo/modules/module_manager.hpp>
 
 namespace oblo::editor
 {
@@ -25,10 +27,19 @@ namespace oblo::editor
             asset_editor_manager* assetEditors) : picker{assetRegistry, assetEditors}
         {
             inspector.init(&reflection, &picker);
+
+            for (auto* const provider : module_manager::get().find_services<inspector_extension_provider>())
+            {
+                if (provider)
+                {
+                    provider->fetch(extensions);
+                }
+            }
         }
 
         artifact_picker picker;
         data_inspector inspector;
+        deque<inspector_extension_descriptor> extensions;
         char addCompFilter[128]{};
         u32 addCompFilterLen{};
         bool focusAddCompFilter{};
@@ -212,10 +223,11 @@ namespace oblo::editor
                                             m_factory->add(*entityRegistry, e, type);
                                             if (undoStack && undoCtx)
                                             {
-                                                undoStack->push_executed(allocate_unique<add_component_command>(*undoCtx,
-                                                    e,
-                                                    type,
-                                                    component.type.name));
+                                                undoStack->push_executed(
+                                                    allocate_unique<add_component_command>(*undoCtx,
+                                                        e,
+                                                        type,
+                                                        component.type.name));
                                             }
                                         }
                                     }
@@ -340,7 +352,8 @@ namespace oblo::editor
                                     }
                                     else
                                     {
-                                        auto& typeDesc = entityRegistry->get_type_registry().get_component_type_desc(type);
+                                        auto& typeDesc =
+                                            entityRegistry->get_type_registry().get_component_type_desc(type);
                                         byte* ptr{};
                                         entityRegistry->get(e, {&type, 1}, {&ptr, 1});
                                         typeDesc.destroy(ptr, 1);
@@ -378,7 +391,24 @@ namespace oblo::editor
                                 {
                                     auto* const data = entityRegistry->try_get(e, type);
                                     m_ctx->inspector.set_current_target(e, type);
-                                    if (m_ctx->inspector.build_property_table(*propertyTree, data))
+                                    bool modified = m_ctx->inspector.build_property_table(*propertyTree, data);
+
+                                    const inspector_extension_context extCtx{
+                                        .ui = uiCtx,
+                                        .services = ctx.services,
+                                        .entity = e,
+                                        .data = data,
+                                    };
+
+                                    for (const auto& ext : m_ctx->extensions)
+                                    {
+                                        if (ext.componentType == desc.type && ext.draw)
+                                        {
+                                            modified |= ext.draw(extCtx);
+                                        }
+                                    }
+
+                                    if (modified)
                                     {
                                         entityRegistry->notify(e);
                                     }

@@ -10,6 +10,7 @@
 #include <oblo/core/overload.hpp>
 #include <oblo/core/string/string_builder.hpp>
 #include <oblo/core/unique_ptr.hpp>
+#include <oblo/core/uuid_generator.hpp>
 #include <oblo/core/variant.hpp>
 #include <oblo/math/vec2.hpp>
 #include <oblo/nodes/node_descriptor.hpp>
@@ -175,6 +176,7 @@ namespace oblo
     {
         init(*other.m_registry);
         m_graph = std::move(other.m_graph);
+        m_inputs = std::move(other.m_inputs);
         return *this;
     }
 
@@ -184,6 +186,7 @@ namespace oblo
     {
         m_registry = &registry;
         m_graph = {};
+        m_inputs.clear();
     }
 
     const node_graph_registry& node_graph::get_registry() const
@@ -277,6 +280,69 @@ namespace oblo
         }
     }
 
+    const dynamic_array<graph_input_desc>& node_graph::get_inputs() const
+    {
+        return m_inputs;
+    }
+
+    void node_graph::add_input(graph_input_desc desc)
+    {
+        if (desc.id.is_nil())
+        {
+            desc.id = uuid_system_generator{}.generate();
+        }
+        m_inputs.push_back(std::move(desc));
+    }
+
+    bool node_graph::remove_input(const uuid& id)
+    {
+        for (usize i = 0; i < m_inputs.size(); ++i)
+        {
+            if (m_inputs[i].id == id)
+            {
+                m_inputs.erase(m_inputs.begin() + i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    graph_input_desc* node_graph::find_input(const uuid& id)
+    {
+        for (auto& input : m_inputs)
+        {
+            if (input.id == id)
+            {
+                return &input;
+            }
+        }
+        return nullptr;
+    }
+
+    const graph_input_desc* node_graph::find_input(const uuid& id) const
+    {
+        for (const auto& input : m_inputs)
+        {
+            if (input.id == id)
+            {
+                return &input;
+            }
+        }
+        return nullptr;
+    }
+
+    void node_graph::format_input_var_name(const uuid& id, string_builder& out)
+    {
+        out.clear();
+        out.append("oblo_graph_input_");
+
+        char uuidBuffer[36];
+        for (const char c : id.format_to(uuidBuffer))
+        {
+            out.append(std::isalnum(static_cast<unsigned char>(c)) ? c : '_');
+        }
+    }
+
     void node_graph::fetch_in_pins(h32<node_graph_node> nodeHandle, dynamic_array<h32<node_graph_in_pin>>& pins) const
     {
         fetch_input_pins(m_graph, to_vertex_handle(nodeHandle), pins);
@@ -302,8 +368,10 @@ namespace oblo
 
     void node_graph::load(h32<node_graph_node> nodeHandle, const data_document& doc, u32 docNodeIndex)
     {
-        const node_data& nodeData = m_graph.get(to_vertex_handle(nodeHandle)).data.as<node_data>();
+        const auto nodeVertex = to_vertex_handle(nodeHandle);
+        const node_data& nodeData = m_graph.get(nodeVertex).data.as<node_data>();
         nodeData.node->load(doc, docNodeIndex);
+        nodeData.node->on_load({*this, nodeVertex});
     }
 
     void node_graph::call_on_input_change(dynamic_array<node_graph_vertex_handle>& stack)
@@ -454,6 +522,13 @@ namespace oblo
     {
         constexpr hashed_string_view g_DocNodesArray = "nodes"_hsv;
         constexpr hashed_string_view g_DocEdgesArray = "edges"_hsv;
+        constexpr hashed_string_view g_DocInputsArray = "inputs"_hsv;
+
+        constexpr hashed_string_view g_DocInputId = "id"_hsv;
+        constexpr hashed_string_view g_DocInputName = "name"_hsv;
+        constexpr hashed_string_view g_DocInputKind = "kind"_hsv;
+        constexpr hashed_string_view g_DocInputHint = "hint"_hsv;
+        constexpr hashed_string_view g_DocInputDefault = "default"_hsv;
 
         constexpr hashed_string_view g_DocNodeData = "data"_hsv;
         constexpr hashed_string_view g_DocNodeId = "id"_hsv;
@@ -468,6 +543,29 @@ namespace oblo
 
     expected<> oblo::node_graph::serialize(data_document& doc, u32 nodeIndex) const
     {
+        if (!m_inputs.empty())
+        {
+            const u32 inputsArray = doc.child_array(nodeIndex, g_DocInputsArray);
+            for (const auto& input : m_inputs)
+            {
+                const u32 inputObj = doc.array_push_back(inputsArray);
+                doc.make_object(inputObj);
+
+                doc.child_value(inputObj, g_DocInputId, property_value_wrapper{input.id});
+                doc.child_value(inputObj, g_DocInputName, property_value_wrapper{input.name.as<cstring_view>()});
+                doc.child_value(inputObj, g_DocInputKind, property_value_wrapper{u32(input.kind)});
+                doc.child_value(inputObj, g_DocInputHint, property_value_wrapper{u32(input.hint)});
+
+                const u32 defaultArr = doc.child_array(inputObj, g_DocInputDefault, 4);
+                const auto range = doc.children(defaultArr);
+                auto it = range.begin();
+                for (u32 i = 0; i < 4 && it != range.end(); ++i, ++it)
+                {
+                    doc.make_value(*it, property_value_wrapper{input.defaultValue.data[i]});
+                }
+            }
+        }
+
         const u32 nodesArray = doc.child_array(nodeIndex, g_DocNodesArray);
         const u32 edgesArray = doc.child_array(nodeIndex, g_DocEdgesArray);
 
@@ -532,6 +630,57 @@ namespace oblo
 
     expected<> oblo::node_graph::deserialize(const data_document& doc, u32 nodeIndex)
     {
+        m_inputs.clear();
+        if (const u32 inputsArray = doc.find_child(nodeIndex, g_DocInputsArray); inputsArray != data_node::Invalid)
+        {
+            for (const u32 inputObj : doc.children(inputsArray))
+            {
+                graph_input_desc desc{};
+
+                if (const u32 n = doc.find_child(inputObj, g_DocInputId); n != data_node::Invalid)
+                {
+                    desc.id = doc.read_uuid(n).value_or(uuid{});
+                }
+
+                if (const u32 n = doc.find_child(inputObj, g_DocInputName); n != data_node::Invalid)
+                {
+                    if (const auto s = doc.read_string(n))
+                    {
+                        desc.name = string{s->str()};
+                    }
+                }
+
+                if (const u32 n = doc.find_child(inputObj, g_DocInputKind); n != data_node::Invalid)
+                {
+                    desc.kind =
+                        static_cast<node_primitive_kind>(doc.read_u32(n).value_or(u32(node_primitive_kind::f32)));
+                }
+
+                if (const u32 n = doc.find_child(inputObj, g_DocInputHint); n != data_node::Invalid)
+                {
+                    desc.hint = static_cast<graph_input_hint>(doc.read_u32(n).value_or(0u));
+                }
+
+                if (const u32 arr = doc.find_child(inputObj, g_DocInputDefault);
+                    arr != data_node::Invalid && doc.children_count(arr) == 4)
+                {
+                    u32 i = 0;
+                    for (const u32 elem : doc.children(arr))
+                    {
+                        if (i < 4)
+                        {
+                            desc.defaultValue.data[i++] = doc.read_f32(elem).value_or(0.f);
+                        }
+                    }
+                }
+
+                if (!desc.id.is_nil())
+                {
+                    m_inputs.push_back(std::move(desc));
+                }
+            }
+        }
+
         const u32 nodesArray = doc.find_child(nodeIndex, g_DocNodesArray);
         const u32 edgesArray = doc.find_child(nodeIndex, g_DocEdgesArray);
 
@@ -1023,7 +1172,7 @@ namespace oblo
     }
 
     node_graph_context::node_graph_context(node_graph& g, node_graph_vertex_handle node) :
-        m_registry{g.m_registry}, m_graph{&g.m_graph}, m_node{node}
+        m_registry{g.m_registry}, m_graph{&g.m_graph}, m_inputs{&g.m_inputs}, m_node{node}
     {
     }
 
@@ -1132,5 +1281,28 @@ namespace oblo
     uuid node_graph_context::find_promotion_rule(const uuid& lhs, const uuid& rhs) const
     {
         return m_registry->find_promotion_rule(lhs, rhs);
+    }
+
+    uuid node_graph_context::find_primitive_type_id(node_primitive_kind kind) const
+    {
+        return m_registry->find_primitive_type_id(kind);
+    }
+
+    const graph_input_desc* node_graph_context::find_input(const uuid& id) const
+    {
+        if (!m_inputs)
+        {
+            return nullptr;
+        }
+
+        for (const auto& input : *m_inputs)
+        {
+            if (input.id == id)
+            {
+                return &input;
+            }
+        }
+
+        return nullptr;
     }
 }

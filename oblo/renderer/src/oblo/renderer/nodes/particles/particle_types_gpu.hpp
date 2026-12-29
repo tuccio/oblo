@@ -19,6 +19,10 @@ namespace oblo
         f32 rotation;
         f32 emissive;
         u32 seed;
+        u32 emitterIndex;
+        u32 _pad0;
+        u32 _pad1;
+        u32 _pad2;
     };
 
     struct gpu_particle_counters
@@ -41,6 +45,10 @@ namespace oblo
         u32 shape;
         u32 alignment;
         f32 stretchFactor;
+        u32 varStride;
+        u32 _pad0;
+        u32 _pad1;
+        u32 _pad2;
     };
 
     struct gpu_particle_indirect_args
@@ -61,13 +69,13 @@ namespace oblo
         u32 prefixSumEnd;
         f32 totalTime;
         u32 seed;
+        u32 emitterIndex;
         u32 _pad0;
-        u32 _pad1;
     };
 
-    static_assert(sizeof(gpu_particle) == 64);
+    static_assert(sizeof(gpu_particle) == 80);
     static_assert(sizeof(gpu_particle_counters) == 16);
-    static_assert(sizeof(gpu_particle_frame_params) == 48);
+    static_assert(sizeof(gpu_particle_frame_params) == 64);
     static_assert(sizeof(gpu_particle_indirect_args) == 32);
     static_assert(sizeof(gpu_particle_spawn_request) == 32);
     static_assert(offsetof(gpu_particle_indirect_args, vertexCount) == 16);

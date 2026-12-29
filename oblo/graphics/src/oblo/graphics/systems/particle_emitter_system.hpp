@@ -4,6 +4,7 @@
 #include <oblo/core/unordered_map.hpp>
 #include <oblo/ecs/forward.hpp>
 #include <oblo/graphics/services/scene_renderer.hpp>
+#include <oblo/math/vec4.hpp>
 #include <oblo/particles/particle_emitter_runtime.hpp>
 #include <oblo/particles/particle_resources.hpp>
 #include <oblo/resource/resource_ptr.hpp>
@@ -27,6 +28,7 @@ namespace oblo
             resource_ptr<compiled_shader_blob> updateBlob;
             resource_ptr<compiled_shader_blob> vertBlob;
             resource_ptr<compiled_shader_blob> fragBlob;
+            dynamic_array<vec4> variables;
         };
 
     private:

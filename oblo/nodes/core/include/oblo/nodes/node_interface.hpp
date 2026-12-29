@@ -22,6 +22,7 @@ namespace oblo
 
         virtual void on_create(const node_graph_context& g) = 0;
         virtual void on_input_change(const node_graph_context& g) = 0;
+        virtual void on_load(const node_graph_context&) {}
 
         virtual void fetch_properties_descriptors(
             dynamic_array<node_property_descriptor>& outPropertyDescriptors) const = 0;

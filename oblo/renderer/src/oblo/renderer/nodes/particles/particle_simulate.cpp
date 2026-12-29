@@ -80,7 +80,10 @@ namespace oblo
             u64 vertHash{0};
             u64 fragHash{0};
             u32 totalSpawnCount{0};
+            u32 varStride{0};
+            u32 nextEmitterIndex{0};
             dynamic_array<gpu_particle_spawn_request> spawnRequests;
+            dynamic_array<vec4> emitterVars;
         };
 
         dynamic_array<pool_group> groups;
@@ -130,6 +133,18 @@ namespace oblo
             }
 
             auto& grp = groups[poolIdx];
+            const u32 emitterIndex = grp.nextEmitterIndex++;
+
+            if (grp.varStride == 0 && !emitter.variables.empty())
+            {
+                grp.varStride = u32(emitter.variables.size());
+            }
+
+            for (u32 slot = 0; slot < grp.varStride; ++slot)
+            {
+                grp.emitterVars.push_back(slot < emitter.variables.size() ? emitter.variables[slot] : vec4{});
+            }
+
             if (emitter.spawnCount > 0)
             {
                 grp.totalSpawnCount += emitter.spawnCount;
@@ -138,6 +153,7 @@ namespace oblo
                     .prefixSumEnd = grp.totalSpawnCount,
                     .totalTime = emitter.totalTime,
                     .seed = currentFrame * 1664525u + u32(emitter.entityId) * 26699u,
+                    .emitterIndex = emitterIndex,
                 });
             }
         }
@@ -196,6 +212,7 @@ namespace oblo
                 .shape = rep.shape,
                 .alignment = rep.alignment,
                 .stretchFactor = rep.stretchFactor,
+                .varStride = grp.varStride,
             };
 
             const auto paramsSpan = span{reinterpret_cast<const byte*>(&params), sizeof(params)};
@@ -206,6 +223,20 @@ namespace oblo
             {
                 emitterInstances[g].spawnRequestsBuffer =
                     paramsUploadPass.create_dynamic_buffer(ctx.stage_upload(as_bytes(span{grp.spawnRequests})),
+                        buffer_usage::storage_read);
+            }
+
+            if (!grp.emitterVars.empty())
+            {
+                emitterInstances[g].emitterVarsBuffer =
+                    paramsUploadPass.create_dynamic_buffer(ctx.stage_upload(as_bytes(span{grp.emitterVars})),
+                        buffer_usage::storage_read);
+            }
+            else
+            {
+                static constexpr vec4 dummyVar{0.f, 0.f, 0.f, 0.f};
+                emitterInstances[g].emitterVarsBuffer =
+                    paramsUploadPass.create_dynamic_buffer(ctx.stage_upload(as_bytes(span{&dummyVar, 1})),
                         buffer_usage::storage_read);
             }
 
@@ -303,6 +334,10 @@ namespace oblo
                 pass.acquire(e.aliveListNextBuffer, buffer_usage::storage_write);
                 pass.acquire(e.countersBuffer, buffer_usage::storage_write);
                 pass.acquire(e.indirectArgsBuffer, buffer_usage::indirect);
+                if (emitterInstances[i].emitterVarsBuffer)
+                {
+                    pass.acquire(emitterInstances[i].emitterVarsBuffer, buffer_usage::storage_read);
+                }
             }
         }
 
@@ -320,6 +355,10 @@ namespace oblo
                 pass.acquire(e.aliveListNextBuffer, buffer_usage::storage_write);
                 pass.acquire(e.countersBuffer, buffer_usage::storage_write);
                 pass.acquire(emitterInstances[i].spawnRequestsBuffer, buffer_usage::storage_read);
+                if (emitterInstances[i].emitterVarsBuffer)
+                {
+                    pass.acquire(emitterInstances[i].emitterVarsBuffer, buffer_usage::storage_read);
+                }
             }
         }
 
@@ -383,6 +422,7 @@ namespace oblo
                         {"b_AliveListCurr"_hsv, e.aliveListCurrBuffer},
                         {"b_AliveListNext"_hsv, e.aliveListNextBuffer},
                         {"b_Counters"_hsv, e.countersBuffer},
+                        {"b_EmitterVars"_hsv, inst.emitterVarsBuffer},
                     });
 
                     ctx.bind_descriptor_sets(bt);
@@ -409,6 +449,7 @@ namespace oblo
                         {"b_AliveListCurr"_hsv, e.aliveListNextBuffer},
                         {"b_Counters"_hsv, e.countersBuffer},
                         {"b_SpawnRequests"_hsv, inst.spawnRequestsBuffer},
+                        {"b_EmitterVars"_hsv, inst.emitterVarsBuffer},
                     });
 
                     ctx.bind_descriptor_sets(bt);
