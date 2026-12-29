@@ -211,6 +211,7 @@ namespace oblo
     struct frame_graph_pass
     {
         pass_kind kind;
+        bool dynamicPipeline;
 
         u32 textureTransitionBegin;
         u32 textureTransitionEnd;
@@ -351,8 +352,7 @@ namespace oblo
         void* access_storage(h32<frame_graph_pin_storage> handle) const;
 
         void add_transient_resource(pin::texture handle, h32<transient_texture_resource> transientTexture);
-        void add_resource_transition(
-            h32<frame_graph_pass> pass, pin::texture handle, gpu::image_resource_state usage);
+        void add_resource_transition(h32<frame_graph_pass> pass, pin::texture handle, gpu::image_resource_state usage);
 
         h32<transient_texture_resource> find_pool_index(pin::texture handle) const;
         h32<transient_buffer_resource> find_pool_index(pin::buffer handle) const;

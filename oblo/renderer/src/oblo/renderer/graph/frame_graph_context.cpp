@@ -749,6 +749,7 @@ namespace oblo
     frame_graph_pass_builder<render_pass_instance> frame_graph_build_context::render_pass() const
     {
         const auto h = m_frameGraph.begin_pass_build(pass_kind::graphics);
+        m_frameGraph.passes[h.value].dynamicPipeline = true;
         return {*this, h32<render_pass_instance>{h.value}};
     }
 
@@ -863,9 +864,10 @@ namespace oblo
 
         auto& pm = m_args.rendererPlatform.passManager;
 
-        const auto pipeline = m_frameGraph.passes[handle.value].renderPipeline;
-        const auto renderCtx = pipeline ? pm.begin_render_pass(m_state.commandBuffer, pipeline, cfg)
-                                        : pm.begin_render_pass(m_state.commandBuffer, cfg, debugLabel);
+        const auto& fgPass = m_frameGraph.passes[handle.value];
+        const auto renderCtx = fgPass.dynamicPipeline
+            ? pm.begin_render_pass(m_state.commandBuffer, cfg, debugLabel)
+            : pm.begin_render_pass(m_state.commandBuffer, fgPass.renderPipeline, cfg);
 
         if (!renderCtx)
         {

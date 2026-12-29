@@ -89,7 +89,7 @@ namespace oblo::smoke
                     },
                 };
 
-                if (!assetRegistry.initialize(assetRepositories, "/test/smoke/artifacts"))
+                if (!assetRegistry.initialize(assetRepositories, "./test/smoke/artifacts"))
                 {
                     return false;
                 }
