@@ -4,6 +4,7 @@
 #include <oblo/core/expected.hpp>
 #include <oblo/core/string/cstring_view.hpp>
 #include <oblo/core/types.hpp>
+#include <oblo/nodes/graph_input.hpp>
 #include <oblo/particles/particle_types.hpp>
 #include <oblo/reflection/codegen/annotations.hpp>
 #include <oblo/resource/resource_ref.hpp>
@@ -28,7 +29,20 @@ namespace oblo
     {
         particle_system_desc desc{};
         particle_shader_set vulkanSpirv{};
+        dynamic_array<graph_input_desc> variables{};
     } OBLO_RESOURCE();
+
+    inline uuid find_variable_id(const compiled_particle_system& system, string_view name)
+    {
+        for (const auto& var : system.variables)
+        {
+            if (var.name.as<string_view>() == name)
+            {
+                return var.id;
+            }
+        }
+        return {};
+    }
 
     template <>
     struct resource_traits<compiled_shader_blob>

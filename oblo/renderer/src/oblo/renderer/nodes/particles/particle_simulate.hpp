@@ -27,6 +27,7 @@ namespace oblo
             h32<compute_pass_instance> update;
             h32<compute_pass_instance> spawn;
             pin::buffer spawnRequestsBuffer;
+            pin::buffer emitterVarsBuffer;
         };
 
         dynamic_array<particle_emitter_sim_item> simItems;

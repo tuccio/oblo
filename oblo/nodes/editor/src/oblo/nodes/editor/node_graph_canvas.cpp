@@ -28,6 +28,24 @@ namespace oblo
         constexpr f32 grid_step = 32.f;
         constexpr f32 palette_width = 440.f;
         constexpr f32 palette_height = 420.f;
+        constexpr uuid kInputNodeId = "d7bb0a4d-6598-4fb7-b4a7-2e014a82979f"_uuid;
+        constexpr hashed_string_view kGraphInputDragPayload = "oblo_graph_input_uuid"_hsv;
+
+        h32<node_graph_node> spawn_graph_input_node(node_graph& graph, const uuid& varId, vec2 graphPos)
+        {
+            const auto newNode = graph.add_node(kInputNodeId);
+            if (!newNode)
+            {
+                return {};
+            }
+
+            data_document tmpDoc;
+            tmpDoc.init();
+            tmpDoc.child_value(tmpDoc.get_root(), "id"_hsv, property_value_wrapper{varId});
+            graph.load(newNode, tmpDoc, tmpDoc.get_root());
+            graph.set_ui_position(newNode, graphPos);
+            return newNode;
+        }
 
         constexpr ui::color g_CategoryPalette[] = {
             {0.20f, 0.34f, 0.50f, 0.88f}, // Slate Blue
@@ -152,11 +170,36 @@ namespace oblo
             return registry.find_promotion_rule(srcType, dstType) == dstType;
         }
 
+        string_view resolve_node_title(
+            const node_graph& graph, const node_graph_registry& registry, h32<node_graph_node> nodeId)
+        {
+            const uuid nodeType = graph.get_type(nodeId);
+            if (nodeType == kInputNodeId)
+            {
+                data_document tmpDoc;
+                tmpDoc.init();
+                graph.store(nodeId, tmpDoc, tmpDoc.get_root());
+                if (const u32 idNode = tmpDoc.find_child(tmpDoc.get_root(), "id"_hsv); idNode != data_node::Invalid)
+                {
+                    if (const auto varId = tmpDoc.read_uuid(idNode))
+                    {
+                        if (const graph_input_desc* const input = graph.find_input(*varId);
+                            input && !input->name.empty())
+                        {
+                            return input->name.as<string_view>();
+                        }
+                    }
+                }
+            }
+
+            const auto* const desc = registry.find_node(nodeType);
+            return desc ? desc->name.as<string_view>() : string_view{"Node"};
+        }
+
         f32 compute_node_width(
             const node_graph& graph, const node_graph_registry& registry, h32<node_graph_node> nodeId)
         {
-            const auto* const desc = registry.find_node(graph.get_type(nodeId));
-            const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+            const string_view title = resolve_node_title(graph, registry, nodeId);
             const f32 titleW = f32(title.size()) * 8.2f + 24.f;
             return max(node_width, titleW);
         }
@@ -500,8 +543,48 @@ namespace oblo
         const ui::theme& t = ctx.get_theme();
         const vec2 mp = ctx.mouse_position();
         const ui::layout_id addPopupId = ctx.make_id("node_canvas_add_popup");
+        const ui::layout_id dropTargetId = ctx.make_id("node_canvas_drop_target");
         const bool hoveredCanvas =
             bounds.contains(mp) && ctx.is_current_container_hovered() && !ctx.is_any_popup_open();
+
+        // Invisible floating container covering the canvas so drag-and-drop from external panels (e.g. Variables)
+        // works.
+        if (ctx.is_dragging() && ctx.drag_drop_type() == kGraphInputDragPayload)
+        {
+            auto dropArea = ui::container_builder{}
+                                .id(dropTargetId)
+                                .floating({
+                                    .offset = {bounds.x, bounds.y},
+                                    .anchorToViewport = true,
+                                })
+                                .width(ui::fixed_size(bounds.width))
+                                .height(ui::fixed_size(bounds.height))
+                                .build(ctx.get_layout());
+
+            if (ctx.begin_drag_drop_target(dropTargetId))
+            {
+                const auto payload = ctx.accept_drag_drop_payload(kGraphInputDragPayload);
+                if (payload.size() == sizeof(uuid))
+                {
+                    uuid varId{};
+                    std::memcpy(&varId, payload.data(), sizeof(uuid));
+                    if (!varId.is_nil())
+                    {
+                        const vec2 dropPos = screen_to_graph(bounds, mp);
+                        if (const auto newNode = spawn_graph_input_node(*m_graph, varId, dropPos))
+                        {
+                            m_selectedNode = newNode;
+                            m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                                m_nodeRemap,
+                                newNode,
+                                kInputNodeId,
+                                dropPos));
+                            modified = true;
+                        }
+                    }
+                }
+            }
+        }
 
         // Background rect
         {
@@ -802,7 +885,7 @@ namespace oblo
                 const uuid vec4Id = registry.find_primitive_type_id(node_primitive_kind::vec4);
 
                 const auto* const desc = registry.find_node(m_graph->get_type(nodeId));
-                const string_view title = desc ? desc->name.as<string_view>() : string_view{"Node"};
+                const string_view title = resolve_node_title(*m_graph, registry, nodeId);
                 const ui::color headerCol =
                     desc ? category_color(desc->category.as<string_view>()) : ui::color{0.20f, 0.24f, 0.34f, 0.90f};
 
@@ -1549,6 +1632,100 @@ namespace oblo
                     }
                 }
                 popCategoriesTo(0);
+
+                // Graph input variables (spawn an input_node getter referencing the chosen variable).
+                const auto& graphInputs = m_graph->get_inputs();
+                if (!graphInputs.empty() && registry.find_node(kInputNodeId))
+                {
+                    bool anyVarMatches = !hasFilter;
+                    if (hasFilter)
+                    {
+                        for (const auto& var : graphInputs)
+                        {
+                            if (contains_icase(var.name.as<string_view>(), filter) ||
+                                contains_icase("Variables", filter))
+                            {
+                                anyVarMatches = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (anyVarMatches)
+                    {
+                        const ui::layout_id varsCatId = ctx.make_id("palette_vars_cat");
+                        if (ui::tree_node(ctx, varsCatId, "Variables"_hsv, {.defaultOpen = hasFilter}))
+                        {
+                            ctx.push_id(varsCatId.value);
+                            for (u32 vi = 0; vi < u32(graphInputs.size()); ++vi)
+                            {
+                                const auto& var = graphInputs[vi];
+                                const string_view varName = var.name.as<string_view>();
+                                if (hasFilter && !contains_icase(varName, filter) &&
+                                    !contains_icase("Variables", filter))
+                                {
+                                    continue;
+                                }
+
+                                if (ui::selectable(ctx, ctx.make_id(vi), hashed_string_view{varName}))
+                                {
+                                    if (const auto newNode =
+                                            spawn_graph_input_node(*m_graph, var.id, m_addPopupGraphPos))
+                                    {
+                                        m_selectedNode = newNode;
+
+                                        if (m_pendingWireOut)
+                                        {
+                                            const uuid srcType = m_graph->get_deduced_type(m_pendingWireOut);
+                                            inPins.clear();
+                                            m_graph->fetch_in_pins(newNode, inPins);
+                                            for (const auto p : inPins)
+                                            {
+                                                if (are_pin_types_compatible(registry,
+                                                        srcType,
+                                                        m_graph->get_deduced_type(p)))
+                                                {
+                                                    m_graph->connect(m_pendingWireOut, p);
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        else if (m_pendingWireIn)
+                                        {
+                                            const uuid dstType = m_graph->get_deduced_type(m_pendingWireIn);
+                                            outPins.clear();
+                                            m_graph->fetch_out_pins(newNode, outPins);
+                                            for (const auto p : outPins)
+                                            {
+                                                if (are_pin_types_compatible(registry,
+                                                        m_graph->get_deduced_type(p),
+                                                        dstType))
+                                                {
+                                                    m_graph->connect(p, m_pendingWireIn);
+                                                    break;
+                                                }
+                                            }
+                                        }
+
+                                        m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                                            m_nodeRemap,
+                                            newNode,
+                                            kInputNodeId,
+                                            m_addPopupGraphPos));
+                                        modified = true;
+                                    }
+
+                                    m_pendingWireOut = {};
+                                    m_pendingWireIn = {};
+                                    ui::close_popup(ctx, addPopupId);
+                                    break;
+                                }
+                            }
+                            ui::tree_pop(ctx);
+                            ctx.pop_id();
+                        }
+                    }
+                }
             }
             ui::end_popup(ctx);
         }

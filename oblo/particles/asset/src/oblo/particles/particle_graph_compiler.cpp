@@ -95,33 +95,121 @@ namespace oblo
             }
         }
 
-        string_builder out;
-        out.append("import particles.particle_common;\n\n");
+        string_builder emitted;
+        emitted.append("import particles.particle_common;\n\n");
 
         const slang_printer printer;
 
-        if (const auto res = printer.emit(ast, out); !res)
+        if (const auto res = printer.emit(ast, emitted); !res)
         {
             return res.error();
         }
 
         if (!hasSpawn)
         {
-            out.append("void particle_init(inout particle p, inout uint rng, particle_frame_params params)\n"
-                       "{\n"
-                       "}\n\n");
+            emitted.append("void particle_init(inout particle p, inout uint rng, particle_frame_params params)\n"
+                           "{\n"
+                           "}\n\n");
         }
 
         if (!hasUpdate)
         {
-            out.append("void particle_update(inout particle p, inout uint rng, inout bool alive, "
-                       "particle_frame_params params)\n"
-                       "{\n"
-                       "}\n\n");
+            emitted.append("void particle_update(inout particle p, inout uint rng, inout bool alive, "
+                           "particle_frame_params params)\n"
+                           "{\n"
+                           "}\n\n");
+        }
+
+        string slangSource = emitted.as<string>();
+
+        const auto& graphInputs = graph.get_inputs();
+        if (!graphInputs.empty())
+        {
+            string_builder varDecls;
+            string_builder varName;
+
+            for (u32 slot = 0; slot < u32(graphInputs.size()); ++slot)
+            {
+                const auto& input = graphInputs[slot];
+                node_graph::format_input_var_name(input.id, varName);
+
+                cstring_view slangType = "float";
+                cstring_view helperFn = "particle_var_f32";
+
+                switch (input.kind)
+                {
+                case node_primitive_kind::boolean:
+                    slangType = "bool";
+                    helperFn = "particle_var_bool";
+                    break;
+                case node_primitive_kind::i32:
+                    slangType = "int";
+                    helperFn = "particle_var_i32";
+                    break;
+                case node_primitive_kind::u32:
+                    slangType = "uint";
+                    helperFn = "particle_var_u32";
+                    break;
+                case node_primitive_kind::f32:
+                    slangType = "float";
+                    helperFn = "particle_var_f32";
+                    break;
+                case node_primitive_kind::vec2:
+                    slangType = "float2";
+                    helperFn = "particle_var_vec2";
+                    break;
+                case node_primitive_kind::vec3:
+                    slangType = "float3";
+                    helperFn = "particle_var_vec3";
+                    break;
+                case node_primitive_kind::vec4:
+                    slangType = "float4";
+                    helperFn = "particle_var_vec4";
+                    break;
+                default:
+                    continue;
+                }
+
+                varDecls.format("    const {} {} = {}(p.emitterIndex, params.varStride, {}u);\n",
+                    slangType,
+                    varName.view(),
+                    helperFn,
+                    slot);
+            }
+
+            const string_view declsView = varDecls.view();
+            if (!declsView.empty())
+            {
+                const auto injectAfterOpenBrace = [&](string_view fnHeader)
+                {
+                    const string_view srcView = slangSource.as<string_view>();
+                    const usize fnPos = srcView.find(fnHeader);
+                    if (fnPos == string_view::npos)
+                    {
+                        return;
+                    }
+
+                    const usize bracePos = srcView.find('{', fnPos);
+                    if (bracePos == string_view::npos)
+                    {
+                        return;
+                    }
+
+                    string_builder rebuilt;
+                    rebuilt.append(srcView.substr(0, bracePos + 1));
+                    rebuilt.append("\n");
+                    rebuilt.append(declsView);
+                    rebuilt.append(srcView.substr(bracePos + 1));
+                    slangSource = rebuilt.as<string>();
+                };
+
+                injectAfterOpenBrace("void particle_init(");
+                injectAfterOpenBrace("void particle_update(");
+            }
         }
 
         compiled_particle_module result;
-        result.slangSource = out.as<string>();
+        result.slangSource = std::move(slangSource);
         result.contentHash = fnv1a_hash64(result.slangSource.as<string_view>());
         result.hasSpawnEvent = hasSpawn;
         result.hasUpdateEvent = hasUpdate;

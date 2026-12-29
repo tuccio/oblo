@@ -46,7 +46,7 @@ namespace oblo::editor
         void end()
         {
             // Flush any pending drag edit when the mouse button is released.
-            if (m_hasPendingEdit)
+            if (m_hasPendingEdit && !m_pendingIsString)
             {
                 auto* const uiCtx = property_table::get_ui_context();
                 if (!uiCtx || !uiCtx->mouse_down_this_frame(mouse_key::left))
@@ -332,7 +332,9 @@ namespace oblo::editor
                             if (property.isEnum)
                             {
                                 const auto typeHandle = m_reflection->find_type(property.type);
-                                const u32 enumSize = typeHandle ? u32(min<usize>(m_reflection->get_type_data(typeHandle).size, sizeof(u64))) : 0u;
+                                const u32 enumSize = typeHandle
+                                    ? u32(min<usize>(m_reflection->get_type_data(typeHandle).size, sizeof(u64)))
+                                    : 0u;
                                 u64 beforeEnum{};
                                 if (enumSize > 0)
                                 {
@@ -515,13 +517,13 @@ namespace oblo::editor
                                 u32 numChars = u32(min(src.size(), sizeof(string_buffer)));
                                 std::memcpy(stringBuffer.buffer, src.data(), numChars);
 
-                                const bool changed = property_table::add_input_text(makeId(),
+                                const ui::text_input_result textInputResult = property_table::add_input_text(makeId(),
                                     property.name,
                                     stringBuffer.buffer,
                                     numChars,
                                     u32(sizeof(string_buffer)));
 
-                                if (changed)
+                                if (textInputResult.changed)
                                 {
                                     modified = true;
                                     const string_view afterView{stringBuffer.buffer, numChars};
@@ -539,7 +541,30 @@ namespace oblo::editor
                                             .propKind = property.kind,
                                             .str = string{afterView},
                                         },
-                                        property.name);
+                                        property.name,
+                                        true);
+                                }
+                                else if (textInputResult.submitted)
+                                {
+                                    if (m_hasPendingEdit && m_pendingIsString && m_pendingEntity == m_currentEntity &&
+                                        m_pendingComponentType == m_currentComponentType &&
+                                        m_pendingOffset == byteOffset)
+                                    {
+                                        flush_pending_edit();
+                                    }
+                                }
+                                else if (textInputResult.cancelled)
+                                {
+                                    if (m_hasPendingEdit && m_pendingIsString && m_pendingEntity == m_currentEntity &&
+                                        m_pendingComponentType == m_currentComponentType &&
+                                        m_pendingOffset == byteOffset)
+                                    {
+                                        const string_view origView = m_pendingBefore.str.as<string_view>();
+                                        property_value_wrapper origWrapper{origView};
+                                        origWrapper.assign_to(property.kind, propertyPtr);
+                                        modified = true;
+                                        discard_pending_edit();
+                                    }
                                 }
 
                                 break;
@@ -598,7 +623,8 @@ namespace oblo::editor
         void record_edit(usize byteOffset,
             property_edit_command::value_data before,
             property_edit_command::value_data after,
-            string_view propertyName)
+            string_view propertyName,
+            bool isString = false)
         {
             if (!m_undoStack || !m_undoCtx || !m_currentEntity)
             {
@@ -618,6 +644,7 @@ namespace oblo::editor
             sb.format("Edit {}", propertyName);
 
             m_hasPendingEdit = true;
+            m_pendingIsString = isString;
             m_pendingEntity = m_currentEntity;
             m_pendingComponentType = m_currentComponentType;
             m_pendingOffset = byteOffset;
@@ -625,11 +652,24 @@ namespace oblo::editor
             m_pendingAfter = std::move(after);
             m_pendingDescription = sb.view();
 
-            auto* const uiCtx = property_table::get_ui_context();
-            if (!uiCtx || !uiCtx->mouse_down_this_frame(mouse_key::left))
+            if (!isString)
             {
-                flush_pending_edit();
+                auto* const uiCtx = property_table::get_ui_context();
+                if (!uiCtx || !uiCtx->mouse_down_this_frame(mouse_key::left))
+                {
+                    flush_pending_edit();
+                }
             }
+        }
+
+        void discard_pending_edit()
+        {
+            m_hasPendingEdit = false;
+            m_pendingIsString = false;
+            m_pendingEntity = {};
+            m_pendingComponentType = {};
+            m_pendingOffset = 0;
+            m_pendingDescription.clear();
         }
 
         void flush_pending_edit()
@@ -650,11 +690,7 @@ namespace oblo::editor
                     m_pendingDescription));
             }
 
-            m_hasPendingEdit = false;
-            m_pendingEntity = {};
-            m_pendingComponentType = {};
-            m_pendingOffset = 0;
-            m_pendingDescription.clear();
+            discard_pending_edit();
         }
 
         struct string_buffer
@@ -670,6 +706,7 @@ namespace oblo::editor
         ecs::entity m_currentEntity{};
         ecs::component_type m_currentComponentType{};
         bool m_hasPendingEdit{};
+        bool m_pendingIsString{};
         ecs::entity m_pendingEntity{};
         ecs::component_type m_pendingComponentType{};
         usize m_pendingOffset{};

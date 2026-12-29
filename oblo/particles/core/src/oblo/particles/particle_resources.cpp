@@ -23,6 +23,13 @@ namespace oblo
         constexpr hashed_string_view kUpdate = "update"_hsv;
         constexpr hashed_string_view kRenderVert = "renderVert"_hsv;
         constexpr hashed_string_view kRenderFrag = "renderFrag"_hsv;
+
+        constexpr hashed_string_view kVariables = "variables"_hsv;
+        constexpr hashed_string_view kVarId = "id"_hsv;
+        constexpr hashed_string_view kVarName = "name"_hsv;
+        constexpr hashed_string_view kVarKind = "kind"_hsv;
+        constexpr hashed_string_view kVarHint = "hint"_hsv;
+        constexpr hashed_string_view kVarDefault = "default"_hsv;
     }
 
     expected<> save(const compiled_particle_system& system, cstring_view destination)
@@ -45,6 +52,29 @@ namespace oblo
         doc.child_value(spv, kUpdate, property_value_wrapper{system.vulkanSpirv.update.id});
         doc.child_value(spv, kRenderVert, property_value_wrapper{system.vulkanSpirv.renderVert.id});
         doc.child_value(spv, kRenderFrag, property_value_wrapper{system.vulkanSpirv.renderFrag.id});
+
+        if (!system.variables.empty())
+        {
+            const u32 varsArr = doc.child_array(root, kVariables);
+            for (const auto& var : system.variables)
+            {
+                const u32 varObj = doc.array_push_back(varsArr);
+                doc.make_object(varObj);
+
+                doc.child_value(varObj, kVarId, property_value_wrapper{var.id});
+                doc.child_value(varObj, kVarName, property_value_wrapper{var.name.as<cstring_view>()});
+                doc.child_value(varObj, kVarKind, property_value_wrapper{u32(var.kind)});
+                doc.child_value(varObj, kVarHint, property_value_wrapper{u32(var.hint)});
+
+                const u32 defArr = doc.child_array(varObj, kVarDefault, 4);
+                const auto range = doc.children(defArr);
+                auto it = range.begin();
+                for (u32 i = 0; i < 4 && it != range.end(); ++i, ++it)
+                {
+                    doc.make_value(*it, property_value_wrapper{var.defaultValue.data[i]});
+                }
+            }
+        }
 
         return json::write(doc, destination);
     }
@@ -121,6 +151,57 @@ namespace oblo
             if (const u32 n = doc.find_child(spv, kRenderFrag); n != data_node::Invalid)
             {
                 system.vulkanSpirv.renderFrag.id = doc.read_uuid(n).value_or(uuid{});
+            }
+        }
+
+        system.variables.clear();
+        if (const u32 varsArr = doc.find_child(root, kVariables); varsArr != data_node::Invalid)
+        {
+            for (const u32 varObj : doc.children(varsArr))
+            {
+                graph_input_desc var{};
+
+                if (const u32 n = doc.find_child(varObj, kVarId); n != data_node::Invalid)
+                {
+                    var.id = doc.read_uuid(n).value_or(uuid{});
+                }
+
+                if (const u32 n = doc.find_child(varObj, kVarName); n != data_node::Invalid)
+                {
+                    if (const auto s = doc.read_string(n))
+                    {
+                        var.name = string{s->str()};
+                    }
+                }
+
+                if (const u32 n = doc.find_child(varObj, kVarKind); n != data_node::Invalid)
+                {
+                    var.kind =
+                        static_cast<node_primitive_kind>(doc.read_u32(n).value_or(u32(node_primitive_kind::f32)));
+                }
+
+                if (const u32 n = doc.find_child(varObj, kVarHint); n != data_node::Invalid)
+                {
+                    var.hint = static_cast<graph_input_hint>(doc.read_u32(n).value_or(0u));
+                }
+
+                if (const u32 arr = doc.find_child(varObj, kVarDefault);
+                    arr != data_node::Invalid && doc.children_count(arr) == 4)
+                {
+                    u32 i = 0;
+                    for (const u32 elem : doc.children(arr))
+                    {
+                        if (i < 4)
+                        {
+                            var.defaultValue.data[i++] = doc.read_f32(elem).value_or(0.f);
+                        }
+                    }
+                }
+
+                if (!var.id.is_nil())
+                {
+                    system.variables.push_back(std::move(var));
+                }
             }
         }
 

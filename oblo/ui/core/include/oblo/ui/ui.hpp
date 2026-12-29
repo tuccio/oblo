@@ -748,7 +748,19 @@ namespace oblo::ui
         bool centerText{false};
     };
 
-    bool text_input(context& ctx,
+    struct text_input_result
+    {
+        bool changed{false};
+        bool submitted{false};
+        bool cancelled{false};
+
+        explicit operator bool() const noexcept
+        {
+            return changed;
+        }
+    };
+
+    text_input_result text_input(context& ctx,
         layout_id id,
         char* buffer,
         u32& length,

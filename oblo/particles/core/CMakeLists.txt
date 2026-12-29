@@ -5,6 +5,7 @@ target_link_libraries(
     PUBLIC
     oblo::annotations
     oblo::core
+    oblo::nodes::core
     oblo::resource
     PRIVATE
     oblo::properties

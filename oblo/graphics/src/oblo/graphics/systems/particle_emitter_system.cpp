@@ -98,6 +98,26 @@ namespace oblo
                 const auto step = state.runtime.step(settings, state.system->desc.capacity, dt);
                 const auto& col3 = transforms[i].localToWorld.columns[3];
 
+                state.variables.clear();
+                const auto& sysVars = state.system->variables;
+                if (!sysVars.empty())
+                {
+                    state.variables.reserve(sysVars.size());
+                    for (const auto& def : sysVars)
+                    {
+                        graph_input_value val = def.defaultValue;
+                        for (const auto& ov : emitter.variables)
+                        {
+                            if (ov.id == def.id)
+                            {
+                                val = ov.value;
+                                break;
+                            }
+                        }
+                        state.variables.push_back({val.data[0], val.data[1], val.data[2], val.data[3]});
+                    }
+                }
+
                 m_emitters.push_back({
                     .entityId = entities[i].value,
                     .position = {col3.x, col3.y, col3.z},
@@ -115,6 +135,7 @@ namespace oblo
                     .updateSpirv = state.updateBlob->data,
                     .renderVertSpirv = state.vertBlob->data,
                     .renderFragSpirv = state.fragBlob->data,
+                    .variables = state.variables,
                 });
             }
         }

@@ -769,7 +769,7 @@ namespace oblo::ui
         chars[1].textInput.codepoint = 'i';
 
         ctx.begin_frame({chars, 2}, time{}, {800, 600});
-        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1));
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1).changed);
         EXPECT_TRUE(ctx.want_capture_keyboard());
         ctx.end_frame();
 
@@ -783,7 +783,7 @@ namespace oblo::ui
         pasteEv[1].keyboardPress.key = keyboard_key::v;
 
         ctx.begin_frame({pasteEv, 2}, time{}, {800, 600});
-        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1));
+        EXPECT_TRUE(text_input(ctx, {90}, buf, len, sizeof(buf) - 1).changed);
         ctx.end_frame();
 
         EXPECT_EQ(string_view(buf, len), "HiWorld");
@@ -1050,8 +1050,7 @@ namespace oblo::ui
             {
                 if (cmd.kind == draw_command_kind::line && cmd.line.p0.y >= rowRect.y &&
                     cmd.line.p0.y <= rowRect.max().y && cmd.line.p1.y >= rowRect.y &&
-                    cmd.line.p1.y <= rowRect.max().y && cmd.line.p0.x >= rowRect.x &&
-                    cmd.line.p0.x <= rowRect.x + 24.f)
+                    cmd.line.p1.y <= rowRect.max().y && cmd.line.p0.x >= rowRect.x && cmd.line.p0.x <= rowRect.x + 24.f)
                 {
                     ++count;
                 }

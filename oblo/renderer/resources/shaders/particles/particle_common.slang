@@ -11,6 +11,10 @@ public struct particle
     public float rotation;
     public float emissive;
     public uint seed;
+    public uint emitterIndex;
+    public uint _pad0;
+    public uint _pad1;
+    public uint _pad2;
 };
 
 public struct particle_counters
@@ -48,7 +52,54 @@ public struct particle_frame_params
     public particle_shape shape;
     public particle_alignment alignment;
     public float stretchFactor;
+    public uint varStride;
+    public uint _pad0;
+    public uint _pad1;
+    public uint _pad2;
 };
+
+[[vk::binding(6, 0)]]
+public StructuredBuffer<float4> b_EmitterVars;
+
+public float4 particle_load_var(uint emitterIndex, uint varStride, uint slot)
+{
+    return b_EmitterVars[emitterIndex * varStride + slot];
+}
+
+public bool particle_var_bool(uint emitterIndex, uint varStride, uint slot)
+{
+    return asuint(particle_load_var(emitterIndex, varStride, slot).x) != 0u;
+}
+
+public int particle_var_i32(uint emitterIndex, uint varStride, uint slot)
+{
+    return asint(particle_load_var(emitterIndex, varStride, slot).x);
+}
+
+public uint particle_var_u32(uint emitterIndex, uint varStride, uint slot)
+{
+    return asuint(particle_load_var(emitterIndex, varStride, slot).x);
+}
+
+public float particle_var_f32(uint emitterIndex, uint varStride, uint slot)
+{
+    return particle_load_var(emitterIndex, varStride, slot).x;
+}
+
+public float2 particle_var_vec2(uint emitterIndex, uint varStride, uint slot)
+{
+    return particle_load_var(emitterIndex, varStride, slot).xy;
+}
+
+public float3 particle_var_vec3(uint emitterIndex, uint varStride, uint slot)
+{
+    return particle_load_var(emitterIndex, varStride, slot).xyz;
+}
+
+public float4 particle_var_vec4(uint emitterIndex, uint varStride, uint slot)
+{
+    return particle_load_var(emitterIndex, varStride, slot);
+}
 
 public struct particle_indirect_args
 {

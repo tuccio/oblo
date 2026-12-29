@@ -663,11 +663,12 @@ namespace oblo::editor
         return modified;
     }
 
-    bool property_table::add_input_text(id_t id, string_view name, char* buffer, u32& length, u32 capacity)
+    ui::text_input_result property_table::add_input_text(
+        id_t id, string_view name, char* buffer, u32& length, u32 capacity)
     {
         if (!g_uiCtx || !buffer || capacity == 0)
         {
-            return false;
+            return {};
         }
 
         ui_setup_property(name);
