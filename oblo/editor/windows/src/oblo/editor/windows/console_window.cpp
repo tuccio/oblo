@@ -12,11 +12,12 @@
 #include <oblo/editor/ui/ui_shell.hpp>
 #include <oblo/editor/window_update_context.hpp>
 
+#include <IconsFontAwesome6.h>
+
 namespace oblo::editor
 {
     namespace
     {
-        constexpr f32 g_filterWidth = 240.f;
         constexpr f32 g_badgeWidth = 8.f;
         constexpr f32 g_dotSize = 6.f;
 
@@ -135,13 +136,14 @@ namespace oblo::editor
                         });
 
                     filterId = u.make_id("filter");
+
                     ui::filter_input(u,
                         filterId,
                         m_state->filterBuf,
                         m_state->filterLen,
                         array_size32(m_state->filterBuf) - 1,
                         "Filter logs..."_hsv,
-                        {.width = ui::fixed_size(g_filterWidth)});
+                        {.width = ui::fill_size()});
 
                     {
                         const ui::id_scope pillScope{u, "severity_pills"};
@@ -197,68 +199,69 @@ namespace oblo::editor
                         }
                     }
 
-                    {
-                        const ui::layout_id autoId = u.make_id("autoscroll");
-                        const bool hov = u.is_hovered(autoId);
-                        const ui::color bg = m_autoScroll
-                            ? ui::color{th.accent.r, th.accent.g, th.accent.b, hov ? 0.24f : 0.16f}
-                            : (hov ? ui::color{1.f, 1.f, 1.f, 0.05f} : ui::color{0.f, 0.f, 0.f, 0.f});
-                        {
-                            auto pill =
-                                ui::container_builder{}
-                                    .id(autoId)
-                                    .width(ui::fit_size())
-                                    .height(ui::fit_size())
-                                    .background_color(bg)
-                                    .border_color(m_autoScroll ? ui::color{th.accent.r, th.accent.g, th.accent.b, 0.4f}
-                                                               : th.border)
-                                    .border_width(1.f)
-                                    .corner_radius(6.f)
-                                    .padding({8.f, 8.f, 3.f, 3.f})
-                                    .build(u.get_layout());
+                    const ui::layout_id settingsBtnId = u.make_id("settings"_hsv);
+                    const ui::layout_id settingsPopupId = u.make_id("settings_popup"_hsv);
 
-                            ui::label(u,
-                                {},
-                                "Auto-scroll"_hsv,
-                                {
-                                    .textColor = m_autoScroll ? th.text : th.textDisabled,
-                                    .padding = {0.f, 0.f, 0.f, 0.f},
-                                });
-                        }
-                        if (u.was_clicked(autoId))
+                    const bool hovSettings = u.is_hovered(settingsBtnId);
+                    const bool openSettings = u.is_popup_open(settingsPopupId);
+
+                    const ui::theme& t = u.get_theme();
+
+                    {
+                        auto settingsBox =
+                            ui::container_builder{}
+                                .id(settingsBtnId)
+                                .width(ui::fixed_size(24.f))
+                                .height(ui::fixed_size(24.f))
+                                .background_color((hovSettings || openSettings) ? t.frameBgHovered
+                                                                                : ui::color{0.11f, 0.12f, 0.15f, 0.88f})
+                                .border_color(openSettings ? t.accent : t.border)
+                                .border_width(1.f)
+                                .corner_radius(t.cornerRadius)
+                                .align(ui::alignment::center())
+                                .build(u.get_layout());
+
+                        ui::label(u,
+                            {},
+                            hashed_string_view{ICON_FA_GEAR},
+                            {
+                                .textColor = (hovSettings || openSettings) ? t.text : t.textDisabled,
+                                .padding = {},
+                            });
+                    }
+
+                    if (u.was_clicked(settingsBtnId))
+                    {
+                        if (openSettings)
                         {
-                            m_autoScroll = !m_autoScroll;
+                            ui::close_popup(u, settingsPopupId);
+                        }
+                        else
+                        {
+                            ui::open_popup(u, settingsPopupId);
                         }
                     }
 
+                    if (ui::begin_popup_anchored(u,
+                            settingsPopupId,
+                            settingsBtnId,
+                            ui::alignment::bottom_right(),
+                            ui::alignment::top_right(),
+                            {0.f, 2.f}))
                     {
-                        const ui::layout_id clearId = u.make_id("clear");
-                        const bool hov = u.is_hovered(clearId);
-                        const ui::color bg = hov ? th.hoverOverlay : ui::color{0.f, 0.f, 0.f, 0.f};
-                        {
-                            auto pill = ui::container_builder{}
-                                            .id(clearId)
-                                            .width(ui::fit_size())
-                                            .height(ui::fit_size())
-                                            .background_color(bg)
-                                            .border_color(th.border)
-                                            .border_width(1.f)
-                                            .corner_radius(6.f)
-                                            .padding({8.f, 8.f, 3.f, 3.f})
-                                            .build(u.get_layout());
+                        const ui::id_scope settingsScope{u, "console_settings"};
 
-                            ui::label(u,
-                                {},
-                                "Clear"_hsv,
-                                {
-                                    .textColor = th.text,
-                                    .padding = {0.f, 0.f, 0.f, 0.f},
-                                });
+                        if (ui::menu_item(u, u.make_id("autoscroll"), "Auto-scroll", {}, m_autoScroll))
+                        {
+                            m_autoScroll = !m_autoScroll;
                         }
-                        if (u.was_clicked(clearId))
+
+                        if (ui::menu_item(u, u.make_id("clear"), "Clear Console", {}))
                         {
                             m_state->clearRequested = true;
                         }
+
+                        ui::end_popup(u);
                     }
 
                     ui::rect barRect{};
