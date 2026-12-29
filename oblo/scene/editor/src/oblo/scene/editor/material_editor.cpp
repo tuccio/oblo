@@ -205,9 +205,7 @@ namespace oblo::editor
         {
             if (const auto e = m_overrideMaterial.apply_patch(patch); !e)
             {
-                log::warn("Failed to apply material override patch for '{}': {}",
-                    m_resourceRef.id,
-                    e.error().message);
+                log::warn("Failed to apply material override patch for '{}': {}", m_resourceRef.id, e.error().message);
             }
 
             const u32 props = patch.find_child(patch.get_root(), "properties"_hsv);
@@ -361,8 +359,7 @@ namespace oblo::editor
                         {
                             return false;
                         }
-                        auto lower = [](char c) -> char
-                        { return (c >= 'A' && c <= 'Z') ? char(c + ('a' - 'A')) : c; };
+                        auto lower = [](char c) -> char { return (c >= 'A' && c <= 'Z') ? char(c + ('a' - 'A')) : c; };
                         const usize limit = name.size() - filterView.size();
                         for (usize i = 0; i <= limit; ++i)
                         {
@@ -402,7 +399,9 @@ namespace oblo::editor
                         if (ui::button(uiCtx, uiCtx.make_id("reset_all_overrides"), "Reset All Overrides"_hsv))
                         {
                             m_overriddenKeys.clear();
-                            if (const auto e = m_assetRegistry->clear_artifact_override(m_owningAssetId, m_resourceRef.id); !e)
+                            if (const auto e =
+                                    m_assetRegistry->clear_artifact_override(m_owningAssetId, m_resourceRef.id);
+                                !e)
                             {
                                 log::error("Failed to clear material overrides for {}: {}",
                                     m_resourceRef.id,
@@ -645,7 +644,7 @@ namespace oblo::editor
             return;
         }
 
-        class material_property_command final : public undo_command
+        class material_property_command final
         {
         public:
             using value_type = variant<f32, vec2, vec3, resource_ref<texture>>;
@@ -654,27 +653,18 @@ namespace oblo::editor
                 hashed_string_view name,
                 material_property_type type,
                 const value_type& before,
-                const value_type& after) :
-                m_material{mat}, m_name{name}, m_type{type}, m_before{before}, m_after{after}
+                const value_type& after) : m_material{mat}, m_name{name}, m_type{type}, m_before{before}, m_after{after}
             {
-                string_builder sb;
-                sb.format("Edit Material {}", name);
-                m_description = sb.view();
             }
 
-            void execute() override
+            void execute()
             {
                 apply(m_after);
             }
 
-            void undo() override
+            void undo()
             {
                 apply(m_before);
-            }
-
-            string_view description() const override
-            {
-                return m_description;
             }
 
         private:
@@ -723,14 +713,15 @@ namespace oblo::editor
             material_property_type m_type;
             value_type m_before;
             value_type m_after;
-            string m_description;
         };
 
-        m_undoStack.push_executed(allocate_unique<material_property_command>(*mat,
+        m_undoStack.push_executed<material_property_command>(
+            string_builder{}.format("Edit Material {}", m_pendingName).view(),
+            *mat,
             m_pendingName,
             m_pendingType,
             m_pendingBefore,
-            m_pendingAfter));
+            m_pendingAfter);
 
         m_hasPendingEdit = false;
         m_pendingName = {};

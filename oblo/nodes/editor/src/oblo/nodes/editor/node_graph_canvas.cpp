@@ -331,7 +331,7 @@ namespace oblo
             return cur;
         }
 
-        class move_nodes_command final : public editor::undo_command
+        class move_nodes_command final
         {
         public:
             struct entry
@@ -347,7 +347,7 @@ namespace oblo
             {
             }
 
-            void execute() override
+            void execute()
             {
                 for (const auto& e : m_entries)
                 {
@@ -355,17 +355,12 @@ namespace oblo
                 }
             }
 
-            void undo() override
+            void undo()
             {
                 for (const auto& e : m_entries)
                 {
                     m_graph.set_ui_position(resolve_node(m_remap, e.node), e.before);
                 }
-            }
-
-            string_view description() const override
-            {
-                return m_entries.size() == 1 ? "Move Node" : "Move Nodes";
             }
 
         private:
@@ -374,7 +369,7 @@ namespace oblo
             dynamic_array<entry> m_entries;
         };
 
-        class connect_pins_command final : public editor::undo_command
+        class connect_pins_command final
         {
         public:
             connect_pins_command(node_graph& g,
@@ -384,7 +379,7 @@ namespace oblo
             {
             }
 
-            void execute() override
+            void execute()
             {
                 if (m_newOut)
                 {
@@ -396,7 +391,7 @@ namespace oblo
                 }
             }
 
-            void undo() override
+            void undo()
             {
                 if (m_prevOut)
                 {
@@ -408,11 +403,6 @@ namespace oblo
                 }
             }
 
-            string_view description() const override
-            {
-                return m_newOut ? "Connect Pins" : "Disconnect Pin";
-            }
-
         private:
             node_graph& m_graph;
             h32<node_graph_out_pin> m_prevOut;
@@ -420,7 +410,7 @@ namespace oblo
             h32<node_graph_in_pin> m_inPin;
         };
 
-        class add_node_command final : public editor::undo_command
+        class add_node_command final
         {
         public:
             add_node_command(node_graph& g,
@@ -431,9 +421,9 @@ namespace oblo
             {
             }
 
-            void execute() override {}
+            void execute() {}
 
-            void undo() override
+            void undo()
             {
                 const auto live = resolve_node(m_remap, m_logicalNode);
                 if (live)
@@ -443,7 +433,7 @@ namespace oblo
                 }
             }
 
-            void redo() override
+            void redo()
             {
                 const auto recreated = m_graph.add_node(m_typeId);
                 if (recreated)
@@ -451,11 +441,6 @@ namespace oblo
                     m_graph.set_ui_position(recreated, m_pos);
                     m_remap.emplace(m_logicalNode, recreated);
                 }
-            }
-
-            string_view description() const override
-            {
-                return "Add Node";
             }
 
         private:
@@ -466,7 +451,7 @@ namespace oblo
             vec2 m_pos;
         };
 
-        class remove_nodes_command final : public editor::undo_command
+        class remove_nodes_command final
         {
         public:
             struct saved_node
@@ -495,7 +480,7 @@ namespace oblo
                 }
             }
 
-            void execute() override
+            void execute()
             {
                 for (const auto& sn : m_nodes)
                 {
@@ -507,7 +492,7 @@ namespace oblo
                 }
             }
 
-            void undo() override
+            void undo()
             {
                 for (const auto& sn : m_nodes)
                 {
@@ -518,11 +503,6 @@ namespace oblo
                         m_remap.emplace(sn.logicalId, recreated);
                     }
                 }
-            }
-
-            string_view description() const override
-            {
-                return m_nodes.size() == 1 ? "Delete Node" : "Delete Nodes";
             }
 
         private:
@@ -574,11 +554,12 @@ namespace oblo
                         if (const auto newNode = spawn_graph_input_node(*m_graph, varId, dropPos))
                         {
                             m_selectedNode = newNode;
-                            m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                            m_undoStack.push_executed<add_node_command>("Add Node",
+                                *m_graph,
                                 m_nodeRemap,
                                 newNode,
                                 kInputNodeId,
-                                dropPos));
+                                dropPos);
                             modified = true;
                         }
                     }
@@ -669,8 +650,11 @@ namespace oblo
         {
             if (!m_multiSelected.empty())
             {
-                m_undoStack.push_and_execute(
-                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, m_multiSelected));
+                m_undoStack.push_and_execute<remove_nodes_command>(m_multiSelected.size() == 1 ? "Delete Node"
+                                                                                               : "Delete Nodes",
+                    *m_graph,
+                    m_nodeRemap,
+                    m_multiSelected);
                 m_multiSelected.clear();
                 m_selectedNode = {};
                 m_draggingNode = {};
@@ -684,8 +668,10 @@ namespace oblo
             {
                 dynamic_array<h32<node_graph_node>> single;
                 single.push_back(m_selectedNode);
-                m_undoStack.push_and_execute(
-                    allocate_unique<remove_nodes_command>(*m_graph, m_nodeRemap, std::move(single)));
+                m_undoStack.push_and_execute<remove_nodes_command>("Delete Node",
+                    *m_graph,
+                    m_nodeRemap,
+                    std::move(single));
                 m_selectedNode = {};
                 m_draggingNode = {};
                 m_wiringFromOut = {};
@@ -1237,8 +1223,11 @@ namespace oblo
             const auto prevOut = m_graph->get_connected_output(hoveredInPin);
             if (prevOut)
             {
-                m_undoStack.push_and_execute(
-                    allocate_unique<connect_pins_command>(*m_graph, prevOut, h32<node_graph_out_pin>{}, hoveredInPin));
+                m_undoStack.push_and_execute<connect_pins_command>("Disconnect Pin",
+                    *m_graph,
+                    prevOut,
+                    h32<node_graph_out_pin>{},
+                    hoveredInPin);
                 modified = true;
             }
         }
@@ -1329,8 +1318,10 @@ namespace oblo
                 }
                 if (!entries.empty())
                 {
-                    m_undoStack.push_executed(
-                        allocate_unique<move_nodes_command>(*m_graph, m_nodeRemap, std::move(entries)));
+                    m_undoStack.push_executed<move_nodes_command>(entries.size() == 1 ? "Move Node" : "Move Nodes",
+                        *m_graph,
+                        m_nodeRemap,
+                        std::move(entries));
                 }
                 m_dragNodes.clear();
                 m_dragStartPositions.clear();
@@ -1408,8 +1399,11 @@ namespace oblo
                             m_graph->get_deduced_type(hoveredInPin)))
                     {
                         const auto prevOut = m_graph->get_connected_output(hoveredInPin);
-                        m_undoStack.push_and_execute(
-                            allocate_unique<connect_pins_command>(*m_graph, prevOut, m_wiringFromOut, hoveredInPin));
+                        m_undoStack.push_and_execute<connect_pins_command>("Connect Pins",
+                            *m_graph,
+                            prevOut,
+                            m_wiringFromOut,
+                            hoveredInPin);
                         modified = true;
                     }
                 }
@@ -1420,8 +1414,11 @@ namespace oblo
                             m_graph->get_deduced_type(m_wiringFromIn)))
                     {
                         const auto prevOut = m_graph->get_connected_output(m_wiringFromIn);
-                        m_undoStack.push_and_execute(
-                            allocate_unique<connect_pins_command>(*m_graph, prevOut, hoveredOutPin, m_wiringFromIn));
+                        m_undoStack.push_and_execute<connect_pins_command>("Connect Pins",
+                            *m_graph,
+                            prevOut,
+                            hoveredOutPin,
+                            m_wiringFromIn);
                         modified = true;
                     }
                 }
@@ -1617,11 +1614,12 @@ namespace oblo
                                 }
                             }
 
-                            m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                            m_undoStack.push_executed<add_node_command>("Add Node",
+                                *m_graph,
                                 m_nodeRemap,
                                 newNode,
                                 desc->id,
-                                m_addPopupGraphPos));
+                                m_addPopupGraphPos);
 
                             modified = true;
                         }
@@ -1707,11 +1705,12 @@ namespace oblo
                                             }
                                         }
 
-                                        m_undoStack.push_executed(allocate_unique<add_node_command>(*m_graph,
+                                        m_undoStack.push_executed<add_node_command>("Add Node",
+                                            *m_graph,
                                             m_nodeRemap,
                                             newNode,
                                             kInputNodeId,
-                                            m_addPopupGraphPos));
+                                            m_addPopupGraphPos);
                                         modified = true;
                                     }
 
