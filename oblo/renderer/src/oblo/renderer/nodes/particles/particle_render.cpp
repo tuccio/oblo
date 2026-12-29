@@ -82,8 +82,9 @@ namespace oblo
     void particle_render::build(const frame_graph_build_context& ctx)
     {
         const span emitters = ctx.access(inEmitters);
-        passInstances.clear();
-        passInstances.resize(emitters.size());
+        passInstance = {};
+        pipelineHandles.clear();
+        pipelineHandles.resize(emitters.size());
         sortResources.clear();
         sortResources.resize(emitters.size());
         radixInitInstance = {};
@@ -219,40 +220,68 @@ namespace oblo
 
                 const shader_bytecode bytecodes[2] = {e.vertexBytecode, e.fragmentBytecode};
 
-                const auto pass = ctx.render_pass(renderPass,
-                    {
-                        .renderTargets =
-                            {
-                                .colorAttachmentFormats = make_span_initializer<gpu::image_format>({colorInit->format}),
-                                .depthFormat = hasDepthAttachment ? depthInit->format : gpu::image_format::undefined,
-                                .blendStates = make_span_initializer<gpu::color_blend_attachment_state>({blendState}),
-                            },
-                        .depthStencilState =
-                            {
-                                .depthTestEnable = hasDepthAttachment,
-                                .depthWriteEnable = false,
-                                .depthCompareOp = gpu::compare_op::greater_or_equal, // reverse-Z
-                            },
-                        .rasterizationState =
-                            {
-                                .polygonMode = gpu::polygon_mode::fill,
-                                .cullMode = {},
-                                .lineWidth = 1.f,
-                            },
-                        .primitiveTopology = gpu::primitive_topology::triangle_list,
-                        .stageBytecodes = bytecodes,
-                    });
+                const render_pipeline_initializer init{
+                    .renderTargets =
+                        {
+                            .colorAttachmentFormats = {&colorInit->format, 1},
+                            .depthFormat = hasDepthAttachment ? depthInit->format : gpu::image_format::undefined,
+                            .blendStates = {&blendState, 1},
+                        },
+                    .depthStencilState =
+                        {
+                            .depthTestEnable = hasDepthAttachment,
+                            .depthWriteEnable = false,
+                            .depthCompareOp = gpu::compare_op::greater_or_equal, // reverse-Z
+                        },
+                    .rasterizationState =
+                        {
+                            .polygonMode = gpu::polygon_mode::fill,
+                            .cullMode = {},
+                            .lineWidth = 1.f,
+                        },
+                    .primitiveTopology = gpu::primitive_topology::triangle_list,
+                    .stageBytecodes = bytecodes,
+                };
 
-                passInstances[i] = pass.get();
+                pipelineHandles[i] = ctx.get_or_create_render_pipeline(renderPass, init);
+            }
+
+            // Create a single render pass instance and acquire all emitters' resources on it,
+            // so the frame graph emits every required barrier upfront before vkCmdBeginRendering.
+            bool anyPipeline = false;
+
+            for (const h32 p : pipelineHandles)
+            {
+                if (p)
+                {
+                    anyPipeline = true;
+                    break;
+                }
+            }
+
+            if (anyPipeline)
+            {
+                const auto pass = ctx.render_pass();
+                passInstance = pass.get();
                 pass.acquire(inCameraBuffer, buffer_usage::uniform);
                 pass.acquire(inDepthBuffer,
                     hasDepthAttachment ? texture_usage::depth_stencil_read : texture_usage::shader_read);
                 pass.acquire(inOutShadedImage, texture_usage::render_target_write);
-                pass.acquire(e.paramsBuffer, buffer_usage::uniform);
-                pass.acquire(e.particlesBuffer, buffer_usage::storage_read);
-                pass.acquire(sortResources[i].sorted ? sortResources[i].valsA : e.aliveListBuffer,
-                    buffer_usage::storage_read);
-                pass.acquire(e.indirectArgsBuffer, buffer_usage::indirect);
+
+                for (usize j = 0; j < emitters.size(); ++j)
+                {
+                    if (!pipelineHandles[j])
+                    {
+                        continue;
+                    }
+
+                    const auto& em = emitters[j];
+                    pass.acquire(em.paramsBuffer, buffer_usage::uniform);
+                    pass.acquire(em.particlesBuffer, buffer_usage::storage_read);
+                    pass.acquire(sortResources[j].sorted ? sortResources[j].valsA : em.aliveListBuffer,
+                        buffer_usage::storage_read);
+                    pass.acquire(em.indirectArgsBuffer, buffer_usage::indirect);
+                }
             }
         }
 
@@ -428,21 +457,25 @@ namespace oblo
                 hasDepthAttachment ? std::optional<gpu::graphics_attachment>{depthAttachment} : std::nullopt,
         };
 
-        for (usize i = 0; i < emitters.size(); ++i)
+        if (!passInstance)
         {
-            const auto& e = emitters[i];
-            const auto inst = passInstances[i];
+            return;
+        }
 
-            if (!inst)
+        if (const auto pass = ctx.begin_pass(passInstance, passDesc, "Particle Render"))
+        {
+            ctx.set_viewport(resolution.x, resolution.y);
+            ctx.set_scissor(0, 0, resolution.x, resolution.y);
+
+            for (usize i = 0; i < emitters.size(); ++i)
             {
-                continue;
-            }
+                const auto pipeline = pipelineHandles[i];
+                if (!pipeline || !ctx.bind_render_pipeline(pipeline))
+                {
+                    continue;
+                }
 
-            if (const auto pass = ctx.begin_pass(inst, passDesc))
-            {
-                ctx.set_viewport(resolution.x, resolution.y);
-                ctx.set_scissor(0, 0, resolution.x, resolution.y);
-
+                const auto& e = emitters[i];
                 binding_table bt;
                 bt.bind_buffers({
                     {"b_CameraBuffer"_hsv, inCameraBuffer},
@@ -459,8 +492,9 @@ namespace oblo
                     offsetof(gpu_particle_indirect_args, vertexCount),
                     1u,
                     sizeof(gpu_particle_indirect_args));
-                ctx.end_pass();
             }
+
+            ctx.end_pass();
         }
     }
 }

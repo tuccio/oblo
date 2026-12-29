@@ -21,6 +21,7 @@ namespace oblo
 
     struct compute_pass;
     struct render_pass;
+    struct render_pipeline;
     struct raytracing_pass;
 
     struct frame_graph_pass;

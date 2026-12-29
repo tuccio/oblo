@@ -22,15 +22,16 @@ namespace oblo
         h32<compute_pass_instance> initDeadListInstance;
         h32<compute_pass_instance> buildArgsInstance;
 
-        struct emitter_instances
+        struct pool_instances
         {
-            h32<compute_pass_instance> spawn;
             h32<compute_pass_instance> update;
+            h32<compute_pass_instance> spawn;
+            pin::buffer spawnRequestsBuffer;
         };
 
         dynamic_array<particle_emitter_sim_item> simItems;
         dynamic_array<particle_emitter_render_item> renderItems;
-        dynamic_array<emitter_instances> emitterInstances;
+        dynamic_array<pool_instances> emitterInstances;
 
         void init(const frame_graph_init_context& ctx);
         void build(const frame_graph_build_context& ctx);

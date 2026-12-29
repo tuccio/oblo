@@ -2646,6 +2646,75 @@ namespace oblo::gpu::vk
         return no_error;
     }
 
+    result<> vulkan_instance::begin_graphics_pass(
+        hptr<command_buffer> cmdBuffer, const graphics_pass_descriptor& descriptor, const debug_label& debugLabel)
+    {
+        buffered_array<VkRenderingAttachmentInfo, 2> colorAttachments;
+
+        for (const auto& colorAttachment : descriptor.colorAttachments)
+        {
+            const VkImageView view = unwrap_image_view(colorAttachment.image);
+
+            colorAttachments.push_back(
+                make_rendering_attachment_info(view, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colorAttachment));
+        }
+
+        std::optional<VkRenderingAttachmentInfo> depthAttachment;
+
+        if (descriptor.depthAttachment)
+        {
+            const VkImageView view = unwrap_image_view(descriptor.depthAttachment->image);
+            depthAttachment = make_rendering_attachment_info(view,
+                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                *descriptor.depthAttachment);
+        }
+
+        std::optional<VkRenderingAttachmentInfo> stencilAttachment;
+
+        if (descriptor.stencilAttachment)
+        {
+            const VkImageView view = unwrap_image_view(descriptor.stencilAttachment->image);
+            stencilAttachment = make_rendering_attachment_info(view,
+                VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL,
+                *descriptor.stencilAttachment);
+        }
+
+        const VkRenderingInfo renderingInfo{
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea =
+                {
+                    .offset = {descriptor.renderOffset.x, descriptor.renderOffset.y},
+                    .extent = {descriptor.renderResolution.x, descriptor.renderResolution.y},
+                },
+            .layerCount = 1,
+            .colorAttachmentCount = u32(colorAttachments.size()),
+            .pColorAttachments = colorAttachments.data(),
+            .pDepthAttachment = depthAttachment ? &*depthAttachment : nullptr,
+            .pStencilAttachment = stencilAttachment ? &*stencilAttachment : nullptr,
+        };
+
+        const VkCommandBuffer vkCommandBuffer = unwrap_handle<VkCommandBuffer>(cmdBuffer);
+
+        m_cmdLabeler.begin(vkCommandBuffer, debugLabel.empty() ? "Graphics Pass" : debugLabel.get());
+        vkCmdBeginRendering(vkCommandBuffer, &renderingInfo);
+
+        return no_error;
+    }
+
+    result<> vulkan_instance::cmd_bind_graphics_pipeline(hptr<command_buffer> cmdBuffer,
+        h32<graphics_pipeline> pipeline)
+    {
+        auto* const p = m_renderPipelines.try_find(pipeline);
+
+        if (!p)
+        {
+            return error::invalid_handle;
+        }
+
+        vkCmdBindPipeline(unwrap_handle<VkCommandBuffer>(cmdBuffer), VK_PIPELINE_BIND_POINT_GRAPHICS, p->pipeline);
+        return no_error;
+    }
+
     void vulkan_instance::end_graphics_pass(hptr<command_buffer> cmdBuffer)
     {
         vkCmdEndRendering(unwrap_handle<VkCommandBuffer>(cmdBuffer));

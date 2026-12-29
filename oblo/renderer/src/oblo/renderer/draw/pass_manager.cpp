@@ -2459,6 +2459,57 @@ namespace oblo
         return renderPassContext;
     }
 
+    expected<render_pass_context> pass_manager::begin_render_pass(hptr<gpu::command_buffer> commandBuffer,
+        const gpu::graphics_pass_descriptor& renderingInfo,
+        const debug_label& debugLabel) const
+    {
+        if (!m_impl->gpu->begin_graphics_pass(commandBuffer, renderingInfo, debugLabel))
+        {
+            return "Failed to begin pass"_err;
+        }
+
+        return render_pass_context{
+            .commandBuffer = commandBuffer,
+        };
+    }
+
+    expected<render_pass_context> pass_manager::bind_render_pipeline(hptr<gpu::command_buffer> commandBuffer,
+        h32<render_pipeline> pipelineHandle) const
+    {
+        const auto* pipeline = m_impl->renderPipelines.try_find(pipelineHandle);
+
+        if (!pipeline)
+        {
+            return "Render pipeline not found"_err;
+        }
+
+        if (pipeline->requiresTextures2D && m_impl->currentSamplersDescriptor)
+        {
+            m_impl->gpu->cmd_bind_groups(commandBuffer,
+                pipeline->pipeline,
+                TextureSamplerDescriptorSet,
+                {&m_impl->currentSamplersDescriptor, 1u});
+        }
+
+        if (pipeline->requiresTextures2D && m_impl->currentTextures2DDescriptor)
+        {
+            m_impl->gpu->cmd_bind_groups(commandBuffer,
+                pipeline->pipeline,
+                Textures2DDescriptorSet,
+                {&m_impl->currentTextures2DDescriptor, 1u});
+        }
+
+        if (!m_impl->gpu->cmd_bind_graphics_pipeline(commandBuffer, pipeline->pipeline))
+        {
+            return "Failed to bind graphics pipeline"_err;
+        }
+
+        return render_pass_context{
+            .commandBuffer = commandBuffer,
+            .internalPipeline = pipeline,
+        };
+    }
+
     void pass_manager::end_render_pass(const render_pass_context& context) const
     {
         m_impl->gpu->end_graphics_pass(context.commandBuffer);

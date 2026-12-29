@@ -55,10 +55,21 @@ namespace oblo
         u32 firstInstance;
     };
 
+    struct gpu_particle_spawn_request
+    {
+        vec3 emitterPosition;
+        u32 prefixSumEnd;
+        f32 totalTime;
+        u32 seed;
+        u32 _pad0;
+        u32 _pad1;
+    };
+
     static_assert(sizeof(gpu_particle) == 64);
     static_assert(sizeof(gpu_particle_counters) == 16);
     static_assert(sizeof(gpu_particle_frame_params) == 48);
     static_assert(sizeof(gpu_particle_indirect_args) == 32);
+    static_assert(sizeof(gpu_particle_spawn_request) == 32);
     static_assert(offsetof(gpu_particle_indirect_args, vertexCount) == 16);
 
     struct particle_emitter_render_item

@@ -6,6 +6,7 @@
 #include <oblo/core/forward.hpp>
 #include <oblo/core/handle.hpp>
 #include <oblo/core/span.hpp>
+#include <oblo/core/string/debug_label.hpp>
 #include <oblo/gpu/enums.hpp>
 #include <oblo/gpu/error.hpp>
 #include <oblo/gpu/forward.hpp>
@@ -138,6 +139,13 @@ namespace oblo::gpu
         virtual result<> begin_graphics_pass(hptr<command_buffer> cmdBuffer,
             h32<graphics_pipeline> pipeline,
             const graphics_pass_descriptor& descriptor) = 0;
+
+        virtual result<> begin_graphics_pass(hptr<command_buffer> cmdBuffer,
+            const graphics_pass_descriptor& descriptor,
+            const debug_label& debugLabel = std::source_location::current()) = 0;
+
+        virtual result<> cmd_bind_graphics_pipeline(hptr<command_buffer> cmdBuffer,
+            h32<graphics_pipeline> pipeline) = 0;
 
         virtual void end_graphics_pass(hptr<command_buffer> cmdBuffer) = 0;
 

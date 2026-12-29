@@ -136,6 +136,12 @@ namespace oblo::gpu::vk
             h32<graphics_pipeline> pipeline,
             const graphics_pass_descriptor& descriptor) override;
 
+        result<> begin_graphics_pass(hptr<command_buffer> cmdBuffer,
+            const graphics_pass_descriptor& descriptor,
+            const debug_label& debugLabel = std::source_location::current()) override;
+
+        result<> cmd_bind_graphics_pipeline(hptr<command_buffer> cmdBuffer, h32<graphics_pipeline> pipeline) override;
+
         void end_graphics_pass(hptr<command_buffer> cmdBuffer) override;
 
         result<> begin_compute_pass(hptr<command_buffer> cmdBuffer, h32<compute_pipeline> pipeline) override;
