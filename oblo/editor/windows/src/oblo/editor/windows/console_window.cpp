@@ -219,12 +219,17 @@ namespace oblo::editor
                     {
                         const ui::id_scope settingsScope{u, "console_settings"};
 
-                        if (ui::menu_item(u, u.make_id("autoscroll"), "Auto-scroll", {}, m_autoScroll))
+                        if (ui::menu_item(u, u.make_id("autoscroll"_hsv), "Auto-scroll", {}, m_autoScroll))
                         {
                             m_autoScroll = !m_autoScroll;
                         }
 
-                        if (ui::menu_item(u, u.make_id("clear"), "Clear Console", {}))
+                        if (ui::menu_item(u, u.make_id("show_timestamps"_hsv), "Show Timestamps", {}))
+                        {
+                            m_timestamps = !m_timestamps;
+                        }
+
+                        if (ui::menu_item(u, u.make_id("clear"_hsv), "Clear Console", {}))
                         {
                             m_state->clearRequested = true;
                         }
@@ -315,14 +320,6 @@ namespace oblo::editor
                     const u32 displayStart =
                         totalFiltered > maxVisibleMessages ? totalFiltered - u32(maxVisibleMessages) : 0u;
 
-                    ui::rect scrollRect{};
-                    const f32 scrollW =
-                        u.get_last_frame_rect(scrollId, scrollRect) ? scrollRect.width : panelRect.width;
-                    // Leave room for badge, row padding, gap, and vertical scrollbar.
-                    const f32 wrapWidth = max(60.f, scrollW - g_badgeWidth - 6.f * 2.f - 8.f - 18.f);
-
-                    dynamic_array<string_view> wrappedLines;
-                    const ui::font_state currentFont = u.get_current_font();
                     const ui::id_scope rowsScope{u, "log_rows"};
 
                     for (u32 displayIdx = displayStart; displayIdx < totalFiltered; ++displayIdx)
@@ -351,13 +348,6 @@ namespace oblo::editor
 
                         const ui::color sevCol = g_severityColors[sevIdx];
 
-                        ui::wrap_text_lines(u.get_layout(),
-                            msg.content,
-                            currentFont.font,
-                            currentFont.fontSize,
-                            wrapWidth,
-                            wrappedLines);
-
                         {
                             auto row = ui::container_builder{}
                                            .id(rowId)
@@ -374,7 +364,7 @@ namespace oblo::editor
                             {
                                 auto badge =
                                     ui::container_builder{}
-                                        .width(ui::fixed_size(g_badgeWidth))
+                                        .width(m_timestamps ? ui::fit_size() : ui::fixed_size(g_badgeWidth))
                                         .height(ui::fill_size())
                                         .background_color({sevCol.r, sevCol.g, sevCol.b, g_editorTheme.subtleTintAlpha})
                                         .border_width(1.f)
@@ -383,27 +373,28 @@ namespace oblo::editor
                                         .padding({4.f, 4.f, 1.f, 1.f})
                                         .align(ui::alignment::center())
                                         .build(u.get_layout());
-                            }
 
-                            {
-                                auto textCol = ui::container_builder{}
-                                                   .direction(ui::layout_direction::top_to_bottom)
-                                                   .width(ui::fill_size())
-                                                   .height(ui::fit_size())
-                                                   .gap(1.f)
-                                                   .build(u.get_layout());
-
-                                for (const string_view line : wrappedLines)
+                                if (m_timestamps)
                                 {
                                     ui::label(u,
                                         {},
-                                        hashed_string_view{line},
+                                        string_builder{}
+                                            .format("{:.3f}", to_f32_seconds(msg.timestamp))
+                                            .as<hashed_string_view>(),
                                         {
-                                            .textColor = th.text,
-                                            .padding = {0.f, 0.f, 0.f, 0.f},
+                                            .textColor = sevCol,
                                         });
                                 }
                             }
+
+                            ui::label(u,
+                                u.make_id(u32(i) ^ 0x9e3779b9u),
+                                hashed_string_view{msg.content},
+                                {
+                                    .textColor = th.text,
+                                    .width = ui::fill_size(),
+                                    .wrap = true,
+                                });
                         }
 
                         if (u.right_pressed_id() == rowId)

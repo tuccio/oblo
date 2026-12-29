@@ -72,7 +72,7 @@ namespace oblo::editor
         public:
             void sink(log::severity severity, time timestamp, cstring_view message) override
             {
-                m_logQueue.push(severity, m_baseTime - timestamp, message);
+                m_logQueue.push(severity, timestamp - m_baseTime, message);
             }
 
             void set_base_time(time baseTime)

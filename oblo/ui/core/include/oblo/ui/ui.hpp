@@ -219,6 +219,10 @@ namespace oblo::ui
         // Truncates the text with "..." to fit the width the label had last frame.
         // Requires a non-empty id and a non-fit width (e.g. percent_size) to be meaningful.
         bool ellipsis{};
+
+        // Wraps the text across multiple lines to fit the width the label had last frame.
+        // Requires a non-empty id and a non-fit width (e.g. fill_size or percent_size).
+        bool wrap{};
     };
 
     struct checkbox_style
