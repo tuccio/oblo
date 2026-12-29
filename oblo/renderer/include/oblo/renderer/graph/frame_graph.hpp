@@ -17,6 +17,7 @@ namespace oblo
     class frame_graph_template;
 
     struct frame_graph_impl;
+    struct frame_graph_node_desc;
     struct frame_graph_subgraph;
     struct frame_graph_output_desc;
 
@@ -43,6 +44,8 @@ namespace oblo
 
         h32<frame_graph_subgraph> instantiate(const frame_graph_template& graphTemplate, string_view name);
         void remove(h32<frame_graph_subgraph> graph);
+
+        bool swap_node_desc(h32<frame_graph_subgraph> graph, const frame_graph_node_desc& desc);
 
         bool connect(h32<frame_graph_subgraph> srcGraph,
             string_view srcName,
