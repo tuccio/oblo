@@ -17,7 +17,7 @@ namespace oblo::editor
     namespace
     {
         constexpr f32 g_filterWidth = 240.f;
-        constexpr f32 g_badgeWidth = 52.f;
+        constexpr f32 g_badgeWidth = 8.f;
         constexpr f32 g_dotSize = 6.f;
 
         constexpr u32 g_severityCount = 4;
@@ -27,13 +27,6 @@ namespace oblo::editor
             "[INFO]  ",
             "[WARN]  ",
             "[ERROR] ",
-        };
-
-        constexpr hashed_string_view g_severityNames[g_severityCount]{
-            "Debug"_hsv,
-            "Info"_hsv,
-            "Warn"_hsv,
-            "Error"_hsv,
         };
 
         constexpr ui::color g_severityColors[g_severityCount]{
@@ -150,7 +143,6 @@ namespace oblo::editor
                         "Filter logs..."_hsv,
                         {.width = ui::fixed_size(g_filterWidth)});
 
-                    string_builder pillText;
                     {
                         const ui::id_scope pillScope{u, "severity_pills"};
                         for (u32 s = 0; s < g_severityCount; ++s)
@@ -170,13 +162,13 @@ namespace oblo::editor
                                                 .id(pillId)
                                                 .direction(ui::layout_direction::left_to_right)
                                                 .width(ui::fit_size())
-                                                .height(ui::fit_size())
+                                                .height(ui::fill_size())
                                                 .background_color(bg)
                                                 .border_color(enabled ? ui::color{sevCol.r, sevCol.g, sevCol.b, 0.35f}
                                                                       : th.border)
                                                 .border_width(1.f)
                                                 .corner_radius(6.f)
-                                                .padding({8.f, 8.f, 3.f, 3.f})
+                                                .padding({10.f, 10.f, 3.f, 3.f})
                                                 .gap(5.f)
                                                 .align_y(ui::alignment_y::center)
                                                 .build(u.get_layout());
@@ -189,17 +181,6 @@ namespace oblo::editor
                                                    .corner_radius(g_dotSize * 0.5f)
                                                    .build(u.get_layout());
                                 }
-
-                                pillText.clear().format("{} {}",
-                                    g_severityNames[s].as<string_view>(),
-                                    severityCounts[s]);
-                                ui::label(u,
-                                    {},
-                                    hashed_string_view{pillText.view()},
-                                    {
-                                        .textColor = enabled ? th.text : th.textDisabled,
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                    });
                             }
 
                             if (u.was_clicked(pillId))
@@ -423,20 +404,14 @@ namespace oblo::editor
                                 auto badge =
                                     ui::container_builder{}
                                         .width(ui::fixed_size(g_badgeWidth))
-                                        .height(ui::fit_size())
+                                        .height(ui::fill_size())
                                         .background_color({sevCol.r, sevCol.g, sevCol.b, g_editorTheme.subtleTintAlpha})
+                                        .border_width(1.f)
+                                        .border_color({sevCol.r, sevCol.g, sevCol.b, 1.f})
                                         .corner_radius(g_editorTheme.smallCornerRadius)
                                         .padding({4.f, 4.f, 1.f, 1.f})
                                         .align(ui::alignment::center())
                                         .build(u.get_layout());
-
-                                ui::label(u,
-                                    {},
-                                    g_severityNames[sevIdx],
-                                    {
-                                        .textColor = sevCol,
-                                        .padding = {0.f, 0.f, 0.f, 0.f},
-                                    });
                             }
 
                             {
