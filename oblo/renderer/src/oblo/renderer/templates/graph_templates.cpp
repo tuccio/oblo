@@ -675,10 +675,150 @@ namespace oblo::main_view
                     &nrd_reblur_pathtracing::inMotionVectors);
 
                 const auto ptToneMapping = graph.add_node<tone_mapping_node>();
-                graph.connect(ptDenoiser,
-                    &nrd_reblur_pathtracing::outShadedImage,
-                    ptToneMapping,
-                    &tone_mapping_node::inHDR);
+
+                if (useVisibilityBuffer)
+                {
+                    // Composite volumetric fog + forward particles over hybrid path-tracing output using the
+                    // rasterized depth buffer. Uses its own fog inject node with inSurfelGI = false so it doesn't
+                    // pull the surfel GI pipeline into path-tracing frames.
+                    const auto ptFogInject = graph.add_node<volumetric_fog_inject>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inCameraBuffer);
+                    graph.bind(ptFogInject, &volumetric_fog_inject::inSurfelGI, false);
+                    graph.bind(ptFogInject, &volumetric_fog_inject::inShadows, true);
+                    graph.bind(ptFogInject, &volumetric_fog_inject::inHistoryWeight, 0.8f);
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outTimeBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inTimeBuffer);
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::inSceneTlas,
+                        ptFogInject,
+                        &volumetric_fog_inject::inSceneTlas);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettings,
+                        ptFogInject,
+                        &volumetric_fog_inject::inFogSettings);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inFogSettingsBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogVolumesBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inFogVolumesBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inLightConfig,
+                        ptFogInject,
+                        &volumetric_fog_inject::inLightConfig);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inLightBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inLightBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inSkyboxSettingsBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inSkyboxSettingsBuffer);
+                    graph.connect(visibilityPass,
+                        &visibility_pass::outDepthBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inDepthBuffer);
+
+                    const auto ptParticleFogInject = graph.add_node<particle_fog_inject>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inCameraBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettings,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inFogSettings);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inFogSettingsBuffer);
+                    graph.connect(ptFogInject,
+                        &volumetric_fog_inject::outScatteringVolume,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inOutScatteringVolume);
+                    graph.connect(particleSim,
+                        &particle_simulate::outRenderItems,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inEmitters);
+
+                    const auto ptFogIntegrate = graph.add_node<volumetric_fog_integrate>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inCameraBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettings,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inFogSettings);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inFogSettingsBuffer);
+                    graph.connect(ptParticleFogInject,
+                        &particle_fog_inject::outScatteringVolume,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inScatteringVolume);
+
+                    const auto ptFogComposite = graph.add_node<volumetric_fog_composite>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inCameraBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inFogSettingsBuffer);
+                    graph.connect(visibilityPass,
+                        &visibility_pass::outDepthBuffer,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inDepthBuffer);
+                    graph.connect(ptFogIntegrate,
+                        &volumetric_fog_integrate::outIntegratedVolume,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inIntegratedVolume);
+                    graph.connect(ptDenoiser,
+                        &nrd_reblur_pathtracing::outShadedImage,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inOutShadedImage);
+
+                    const auto ptParticleRender = graph.add_node<particle_render>();
+                    graph.connect(particleSim,
+                        &particle_simulate::outRenderItems,
+                        ptParticleRender,
+                        &particle_render::inEmitters);
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptParticleRender,
+                        &particle_render::inCameraBuffer);
+                    graph.connect(visibilityPass,
+                        &visibility_pass::outDepthBuffer,
+                        ptParticleRender,
+                        &particle_render::inDepthBuffer);
+                    graph.connect(ptFogComposite,
+                        &volumetric_fog_composite::outShadedImage,
+                        ptParticleRender,
+                        &particle_render::inOutShadedImage);
+
+                    graph.connect(ptParticleRender,
+                        &particle_render::outShadedImage,
+                        ptToneMapping,
+                        &tone_mapping_node::inHDR);
+                }
+                else
+                {
+                    graph.connect(ptDenoiser,
+                        &nrd_reblur_pathtracing::outShadedImage,
+                        ptToneMapping,
+                        &tone_mapping_node::inHDR);
+                }
+
                 graph.connect(exposureProvider,
                     &exposure_provider::inExposure,
                     ptToneMapping,
