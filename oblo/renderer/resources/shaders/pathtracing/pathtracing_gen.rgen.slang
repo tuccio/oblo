@@ -271,7 +271,8 @@ void main()
             primaryHitT,
             u_SceneTLAS,
             b_LightConfig,
-            b_LightData);
+            b_LightData,
+            2u);
         const uint startDepth = 1u;
 #else
         const ray_cone primaryCone = ray_cone_primary(b_CameraBuffer, launchSize);
@@ -294,7 +295,13 @@ void main()
                 ray.TMin = 1e-4f;
                 ray.TMax = 1e6f;
 
-                TraceRay(u_SceneTLAS, RAY_FLAG_NONE, 0xff, 0, 0, 0, ray, payload);
+                const uint rayFlags =
+#if USE_VISIBILITY_BUFFER
+                    depth >= 2u ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_NONE;
+#else
+                    RAY_FLAG_NONE;
+#endif
+                TraceRay(u_SceneTLAS, rayFlags, 0xff, 0, 0, 0, ray, payload);
 
                 if (payload.done)
                 {

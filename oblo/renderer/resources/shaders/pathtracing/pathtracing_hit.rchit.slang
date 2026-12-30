@@ -86,6 +86,12 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
 
     const pbr_material pbr = pbr_extract_parameters_lod(material, uv0, lodBase);
 
+#if USE_VISIBILITY_BUFFER
+    static const uint g_MaxOpaqueBounces = 2u;
+#else
+    static const uint g_MaxOpaqueBounces = 4u;
+#endif
+
     pathtracing_shade_hit(payload,
         positionWS,
         normalWS,
@@ -95,5 +101,6 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
         RayTCurrent(),
         u_SceneTLAS,
         b_LightConfig,
-        b_LightData);
+        b_LightData,
+        g_MaxOpaqueBounces);
 }

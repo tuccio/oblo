@@ -8,7 +8,8 @@ import renderer.random.random;
 import renderer.random.sampling;
 import renderer.shading.pbr;
 
-bool pathtracing_trace_visibility(RaytracingAccelerationStructure sceneTLAS, float3 positionWS, float3 L, float tMax)
+bool pathtracing_trace_visibility(
+    RaytracingAccelerationStructure sceneTLAS, float3 positionWS, float3 L, float tMax, uint extraRayFlags)
 {
     RayDesc ray;
     ray.Origin = positionWS;
@@ -20,7 +21,7 @@ bool pathtracing_trace_visibility(RaytracingAccelerationStructure sceneTLAS, flo
     shadow.isShadowed = true;
 
     TraceRay(sceneTLAS,
-        RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+        RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER | extraRayFlags,
         0xff,
         0,
         0,
@@ -39,7 +40,8 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
     float hitT,
     RaytracingAccelerationStructure sceneTLAS,
     light_config lightConfig,
-    StructuredBuffer<light_data> lightData)
+    StructuredBuffer<light_data> lightData,
+    uint maxOpaqueBounces = 4u)
 {
     const bool frontFace = dot(normalWS, -rayDir) >= 0.0f;
     const float3 N = frontFace ? normalWS : -normalWS;
@@ -138,8 +140,9 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
             const float NdotL = dot(N, L);
             if (NdotL > 0.0f)
             {
+                const uint shadowFlags = payload.depth >= 2u ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_NONE;
                 const bool isVisible = (light.flags & uint(light_flags.shadow_caster)) == 0u ||
-                    pathtracing_trace_visibility(sceneTLAS, positionWS + N * 1e-3f, L, maxDistance);
+                    pathtracing_trace_visibility(sceneTLAS, positionWS + N * 1e-3f, L, maxDistance, shadowFlags);
 
                 if (isVisible)
                 {
@@ -357,11 +360,10 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
     }
 
     // Limit opaque bounces independently so transmissive glass still gets the full 8-bounce budget.
-    static const uint g_MaxOpaqueBounces = 4u;
     if (pick < wCoat + wSpec || pick >= wCoat + wSpec + wTrans)
     {
         ++payload.opaqueBounces;
-        if (payload.opaqueBounces >= g_MaxOpaqueBounces)
+        if (payload.opaqueBounces >= maxOpaqueBounces)
         {
             payload.done = true;
         }
