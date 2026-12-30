@@ -60,6 +60,11 @@ namespace oblo
             ctx.reroute(source, outTexture);
         }
     };
+
+    struct exposure_provider
+    {
+        pin::data<f32> inExposure;
+    };
 }
 
 namespace oblo::main_view
@@ -555,14 +560,18 @@ namespace oblo::main_view
         graph.make_output(particleRender, &particle_render::outShadedImage, OutPreToneMapHDR);
         graph.make_input(postTransparentSelect, &optional_texture_override::inOverride, InPostTransparentHDR);
 
+        // Shared exposure input so secondary outputs (RT debug, path-tracing) don't pull in the lit pipeline.
+        const auto exposureProvider = graph.add_node<exposure_provider>();
+        graph.bind(exposureProvider, &exposure_provider::inExposure, 1.f);
+        graph.make_input(exposureProvider, &exposure_provider::inExposure, InExposure);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
         graph.connect(postTransparentSelect,
             &optional_texture_override::outTexture,
             toneMapping,
             &tone_mapping_node::inHDR);
-        graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
-        graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
+        graph.connect(exposureProvider, &exposure_provider::inExposure, toneMapping, &tone_mapping_node::inExposure);
 
         // Copies to the output textures
         if (cfg.withPicking)
@@ -599,7 +608,10 @@ namespace oblo::main_view
 
             const auto rtToneMapping = graph.add_node<tone_mapping_node>();
             graph.connect(raytracingDebug, &raytracing_debug::outShadedImage, rtToneMapping, &tone_mapping_node::inHDR);
-            graph.connect(toneMapping, &tone_mapping_node::inExposure, rtToneMapping, &tone_mapping_node::inExposure);
+            graph.connect(exposureProvider,
+                &exposure_provider::inExposure,
+                rtToneMapping,
+                &tone_mapping_node::inExposure);
 
             graph.make_output(rtToneMapping, &tone_mapping_node::outLDR, OutRTDebugImage);
         }
@@ -647,7 +659,10 @@ namespace oblo::main_view
                 &nrd_reblur_pathtracing::outShadedImage,
                 ptToneMapping,
                 &tone_mapping_node::inHDR);
-            graph.connect(toneMapping, &tone_mapping_node::inExposure, ptToneMapping, &tone_mapping_node::inExposure);
+            graph.connect(exposureProvider,
+                &exposure_provider::inExposure,
+                ptToneMapping,
+                &tone_mapping_node::inExposure);
 
             graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
         }
@@ -2070,6 +2085,7 @@ namespace oblo
         registry.register_node<particle_simulate>();
         registry.register_node<particle_render>();
         registry.register_node<optional_texture_override>();
+        registry.register_node<exposure_provider>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();
