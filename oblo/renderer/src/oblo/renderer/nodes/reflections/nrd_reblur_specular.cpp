@@ -91,8 +91,7 @@ namespace oblo
 
             const u32 frameIndex = ctx.get_current_frames_count();
             const vec2 jitter = make_nrd_half_res_jitter(frameIndex, halfRes);
-            const vec2 jitterPrev =
-                hasPrevCamera ? make_nrd_half_res_jitter(frameIndex - 1u, halfRes) : jitter;
+            const vec2 jitterPrev = hasPrevCamera ? make_nrd_half_res_jitter(frameIndex - 1u, halfRes) : jitter;
 
             const nrd::CommonSettings common = make_nrd_common_settings(resolution,
                 cam.view,
@@ -115,23 +114,23 @@ namespace oblo
                         .C = 1.f,
                     },
                 .checkerboardMode = nrd::CheckerboardMode::OFF,
-                .enableAntiFirefly = true,
+                .enableAntiFirefly = ctx.access(inEnableAntiFirefly),
             };
 
             runner.set_denoiser_settings(kReblurSpecularId, &reblur);
 
             const nrd_resource_binding bindings[] = {
                 {nrd::ResourceType::IN_SPEC_RADIANCE_HITDIST, ctx.access(inReflections), texture_usage::shader_read},
-                {nrd::ResourceType::IN_VIEWZ,
-                    ctx.access(halfRes ? inHalfViewZ : inViewZ),
-                    texture_usage::shader_read},
+                {nrd::ResourceType::IN_VIEWZ, ctx.access(halfRes ? inHalfViewZ : inViewZ), texture_usage::shader_read},
                 {nrd::ResourceType::IN_NORMAL_ROUGHNESS,
                     ctx.access(halfRes ? inHalfNormalRoughness : inNormalRoughness),
                     texture_usage::shader_read},
                 {nrd::ResourceType::IN_MV,
                     ctx.access(halfRes ? inHalfMotionVectors : inMotionVectors),
                     texture_usage::shader_read},
-                {nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST, ctx.access(outReflections), texture_usage::storage_write},
+                {nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST,
+                    ctx.access(outReflections),
+                    texture_usage::storage_write},
             };
 
             const nrd::Identifier ids[] = {kReblurSpecularId};

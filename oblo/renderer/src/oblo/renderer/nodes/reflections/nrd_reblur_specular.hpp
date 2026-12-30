@@ -14,6 +14,7 @@ namespace oblo
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
         pin::data<bool> inHalfRes;
+        pin::data<bool> inEnableAntiFirefly;
 
         pin::texture inReflections;
         pin::texture inViewZ;

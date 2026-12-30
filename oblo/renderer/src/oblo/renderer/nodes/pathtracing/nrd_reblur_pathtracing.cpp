@@ -111,7 +111,7 @@ namespace oblo
                             .B = 0.f,
                             .C = 1.f,
                         },
-                    .enableAntiFirefly = true,
+                    .enableAntiFirefly = ctx.access(inEnableAntiFirefly),
                 };
 
                 runner.set_denoiser_settings(kReblurDiffuseSpecularId, &reblur);

@@ -341,14 +341,30 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.nrd.enableAntiFirefly">
+    {
+        using type = bool;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::boolean,
+            .id = "7d2f9b14-5c81-4e6a-9b3f-2a6d8e1c4f05"_uuid,
+            .name = "Enable Anti-Firefly",
+            .category = "Graphics/NRD",
+            .defaultValue = property_value_wrapper{true},
+        };
+    };
+
     struct nrd_options
     {
         option_proxy<"r.nrd.splitScreen"> splitScreen;
+        option_proxy<"r.nrd.enableAntiFirefly"> enableAntiFirefly;
     };
 
     struct nrd_config
     {
         f32 splitScreen;
+        bool enableAntiFirefly;
     };
 
     template <>

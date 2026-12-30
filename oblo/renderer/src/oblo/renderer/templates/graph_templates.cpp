@@ -642,6 +642,8 @@ namespace oblo::main_view
 
                 graph.bind(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, 0.f);
                 graph.make_input(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, InNrdSplitScreen);
+                graph.bind(ptDenoiser, &nrd_reblur_pathtracing::inEnableAntiFirefly, true);
+                graph.make_input(ptDenoiser, &nrd_reblur_pathtracing::inEnableAntiFirefly, InNrdEnableAntiFirefly);
 
                 graph.connect(viewBuffers,
                     &view_buffers_node::inResolution,
@@ -1170,38 +1172,7 @@ namespace oblo::main_view
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsLightEstimatorData, InUpdatedSurfelsLightEstimatorData);
             graph.make_input(surfelsGI, &surfel_gi::inOutSurfelsLastUsage, InSurfelsLastUsage);
 
-            const auto reblurSurfels = graph.add_node<nrd_reblur_surfels>();
-
-            graph.connect(viewBuffers,
-                &view_buffers_node::inResolution,
-                reblurSurfels,
-                &nrd_reblur_surfels::inResolution);
-            graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
-            graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
-            graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurSurfels, &nrd_reblur_surfels::inHalfRes);
-            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, reblurSurfels, &nrd_reblur_surfels::inSurfelGI);
-            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
-            graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outHalfNormalRoughness,
-                reblurSurfels,
-                &nrd_reblur_surfels::inNormalRoughness);
-            graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outHalfMotionVectors,
-                reblurSurfels,
-                &nrd_reblur_surfels::inMotionVectors);
-
-            graph.connect(reblurSurfels,
-                &nrd_reblur_surfels::outSurfelGI,
-                deferredLighting,
-                &deferred_lighting::inSurfelGI);
-            graph.connect(reblurSurfels,
-                &nrd_reblur_surfels::outSurfelGI,
-                deferredLightingLayered,
-                &deferred_lighting::inSurfelGI);
-            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
-            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
-
-            // Real-Time Reflections (RT + NRD REBLUR Specular)
+            // Real-Time Reflections + Surfels GI (merged NRD REBLUR Diffuse+Specular)
             {
                 const auto reflectionsNode = graph.add_node<rt_reflections>();
                 connectShadingPass(reflectionsNode, h32<rt_reflections>{});
@@ -1316,59 +1287,75 @@ namespace oblo::main_view
                     fogInject,
                     &volumetric_fog_inject::inOutSurfelsLastUsage);
 
-                const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
+                const auto reblurMerged = graph.add_node<nrd_reblur_surfels_specular>();
                 graph.connect(viewBuffers,
                     &view_buffers_node::inResolution,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inResolution);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inResolution);
                 graph.connect(viewBuffers,
                     &view_buffers_node::inCameraData,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inCamera);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inCamera);
+                graph.make_input(reblurMerged, &nrd_reblur_surfels_specular::inGIDenoiseEnabled, InGIDenoise);
+                graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurMerged, &nrd_reblur_surfels_specular::inHalfRes);
+                graph.bind(reblurMerged, &nrd_reblur_surfels_specular::inEnableAntiFirefly, true);
+                graph.make_input(reblurMerged,
+                    &nrd_reblur_surfels_specular::inEnableAntiFirefly,
+                    InNrdEnableAntiFirefly);
+                graph.connect(surfelsGI,
+                    &surfel_gi::outSurfelGI,
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inSurfelGI);
                 graph.connect(reflectionsNode,
                     &rt_reflections::outReflections,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inReflections);
-                graph.connect(reflectionsNode,
-                    &rt_reflections::inHalfRes,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfRes);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inReflections);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outHalfViewZ,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfViewZ);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inHalfViewZ);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outHalfNormalRoughness,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfNormalRoughness);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inHalfNormalRoughness);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outHalfMotionVectors,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfMotionVectors);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inHalfMotionVectors);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outViewZ,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inViewZ);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inViewZ);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outNormalRoughness,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inNormalRoughness);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inNormalRoughness);
                 graph.connect(extraBuffersNode,
                     &visibility_extra_buffers::outMotionVectors,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inMotionVectors);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inMotionVectors);
 
-                graph.connect(reblurSpecular,
-                    &nrd_reblur_specular::outReflections,
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outSurfelGI,
+                    deferredLighting,
+                    &deferred_lighting::inSurfelGI);
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outSurfelGI,
+                    deferredLightingLayered,
+                    &deferred_lighting::inSurfelGI);
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outReflections,
                     deferredLighting,
                     &deferred_lighting::inReflections);
-                graph.connect(reblurSpecular,
-                    &nrd_reblur_specular::outReflections,
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outReflections,
                     deferredLightingLayered,
                     &deferred_lighting::inReflections);
 
+                graph.make_output(reblurMerged, &nrd_reblur_surfels_specular::outSurfelGI, OutGiSurfelsLitImage);
+                graph.make_output(reblurMerged, &nrd_reblur_surfels_specular::outValidation, OutNrdGIValidation);
                 graph.make_output(reflectionsNode, &rt_reflections::outReflections, OutRTReflections);
-                graph.make_output(reblurSpecular, &nrd_reblur_specular::outReflections, OutReflections);
+                graph.make_output(reblurMerged, &nrd_reblur_surfels_specular::outReflections, OutReflections);
             }
 
             {
@@ -2272,6 +2259,7 @@ namespace oblo
         registry.register_node<surfel_initializer>();
         registry.register_node<surfel_gi>();
         registry.register_node<nrd_reblur_surfels>();
+        registry.register_node<nrd_reblur_surfels_specular>();
         registry.register_node<surfel_tiling>();
         registry.register_node<surfel_spawner>();
         registry.register_node<surfel_update>();

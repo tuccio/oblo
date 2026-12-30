@@ -14,6 +14,7 @@ namespace oblo
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
         pin::data<f32> inSplitScreen;
+        pin::data<bool> inEnableAntiFirefly;
 
         pin::texture inDiffRadianceHitDist;
         pin::texture inSpecRadianceHitDist;

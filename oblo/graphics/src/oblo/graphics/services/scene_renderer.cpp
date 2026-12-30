@@ -267,6 +267,7 @@ namespace oblo
         for (h32<frame_graph_subgraph> view : m_sceneViews.keys())
         {
             m_frameGraph.set_input(view, main_view::InNrdSplitScreen, nrdConfig.splitScreen).assert_value();
+            m_frameGraph.set_input(view, main_view::InNrdEnableAntiFirefly, nrdConfig.enableAntiFirefly).assert_value();
         }
     }
 

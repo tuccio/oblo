@@ -49,6 +49,7 @@ namespace oblo::main_view
     constexpr string_view InGIHalfRes{"GIHalfRes"};
     constexpr string_view InNrdHalfRes{"NRDHalfRes"};
     constexpr string_view InNrdSplitScreen{"NRDSplitScreen"};
+    constexpr string_view InNrdEnableAntiFirefly{"NRDEnableAntiFirefly"};
     constexpr string_view InExposure{"Exposure"};
     constexpr string_view InReflectionsHalfRes{"ReflectionsHalfRes"};
     constexpr string_view InReflectionsRoughnessThreshold{"ReflectionsRoughnessThreshold"};
