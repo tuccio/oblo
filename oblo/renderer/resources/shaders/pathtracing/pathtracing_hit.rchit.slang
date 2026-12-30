@@ -128,7 +128,14 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
     }
     else if (payload.depth == 1u)
     {
-        payload.hitDistance = RayTCurrent();
+        if (payload.primaryIsSpecular)
+        {
+            payload.specHitDistance = RayTCurrent();
+        }
+        else
+        {
+            payload.diffHitDistance = RayTCurrent();
+        }
     }
 
     // Apply Beer-Lambert absorption and fast exit path when inside a transmissive dielectric medium.
@@ -212,8 +219,20 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
                     }
 
                     // Punctual and directional lights are not hit by miss rays, so NEE weight is 1.0 (no MIS needed).
-                    payload.radiance += payload.throughput * (diffuseOut + specularOut) * lightIntensity *
-                        float(b_LightConfig.lightsCount);
+                    const float3 lightWeight = payload.throughput * lightIntensity * float(b_LightConfig.lightsCount);
+                    if (payload.depth == 0u)
+                    {
+                        payload.diffRadiance += diffuseOut * lightWeight;
+                        payload.specRadiance += specularOut * lightWeight;
+                    }
+                    else if (payload.primaryIsSpecular)
+                    {
+                        payload.specRadiance += (diffuseOut + specularOut) * lightWeight;
+                    }
+                    else
+                    {
+                        payload.diffRadiance += (diffuseOut + specularOut) * lightWeight;
+                    }
                 }
             }
 
@@ -224,14 +243,29 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
                 const float backDot = pow(saturate(dot(V, -backH)), 4.0f);
                 const float3 backTrans = lightIntensity * backDot * pbr.subsurfaceColor *
                     (pbr.subsurfaceWeight * pbr.subsurfaceThickness * 0.6f) * float(b_LightConfig.lightsCount);
-                payload.radiance += payload.throughput * backTrans;
+                if (payload.depth == 0u || !payload.primaryIsSpecular)
+                {
+                    payload.diffRadiance += payload.throughput * backTrans;
+                }
+                else
+                {
+                    payload.specRadiance += payload.throughput * backTrans;
+                }
             }
         }
     }
 
     if (payload.depth > 0u)
     {
-        payload.radiance += min(float3(10.0f), payload.throughput * pbr.emissive);
+        const float3 emissiveContrib = min(float3(10.0f), payload.throughput * pbr.emissive);
+        if (payload.primaryIsSpecular)
+        {
+            payload.specRadiance += emissiveContrib;
+        }
+        else
+        {
+            payload.diffRadiance += emissiveContrib;
+        }
     }
 
     const float coatF = (frontFace && pbr.coatWeight > 0.0f)
@@ -258,6 +292,11 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
 
     if (pick < wCoat)
     {
+        if (payload.depth == 0u)
+        {
+            payload.primaryIsSpecular = true;
+        }
+
         const float bounceRoughness = clamp(pbr.coatRoughness, 0.02f, 1.0f);
         const float3 H = random_sample_ggx_vndf_normal(N, V, bounceRoughness, random_uniform_2d(payload.seed));
         float3 reflDir = reflect(-V, H);
@@ -275,6 +314,11 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
     }
     else if (pick < wCoat + wSpec)
     {
+        if (payload.depth == 0u)
+        {
+            payload.primaryIsSpecular = true;
+        }
+
         const float bounceRoughness = clamp(pbr.roughness, 0.02f, 1.0f);
         const float3 H = random_sample_ggx_vndf_normal(N, V, bounceRoughness, random_uniform_2d(payload.seed));
         float3 reflDir = reflect(-V, H);
@@ -299,6 +343,11 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
     }
     else if (pick < wCoat + wSpec + wTrans)
     {
+        if (payload.depth == 0u)
+        {
+            payload.primaryIsSpecular = true;
+        }
+
         const float3 H = pbr.roughness > 0.02f
             ? random_sample_ggx_vndf_normal(N, V, clamp(pbr.roughness, 0.02f, 1.0f), random_uniform_2d(payload.seed))
             : N;
@@ -331,6 +380,11 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
     }
     else
     {
+        if (payload.depth == 0u)
+        {
+            payload.primaryIsSpecular = false;
+        }
+
         const float3 effectiveAlbedo = (frontFace && pbr.coatWeight > 0.0f)
             ? pbr_coat_darkening(pbr.albedo, pbr.coatWeight, pbr.coatIOR, pbr.coatDarkening)
             : pbr.albedo;

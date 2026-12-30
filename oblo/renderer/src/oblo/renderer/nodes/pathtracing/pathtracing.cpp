@@ -44,7 +44,15 @@ namespace oblo
             });
         ptPassInstance = pass.get();
 
-        pass.create(outRadianceHitDist,
+        pass.create(outDiffRadianceHitDist,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r16g16b16a16_sfloat,
+            },
+            texture_usage::storage_write);
+
+        pass.create(outSpecRadianceHitDist,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -112,7 +120,8 @@ namespace oblo
         });
 
         bindingTable.bind_textures({
-            {"t_OutRadianceHitDist"_hsv, outRadianceHitDist},
+            {"t_OutDiffRadianceHitDist"_hsv, outDiffRadianceHitDist},
+            {"t_OutSpecRadianceHitDist"_hsv, outSpecRadianceHitDist},
             {"t_OutAlbedo"_hsv, outAlbedo},
             {"t_OutEmissive"_hsv, outEmissive},
             {"t_OutViewZ"_hsv, outViewZ},

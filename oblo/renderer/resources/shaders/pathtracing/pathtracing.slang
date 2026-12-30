@@ -2,7 +2,8 @@ module pathtracing;
 
 public struct pathtracing_payload
 {
-    public float3 radiance;
+    public float3 diffRadiance;
+    public float3 specRadiance;
     public float3 throughput;
 
     public float3 primaryAlbedo;
@@ -11,11 +12,13 @@ public struct pathtracing_payload
     public float3 primaryNormalWS;
     public float primaryRoughness;
     public bool primaryHit;
+    public bool primaryIsSpecular;
 
     public float3 origin;
     public float3 direction;
 
-    public float hitDistance;
+    public float diffHitDistance;
+    public float specHitDistance;
     public float coneWidth;
     public float coneSpreadAngle;
     public uint depth;

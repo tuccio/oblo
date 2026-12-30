@@ -9,20 +9,22 @@
 
 namespace oblo
 {
-    struct nrd_reblur_diffuse
+    struct nrd_reblur_pathtracing
     {
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
         pin::data<f32> inSplitScreen;
 
-        pin::texture inRadianceHitDist;
+        pin::texture inDiffRadianceHitDist;
+        pin::texture inSpecRadianceHitDist;
         pin::texture inAlbedo;
         pin::texture inEmissive;
         pin::texture inViewZ;
         pin::texture inNormalRoughness;
         pin::texture inMotionVectors;
 
-        pin::texture denoisedRadiance;
+        pin::texture denoisedDiffRadiance;
+        pin::texture denoisedSpecRadiance;
         pin::texture outShadedImage;
 
         h32<empty_pass_instance> denoisePassInstance;

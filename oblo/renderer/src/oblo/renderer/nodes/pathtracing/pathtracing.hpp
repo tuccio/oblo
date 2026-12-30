@@ -18,7 +18,8 @@ namespace oblo
 
         pin::buffer inSkyboxSettingsBuffer;
 
-        pin::texture outRadianceHitDist;
+        pin::texture outDiffRadianceHitDist;
+        pin::texture outSpecRadianceHitDist;
         pin::texture outAlbedo;
         pin::texture outEmissive;
         pin::texture outViewZ;

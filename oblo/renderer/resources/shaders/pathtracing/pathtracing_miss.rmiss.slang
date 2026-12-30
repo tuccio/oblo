@@ -8,7 +8,8 @@ struct skybox_settings
     uint g_SkyboxTexture;
 };
 
-[[vk::binding(3, 0)]] ConstantBuffer<skybox_settings> b_SkyboxSettings;
+[[vk::binding(3, 0)]]
+ConstantBuffer<skybox_settings> b_SkyboxSettings;
 
 [shader("miss")]
 void main(inout pathtracing_payload payload)
@@ -23,9 +24,13 @@ void main(inout pathtracing_payload payload)
         payload.primaryEmissive = skyRadiance;
         payload.primaryHit = false;
     }
+    else if (payload.primaryIsSpecular)
+    {
+        payload.specRadiance += payload.throughput * skyRadiance;
+    }
     else
     {
-        payload.radiance += payload.throughput * skyRadiance;
+        payload.diffRadiance += payload.throughput * skyRadiance;
     }
 
     payload.done = true;
