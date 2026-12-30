@@ -22,6 +22,7 @@ public struct pathtracing_payload
     public float coneWidth;
     public float coneSpreadAngle;
     public uint depth;
+    public uint opaqueBounces;
     public uint seed;
 
     public bool done;

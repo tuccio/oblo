@@ -415,4 +415,15 @@ void main(inout pathtracing_payload payload, in BuiltInTriangleIntersectionAttri
 
         payload.throughput /= p;
     }
+
+    // Limit opaque bounces independently so transmissive glass still gets the full 8-bounce budget.
+    static const uint g_MaxOpaqueBounces = 4u;
+    if (pick < wCoat + wSpec || pick >= wCoat + wSpec + wTrans)
+    {
+        ++payload.opaqueBounces;
+        if (payload.opaqueBounces >= g_MaxOpaqueBounces)
+        {
+            payload.done = true;
+        }
+    }
 }

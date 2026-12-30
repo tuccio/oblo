@@ -15,7 +15,14 @@ ConstantBuffer<skybox_settings> b_SkyboxSettings;
 void main(inout pathtracing_payload payload)
 {
     const float2 uv = skybox_uv_from_ray_direction(WorldRayDirection());
-    const float4 color = texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, 0.0f);
+    // Keep primary rays and sharp specular/glass reflections crisp at mip 0;
+    // sample coarser mips for diffuse and rough indirect rays to reduce skybox texture cache thrashing.
+    float lod = 0.0f;
+    if (payload.depth > 0u)
+    {
+        lod = payload.primaryIsSpecular ? clamp(log2(max(payload.coneSpreadAngle * 1024.0f, 1.0f)), 0.0f, 6.0f) : 3.0f;
+    }
+    const float4 color = texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, lod);
     const float3 skyRadiance = color.xyz * b_SkyboxSettings.g_SkyboxMultiplier;
 
     if (payload.depth == 0u)

@@ -81,6 +81,7 @@ void main()
         payload.coneSpreadAngle = primaryCone.spreadAngle;
         payload.diffHitDistance = g_HitDistNormRange;
         payload.specHitDistance = g_HitDistNormRange;
+        payload.opaqueBounces = 0u;
         payload.done = false;
 
         for (uint depth = 0u; depth < g_MaxBounces; ++depth)
