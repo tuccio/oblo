@@ -616,55 +616,79 @@ namespace oblo::main_view
             graph.make_output(rtToneMapping, &tone_mapping_node::outLDR, OutRTDebugImage);
         }
 
-        // Path-Tracing, uses visibility pass for first hit and does direct and indirect lighting with RT pipelines
-
+        // Path-Tracing:
+        // - OutPathTracingImage: pure RT primary rays + bounces
+        // - OutPathTracingIndirectImage: rasterized visibility buffer primary hit + RT bounces
         {
-            const auto pathtracingNode = graph.add_node<pathtracing>();
-            const auto ptDenoiser = graph.add_node<nrd_reblur_pathtracing>();
+            const auto addPathTracingPipeline = [&](bool useVisibilityBuffer, string_view outputName)
+            {
+                const auto pathtracingNode = graph.add_node<pathtracing>();
+                const auto ptDenoiser = graph.add_node<nrd_reblur_pathtracing>();
 
-            connectShadingPass(pathtracingNode, h32<pathtracing>{});
+                if (useVisibilityBuffer)
+                {
+                    connectVisibilityShadingPass(pathtracingNode, h32<pathtracing>{});
+                    graph.connect(visibilityPass,
+                        &visibility_pass::inEntitySetBuffer,
+                        pathtracingNode,
+                        &pathtracing::inEntitySetBuffer);
+                }
+                else
+                {
+                    connectShadingPass(pathtracingNode, h32<pathtracing>{});
+                }
 
-            graph.bind(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, 0.f);
-            graph.make_input(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, InNrdSplitScreen);
+                graph.bind(pathtracingNode, &pathtracing::inUseVisibilityBuffer, useVisibilityBuffer);
 
-            graph.connect(viewBuffers,
-                &view_buffers_node::inResolution,
-                ptDenoiser,
-                &nrd_reblur_pathtracing::inResolution);
-            graph.connect(viewBuffers, &view_buffers_node::inCameraData, ptDenoiser, &nrd_reblur_pathtracing::inCamera);
-            graph.connect(pathtracingNode,
-                &pathtracing::outDiffRadianceHitDist,
-                ptDenoiser,
-                &nrd_reblur_pathtracing::inDiffRadianceHitDist);
-            graph.connect(pathtracingNode,
-                &pathtracing::outSpecRadianceHitDist,
-                ptDenoiser,
-                &nrd_reblur_pathtracing::inSpecRadianceHitDist);
-            graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_pathtracing::inAlbedo);
-            graph.connect(pathtracingNode, &pathtracing::outEmissive, ptDenoiser, &nrd_reblur_pathtracing::inEmissive);
-            graph.connect(pathtracingNode, &pathtracing::outViewZ, ptDenoiser, &nrd_reblur_pathtracing::inViewZ);
-            graph.connect(pathtracingNode,
-                &pathtracing::outNormalRoughness,
-                ptDenoiser,
-                &nrd_reblur_pathtracing::inNormalRoughness);
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outMotionVectors,
-                ptDenoiser,
-                &nrd_reblur_pathtracing::inMotionVectors);
+                graph.bind(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, 0.f);
+                graph.make_input(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, InNrdSplitScreen);
 
-            // Path-Tracing pass outputs HDR, and has its own tone-mapping, which leats to the RT debug output
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inResolution,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inResolution);
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inCameraData,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inCamera);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outDiffRadianceHitDist,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inDiffRadianceHitDist);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outSpecRadianceHitDist,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inSpecRadianceHitDist);
+                graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_pathtracing::inAlbedo);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outEmissive,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inEmissive);
+                graph.connect(pathtracingNode, &pathtracing::outViewZ, ptDenoiser, &nrd_reblur_pathtracing::inViewZ);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outNormalRoughness,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inNormalRoughness);
+                graph.connect(extraBuffersNode,
+                    &visibility_extra_buffers::outMotionVectors,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inMotionVectors);
 
-            const auto ptToneMapping = graph.add_node<tone_mapping_node>();
-            graph.connect(ptDenoiser,
-                &nrd_reblur_pathtracing::outShadedImage,
-                ptToneMapping,
-                &tone_mapping_node::inHDR);
-            graph.connect(exposureProvider,
-                &exposure_provider::inExposure,
-                ptToneMapping,
-                &tone_mapping_node::inExposure);
+                const auto ptToneMapping = graph.add_node<tone_mapping_node>();
+                graph.connect(ptDenoiser,
+                    &nrd_reblur_pathtracing::outShadedImage,
+                    ptToneMapping,
+                    &tone_mapping_node::inHDR);
+                graph.connect(exposureProvider,
+                    &exposure_provider::inExposure,
+                    ptToneMapping,
+                    &tone_mapping_node::inExposure);
 
-            graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
+                graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, outputName);
+            };
+
+            addPathTracingPipeline(false, OutPathTracingImage);
+            addPathTracingPipeline(true, OutPathTracingIndirectImage);
         }
 
         // Culling + draw call generation

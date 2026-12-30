@@ -37,10 +37,16 @@ namespace oblo
     void pathtracing::build(const frame_graph_build_context& ctx)
     {
         const auto resolution = ctx.access(inResolution);
+        const bool useVisibilityBuffer = ctx.has_source(inVisibilityBuffer) && ctx.access(inUseVisibilityBuffer);
+
+        const hashed_string_view defines[] = {
+            useVisibilityBuffer ? "USE_VISIBILITY_BUFFER 1"_hsv : "USE_VISIBILITY_BUFFER 0"_hsv,
+        };
 
         const auto pass = ctx.raytracing_pass(ptPass,
             {
                 .maxPipelineRayRecursionDepth = 2u,
+                .defines = defines,
             });
         ptPassInstance = pass.get();
 
@@ -101,6 +107,12 @@ namespace oblo
 
         pass.acquire(inMeshDatabase, buffer_usage::storage_read);
 
+        if (useVisibilityBuffer)
+        {
+            pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
+            pass.acquire(inEntitySetBuffer, buffer_usage::storage_read);
+        }
+
         acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
         randomSeed = ctx.get_random_generator().generate();
@@ -110,23 +122,55 @@ namespace oblo
     {
         binding_table bindingTable;
 
-        bindingTable.bind_buffers({
-            {"b_InstanceTables"_hsv, inInstanceTables},
-            {"b_MeshTables"_hsv, inMeshDatabase},
-            {"b_CameraBuffer"_hsv, inCameraBuffer},
-            {"b_LightConfig"_hsv, inLightConfig},
-            {"b_LightData"_hsv, inLightBuffer},
-            {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
-        });
+        const bool useVisibilityBuffer = ctx.has_source(inVisibilityBuffer) && ctx.access(inUseVisibilityBuffer);
 
-        bindingTable.bind_textures({
-            {"t_OutDiffRadianceHitDist"_hsv, outDiffRadianceHitDist},
-            {"t_OutSpecRadianceHitDist"_hsv, outSpecRadianceHitDist},
-            {"t_OutAlbedo"_hsv, outAlbedo},
-            {"t_OutEmissive"_hsv, outEmissive},
-            {"t_OutViewZ"_hsv, outViewZ},
-            {"t_OutNormalRoughness"_hsv, outNormalRoughness},
-        });
+        if (useVisibilityBuffer)
+        {
+            bindingTable.bind_buffers({
+                {"b_InstanceTables"_hsv, inInstanceTables},
+                {"b_MeshTables"_hsv, inMeshDatabase},
+                {"b_CameraBuffer"_hsv, inCameraBuffer},
+                {"b_LightConfig"_hsv, inLightConfig},
+                {"b_LightData"_hsv, inLightBuffer},
+                {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
+                {"b_EcsEntitySet"_hsv, inEntitySetBuffer},
+            });
+        }
+        else
+        {
+            bindingTable.bind_buffers({
+                {"b_InstanceTables"_hsv, inInstanceTables},
+                {"b_MeshTables"_hsv, inMeshDatabase},
+                {"b_CameraBuffer"_hsv, inCameraBuffer},
+                {"b_LightConfig"_hsv, inLightConfig},
+                {"b_LightData"_hsv, inLightBuffer},
+                {"b_SkyboxSettings"_hsv, inSkyboxSettingsBuffer},
+            });
+        }
+
+        if (useVisibilityBuffer)
+        {
+            bindingTable.bind_textures({
+                {"t_InVisibilityBuffer"_hsv, inVisibilityBuffer},
+                {"t_OutDiffRadianceHitDist"_hsv, outDiffRadianceHitDist},
+                {"t_OutSpecRadianceHitDist"_hsv, outSpecRadianceHitDist},
+                {"t_OutAlbedo"_hsv, outAlbedo},
+                {"t_OutEmissive"_hsv, outEmissive},
+                {"t_OutViewZ"_hsv, outViewZ},
+                {"t_OutNormalRoughness"_hsv, outNormalRoughness},
+            });
+        }
+        else
+        {
+            bindingTable.bind_textures({
+                {"t_OutDiffRadianceHitDist"_hsv, outDiffRadianceHitDist},
+                {"t_OutSpecRadianceHitDist"_hsv, outSpecRadianceHitDist},
+                {"t_OutAlbedo"_hsv, outAlbedo},
+                {"t_OutEmissive"_hsv, outEmissive},
+                {"t_OutViewZ"_hsv, outViewZ},
+                {"t_OutNormalRoughness"_hsv, outNormalRoughness},
+            });
+        }
 
         bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);
 

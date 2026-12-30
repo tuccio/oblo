@@ -49,6 +49,7 @@ namespace oblo
         motion_vectors,
         raytracing_debug,
         pathtracing,
+        pathtracing_indirect,
         gi_surfels,
         gi_surfels_lighting,
         gi_surfels_lit,

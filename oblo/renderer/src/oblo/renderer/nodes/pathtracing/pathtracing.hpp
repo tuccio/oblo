@@ -30,6 +30,10 @@ namespace oblo
 
         pin::buffer inMeshDatabase;
 
+        pin::texture inVisibilityBuffer;
+        pin::buffer inEntitySetBuffer;
+        pin::data<bool> inUseVisibilityBuffer;
+
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;
         pin::acceleration_structure inSceneTlas;
