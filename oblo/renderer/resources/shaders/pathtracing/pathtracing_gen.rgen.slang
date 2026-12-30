@@ -4,24 +4,37 @@ import renderer.geometry.ray_cone;
 import renderer.nrd.nrd;
 import renderer.random.random;
 
-[[vk::binding(16, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(11, 0)]] RaytracingAccelerationStructure u_SceneTLAS;
+[[vk::binding(16, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(11, 0)]]
+RaytracingAccelerationStructure u_SceneTLAS;
 
-[[vk::binding(20, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutRadianceHitDist;
-[[vk::binding(21, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutAlbedo;
-[[vk::binding(22, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> t_OutEmissive;
-[[vk::binding(23, 0)]] [[vk::image_format("r32f")]] RWTexture2D<float> t_OutViewZ;
-[[vk::binding(24, 0)]] [[vk::image_format("rgb10_a2")]] RWTexture2D<float4> t_OutNormalRoughness;
+[[vk::binding(20, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutRadianceHitDist;
+[[vk::binding(21, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutAlbedo;
+[[vk::binding(22, 0)]]
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> t_OutEmissive;
+[[vk::binding(23, 0)]]
+[[vk::image_format("r32f")]]
+RWTexture2D<float> t_OutViewZ;
+[[vk::binding(24, 0)]]
+[[vk::image_format("rgb10_a2")]]
+RWTexture2D<float4> t_OutNormalRoughness;
 
 struct push_constants
 {
     uint randomSeed;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
-static const uint g_SamplesPerPixel = 2u;
-static const uint g_MaxBounces = 4u;
+static const uint g_SamplesPerPixel = 1u;
+static const uint g_MaxBounces = 8u;
 static const float g_HitDistNormRange = 10.0f;
 
 [shader("raygeneration")]
@@ -68,7 +81,7 @@ void main()
             RayDesc ray;
             ray.Origin = payload.origin;
             ray.Direction = payload.direction;
-            ray.TMin = 1e-2f;
+            ray.TMin = 1e-4f;
             ray.TMax = 1e6f;
 
             TraceRay(u_SceneTLAS, RAY_FLAG_NONE, 0xff, 0, 0, 0, ray, payload);
