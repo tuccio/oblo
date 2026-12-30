@@ -26,14 +26,14 @@ RWTexture2D<uint2> t_InVisibilityBuffer;
 RWTexture2D<float4> t_OutGBuffer0;
 [[vk::binding(13, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_OutGBuffer1;
-[[vk::binding(14, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_OutGBuffer2;
+[[vk::binding(14, 0), vk::image_format("r11f_g11f_b10f")]]
+RWTexture2D<float3> t_OutGBuffer2;
 
 void write_empty_pixel(uint2 screenPos)
 {
     t_OutGBuffer0[screenPos] = float4(0.0f);
     t_OutGBuffer1[screenPos] = float4(0.0f);
-    t_OutGBuffer2[screenPos] = float4(0.0f);
+    t_OutGBuffer2[screenPos] = float3(0.0f);
 }
 
 [shader("compute")]
@@ -188,7 +188,6 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     gbuffer2 g2;
     g2.emissive = pbr.emissive;
-    g2.ior = pbr.ior;
 
     t_OutGBuffer0[screenPos] = gbuffer_pack(g0);
     t_OutGBuffer1[screenPos] = gbuffer_pack(g1);

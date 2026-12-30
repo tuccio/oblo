@@ -53,7 +53,7 @@ namespace oblo
             {
                 .width = resolution.x,
                 .height = resolution.y,
-                .format = gpu::image_format::r16g16b16a16_sfloat,
+                .format = gpu::image_format::b10g11r11_ufloat_pack32,
                 .debugLabel = "GBuffer 2",
             },
             texture_usage::storage_write);

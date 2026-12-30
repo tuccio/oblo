@@ -10,7 +10,6 @@ public struct pbr_gbuffer_parameters
     public float metalness;
     public float roughness;
     public float3 emissive;
-    public float ior;
 };
 
 public pbr_gbuffer_parameters pbr_extract_gbuffer_parameters(
@@ -20,7 +19,6 @@ public pbr_gbuffer_parameters pbr_extract_gbuffer_parameters(
     p.albedo = material->albedo;
     p.metalness = material->metalness;
     p.roughness = material->roughness;
-    p.ior = material->ior;
 
     const uint albedoTexture = material->albedoTexture;
     if (albedoTexture != 0u)

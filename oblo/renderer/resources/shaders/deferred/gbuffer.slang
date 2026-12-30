@@ -17,7 +17,6 @@ public struct gbuffer1
 public struct gbuffer2
 {
     public float3 emissive;
-    public float ior;
 };
 
 public float4 gbuffer_pack(gbuffer0 g)
@@ -30,9 +29,9 @@ public float4 gbuffer_pack(gbuffer1 g)
     return nrd_pack_normal_and_roughness(g.normal, g.roughness, NRD_MATERIAL_ID_PBR_OPAQUE);
 }
 
-public float4 gbuffer_pack(gbuffer2 g)
+public float3 gbuffer_pack(gbuffer2 g)
 {
-    return float4(g.emissive, g.ior);
+    return g.emissive;
 }
 
 public void gbuffer_unpack(out gbuffer0 g, float4 t)
@@ -48,8 +47,7 @@ public void gbuffer_unpack(out gbuffer1 g, float4 t)
     g.roughness = unpacked.w;
 }
 
-public void gbuffer_unpack(out gbuffer2 g, float4 t)
+public void gbuffer_unpack(out gbuffer2 g, float3 t)
 {
-    g.emissive = t.xyz;
-    g.ior = t.w;
+    g.emissive = t;
 }
