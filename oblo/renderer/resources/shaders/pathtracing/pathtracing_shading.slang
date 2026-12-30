@@ -46,10 +46,15 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
     const float3 V = -rayDir;
     const float NdotV = max(dot(N, V), 1e-5f);
 
+    // Demodulate primary diffuse irradiance by albedo so NRD REBLUR preserves crisp texture detail
+    // without affecting un-demodulated specular, coat, fuzz, thin-film, or glass refraction.
+    const float3 safeInvAlbedo = float3(pbr.albedo.x > 1e-4f ? 1.0f / pbr.albedo.x : 0.0f,
+        pbr.albedo.y > 1e-4f ? 1.0f / pbr.albedo.y : 0.0f,
+        pbr.albedo.z > 1e-4f ? 1.0f / pbr.albedo.z : 0.0f);
+
     if (payload.depth == 0u)
     {
-        // Keep primaryAlbedo = 1 so NRD composite preserves true color for metals, glass, thin-film, coat, and fuzz.
-        payload.primaryAlbedo = float3(1.0f);
+        payload.primaryAlbedo = pbr.albedo;
         payload.primaryEmissive = pbr.emissive;
         payload.primaryPositionWS = positionWS;
         payload.primaryNormalWS = N;
@@ -152,7 +157,7 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
                     const float3 lightWeight = payload.throughput * lightIntensity * float(lightConfig.lightsCount);
                     if (payload.depth == 0u)
                     {
-                        payload.diffRadiance += diffuseOut * lightWeight;
+                        payload.diffRadiance += diffuseOut * safeInvAlbedo * lightWeight;
                         payload.specRadiance += specularOut * lightWeight;
                     }
                     else if (payload.primaryIsSpecular)
@@ -173,7 +178,11 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
                 const float backDot = pow(saturate(dot(V, -backH)), 4.0f);
                 const float3 backTrans = lightIntensity * backDot * pbr.subsurfaceColor *
                     (pbr.subsurfaceWeight * pbr.subsurfaceThickness * 0.6f) * float(lightConfig.lightsCount);
-                if (payload.depth == 0u || !payload.primaryIsSpecular)
+                if (payload.depth == 0u)
+                {
+                    payload.diffRadiance += payload.throughput * backTrans * safeInvAlbedo;
+                }
+                else if (!payload.primaryIsSpecular)
                 {
                     payload.diffRadiance += payload.throughput * backTrans;
                 }
@@ -322,7 +331,8 @@ public void pathtracing_shade_hit(inout pathtracing_payload payload,
             ? lerp(float3(1.0f), pbr.subsurfaceColor, saturate(pbr.subsurfaceWeight))
             : float3(1.0f);
         const float3 kD = (1.0f - pbr.metalness) * saturate(float3(1.0f) - baseF) / max(1.0f - baseSpecWeight, 1e-4f);
-        payload.throughput *= coatTint * effectiveAlbedo * kD * sssTint;
+        const float3 bounceAlbedo = payload.depth == 0u ? effectiveAlbedo * safeInvAlbedo : effectiveAlbedo;
+        payload.throughput *= coatTint * bounceAlbedo * kD * sssTint;
         payload.direction = random_sample_cosine_hemisphere(N, random_uniform_2d(payload.seed));
         payload.origin = positionWS + N * 1e-3f;
         const float diffuseBounceSpread = 0.25f;

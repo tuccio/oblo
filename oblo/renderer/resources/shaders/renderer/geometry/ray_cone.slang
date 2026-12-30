@@ -11,8 +11,7 @@ public struct ray_cone
 public ray_cone ray_cone_primary(camera_buffer camera, uint2 launchSize)
 {
     // Derive pixel angular spread directly from invProjection at NDC (0,0) and (0, 2/h)
-    const float pixelAngle =
-        atan(2.0f * abs(camera.invProjection[1][1]) / float(max(launchSize.y, 1u)));
+    const float pixelAngle = atan(2.0f * abs(camera.invProjection[1][1]) / float(max(launchSize.y, 1u)));
 
     ray_cone cone;
     cone.width = 0.0f;
@@ -38,12 +37,15 @@ public ray_cone ray_cone_bounce(ray_cone cone, float hitT, float surfaceSpreadAn
 
 // Returns the texture-resolution-independent base LOD term.
 // Add 0.5 * log2(texWidth * texHeight) per texture before sampling.
-public float ray_cone_compute_lod_base(
-    ray_cone coneAtHit,
+public float ray_cone_compute_lod_base(ray_cone coneAtHit,
     float3 rayDirWS,
     float3 normalWS,
-    float3 p0WS, float3 p1WS, float3 p2WS,
-    float2 uv0, float2 uv1, float2 uv2)
+    float3 p0WS,
+    float3 p1WS,
+    float3 p2WS,
+    float2 uv0,
+    float2 uv1,
+    float2 uv2)
 {
     const float pa = length(cross(p1WS - p0WS, p2WS - p0WS));
     const float2 dUV1 = uv1 - uv0;
@@ -56,7 +58,7 @@ public float ray_cone_compute_lod_base(
     }
 
     const float triLod = 0.5f * log2(ta / pa);
-    const float cosTheta = max(abs(dot(normalWS, rayDirWS)), 1e-3f);
+    const float cosTheta = max(abs(dot(normalWS, rayDirWS)), 0.1f);
     const float coneTerm = log2(max(abs(coneAtHit.width), 1e-6f) / cosTheta);
 
     return triLod + coneTerm;
