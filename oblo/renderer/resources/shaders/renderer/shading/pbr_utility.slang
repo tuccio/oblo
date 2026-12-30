@@ -4,6 +4,50 @@ import renderer.material;
 import renderer.shading.pbr;
 import renderer.textures;
 
+public struct pbr_gbuffer_parameters
+{
+    public float3 albedo;
+    public float metalness;
+    public float roughness;
+    public float3 emissive;
+    public float ior;
+};
+
+public pbr_gbuffer_parameters pbr_extract_gbuffer_parameters(
+    gpu_material* material, float2 uv0, float2 uv0DDX, float2 uv0DDY)
+{
+    pbr_gbuffer_parameters p;
+    p.albedo = material->albedo;
+    p.metalness = material->metalness;
+    p.roughness = material->roughness;
+    p.ior = material->ior;
+
+    const uint albedoTexture = material->albedoTexture;
+    if (albedoTexture != 0u)
+    {
+        p.albedo *= texture_sample_2d_grad(albedoTexture, sampler_id.user, uv0, uv0DDX, uv0DDY).xyz;
+    }
+
+    const uint mrTexture = material->metalnessRoughnessTexture;
+    if (mrTexture != 0u)
+    {
+        const float4 mr = texture_sample_2d_grad(mrTexture, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY);
+        p.metalness *= mr.x;
+        p.roughness *= mr.y;
+    }
+
+    float3 emitted = material->emissive;
+
+    const uint emissiveTexture = material->emissiveTexture;
+    if (emissiveTexture != 0u)
+    {
+        emitted *= texture_sample_2d_grad(emissiveTexture, sampler_id.linear_repeat, uv0, uv0DDX, uv0DDY).xyz;
+    }
+
+    p.emissive = emitted;
+    return p;
+}
+
 public pbr_material pbr_extract_parameters(gpu_material material, float2 uv0, float2 uv0DDX, float2 uv0DDY)
 {
     pbr_material pbr;
