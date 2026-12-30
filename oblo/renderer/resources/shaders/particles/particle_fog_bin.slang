@@ -36,19 +36,41 @@ RWStructuredBuffer<particle_fog_cluster> b_Clusters;
 [[vk::binding(7, 0)]]
 ConstantBuffer<particle_frame_params> b_Params;
 
-void add_to_cluster(uint3 coord, uint3 cSize, uint3 fixedRgb)
+uint get_max_cluster_fixed()
+{
+    const float maxFixed = min(64000.0f * max(b_FogClusterParams.fixedScale, 1.0f), 2147483647.0f);
+    return uint(maxFixed);
+}
+
+void interlocked_add_saturate(inout uint target, uint value, uint maxValue)
+{
+    uint prev;
+    InterlockedAdd(target, value, prev);
+    if (prev > maxValue - value)
+    {
+        // Maybe we could just assign here
+        InterlockedMax(target, maxValue);
+    }
+}
+
+void add_to_cluster(uint3 coord, uint3 cSize, uint3 fixedRgb, uint maxValue)
 {
     const uint clusterIdx = coord.x + coord.y * cSize.x + coord.z * cSize.x * cSize.y;
-    InterlockedAdd(b_Clusters[clusterIdx].r, fixedRgb.x);
-    InterlockedAdd(b_Clusters[clusterIdx].g, fixedRgb.y);
-    InterlockedAdd(b_Clusters[clusterIdx].b, fixedRgb.z);
+    interlocked_add_saturate(b_Clusters[clusterIdx].r, fixedRgb.x, maxValue);
+    interlocked_add_saturate(b_Clusters[clusterIdx].g, fixedRgb.y, maxValue);
+    interlocked_add_saturate(b_Clusters[clusterIdx].b, fixedRgb.z, maxValue);
     InterlockedAdd(b_Clusters[clusterIdx].count, 1u);
 }
 
 void splat_world_point(float3 worldPos, float3 radiance, float radiusWorld, float nearPlane, float farPlane)
 {
+    if (any(isnan(worldPos)) || any(isinf(worldPos)) || any(isnan(radiance)) || any(isinf(radiance)))
+    {
+        return;
+    }
+
     const float4 clip = mul(b_CameraBuffer.viewProjection, float4(worldPos, 1.0f));
-    if (clip.w <= 0.0f || clip.w < nearPlane || clip.w > farPlane)
+    if (clip.w <= 0.0f || clip.w < nearPlane || clip.w > farPlane || isnan(clip.w) || isinf(clip.w))
     {
         return;
     }
@@ -77,23 +99,26 @@ void splat_world_point(float3 worldPos, float3 radiance, float radiusWorld, floa
     const float centerWeight = 1.0f / (1.0f + neighborCount * 0.5f);
     const float neighborWeight = 0.5f * centerWeight;
 
-    const uint3 centerRgb = uint3(min(radiance * centerWeight * b_FogClusterParams.fixedScale, float3(16777215.0f)));
-    add_to_cluster(uint3(center), cSize, centerRgb);
+    const uint maxFixed = get_max_cluster_fixed();
+    const float maxFixedF = float(maxFixed);
+    const uint3 centerRgb =
+        uint3(clamp(radiance * centerWeight * b_FogClusterParams.fixedScale, float3(0.0f), float3(maxFixedF)));
+    add_to_cluster(uint3(center), cSize, centerRgb, maxFixed);
 
     if (neighborCount > 0.0f)
     {
         const uint3 neighborRgb =
-            uint3(min(radiance * neighborWeight * b_FogClusterParams.fixedScale, float3(16777215.0f)));
+            uint3(clamp(radiance * neighborWeight * b_FogClusterParams.fixedScale, float3(0.0f), float3(maxFixedF)));
 
         if (spreadX)
         {
             if (center.x > 0)
             {
-                add_to_cluster(uint3(center + int3(-1, 0, 0)), cSize, neighborRgb);
+                add_to_cluster(uint3(center + int3(-1, 0, 0)), cSize, neighborRgb, maxFixed);
             }
             if (center.x + 1 < int(cSize.x))
             {
-                add_to_cluster(uint3(center + int3(1, 0, 0)), cSize, neighborRgb);
+                add_to_cluster(uint3(center + int3(1, 0, 0)), cSize, neighborRgb, maxFixed);
             }
         }
 
@@ -101,11 +126,11 @@ void splat_world_point(float3 worldPos, float3 radiance, float radiusWorld, floa
         {
             if (center.y > 0)
             {
-                add_to_cluster(uint3(center + int3(0, -1, 0)), cSize, neighborRgb);
+                add_to_cluster(uint3(center + int3(0, -1, 0)), cSize, neighborRgb, maxFixed);
             }
             if (center.y + 1 < int(cSize.y))
             {
-                add_to_cluster(uint3(center + int3(0, 1, 0)), cSize, neighborRgb);
+                add_to_cluster(uint3(center + int3(0, 1, 0)), cSize, neighborRgb, maxFixed);
             }
         }
 
@@ -113,11 +138,11 @@ void splat_world_point(float3 worldPos, float3 radiance, float radiusWorld, floa
         {
             if (center.z > 0)
             {
-                add_to_cluster(uint3(center + int3(0, 0, -1)), cSize, neighborRgb);
+                add_to_cluster(uint3(center + int3(0, 0, -1)), cSize, neighborRgb, maxFixed);
             }
             if (center.z + 1 < int(cSize.z))
             {
-                add_to_cluster(uint3(center + int3(0, 0, 1)), cSize, neighborRgb);
+                add_to_cluster(uint3(center + int3(0, 0, 1)), cSize, neighborRgb, maxFixed);
             }
         }
     }
@@ -143,7 +168,12 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 
     const float nearPlane = fog_near_plane(b_CameraBuffer);
     const float farPlane = fog_far_plane(b_CameraBuffer, b_FogSettings);
-    const float3 radiance = max(p.color.rgb, float3(0.0f)) * (p.emissive * p.color.a);
+    const float3 rawRadiance = max(p.color.rgb, float3(0.0f)) * (p.emissive * p.color.a);
+    if (any(isnan(rawRadiance)) || any(isinf(rawRadiance)))
+    {
+        return;
+    }
+    const float3 radiance = clamp(rawRadiance, float3(0.0f), float3(64000.0f));
     const float radiusWorld = max(p.size * 0.5f, 0.0f);
 
     if (b_Params.alignment == particle_alignment.velocity_stretched)

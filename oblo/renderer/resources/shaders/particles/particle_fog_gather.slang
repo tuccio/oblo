@@ -76,13 +76,15 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID)
     const float3 y1 = lerp(x01, x11, f.y);
     const float3 gathered = lerp(y0, y1, f.z);
 
-    if (max(gathered.x, max(gathered.y, gathered.z)) <= 1e-6f)
+    if (any(isnan(gathered)) || any(isinf(gathered)) || max(gathered.x, max(gathered.y, gathered.z)) <= 1e-6f)
     {
         return;
     }
 
-    const float4 current = t_OutScatteringVolume[dispatchThreadId];
+    const float4 rawCurrent = t_OutScatteringVolume[dispatchThreadId];
+    const float4 current =
+        any(isnan(rawCurrent)) || any(isinf(rawCurrent)) ? float4(0.0f) : max(rawCurrent, float4(0.0f));
     const float3 scattering = max(b_FogSettings.scattering, float3(current.a * 0.5f));
-    const float3 added = clamp(gathered * b_FogClusterParams.intensity * scattering, float3(0.0f), float3(64.0f));
+    const float3 added = max(gathered * b_FogClusterParams.intensity * scattering, float3(0.0f));
     t_OutScatteringVolume[dispatchThreadId] = float4(current.rgb + added, current.a);
 }
