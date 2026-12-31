@@ -1,31 +1,18 @@
 import deferred.gbuffer;
+import reflections.rt_common;
 import renderer.camera;
-import renderer.geometry.barycentric;
-import renderer.instance_id;
 import renderer.instances;
 import renderer.lights;
 import renderer.material;
-import renderer.meshes.mesh_attributes;
-import renderer.meshes.mesh_handle;
-import renderer.meshes.mesh_indices_rt;
-import renderer.meshes.mesh_table;
 import renderer.quad;
 import renderer.random.random;
 import renderer.random.sampling;
 import renderer.shading.pbr;
 import renderer.shading.pbr_utility;
-import renderer.textures;
 import renderer.utility.hash_map;
-import skybox.skybox_utility;
 import surfels.contribution;
 import surfels.surfel_data;
 import visibility.visibility_buffer;
-
-struct skybox_settings
-{
-    float3 g_SkyboxMultiplier;
-    uint g_SkyboxTexture;
-};
 
 [[vk::binding(0, 0)]]
 ConstantBuffer<light_config> b_LightConfig;
@@ -68,55 +55,20 @@ StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 RWStructuredBuffer<uint> b_SurfelsLastUsage;
 #endif
 
-float3 sample_skybox(float3 dir)
-{
-    const float2 uv = skybox_uv_from_ray_direction(dir);
-    return texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, 0.0f).xyz *
-        b_SkyboxSettings.g_SkyboxMultiplier;
-}
-
-bool trace_shadow_ray(float3 origin, float3 normalWS, float3 L, float tMax)
-{
-    const float bias = 0.01f;
-    RayDesc shadowRay;
-    shadowRay.Origin = origin + normalWS * bias;
-    shadowRay.Direction = L;
-    shadowRay.TMin = bias;
-    shadowRay.TMax = tMax;
-
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
-        shadowQuery;
-    shadowQuery.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, shadowRay);
-    shadowQuery.Proceed();
-
-    return shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-}
-
 float3 shade_refract_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr_material pbr)
 {
     float3 color = pbr.emissive;
 
     // Direct lighting with directional shadow rays so shadowed regions seen through glass stay shadowed.
-    for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
-    {
-        const light_data light = b_LightData[lightIndex];
-        float3 L;
-        const float3 contribution = light_contribution(light, hitPosWS, L);
-        if (dot(hitNormalWS, L) <= 0.0f || max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
-        {
-            continue;
-        }
-
-        if (light.type == uint(light_type.directional))
-        {
-            if (trace_shadow_ray(hitPosWS, hitNormalWS, L, 1e6f))
-            {
-                continue;
-            }
-        }
-
-        color += contribution * pbr_brdf(hitNormalWS, viewWS, L, pbr);
-    }
+    color += rt_eval_direct_lighting_directional(u_SceneTLAS,
+        b_LightConfig,
+        b_LightData,
+        hitPosWS,
+        hitNormalWS,
+        viewWS,
+        pbr,
+        0.01f,
+        true);
 
 #if USE_SURFEL_GI
     // Surfel GI on the refracted hit so interiors match the main deferred pass.
@@ -133,23 +85,24 @@ float3 shade_refract_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr
         false);
 
     color += giContribution * pbr_brdf_diffuse(hitNormalWS, viewWS, hitNormalWS, pbr);
+    color += rt_metallic_surfel_fallback(hitNormalWS, viewWS, pbr, giContribution);
 #else
     const float skyFactor = 0.5f + 0.5f * hitNormalWS.y;
-    color += pbr.albedo * sample_skybox(hitNormalWS) * (0.25f + 0.25f * skyFactor) * (1.0f - pbr.metalness);
-#endif
+    color += pbr.albedo * rt_sample_skybox(b_SkyboxSettings, hitNormalWS) * (0.25f + 0.25f * skyFactor) *
+        (1.0f - pbr.metalness);
 
-    // Sky-visibility-gated env reflection for metallic surfaces seen through glass.
     if (pbr.metalness > 0.0f)
     {
         const float3 secRefl = reflect(-viewWS, hitNormalWS);
-        if (!trace_shadow_ray(hitPosWS, hitNormalWS, secRefl, 40.0f))
+        if (!rt_trace_shadow_ray(u_SceneTLAS, hitPosWS, hitNormalWS, secRefl, 40.0f, 0.01f))
         {
             const float NdotV = max(dot(hitNormalWS, viewWS), 1e-5f);
             const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
             const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
-            color += sample_skybox(secRefl) * (F0 * dfg.x + dfg.y) * pbr.metalness;
+            color += rt_sample_skybox(b_SkyboxSettings, secRefl) * (F0 * dfg.x + dfg.y) * pbr.metalness;
         }
     }
+#endif
 
     return color;
 }
@@ -169,57 +122,31 @@ float3 trace_refract_ray(float3 origin, float3 dir, float ior, out float outDist
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
     {
         outDist = 0.8f;
-        return sample_skybox(rayDesc.Direction);
+        return rt_sample_skybox(b_SkyboxSettings, rayDesc.Direction);
     }
 
     outDist = min(query.CommittedRayT(), 2.5f);
 
-    uint instanceTableId;
-    uint instanceId;
-    instance_parse_global_id(query.CommittedInstanceID(), instanceTableId, instanceId);
-
-    const mesh_handle hitMesh = get_instance_data(instanceTableId, MeshHandles, instanceId);
-    const gpu_material hitMat = get_instance_data(instanceTableId, Materials, instanceId);
-
-    const float2 hitBary = query.CommittedTriangleBarycentrics();
-    barycentric_coords bc;
-    bc.lambda = float3(1.0f - hitBary.x - hitBary.y, hitBary.x, hitBary.y);
-
-    const mesh_table meshTable = mesh_table_fetch(hitMesh);
-    const uint3 vertexIndices = mesh_get_primitive_indices(meshTable, hitMesh, query.CommittedPrimitiveIndex());
-
-    float3 triNormal[3];
-    float2 triUV0[3];
-    [unroll]
-    for (uint i = 0u; i < 3u; ++i)
-    {
-        const uint vid = vertexIndices[i];
-        triNormal[i] = mesh_get_normal(meshTable, vid);
-        triUV0[i] = mesh_get_uv0(meshTable, vid);
-    }
-
-    const float3x4 w2o = query.CommittedWorldToObject3x4();
-    float3 hitNormalWS = normalize(mul(barycentric_interpolate(bc, triNormal), (float3x3) w2o));
-    if (dot(hitNormalWS, -rayDesc.Direction) < 0.0f)
-    {
-        hitNormalWS = -hitNormalWS;
-    }
-    const float2 hitUV0 = barycentric_interpolate(bc, triUV0);
-    const float3 hitPosWS = rayDesc.Origin + rayDesc.Direction * query.CommittedRayT();
-    const pbr_material hitPbr = pbr_extract_parameters_lod(hitMat, hitUV0, 0.0f);
+    const rt_hit_surface hit = rt_fetch_hit_surface(query.CommittedInstanceID(),
+        query.CommittedPrimitiveIndex(),
+        query.CommittedTriangleBarycentrics(),
+        query.CommittedWorldToObject3x4(),
+        rayDesc.Origin,
+        rayDesc.Direction,
+        query.CommittedRayT());
 
     // If we hit the back face of a transmissive shell, trace one exit ray to see the scene behind it.
-    if (hitMat.transmissionWeight > 0.0f)
+    if (hit.material->transmissionWeight > 0.0f)
     {
-        float3 exitDir = refract(rayDesc.Direction, hitNormalWS, ior);
+        float3 exitDir = refract(rayDesc.Direction, hit.normalWS, ior);
         if (dot(exitDir, exitDir) < 1e-4f)
         {
-            exitDir = reflect(rayDesc.Direction, hitNormalWS);
+            exitDir = reflect(rayDesc.Direction, hit.normalWS);
         }
         exitDir = normalize(exitDir);
 
         RayDesc exitRay;
-        exitRay.Origin = hitPosWS - hitNormalWS * 0.01f;
+        exitRay.Origin = hit.positionWS - hit.normalWS * 0.01f;
         exitRay.Direction = exitDir;
         exitRay.TMin = 0.01f;
         exitRay.TMax = 40.0f;
@@ -230,39 +157,23 @@ float3 trace_refract_ray(float3 origin, float3 dir, float ior, out float outDist
 
         if (exitQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
         {
-            uint eTableId;
-            uint eInstId;
-            instance_parse_global_id(exitQuery.CommittedInstanceID(), eTableId, eInstId);
-            const mesh_handle eMesh = get_instance_data(eTableId, MeshHandles, eInstId);
-            const gpu_material eMat = get_instance_data(eTableId, Materials, eInstId);
-            const float2 eBary = exitQuery.CommittedTriangleBarycentrics();
-            barycentric_coords ebc;
-            ebc.lambda = float3(1.0f - eBary.x - eBary.y, eBary.x, eBary.y);
-            const mesh_table eTable = mesh_table_fetch(eMesh);
-            const uint3 eIdx = mesh_get_primitive_indices(eTable, eMesh, exitQuery.CommittedPrimitiveIndex());
-            float3 eNorm[3];
-            float2 eUV[3];
-            [unroll]
-            for (uint i = 0u; i < 3u; ++i)
-            {
-                eNorm[i] = mesh_get_normal(eTable, eIdx[i]);
-                eUV[i] = mesh_get_uv0(eTable, eIdx[i]);
-            }
-            float3 eNormalWS =
-                normalize(mul(barycentric_interpolate(ebc, eNorm), (float3x3) exitQuery.CommittedWorldToObject3x4()));
-            if (dot(eNormalWS, -exitRay.Direction) < 0.0f)
-            {
-                eNormalWS = -eNormalWS;
-            }
-            const float3 ePosWS = exitRay.Origin + exitRay.Direction * exitQuery.CommittedRayT();
-            const pbr_material ePbr = pbr_extract_parameters_lod(eMat, barycentric_interpolate(ebc, eUV), 0.0f);
-            return shade_refract_hit(ePosWS, eNormalWS, -exitRay.Direction, ePbr);
+            const rt_hit_surface exitHit = rt_fetch_hit_surface(exitQuery.CommittedInstanceID(),
+                exitQuery.CommittedPrimitiveIndex(),
+                exitQuery.CommittedTriangleBarycentrics(),
+                exitQuery.CommittedWorldToObject3x4(),
+                exitRay.Origin,
+                exitRay.Direction,
+                exitQuery.CommittedRayT());
+
+            const pbr_material ePbr = pbr_extract_parameters_lod(exitHit.material, exitHit.uv0, 0.0f);
+            return shade_refract_hit(exitHit.positionWS, exitHit.normalWS, -exitRay.Direction, ePbr);
         }
 
-        return sample_skybox(exitRay.Direction);
+        return rt_sample_skybox(b_SkyboxSettings, exitRay.Direction);
     }
 
-    return shade_refract_hit(hitPosWS, hitNormalWS, -rayDesc.Direction, hitPbr);
+    const pbr_material hitPbr = pbr_extract_parameters_lod(hit.material, hit.uv0, 0.0f);
+    return shade_refract_hit(hit.positionWS, hit.normalWS, -rayDesc.Direction, hitPbr);
 }
 
 [shader("compute")]
@@ -288,8 +199,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
-    if (mat.transmissionWeight <= 0.0f)
+    gpu_material* mat = get_instance_data_ptr(vb.instanceTableId, Materials, vb.instanceId);
+    const float transmissionWeight = mat->transmissionWeight;
+    if (transmissionWeight <= 0.0f)
     {
         return;
     }
@@ -314,7 +226,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
             random_sample_ggx_vndf_normal(normalWS, viewWS, clamp(g1.roughness, 0.04f, 1.0f), random_uniform_2d(seed));
     }
 
-    const float ior = max(mat.ior, 1.0f);
+    const float ior = max(mat->ior, 1.0f);
     const float F0 = pbr_f0(ior);
     const float F = pbr_fresnel_schlick(NdotV, F0);
     const float3 rayDir = -viewWS;
@@ -356,9 +268,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 #endif
 
     // Beer-Lambert absorption through colored glass (thick paths look richer/darker).
-    const float3 absorption = max(float3(1.0f) - mat.albedo, float3(0.0f));
+    const float3 absorption = max(float3(1.0f) - mat->albedo, float3(0.0f));
     const float3 transmittance = exp(-absorption * opticalDist * 2.5f);
-    const float3 glassColor = transmitted * transmittance * (1.0f - F) * saturate(mat.transmissionWeight);
+    const float3 glassColor = transmitted * transmittance * (1.0f - F) * saturate(transmissionWeight);
 
     const float4 baseShaded = t_InOutShadedImage[screenPos];
     t_InOutShadedImage[screenPos] = float4(baseShaded.rgb + glassColor, baseShaded.a);
