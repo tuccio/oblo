@@ -2,6 +2,7 @@
 
 #include <oblo/core/dynamic_array.hpp>
 #include <oblo/core/string/cstring_view.hpp>
+#include <oblo/core/string/hashed_string_view.hpp>
 #include <oblo/core/uuid.hpp>
 #include <oblo/ecs/forward.hpp>
 #include <oblo/editor/data/time_stats.hpp>
@@ -63,7 +64,7 @@ namespace oblo::editor
         bool m_hasViewportSlot{};
         uuid m_loadedSceneId{};
         gizmo_handler m_gizmoHandler{};
-        dynamic_array<cstring_view> m_viewportModes;
+        dynamic_array<hashed_string_view> m_viewportModes;
         frame_graph* m_frameGraph{};
         f32 m_fpsAccumTime{};
         u32 m_fpsAccumFrames{};

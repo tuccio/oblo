@@ -3900,25 +3900,35 @@ namespace oblo::ui
 
         const font_state currentFont = resolve_font(ctx, style.font, style.fontSize);
 
-        add_text(ctx.get_layout(),
-            {
-                .text = headerText,
-                .color = style.textColor,
-                .font = currentFont.font,
-                .fontSize = currentFont.fontSize,
-            });
+        {
+            const auto textClip = container_builder{}
+                                      .direction(layout_direction::left_to_right)
+                                      .width(fill_size())
+                                      .height(fit_size())
+                                      .align(alignment::center_left())
+                                      .clip_children(true)
+                                      .build(ctx.get_layout());
+
+            add_text(ctx.get_layout(),
+                {
+                    .text = headerText,
+                    .color = style.textColor,
+                    .font = currentFont.font,
+                    .fontSize = currentFont.fontSize,
+                });
+        }
 
         {
-            auto iconBox = container_builder{}
-                               .width(fixed_size(10.f))
-                               .height(fixed_size(10.f))
-                               .align(alignment::center())
-                               .floating({
-                                   .anchorPoint = alignment::center_right(),
-                                   .selfPoint = alignment::center_right(),
-                                   .offset = {-style.padding.right, 0.f},
-                               })
-                               .build(ctx.get_layout());
+            const auto iconBox = container_builder{}
+                                     .width(fixed_size(10.f))
+                                     .height(fixed_size(10.f))
+                                     .align(alignment::center())
+                                     .floating({
+                                         .anchorPoint = alignment::center_right(),
+                                         .selfPoint = alignment::center_right(),
+                                         .offset = {-style.padding.right, 0.f},
+                                     })
+                                     .build(ctx.get_layout());
 
             add_icon(ctx.get_layout(),
                 {

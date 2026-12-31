@@ -111,7 +111,7 @@ namespace oblo::editor
             std::underlying_type_t<viewport_mode> value;
             std::memcpy(&value, viewportModeValues.data() + sizeof(viewport_mode) * i, sizeof(viewport_mode));
 
-            m_viewportModes[value] = viewportModeNames[i];
+            m_viewportModes[value] = hashed_string_view{viewportModeNames[i]};
         }
 
         m_gizmoHandler.init();
@@ -550,7 +550,7 @@ namespace oblo::editor
                             ui::combo_box_builder modeCombo{
                                 uiCtx,
                                 modeBtnId,
-                                hashed_string_view{string_view{m_viewportModes[usize(v.mode)]}},
+                                m_viewportModes[usize(v.mode)],
                                 {
                                     .idleColor = openMode ? t.frameBgHovered : idleBg,
                                     .hoverColor = t.frameBgHovered,
