@@ -111,8 +111,8 @@ float3 shade_hit(float3 positionWS, float3 normalWS, float3 viewWS, pbr_material
 {
     float3 reflected = pbr.emissive;
 
-    // Directional lights are evaluated deterministically (always shadowed) to avoid mirror flicker.
-    // Punctual lights use 1-sample RIS (Talbot et al. 2005) so cost is 1 shadow ray regardless of light count.
+    // Use 1-sample RIS (Talbot et al. 2005) across all lights (directional + punctual)
+    // so direct lighting at reflection hits costs at most 1 shadow ray per hit.
     float risWeightSum = 0.0f;
     float risChosenWeight = 0.0f;
     float3 risChosenRadiance = float3(0.0f);
@@ -131,30 +131,19 @@ float3 shade_hit(float3 positionWS, float3 normalWS, float3 viewWS, pbr_material
         }
 
         const float3 unshadowed = contribution * pbr_brdf_diffuse(normalWS, viewWS, L, pbr);
-
-        if (light.type == uint(light_type.directional))
+        const float w = dot(unshadowed, float3(0.2126f, 0.7152f, 0.0722f));
+        if (w <= 0.0f)
         {
-            if (!trace_shadow_ray(positionWS, normalWS, L, 1e6f))
-            {
-                reflected += unshadowed;
-            }
+            continue;
         }
-        else
-        {
-            const float w = dot(unshadowed, float3(0.2126f, 0.7152f, 0.0722f));
-            if (w <= 0.0f)
-            {
-                continue;
-            }
 
-            risWeightSum += w;
-            if (random_uniform_1d(seed) * risWeightSum < w)
-            {
-                risChosenWeight = w;
-                risChosenRadiance = unshadowed;
-                risChosenL = L;
-                risChosenMaxDist = length(light.position - positionWS);
-            }
+        risWeightSum += w;
+        if (random_uniform_1d(seed) * risWeightSum < w)
+        {
+            risChosenWeight = w;
+            risChosenRadiance = unshadowed;
+            risChosenL = L;
+            risChosenMaxDist = light.type == uint(light_type.directional) ? 1e6f : length(light.position - positionWS);
         }
     }
 
@@ -177,20 +166,15 @@ float3 shade_hit(float3 positionWS, float3 normalWS, float3 viewWS, pbr_material
 
     reflected += giContribution * pbr_brdf_diffuse(normalWS, viewWS, normalWS, pbr);
 
-    // Fallback env reflection for metallic secondary hits, gated by a sky visibility ray
-    // so occluded indoor metals don't leak the bright outdoor skybox through walls/roofs.
+    // Approximate metallic secondary reflections using surfel GI instead of tracing an extra
+    // sky-visibility ray (avoids both the incoherent bounce ray and indoor skybox leaks).
     if (pbr.metalness > 0.0f)
     {
-        const float3 secReflectDir = reflect(-viewWS, normalWS);
-        if (!trace_shadow_ray(positionWS, normalWS, secReflectDir, c_PushConstants.maxDistance))
-        {
-            const float3 envColor = sample_skybox(secReflectDir);
-            const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
-            const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
-            const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
-            const float3 specWeight = F0 * dfg.x + dfg.y;
-            reflected += envColor * specWeight * pbr.metalness;
-        }
+        const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
+        const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
+        const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
+        const float3 specWeight = F0 * dfg.x + dfg.y;
+        reflected += giContribution * specWeight * pbr.metalness;
     }
 
     return reflected;
