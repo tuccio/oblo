@@ -18,7 +18,8 @@ namespace oblo
 
         pin::buffer inSkyboxSettingsBuffer;
 
-        pin::texture outRadianceHitDist;
+        pin::texture outDiffRadianceHitDist;
+        pin::texture outSpecRadianceHitDist;
         pin::texture outAlbedo;
         pin::texture outEmissive;
         pin::texture outViewZ;
@@ -28,6 +29,10 @@ namespace oblo
         h32<raytracing_pass_instance> ptPassInstance;
 
         pin::buffer inMeshDatabase;
+
+        pin::texture inVisibilityBuffer;
+        pin::buffer inEntitySetBuffer;
+        pin::data<bool> inUseVisibilityBuffer;
 
         pin::buffer inInstanceTables;
         pin::data<instance_data_table_buffers_span> inInstanceBuffers;

@@ -13,7 +13,7 @@
 #include <oblo/renderer/nodes/particles/particle_fog_inject.hpp>
 #include <oblo/renderer/nodes/particles/particle_render.hpp>
 #include <oblo/renderer/nodes/particles/particle_simulate.hpp>
-#include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
+#include <oblo/renderer/nodes/pathtracing/nrd_reblur_pathtracing.hpp>
 #include <oblo/renderer/nodes/pathtracing/pathtracing.hpp>
 #include <oblo/renderer/nodes/postprocess/blur_nodes.hpp>
 #include <oblo/renderer/nodes/postprocess/selection_outline.hpp>
@@ -59,6 +59,11 @@ namespace oblo
             const pin::texture source = hasOverride ? inOverride : inDefault;
             ctx.reroute(source, outTexture);
         }
+    };
+
+    struct exposure_provider
+    {
+        pin::data<f32> inExposure;
     };
 }
 
@@ -555,14 +560,18 @@ namespace oblo::main_view
         graph.make_output(particleRender, &particle_render::outShadedImage, OutPreToneMapHDR);
         graph.make_input(postTransparentSelect, &optional_texture_override::inOverride, InPostTransparentHDR);
 
+        // Shared exposure input so secondary outputs (RT debug, path-tracing) don't pull in the lit pipeline.
+        const auto exposureProvider = graph.add_node<exposure_provider>();
+        graph.bind(exposureProvider, &exposure_provider::inExposure, 1.f);
+        graph.make_input(exposureProvider, &exposure_provider::inExposure, InExposure);
+
         // Outputs of the main passes
         const auto toneMapping = graph.add_node<tone_mapping_node>();
         graph.connect(postTransparentSelect,
             &optional_texture_override::outTexture,
             toneMapping,
             &tone_mapping_node::inHDR);
-        graph.bind(toneMapping, &tone_mapping_node::inExposure, 1.f);
-        graph.make_input(toneMapping, &tone_mapping_node::inExposure, InExposure);
+        graph.connect(exposureProvider, &exposure_provider::inExposure, toneMapping, &tone_mapping_node::inExposure);
 
         // Copies to the output textures
         if (cfg.withPicking)
@@ -599,47 +608,229 @@ namespace oblo::main_view
 
             const auto rtToneMapping = graph.add_node<tone_mapping_node>();
             graph.connect(raytracingDebug, &raytracing_debug::outShadedImage, rtToneMapping, &tone_mapping_node::inHDR);
-            graph.connect(toneMapping, &tone_mapping_node::inExposure, rtToneMapping, &tone_mapping_node::inExposure);
+            graph.connect(exposureProvider,
+                &exposure_provider::inExposure,
+                rtToneMapping,
+                &tone_mapping_node::inExposure);
 
             graph.make_output(rtToneMapping, &tone_mapping_node::outLDR, OutRTDebugImage);
         }
 
-        // Path-Tracing, uses visibility pass for first hit and does direct and indirect lighting with RT pipelines
-
+        // Path-Tracing:
+        // - OutPathTracingImage: pure RT primary rays + bounces
+        // - OutPathTracingIndirectImage: rasterized visibility buffer primary hit + RT bounces
         {
-            const auto pathtracingNode = graph.add_node<pathtracing>();
-            const auto ptDenoiser = graph.add_node<nrd_reblur_diffuse>();
+            const auto addPathTracingPipeline = [&](bool useVisibilityBuffer, string_view outputName)
+            {
+                const auto pathtracingNode = graph.add_node<pathtracing>();
+                const auto ptDenoiser = graph.add_node<nrd_reblur_pathtracing>();
 
-            connectShadingPass(pathtracingNode, h32<pathtracing>{});
+                if (useVisibilityBuffer)
+                {
+                    connectVisibilityShadingPass(pathtracingNode, h32<pathtracing>{});
+                    graph.connect(visibilityPass,
+                        &visibility_pass::inEntitySetBuffer,
+                        pathtracingNode,
+                        &pathtracing::inEntitySetBuffer);
+                }
+                else
+                {
+                    connectShadingPass(pathtracingNode, h32<pathtracing>{});
+                }
 
-            graph.bind(ptDenoiser, &nrd_reblur_diffuse::inSplitScreen, 0.f);
-            graph.make_input(ptDenoiser, &nrd_reblur_diffuse::inSplitScreen, InNrdSplitScreen);
+                graph.bind(pathtracingNode, &pathtracing::inUseVisibilityBuffer, useVisibilityBuffer);
 
-            graph.connect(viewBuffers, &view_buffers_node::inResolution, ptDenoiser, &nrd_reblur_diffuse::inResolution);
-            graph.connect(viewBuffers, &view_buffers_node::inCameraData, ptDenoiser, &nrd_reblur_diffuse::inCamera);
-            graph.connect(pathtracingNode,
-                &pathtracing::outRadianceHitDist,
-                ptDenoiser,
-                &nrd_reblur_diffuse::inRadianceHitDist);
-            graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_diffuse::inAlbedo);
-            graph.connect(pathtracingNode, &pathtracing::outEmissive, ptDenoiser, &nrd_reblur_diffuse::inEmissive);
-            graph.connect(pathtracingNode, &pathtracing::outViewZ, ptDenoiser, &nrd_reblur_diffuse::inViewZ);
-            graph.connect(pathtracingNode,
-                &pathtracing::outNormalRoughness,
-                ptDenoiser,
-                &nrd_reblur_diffuse::inNormalRoughness);
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outMotionVectors,
-                ptDenoiser,
-                &nrd_reblur_diffuse::inMotionVectors);
+                graph.bind(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, 0.f);
+                graph.make_input(ptDenoiser, &nrd_reblur_pathtracing::inSplitScreen, InNrdSplitScreen);
+                graph.bind(ptDenoiser, &nrd_reblur_pathtracing::inEnableAntiFirefly, true);
+                graph.make_input(ptDenoiser, &nrd_reblur_pathtracing::inEnableAntiFirefly, InNrdEnableAntiFirefly);
 
-            // Path-Tracing pass outputs HDR, and has its own tone-mapping, which leats to the RT debug output
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inResolution,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inResolution);
+                graph.connect(viewBuffers,
+                    &view_buffers_node::inCameraData,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inCamera);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outDiffRadianceHitDist,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inDiffRadianceHitDist);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outSpecRadianceHitDist,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inSpecRadianceHitDist);
+                graph.connect(pathtracingNode, &pathtracing::outAlbedo, ptDenoiser, &nrd_reblur_pathtracing::inAlbedo);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outEmissive,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inEmissive);
+                graph.connect(pathtracingNode, &pathtracing::outViewZ, ptDenoiser, &nrd_reblur_pathtracing::inViewZ);
+                graph.connect(pathtracingNode,
+                    &pathtracing::outNormalRoughness,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inNormalRoughness);
+                graph.connect(extraBuffersNode,
+                    &visibility_extra_buffers::outMotionVectors,
+                    ptDenoiser,
+                    &nrd_reblur_pathtracing::inMotionVectors);
 
-            const auto ptToneMapping = graph.add_node<tone_mapping_node>();
-            graph.connect(ptDenoiser, &nrd_reblur_diffuse::outShadedImage, ptToneMapping, &tone_mapping_node::inHDR);
-            graph.connect(toneMapping, &tone_mapping_node::inExposure, ptToneMapping, &tone_mapping_node::inExposure);
+                const auto ptToneMapping = graph.add_node<tone_mapping_node>();
 
-            graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, OutPathTracingImage);
+                if (useVisibilityBuffer)
+                {
+                    // Composite volumetric fog + forward particles over hybrid path-tracing output using the
+                    // rasterized depth buffer. Uses its own fog inject node with inSurfelGI = false so it doesn't
+                    // pull the surfel GI pipeline into path-tracing frames.
+                    const auto ptFogInject = graph.add_node<volumetric_fog_inject>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inCameraBuffer);
+                    graph.bind(ptFogInject, &volumetric_fog_inject::inSurfelGI, false);
+                    graph.bind(ptFogInject, &volumetric_fog_inject::inShadows, true);
+                    graph.bind(ptFogInject, &volumetric_fog_inject::inHistoryWeight, 0.8f);
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outTimeBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inTimeBuffer);
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::inSceneTlas,
+                        ptFogInject,
+                        &volumetric_fog_inject::inSceneTlas);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettings,
+                        ptFogInject,
+                        &volumetric_fog_inject::inFogSettings);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inFogSettingsBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogVolumesBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inFogVolumesBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inLightConfig,
+                        ptFogInject,
+                        &volumetric_fog_inject::inLightConfig);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inLightBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inLightBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inSkyboxSettingsBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inSkyboxSettingsBuffer);
+                    graph.connect(visibilityPass,
+                        &visibility_pass::outDepthBuffer,
+                        ptFogInject,
+                        &volumetric_fog_inject::inDepthBuffer);
+
+                    const auto ptParticleFogInject = graph.add_node<particle_fog_inject>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inCameraBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettings,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inFogSettings);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inFogSettingsBuffer);
+                    graph.connect(ptFogInject,
+                        &volumetric_fog_inject::outScatteringVolume,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inOutScatteringVolume);
+                    graph.connect(particleSim,
+                        &particle_simulate::outRenderItems,
+                        ptParticleFogInject,
+                        &particle_fog_inject::inEmitters);
+
+                    const auto ptFogIntegrate = graph.add_node<volumetric_fog_integrate>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inCameraBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettings,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inFogSettings);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inFogSettingsBuffer);
+                    graph.connect(ptParticleFogInject,
+                        &particle_fog_inject::outScatteringVolume,
+                        ptFogIntegrate,
+                        &volumetric_fog_integrate::inScatteringVolume);
+
+                    const auto ptFogComposite = graph.add_node<volumetric_fog_composite>();
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inCameraBuffer);
+                    graph.connect(viewLightData,
+                        &view_light_data_provider::inFogSettingsBuffer,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inFogSettingsBuffer);
+                    graph.connect(visibilityPass,
+                        &visibility_pass::outDepthBuffer,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inDepthBuffer);
+                    graph.connect(ptFogIntegrate,
+                        &volumetric_fog_integrate::outIntegratedVolume,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inIntegratedVolume);
+                    graph.connect(ptDenoiser,
+                        &nrd_reblur_pathtracing::outShadedImage,
+                        ptFogComposite,
+                        &volumetric_fog_composite::inOutShadedImage);
+
+                    const auto ptParticleRender = graph.add_node<particle_render>();
+                    graph.connect(particleSim,
+                        &particle_simulate::outRenderItems,
+                        ptParticleRender,
+                        &particle_render::inEmitters);
+                    graph.connect(viewBuffers,
+                        &view_buffers_node::outCameraBuffer,
+                        ptParticleRender,
+                        &particle_render::inCameraBuffer);
+                    graph.connect(visibilityPass,
+                        &visibility_pass::outDepthBuffer,
+                        ptParticleRender,
+                        &particle_render::inDepthBuffer);
+                    graph.connect(ptFogComposite,
+                        &volumetric_fog_composite::outShadedImage,
+                        ptParticleRender,
+                        &particle_render::inOutShadedImage);
+
+                    graph.connect(ptParticleRender,
+                        &particle_render::outShadedImage,
+                        ptToneMapping,
+                        &tone_mapping_node::inHDR);
+                }
+                else
+                {
+                    graph.connect(ptDenoiser,
+                        &nrd_reblur_pathtracing::outShadedImage,
+                        ptToneMapping,
+                        &tone_mapping_node::inHDR);
+                }
+
+                graph.connect(exposureProvider,
+                    &exposure_provider::inExposure,
+                    ptToneMapping,
+                    &tone_mapping_node::inExposure);
+
+                graph.make_output(ptToneMapping, &tone_mapping_node::outLDR, outputName);
+            };
+
+            addPathTracingPipeline(false, OutPathTracingImage);
+            addPathTracingPipeline(true, OutPathTracingIndirectImage);
         }
 
         // Culling + draw call generation
@@ -981,38 +1172,7 @@ namespace oblo::main_view
             graph.make_input(surfelsGI, &surfel_gi::inSurfelsLightEstimatorData, InUpdatedSurfelsLightEstimatorData);
             graph.make_input(surfelsGI, &surfel_gi::inOutSurfelsLastUsage, InSurfelsLastUsage);
 
-            const auto reblurSurfels = graph.add_node<nrd_reblur_surfels>();
-
-            graph.connect(viewBuffers,
-                &view_buffers_node::inResolution,
-                reblurSurfels,
-                &nrd_reblur_surfels::inResolution);
-            graph.connect(viewBuffers, &view_buffers_node::inCameraData, reblurSurfels, &nrd_reblur_surfels::inCamera);
-            graph.make_input(reblurSurfels, &nrd_reblur_surfels::inEnabled, InGIDenoise);
-            graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurSurfels, &nrd_reblur_surfels::inHalfRes);
-            graph.connect(surfelsGI, &surfel_gi::outSurfelGI, reblurSurfels, &nrd_reblur_surfels::inSurfelGI);
-            graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurSurfels, &nrd_reblur_surfels::inViewZ);
-            graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outHalfNormalRoughness,
-                reblurSurfels,
-                &nrd_reblur_surfels::inNormalRoughness);
-            graph.connect(nrdGBufferPrep,
-                &nrd_gbuffer_prep::outHalfMotionVectors,
-                reblurSurfels,
-                &nrd_reblur_surfels::inMotionVectors);
-
-            graph.connect(reblurSurfels,
-                &nrd_reblur_surfels::outSurfelGI,
-                deferredLighting,
-                &deferred_lighting::inSurfelGI);
-            graph.connect(reblurSurfels,
-                &nrd_reblur_surfels::outSurfelGI,
-                deferredLightingLayered,
-                &deferred_lighting::inSurfelGI);
-            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outSurfelGI, OutGiSurfelsLitImage);
-            graph.make_output(reblurSurfels, &nrd_reblur_surfels::outValidation, OutNrdGIValidation);
-
-            // Real-Time Reflections (RT + NRD REBLUR Specular)
+            // Real-Time Reflections + Surfels GI (merged NRD REBLUR Diffuse+Specular)
             {
                 const auto reflectionsNode = graph.add_node<rt_reflections>();
                 connectShadingPass(reflectionsNode, h32<rt_reflections>{});
@@ -1127,59 +1287,75 @@ namespace oblo::main_view
                     fogInject,
                     &volumetric_fog_inject::inOutSurfelsLastUsage);
 
-                const auto reblurSpecular = graph.add_node<nrd_reblur_specular>();
+                const auto reblurMerged = graph.add_node<nrd_reblur_surfels_specular>();
                 graph.connect(viewBuffers,
                     &view_buffers_node::inResolution,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inResolution);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inResolution);
                 graph.connect(viewBuffers,
                     &view_buffers_node::inCameraData,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inCamera);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inCamera);
+                graph.make_input(reblurMerged, &nrd_reblur_surfels_specular::inGIDenoiseEnabled, InGIDenoise);
+                graph.connect(surfelsGI, &surfel_gi::inHalfRes, reblurMerged, &nrd_reblur_surfels_specular::inHalfRes);
+                graph.bind(reblurMerged, &nrd_reblur_surfels_specular::inEnableAntiFirefly, true);
+                graph.make_input(reblurMerged,
+                    &nrd_reblur_surfels_specular::inEnableAntiFirefly,
+                    InNrdEnableAntiFirefly);
+                graph.connect(surfelsGI,
+                    &surfel_gi::outSurfelGI,
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inSurfelGI);
                 graph.connect(reflectionsNode,
                     &rt_reflections::outReflections,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inReflections);
-                graph.connect(reflectionsNode,
-                    &rt_reflections::inHalfRes,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfRes);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inReflections);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outHalfViewZ,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfViewZ);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inHalfViewZ);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outHalfNormalRoughness,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfNormalRoughness);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inHalfNormalRoughness);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outHalfMotionVectors,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inHalfMotionVectors);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inHalfMotionVectors);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outViewZ,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inViewZ);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inViewZ);
                 graph.connect(nrdGBufferPrep,
                     &nrd_gbuffer_prep::outNormalRoughness,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inNormalRoughness);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inNormalRoughness);
                 graph.connect(extraBuffersNode,
                     &visibility_extra_buffers::outMotionVectors,
-                    reblurSpecular,
-                    &nrd_reblur_specular::inMotionVectors);
+                    reblurMerged,
+                    &nrd_reblur_surfels_specular::inMotionVectors);
 
-                graph.connect(reblurSpecular,
-                    &nrd_reblur_specular::outReflections,
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outSurfelGI,
+                    deferredLighting,
+                    &deferred_lighting::inSurfelGI);
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outSurfelGI,
+                    deferredLightingLayered,
+                    &deferred_lighting::inSurfelGI);
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outReflections,
                     deferredLighting,
                     &deferred_lighting::inReflections);
-                graph.connect(reblurSpecular,
-                    &nrd_reblur_specular::outReflections,
+                graph.connect(reblurMerged,
+                    &nrd_reblur_surfels_specular::outReflections,
                     deferredLightingLayered,
                     &deferred_lighting::inReflections);
 
+                graph.make_output(reblurMerged, &nrd_reblur_surfels_specular::outSurfelGI, OutGiSurfelsLitImage);
+                graph.make_output(reblurMerged, &nrd_reblur_surfels_specular::outValidation, OutNrdGIValidation);
                 graph.make_output(reflectionsNode, &rt_reflections::outReflections, OutRTReflections);
-                graph.make_output(reblurSpecular, &nrd_reblur_specular::outReflections, OutReflections);
+                graph.make_output(reblurMerged, &nrd_reblur_surfels_specular::outReflections, OutReflections);
             }
 
             {
@@ -2039,7 +2215,7 @@ namespace oblo
         registry.register_node<deferred_lighting>();
         registry.register_node<draw_call_generator>();
         registry.register_node<entity_picking>();
-        registry.register_node<nrd_reblur_diffuse>();
+        registry.register_node<nrd_reblur_pathtracing>();
         registry.register_node<pathtracing>();
         registry.register_node<raytracing_debug>();
         registry.register_node<selection_outline>();
@@ -2060,6 +2236,7 @@ namespace oblo
         registry.register_node<particle_simulate>();
         registry.register_node<particle_render>();
         registry.register_node<optional_texture_override>();
+        registry.register_node<exposure_provider>();
 
         // Scene data
         registry.register_node<ecs_entity_set_provider>();
@@ -2082,6 +2259,7 @@ namespace oblo
         registry.register_node<surfel_initializer>();
         registry.register_node<surfel_gi>();
         registry.register_node<nrd_reblur_surfels>();
+        registry.register_node<nrd_reblur_surfels_specular>();
         registry.register_node<surfel_tiling>();
         registry.register_node<surfel_spawner>();
         registry.register_node<surfel_update>();

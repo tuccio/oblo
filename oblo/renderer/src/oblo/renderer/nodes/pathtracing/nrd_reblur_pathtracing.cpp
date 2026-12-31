@@ -1,4 +1,4 @@
-#include <oblo/renderer/nodes/pathtracing/nrd_reblur_diffuse.hpp>
+#include <oblo/renderer/nodes/pathtracing/nrd_reblur_pathtracing.hpp>
 
 #include <oblo/core/utility.hpp>
 #include <oblo/renderer/draw/binding_table.hpp>
@@ -9,15 +9,15 @@ namespace oblo
 {
     namespace
     {
-        constexpr nrd::Identifier kReblurDiffuseId = 0;
+        constexpr nrd::Identifier kReblurDiffuseSpecularId = 0;
     }
 
-    void nrd_reblur_diffuse::init(const frame_graph_init_context& ctx)
+    void nrd_reblur_pathtracing::init(const frame_graph_init_context& ctx)
     {
         const nrd::DenoiserDesc denoisers[] = {
             {
-                .identifier = kReblurDiffuseId,
-                .denoiser = nrd::Denoiser::REBLUR_DIFFUSE,
+                .identifier = kReblurDiffuseSpecularId,
+                .denoiser = nrd::Denoiser::REBLUR_DIFFUSE_SPECULAR,
             },
         };
 
@@ -29,19 +29,28 @@ namespace oblo
         });
     }
 
-    void nrd_reblur_diffuse::build(const frame_graph_build_context& ctx)
+    void nrd_reblur_pathtracing::build(const frame_graph_build_context& ctx)
     {
         const vec2u resolution = ctx.access(inResolution);
 
         const auto denoisePass = ctx.empty_pass();
         denoisePassInstance = denoisePass.get();
 
-        denoisePass.acquire(inRadianceHitDist, texture_usage::shader_read);
+        denoisePass.acquire(inDiffRadianceHitDist, texture_usage::shader_read);
+        denoisePass.acquire(inSpecRadianceHitDist, texture_usage::shader_read);
         denoisePass.acquire(inViewZ, texture_usage::shader_read);
         denoisePass.acquire(inNormalRoughness, texture_usage::shader_read);
         denoisePass.acquire(inMotionVectors, texture_usage::shader_read);
 
-        denoisePass.create(denoisedRadiance,
+        denoisePass.create(denoisedDiffRadiance,
+            {
+                .width = resolution.x,
+                .height = resolution.y,
+                .format = gpu::image_format::r16g16b16a16_sfloat,
+            },
+            texture_usage::storage_write);
+
+        denoisePass.create(denoisedSpecRadiance,
             {
                 .width = resolution.x,
                 .height = resolution.y,
@@ -52,7 +61,8 @@ namespace oblo
         const auto compPass = ctx.compute_pass(compositePass, {});
         compositePassInstance = compPass.get();
 
-        compPass.acquire(denoisedRadiance, texture_usage::storage_read);
+        compPass.acquire(denoisedDiffRadiance, texture_usage::storage_read);
+        compPass.acquire(denoisedSpecRadiance, texture_usage::storage_read);
         compPass.acquire(inAlbedo, texture_usage::storage_read);
         compPass.acquire(inEmissive, texture_usage::storage_read);
 
@@ -65,7 +75,7 @@ namespace oblo
             texture_usage::storage_write);
     }
 
-    void nrd_reblur_diffuse::execute(const frame_graph_execute_context& ctx)
+    void nrd_reblur_pathtracing::execute(const frame_graph_execute_context& ctx)
     {
         const vec2u resolution = ctx.access(inResolution);
 
@@ -101,25 +111,31 @@ namespace oblo
                             .B = 0.f,
                             .C = 1.f,
                         },
-                    .enableAntiFirefly = true,
+                    .enableAntiFirefly = ctx.access(inEnableAntiFirefly),
                 };
 
-                runner.set_denoiser_settings(kReblurDiffuseId, &reblur);
+                runner.set_denoiser_settings(kReblurDiffuseSpecularId, &reblur);
 
                 const nrd_resource_binding bindings[] = {
                     {nrd::ResourceType::IN_DIFF_RADIANCE_HITDIST,
-                        ctx.access(inRadianceHitDist),
+                        ctx.access(inDiffRadianceHitDist),
+                        texture_usage::shader_read},
+                    {nrd::ResourceType::IN_SPEC_RADIANCE_HITDIST,
+                        ctx.access(inSpecRadianceHitDist),
                         texture_usage::shader_read},
                     {nrd::ResourceType::IN_VIEWZ, ctx.access(inViewZ), texture_usage::shader_read},
                     {nrd::ResourceType::IN_NORMAL_ROUGHNESS, ctx.access(inNormalRoughness), texture_usage::shader_read},
                     {nrd::ResourceType::IN_MV, ctx.access(inMotionVectors), texture_usage::shader_read},
                     {nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST,
-                        ctx.access(denoisedRadiance),
+                        ctx.access(denoisedDiffRadiance),
+                        texture_usage::storage_write},
+                    {nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST,
+                        ctx.access(denoisedSpecRadiance),
                         texture_usage::storage_write},
                 };
 
-                const nrd::Identifier ids[] = {kReblurDiffuseId};
-                runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Reblur Diffuse");
+                const nrd::Identifier ids[] = {kReblurDiffuseSpecularId};
+                runner.execute(ctx.get_command_buffer(), ids, bindings, "NRD Reblur Diffuse+Specular");
 
                 prevView = cam.view;
                 prevProjection = cam.projection;
@@ -134,7 +150,8 @@ namespace oblo
             binding_table bindingTable;
 
             bindingTable.bind_textures({
-                {"t_InDenoisedRadiance"_hsv, denoisedRadiance},
+                {"t_InDenoisedDiffRadiance"_hsv, denoisedDiffRadiance},
+                {"t_InDenoisedSpecRadiance"_hsv, denoisedSpecRadiance},
                 {"t_InAlbedo"_hsv, inAlbedo},
                 {"t_InEmissive"_hsv, inEmissive},
                 {"t_OutShadedImage"_hsv, outShadedImage},

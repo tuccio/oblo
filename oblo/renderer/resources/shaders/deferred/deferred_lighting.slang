@@ -35,8 +35,8 @@ ConstantBuffer<camera_buffer> b_CameraBuffer;
 RWTexture2D<float4> t_InGBuffer0;
 [[vk::binding(13, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_InGBuffer1;
-[[vk::binding(14, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_InGBuffer2;
+[[vk::binding(14, 0), vk::image_format("r11f_g11f_b10f")]]
+RWTexture2D<float3> t_InGBuffer2;
 [[vk::binding(17, 0), vk::image_format("rg32ui")]]
 RWTexture2D<uint2> t_InVisibilityBuffer;
 [[vk::binding(15, 0)]]
@@ -180,7 +180,7 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
     pbr.albedo = g0.albedo;
     pbr.metalness = g0.metalness;
     pbr.roughness = g1.roughness;
-    pbr.ior = g2.ior;
+    pbr.ior = mat.ior;
     pbr.emissive = g2.emissive;
     pbr.coatWeight = mat.coatWeight;
     pbr.coatRoughness = mat.coatRoughness;

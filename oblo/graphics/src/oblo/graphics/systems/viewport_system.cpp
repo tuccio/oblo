@@ -335,6 +335,9 @@ namespace oblo
             case viewport_mode::pathtracing:
                 break;
 
+            case viewport_mode::pathtracing_indirect:
+                break;
+
             case viewport_mode::gi_surfels:
                 break;
 
@@ -405,6 +408,9 @@ namespace oblo
 
         case viewport_mode::pathtracing:
             return main_view::OutPathTracingImage;
+
+        case viewport_mode::pathtracing_indirect:
+            return main_view::OutPathTracingIndirectImage;
 
         case viewport_mode::gi_surfels:
             return main_view::OutGISurfelsImage;

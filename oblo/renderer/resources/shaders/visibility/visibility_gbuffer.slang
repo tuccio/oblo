@@ -26,14 +26,14 @@ RWTexture2D<uint2> t_InVisibilityBuffer;
 RWTexture2D<float4> t_OutGBuffer0;
 [[vk::binding(13, 0), vk::image_format("rgb10_a2")]]
 RWTexture2D<float4> t_OutGBuffer1;
-[[vk::binding(14, 0), vk::image_format("rgba16f")]]
-RWTexture2D<float4> t_OutGBuffer2;
+[[vk::binding(14, 0), vk::image_format("r11f_g11f_b10f")]]
+RWTexture2D<float3> t_OutGBuffer2;
 
 void write_empty_pixel(uint2 screenPos)
 {
     t_OutGBuffer0[screenPos] = float4(0.0f);
     t_OutGBuffer1[screenPos] = float4(0.0f);
-    t_OutGBuffer2[screenPos] = float4(0.0f);
+    t_OutGBuffer2[screenPos] = float3(0.0f);
 }
 
 [shader("compute")]
@@ -61,8 +61,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     }
 
     const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
-    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
-    const gpu_material material = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
+    transform* xform = get_instance_data_ptr(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    gpu_material* material = get_instance_data_ptr(vb.instanceTableId, Materials, vb.instanceId);
 
     const bool hasSkinningInstanceData = has_instance_data(vb.instanceTableId, JointSkinningChunks);
 
@@ -77,6 +77,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
     const bool isSkinned = hasSkinningInstanceData && hasSkinningMeshAttributes;
+    const uint normalMapTexture = material->normalMapTexture;
+    const bool hasNormalMap = normalMapTexture != 0u;
 
     [unroll]
     for (uint i = 0u; i < 3u; ++i)
@@ -85,7 +87,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         if (!isSkinned)
         {
             const float3 vertexPosition = mesh_get_position(meshTable, vertexId);
-            triangleWS.v[i] = mul(xform.localToWorld, float4(vertexPosition, 1.0f)).xyz;
+            triangleWS.v[i] = mul(xform->localToWorld, float4(vertexPosition, 1.0f)).xyz;
         }
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
         triangleUV0[i] = mesh_get_uv0(meshTable, vertexId);
@@ -95,6 +97,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     if (isSkinned)
     {
+
         skinning_joint_chunks* chunks = get_instance_data_ptr(vb.instanceTableId, JointSkinningChunks, vb.instanceId);
 
         [unroll]
@@ -137,9 +140,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     float3 normalWS;
 
     const float3x3 identity3x3 = float3x3(1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-    const float3x3 normalMatrix = isSkinned ? identity3x3 : (float3x3) xform.normalMatrix;
+    const float3x3 normalMatrix = isSkinned ? identity3x3 : (float3x3) xform->normalMatrix;
 
-    if (material.normalMapTexture != 0u)
+    if (hasNormalMap)
     {
         float3 triangleTangent[3];
         float3 triangleBitangent[3];
@@ -161,7 +164,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
             triangleBitangent[i] = bitangent;
         }
 
-        const float4 sampledNormal = normal_map_sample_grad(material.normalMapTexture, uv0, uv0DDX, uv0DDY);
+        const float4 sampledNormal = normal_map_sample_grad(normalMapTexture, uv0, uv0DDX, uv0DDY);
         const float3 T = normalize(barycentric_interpolate(bc, triangleTangent));
         const float3 B = normalize(barycentric_interpolate(bc, triangleBitangent));
         const float3 N = normalize(barycentric_interpolate(bc, triangleNormal));
@@ -173,7 +176,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         normalWS = normalize(mul(normalMatrix, N));
     }
 
-    const pbr_material pbr = pbr_extract_parameters(material, uv0, uv0DDX, uv0DDY);
+    const pbr_gbuffer_parameters pbr = pbr_extract_gbuffer_parameters(material, uv0, uv0DDX, uv0DDY);
 
     gbuffer0 g0;
     g0.albedo = pbr.albedo;
@@ -185,7 +188,6 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     gbuffer2 g2;
     g2.emissive = pbr.emissive;
-    g2.ior = pbr.ior;
 
     t_OutGBuffer0[screenPos] = gbuffer_pack(g0);
     t_OutGBuffer1[screenPos] = gbuffer_pack(g1);
