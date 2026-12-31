@@ -45,43 +45,11 @@ namespace oblo
     {
         pin::data<vec2u> inResolution;
         pin::data<camera_buffer> inCamera;
-        pin::data<bool> inEnabled;
-        pin::data<bool> inHalfRes;
-
-        pin::texture inSurfelGI;
-        pin::texture inViewZ;
-        pin::texture inNormalRoughness;
-        pin::texture inMotionVectors;
-
-        pin::texture packedRadianceHitDist;
-        pin::texture denoisedRadiance;
-
-        pin::texture outSurfelGI;
-        pin::texture outValidation;
-
-        h32<compute_pass> packPass;
-        h32<compute_pass> unpackPass;
-        h32<compute_pass_instance> packPassInstance;
-        h32<empty_pass_instance> denoisePassInstance;
-        h32<compute_pass_instance> unpackPassInstance;
-
-        nrd_runner runner;
-        mat4 prevView{};
-        mat4 prevProjection{};
-        bool hasPrevCamera{};
-
-        void init(const frame_graph_init_context& ctx);
-        void build(const frame_graph_build_context& ctx);
-        void execute(const frame_graph_execute_context& ctx);
-    };
-
-    struct nrd_reblur_surfels_specular
-    {
-        pin::data<vec2u> inResolution;
-        pin::data<camera_buffer> inCamera;
         pin::data<bool> inGIDenoiseEnabled;
         pin::data<bool> inHalfRes;
         pin::data<bool> inEnableAntiFirefly;
+        pin::data<f32> inDiffusePrepassBlurRadius;
+        pin::data<f32> inSpecularPrepassBlurRadius;
 
         pin::texture inSurfelGI;
         pin::texture inReflections;

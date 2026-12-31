@@ -268,6 +268,10 @@ namespace oblo
         {
             m_frameGraph.set_input(view, main_view::InNrdSplitScreen, nrdConfig.splitScreen).assert_value();
             m_frameGraph.set_input(view, main_view::InNrdEnableAntiFirefly, nrdConfig.enableAntiFirefly).assert_value();
+            m_frameGraph.set_input(view, main_view::InNrdDiffusePrepassBlurRadius, nrdConfig.diffusePrepassBlurRadius)
+                .assert_value();
+            m_frameGraph.set_input(view, main_view::InNrdSpecularPrepassBlurRadius, nrdConfig.specularPrepassBlurRadius)
+                .assert_value();
         }
     }
 
