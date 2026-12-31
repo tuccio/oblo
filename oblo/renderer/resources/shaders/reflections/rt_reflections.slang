@@ -172,7 +172,9 @@ float3 shade_hit(float3 positionWS, float3 normalWS, float3 viewWS, pbr_material
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
+        b_SurfelsLastUsage,
+        false);
+
     reflected += giContribution * pbr_brdf_diffuse(normalWS, viewWS, normalWS, pbr);
 
     // Fallback env reflection for metallic secondary hits, gated by a sky visibility ray

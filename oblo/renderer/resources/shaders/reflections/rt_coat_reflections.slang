@@ -124,7 +124,9 @@ float3 shade_coat_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr_ma
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
+        b_SurfelsLastUsage,
+        false);
+
     color += giContribution * pbr_brdf_diffuse(hitNormalWS, viewWS, hitNormalWS, pbr);
 
     if (pbr.metalness > 0.0f)

@@ -129,7 +129,9 @@ float3 shade_refract_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
+        b_SurfelsLastUsage,
+        false);
+
     color += giContribution * pbr_brdf_diffuse(hitNormalWS, viewWS, hitNormalWS, pbr);
 #else
     const float skyFactor = 0.5f + 0.5f * hitNormalWS.y;
@@ -308,7 +310,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     if (g1.roughness > 0.04f)
     {
         uint seed = random_seed(screenPos.y * resolution.x + screenPos.x, 0x9e3779b9u);
-        normalWS = random_sample_ggx_vndf_normal(normalWS, viewWS, clamp(g1.roughness, 0.04f, 1.0f), random_uniform_2d(seed));
+        normalWS =
+            random_sample_ggx_vndf_normal(normalWS, viewWS, clamp(g1.roughness, 0.04f, 1.0f), random_uniform_2d(seed));
     }
 
     const float ior = max(mat.ior, 1.0f);
