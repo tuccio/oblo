@@ -9,9 +9,12 @@ import renderer.meshes.mesh_handle;
 import renderer.meshes.mesh_table;
 import renderer.transform;
 
-[[vk::binding(0, 0)]] ConstantBuffer<camera_buffer> b_CameraBuffer;
-[[vk::binding(10, 0)]] RWStructuredBuffer<uint> b_OutDrawCount;
-[[vk::binding(11, 0)]] RWStructuredBuffer<uint> b_PreCullingIdMap;
+[[vk::binding(0, 0)]]
+ConstantBuffer<camera_buffer> b_CameraBuffer;
+[[vk::binding(10, 0)]]
+RWStructuredBuffer<uint> b_OutDrawCount;
+[[vk::binding(11, 0)]]
+RWStructuredBuffer<uint> b_PreCullingIdMap;
 
 struct push_constants
 {
@@ -19,7 +22,8 @@ struct push_constants
     uint numberOfDraws;
 };
 
-[[vk::push_constant]] push_constants c_PushConstants;
+[[vk::push_constant]]
+push_constants c_PushConstants;
 
 aabb transform_aabb(aabb box, float4x4 m)
 {
@@ -49,7 +53,7 @@ aabb transform_aabb(aabb box, float4x4 m)
 
 [shader("compute")]
 [numthreads(oblo.subgroup_size, 1, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void main(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
     const uint drawId = dispatchThreadId.x;
 
@@ -65,12 +69,12 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
     }
 
-    const transform instanceTransform = get_instance_data(c_PushConstants.instanceTableId, TransformBuffer, drawId);
+    transform* instanceTransform = get_instance_data_ptr(c_PushConstants.instanceTableId, TransformBuffer, drawId);
     const mesh_table table = mesh_table_fetch(meshHandle);
     const uint meshIndex = mesh_handle_as_index(meshHandle);
 
     const aabb msBox = mesh_get_aabb(table, meshIndex);
-    const aabb wsBox = transform_aabb(msBox, instanceTransform.localToWorld);
+    const aabb wsBox = transform_aabb(msBox, instanceTransform->localToWorld);
 
     if (!intersects_or_contains(b_CameraBuffer.frustum, wsBox))
     {

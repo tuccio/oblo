@@ -107,11 +107,7 @@ bool trace_shadow_ray(float3 origin, float3 normalWS, float3 L, float tMax)
     return shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 
-float3 shade_hit(float3 positionWS,
-    float3 normalWS,
-    float3 viewWS,
-    pbr_material pbr,
-    inout uint seed)
+float3 shade_hit(float3 positionWS, float3 normalWS, float3 viewWS, pbr_material pbr, inout uint seed)
 {
     float3 reflected = pbr.emissive;
 
@@ -303,7 +299,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         instance_parse_global_id(query.CommittedInstanceID(), instanceTableId, instanceId);
 
         const mesh_handle mesh = get_instance_data(instanceTableId, MeshHandles, instanceId);
-        const gpu_material material = get_instance_data(instanceTableId, Materials, instanceId);
+        gpu_material* material = get_instance_data_ptr(instanceTableId, Materials, instanceId);
 
         const float2 hitBary = query.CommittedTriangleBarycentrics();
         barycentric_coords bc;

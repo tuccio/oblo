@@ -168,8 +168,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
-    if (mat.coatWeight <= 0.0f)
+    gpu_material* mat = get_instance_data_ptr(vb.instanceTableId, Materials, vb.instanceId);
+    const float coatWeight = mat->coatWeight;
+    if (coatWeight <= 0.0f)
     {
         return;
     }
@@ -185,7 +186,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float3 normalWS = normalize(g1.normal);
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
     const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
-    const float coatRoughness = clamp(mat.coatRoughness, 0.02f, 1.0f);
+    const float coatRoughness = clamp(mat->coatRoughness, 0.02f, 1.0f);
 
     float3 H = normalWS;
     if (coatRoughness > 0.04f)
@@ -218,7 +219,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         instance_parse_global_id(query.CommittedInstanceID(), instanceTableId, instanceId);
 
         const mesh_handle hitMesh = get_instance_data(instanceTableId, MeshHandles, instanceId);
-        const gpu_material hitMat = get_instance_data(instanceTableId, Materials, instanceId);
+        gpu_material* hitMat = get_instance_data_ptr(instanceTableId, Materials, instanceId);
 
         const float2 hitBary = query.CommittedTriangleBarycentrics();
         barycentric_coords bc;
@@ -256,7 +257,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float2 screenUV = (float2(screenPos) + 0.5f) / float2(resolution);
     const float ao = t_InAmbientOcclusion.SampleLevel(g_Samplers[uint(sampler_id.linear_repeat)], screenUV, 0.0f).r;
     const float2 coatDfg = pbr_env_brdf_approx(coatRoughness, NdotV);
-    const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(mat.coatIOR)), coatDfg) * mat.coatWeight;
+    const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(mat->coatIOR)), coatDfg) * coatWeight;
     const float coatSpecAO = pbr_specular_occlusion(NdotV, ao, coatRoughness);
 
     const float4 baseShaded = t_InOutShadedImage[screenPos];

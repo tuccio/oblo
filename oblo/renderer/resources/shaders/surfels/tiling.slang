@@ -68,7 +68,7 @@ bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out
     }
 
     const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
-    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    transform* xform = get_instance_data_ptr(vb.instanceTableId, TransformBuffer, vb.instanceId);
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
@@ -79,7 +79,7 @@ bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out
     for (uint i = 0u; i < 3u; ++i)
     {
         const uint vertexId = vertexIndices[i];
-        triangleWS.v[i] = mul(xform.localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
+        triangleWS.v[i] = mul(xform->localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
     }
 
@@ -97,7 +97,7 @@ bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out
     barycentric_calculate(bc, triangleWS.v, positionWS);
 
     const float3 N = barycentric_interpolate(bc, triangleNormal);
-    normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
+    normalWS = normalize(mul((float3x3) xform->normalMatrix, N));
 
     return all(bc.lambda >= float3(0.0f));
 }
@@ -115,7 +115,7 @@ bool read_spawn_data(uint2 screenPos, uint2 resolution, out surfel_spawn_data sp
     }
 
     const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
-    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    transform* xform = get_instance_data_ptr(vb.instanceTableId, TransformBuffer, vb.instanceId);
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
@@ -125,7 +125,7 @@ bool read_spawn_data(uint2 screenPos, uint2 resolution, out surfel_spawn_data sp
     for (uint i = 0u; i < 3u; ++i)
     {
         const uint vertexId = vertexIndices[i];
-        triangleWS.v[i] = mul(xform.localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
+        triangleWS.v[i] = mul(xform->localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
     }
 
     const float2 ndc = screen_to_ndc(screenPos, resolution);
