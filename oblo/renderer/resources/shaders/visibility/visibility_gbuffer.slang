@@ -76,7 +76,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
 
     geo_triangle triangleWS;
 #if OUT_MOTION_VECTORS
-    geo_triangle prevTriangleWS;
+    float3 trianglePosMS[3];
 #endif
     float2 triangleUV0[3];
     float3 triangleNormal[3];
@@ -97,10 +97,10 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         const uint vertexId = vertexIndices[i];
         if (!isSkinned)
         {
-            const float4 vertexPosition = float4(mesh_get_position(meshTable, vertexId), 1.0f);
-            triangleWS.v[i] = mul(xform->localToWorld, vertexPosition).xyz;
+            const float3 posMS = mesh_get_position(meshTable, vertexId);
+            triangleWS.v[i] = mul(xform->localToWorld, float4(posMS, 1.0f)).xyz;
 #if OUT_MOTION_VECTORS
-            prevTriangleWS.v[i] = mul(xform->lastFrameLocalToWorld, vertexPosition).xyz;
+            trianglePosMS[i] = posMS;
 #endif
         }
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
@@ -124,7 +124,7 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
             const float4x4 skinningMatrix = skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
             triangleWS.v[i] = mul(skinningMatrix, float4(inPosition, 1.0f)).xyz;
 #if OUT_MOTION_VECTORS
-            prevTriangleWS.v[i] = triangleWS.v[i];
+            trianglePosMS[i] = triangleWS.v[i];
 #endif
             triangleNormalMatrix[i] = (float3x3) skinningMatrix;
             triangleNormal[i] = mul(triangleNormalMatrix[i], triangleNormal[i]);
@@ -211,7 +211,8 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     t_OutGBuffer2[screenPos] = gbuffer_pack(g2);
 
 #if OUT_MOTION_VECTORS
-    const float3 prevPositionWS = barycentric_interpolate(bc, prevTriangleWS.v);
+    const float3 prevPos = barycentric_interpolate(bc, trianglePosMS);
+    const float3 prevPositionWS = isSkinned ? prevPos : mul(xform->lastFrameLocalToWorld, float4(prevPos, 1.0f)).xyz;
     const float2 curNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.viewProjection, positionWS);
     const float2 prevNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.lastFrameViewProjection, prevPositionWS);
     t_OutMotionVectors[screenPos] = motion_vectors_encode(curNDC - prevNDC);
