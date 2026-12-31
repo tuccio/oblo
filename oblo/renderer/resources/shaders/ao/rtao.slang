@@ -11,11 +11,6 @@ RaytracingAccelerationStructure u_SceneTLAS;
 [[vk::binding(16, 0)]]
 ConstantBuffer<camera_buffer> b_CameraBuffer;
 
-[[vk::binding(4, 0), vk::image_format("r8")]]
-RWTexture2D<float> t_InDisocclusionMask;
-[[vk::binding(5, 0), vk::image_format("rg16f")]]
-RWTexture2D<float2> t_InMotionVectors;
-
 [[vk::binding(10, 0)]]
 Texture2D<float> t_InDepthBuffer;
 [[vk::binding(11, 0), vk::image_format("rgb10_a2")]]

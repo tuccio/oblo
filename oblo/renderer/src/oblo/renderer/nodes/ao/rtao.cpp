@@ -63,8 +63,6 @@ namespace oblo
             },
             texture_usage::storage_write);
 
-        pass.acquire(inDisocclusionMask, texture_usage::storage_read);
-        pass.acquire(inMotionVectors, texture_usage::storage_read);
         pass.acquire(inMeshDatabase, buffer_usage::storage_read);
         acquire_instance_tables(ctx, pass, inInstanceTables, inInstanceBuffers, buffer_usage::storage_read);
 
@@ -87,8 +85,6 @@ namespace oblo
             {"t_OutAO"_hsv, outRTAmbientOcclusion},
             {"t_InHistory"_hsv, inOutHistory},
             {"t_InOutSamplesCount"_hsv, inOutHistorySamplesCount},
-            {"t_InDisocclusionMask"_hsv, inDisocclusionMask},
-            {"t_InMotionVectors"_hsv, inMotionVectors},
         });
 
         bindingTable.bind("u_SceneTLAS"_hsv, inSceneTlas);

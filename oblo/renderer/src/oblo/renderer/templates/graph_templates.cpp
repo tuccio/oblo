@@ -41,7 +41,6 @@
 #include <oblo/renderer/nodes/surfels/surfel_management.hpp>
 #include <oblo/renderer/nodes/utility/entity_picking.hpp>
 #include <oblo/renderer/nodes/visibility/material_classify.hpp>
-#include <oblo/renderer/nodes/visibility/visibility_extra_buffers.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_lighting.hpp>
 #include <oblo/renderer/nodes/visibility/visibility_pass.hpp>
 
@@ -80,7 +79,6 @@ namespace oblo::main_view
         const auto renderWorldData = graph.add_node<render_world_provider>();
         const auto visibilityPass = graph.add_node<visibility_pass>();
         const auto visibilityGBuffer = graph.add_node<visibility_gbuffer>();
-        const auto extraBuffersNode = graph.add_node<visibility_extra_buffers>();
         const auto deferredLighting = graph.add_node<deferred_lighting>();
         const auto visibilityDebug = graph.add_node<visibility_debug>();
         const auto nrdGBufferPrep = graph.add_node<nrd_gbuffer_prep>();
@@ -143,8 +141,8 @@ namespace oblo::main_view
             &view_buffers_node::inInstanceBuffers,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inInstanceBuffers);
-        graph.connect(extraBuffersNode,
-            &visibility_extra_buffers::outMotionVectors,
+        graph.connect(visibilityGBuffer,
+            &visibility_gbuffer::outMotionVectors,
             nrdGBufferPrep,
             &nrd_gbuffer_prep::inMotionVectors);
         graph.connect(viewBuffers,
@@ -671,8 +669,8 @@ namespace oblo::main_view
                     &pathtracing::outNormalRoughness,
                     ptDenoiser,
                     &nrd_reblur_pathtracing::inNormalRoughness);
-                graph.connect(extraBuffersNode,
-                    &visibility_extra_buffers::outMotionVectors,
+                graph.connect(visibilityGBuffer,
+                    &visibility_gbuffer::outMotionVectors,
                     ptDenoiser,
                     &nrd_reblur_pathtracing::inMotionVectors);
 
@@ -903,43 +901,7 @@ namespace oblo::main_view
                 &draw_call_generator::inMeshDatabase);
         }
 
-        graph.connect(viewBuffers,
-            &view_buffers_node::outCameraBuffer,
-            extraBuffersNode,
-            &visibility_extra_buffers::inCameraBuffer);
-
-        graph.connect(viewBuffers,
-            &view_buffers_node::inMeshDatabase,
-            extraBuffersNode,
-            &visibility_extra_buffers::inMeshDatabase);
-
-        graph.connect(viewBuffers,
-            &view_buffers_node::inInstanceTables,
-            extraBuffersNode,
-            &visibility_extra_buffers::inInstanceTables);
-
-        graph.connect(viewBuffers,
-            &view_buffers_node::inInstanceBuffers,
-            extraBuffersNode,
-            &visibility_extra_buffers::inInstanceBuffers);
-
-        graph.connect(visibilityPass,
-            &visibility_pass::outVisibilityBuffer,
-            extraBuffersNode,
-            &visibility_extra_buffers::inVisibilityBuffer);
-
-        graph.connect(visibilityPass,
-            &visibility_pass::outLastFrameDepthBuffer,
-            extraBuffersNode,
-            &visibility_extra_buffers::inLastFrameDepth);
-
-        graph.connect(visibilityPass,
-            &visibility_pass::outDepthBuffer,
-            extraBuffersNode,
-            &visibility_extra_buffers::inCurrentDepth);
-
-        graph.make_output(extraBuffersNode, &visibility_extra_buffers::outDisocclusionMask, OutDisocclusionMask);
-        graph.make_output(extraBuffersNode, &visibility_extra_buffers::outMotionVectors, OutMotionVectors);
+        graph.make_output(visibilityGBuffer, &visibility_gbuffer::outMotionVectors, OutMotionVectors);
 
         // Picking
         if (cfg.withPicking)
@@ -1061,16 +1023,6 @@ namespace oblo::main_view
             graph.connect(visibilityPass, &visibility_pass::outDepthBuffer, rtaoNode, &rtao::inDepthBuffer);
             graph.connect(visibilityGBuffer, &visibility_gbuffer::outGBuffer1, rtaoNode, &rtao::inGBuffer1);
 
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outDisocclusionMask,
-                rtaoNode,
-                &rtao::inDisocclusionMask);
-
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outMotionVectors,
-                rtaoNode,
-                &rtao::inMotionVectors);
-
             graph.connect(viewBuffers, &view_buffers_node::inSceneTlas, rtaoNode, &rtao::inSceneTlas);
             graph.connect(viewBuffers, &view_buffers_node::inMeshDatabase, rtaoNode, &rtao::inMeshDatabase);
             graph.connect(viewBuffers, &view_buffers_node::inInstanceTables, rtaoNode, &rtao::inInstanceTables);
@@ -1090,8 +1042,8 @@ namespace oblo::main_view
                 &nrd_gbuffer_prep::outNormalRoughness,
                 reblurAo,
                 &nrd_reblur_ao::inNormalRoughness);
-            graph.connect(extraBuffersNode,
-                &visibility_extra_buffers::outMotionVectors,
+            graph.connect(visibilityGBuffer,
+                &visibility_gbuffer::outMotionVectors,
                 reblurAo,
                 &nrd_reblur_ao::inMotionVectors);
             graph.connect(nrdGBufferPrep, &nrd_gbuffer_prep::outHalfViewZ, reblurAo, &nrd_reblur_ao::inHalfViewZ);
@@ -1330,8 +1282,8 @@ namespace oblo::main_view
                     &nrd_gbuffer_prep::outNormalRoughness,
                     reblurMerged,
                     &nrd_reblur_surfels_specular::inNormalRoughness);
-                graph.connect(extraBuffersNode,
-                    &visibility_extra_buffers::outMotionVectors,
+                graph.connect(visibilityGBuffer,
+                    &visibility_gbuffer::outMotionVectors,
                     reblurMerged,
                     &nrd_reblur_surfels_specular::inMotionVectors);
 
@@ -2220,7 +2172,6 @@ namespace oblo
         registry.register_node<raytracing_debug>();
         registry.register_node<selection_outline>();
         registry.register_node<tone_mapping_node>();
-        registry.register_node<visibility_extra_buffers>();
         registry.register_node<nrd_reblur_ao>();
         registry.register_node<rtao>();
         registry.register_node<rt_reflections>();

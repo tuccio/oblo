@@ -15,9 +15,6 @@ namespace oblo
         pin::texture inOutHistorySamplesCount;
         pin::texture outRTAmbientOcclusion;
 
-        pin::texture inDisocclusionMask;
-        pin::texture inMotionVectors;
-
         h32<compute_pass> rtPass;
         h32<compute_pass_instance> rtPassInstance;
 
