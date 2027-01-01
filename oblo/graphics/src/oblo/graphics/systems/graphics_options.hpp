@@ -355,16 +355,52 @@ namespace oblo
         };
     };
 
+    template <>
+    struct option_traits<"r.nrd.diffusePrepassBlurRadius">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "3a6c1e82-9d44-4b70-a5e1-8f2c4d9b6e11"_uuid,
+            .name = "Diffuse Prepass Blur Radius",
+            .category = "Graphics/NRD",
+            .defaultValue = property_value_wrapper{0.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{60.f},
+        };
+    };
+
+    template <>
+    struct option_traits<"r.nrd.specularPrepassBlurRadius">
+    {
+        using type = f32;
+
+        static constexpr option_descriptor descriptor{
+            .kind = property_kind::f32,
+            .id = "5c8e2a94-7b13-4d62-8e4f-1a9d3c7b5e22"_uuid,
+            .name = "Specular Prepass Blur Radius",
+            .category = "Graphics/NRD",
+            .defaultValue = property_value_wrapper{30.f},
+            .minValue = property_value_wrapper{0.f},
+            .maxValue = property_value_wrapper{60.f},
+        };
+    };
+
     struct nrd_options
     {
         option_proxy<"r.nrd.splitScreen"> splitScreen;
         option_proxy<"r.nrd.enableAntiFirefly"> enableAntiFirefly;
+        option_proxy<"r.nrd.diffusePrepassBlurRadius"> diffusePrepassBlurRadius;
+        option_proxy<"r.nrd.specularPrepassBlurRadius"> specularPrepassBlurRadius;
     };
 
     struct nrd_config
     {
         f32 splitScreen;
         bool enableAntiFirefly;
+        f32 diffusePrepassBlurRadius;
+        f32 specularPrepassBlurRadius;
     };
 
     template <>

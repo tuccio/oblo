@@ -174,30 +174,30 @@ void shade_pixel<let UseSurfelsGI : bool, F : pbr_features_interface>(uint3 grou
 
     visibility_buffer_data vb;
     visibility_buffer_parse_instance_ids(t_InVisibilityBuffer[screenPos].x, vb);
-    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
+    gpu_material* mat = get_instance_data_ptr(vb.instanceTableId, Materials, vb.instanceId);
 
     pbr_material pbr;
     pbr.albedo = g0.albedo;
     pbr.metalness = g0.metalness;
     pbr.roughness = g1.roughness;
-    pbr.ior = mat.ior;
+    pbr.ior = mat->ior;
     pbr.emissive = g2.emissive;
-    pbr.coatWeight = mat.coatWeight;
-    pbr.coatRoughness = mat.coatRoughness;
-    pbr.coatIOR = mat.coatIOR;
-    pbr.coatDarkening = mat.coatDarkening;
-    pbr.coatColor = mat.coatColor;
-    pbr.fuzzWeight = mat.fuzzWeight;
-    pbr.fuzzColor = mat.fuzzColor;
-    pbr.fuzzRoughness = mat.fuzzRoughness;
-    pbr.thinFilmWeight = mat.thinFilmWeight;
-    pbr.thinFilmThickness = mat.thinFilmThickness;
-    pbr.thinFilmIOR = mat.thinFilmIOR;
-    pbr.subsurfaceWeight = mat.subsurfaceWeight;
-    pbr.subsurfaceColor = mat.subsurfaceColor;
-    pbr.subsurfaceRadius = mat.subsurfaceRadius;
-    pbr.subsurfaceThickness = mat.subsurfaceThickness;
-    pbr.transmissionWeight = mat.transmissionWeight;
+    pbr.coatWeight = mat->coatWeight;
+    pbr.coatRoughness = mat->coatRoughness;
+    pbr.coatIOR = mat->coatIOR;
+    pbr.coatDarkening = mat->coatDarkening;
+    pbr.coatColor = mat->coatColor;
+    pbr.fuzzWeight = mat->fuzzWeight;
+    pbr.fuzzColor = mat->fuzzColor;
+    pbr.fuzzRoughness = mat->fuzzRoughness;
+    pbr.thinFilmWeight = mat->thinFilmWeight;
+    pbr.thinFilmThickness = mat->thinFilmThickness;
+    pbr.thinFilmIOR = mat->thinFilmIOR;
+    pbr.subsurfaceWeight = mat->subsurfaceWeight;
+    pbr.subsurfaceColor = mat->subsurfaceColor;
+    pbr.subsurfaceRadius = mat->subsurfaceRadius;
+    pbr.subsurfaceThickness = mat->subsurfaceThickness;
+    pbr.transmissionWeight = mat->transmissionWeight;
 
     float3 reflected = float3(0.0f, 0.0f, 0.0f);
     float3 sssDiffuse = float3(0.0f, 0.0f, 0.0f);

@@ -133,7 +133,7 @@ void update_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
     visibility_buffer_parse_meshlet_ids(surfel.packedMeshletAndTriangleId, vb);
 
     const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
-    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    transform* xform = get_instance_data_ptr(vb.instanceTableId, TransformBuffer, vb.instanceId);
 
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
@@ -145,7 +145,7 @@ void update_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
     for (uint i = 0u; i < 3u; ++i)
     {
         const uint vertexId = vertexIndices[i];
-        triangleWS[i] = mul(xform.localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
+        triangleWS[i] = mul(xform->localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
     }
 
@@ -154,7 +154,7 @@ void update_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
 
     const float3 positionWS = barycentric_interpolate(bc, triangleWS);
     const float3 N = normalize(barycentric_interpolate(bc, triangleNormal));
-    const float3 normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
+    const float3 normalWS = normalize(mul((float3x3) xform->normalMatrix, N));
 
     const surfel_grid_header gridHeader = b_SurfelsGridHeader[0];
     const float radius = surfel_estimate_radius(gridHeader, c_PushConstants.cameraCentroid, positionWS);
@@ -193,7 +193,8 @@ void update_dispatch<let MetricsEnabled : bool>(uint3 dispatchThreadId)
         const float cv = saturate((lumDev / lumMean - 0.25f) * 0.5f);
         const uint numRaysVariance = uint(cv * float(maxRays) * 0.25f);
 
-        // Give newly spawned surfels extra rays across their first 6 frames instead of dropping straight to 1 on frame 1.
+        // Give newly spawned surfels extra rays across their first 6 frames instead of dropping straight to 1 on
+        // frame 1.
         const uint ageWindow = 6u;
         uint numRaysAge = 0u;
         if (framesAlive < ageWindow)

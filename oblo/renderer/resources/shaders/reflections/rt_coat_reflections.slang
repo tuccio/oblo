@@ -1,14 +1,9 @@
 import deferred.gbuffer;
+import reflections.rt_common;
 import renderer.camera;
-import renderer.geometry.barycentric;
-import renderer.instance_id;
 import renderer.instances;
 import renderer.lights;
 import renderer.material;
-import renderer.meshes.mesh_attributes;
-import renderer.meshes.mesh_handle;
-import renderer.meshes.mesh_indices_rt;
-import renderer.meshes.mesh_table;
 import renderer.quad;
 import renderer.random.random;
 import renderer.random.sampling;
@@ -16,16 +11,9 @@ import renderer.shading.pbr;
 import renderer.shading.pbr_utility;
 import renderer.textures;
 import renderer.utility.hash_map;
-import skybox.skybox_utility;
 import surfels.contribution;
 import surfels.surfel_data;
 import visibility.visibility_buffer;
-
-struct skybox_settings
-{
-    float3 g_SkyboxMultiplier;
-    uint g_SkyboxTexture;
-};
 
 [[vk::binding(0, 0)]]
 ConstantBuffer<light_config> b_LightConfig;
@@ -69,51 +57,19 @@ StructuredBuffer<surfel_lighting_data> b_InSurfelsLighting;
 [[vk::binding(SURFEL_LAST_USAGE_BINDING, 0)]]
 RWStructuredBuffer<uint> b_SurfelsLastUsage;
 
-float3 sample_skybox(float3 dir)
-{
-    const float2 uv = skybox_uv_from_ray_direction(dir);
-    return texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, 0.0f).xyz *
-        b_SkyboxSettings.g_SkyboxMultiplier;
-}
-
-bool trace_shadow_ray(float3 origin, float3 normalWS, float3 L, float tMax)
-{
-    const float bias = 0.01f;
-    RayDesc shadowRay;
-    shadowRay.Origin = origin + normalWS * bias;
-    shadowRay.Direction = L;
-    shadowRay.TMin = bias;
-    shadowRay.TMax = tMax;
-
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
-        shadowQuery;
-    shadowQuery.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, shadowRay);
-    shadowQuery.Proceed();
-
-    return shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-}
-
 float3 shade_coat_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr_material pbr)
 {
     float3 color = pbr.emissive;
 
-    for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
-    {
-        const light_data light = b_LightData[lightIndex];
-        float3 L;
-        const float3 contribution = light_contribution(light, hitPosWS, L);
-        if (dot(hitNormalWS, L) <= 0.0f || max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
-        {
-            continue;
-        }
-
-        if (light.type == uint(light_type.directional) && trace_shadow_ray(hitPosWS, hitNormalWS, L, 1e6f))
-        {
-            continue;
-        }
-
-        color += contribution * pbr_brdf_diffuse(hitNormalWS, viewWS, L, pbr);
-    }
+    color += rt_eval_direct_lighting_directional(u_SceneTLAS,
+        b_LightConfig,
+        b_LightData,
+        hitPosWS,
+        hitNormalWS,
+        viewWS,
+        pbr,
+        0.01f,
+        false);
 
     const float3 giContribution = surfel_calculate_contribution(hitPosWS,
         hitNormalWS,
@@ -124,20 +80,11 @@ float3 shade_coat_hit(float3 hitPosWS, float3 hitNormalWS, float3 viewWS, pbr_ma
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
-    color += giContribution * pbr_brdf_diffuse(hitNormalWS, viewWS, hitNormalWS, pbr);
+        b_SurfelsLastUsage,
+        false);
 
-    if (pbr.metalness > 0.0f)
-    {
-        const float3 secRefl = reflect(-viewWS, hitNormalWS);
-        if (!trace_shadow_ray(hitPosWS, hitNormalWS, secRefl, 40.0f))
-        {
-            const float NdotV = max(dot(hitNormalWS, viewWS), 1e-5f);
-            const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
-            const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
-            color += sample_skybox(secRefl) * (F0 * dfg.x + dfg.y) * pbr.metalness;
-        }
-    }
+    color += giContribution * pbr_brdf_diffuse(hitNormalWS, viewWS, hitNormalWS, pbr);
+    color += rt_metallic_surfel_fallback(hitNormalWS, viewWS, pbr, giContribution);
 
     return color;
 }
@@ -168,11 +115,15 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         return;
     }
 
-    const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
-    if (mat.coatWeight <= 0.0f)
+    gpu_material* mat = get_instance_data_ptr(vb.instanceTableId, Materials, vb.instanceId);
+    const float coatWeight = mat->coatWeight;
+    if (coatWeight <= 0.0f)
     {
         return;
     }
+
+    const float coatRoughness = clamp(mat->coatRoughness, 0.02f, 1.0f);
+    const float coatF0 = pbr_f0(mat->coatIOR);
 
     float3 positionWS;
     if (!camera_reconstruct_world_position(b_CameraBuffer, t_InDepthBuffer, screenPos, resolution, positionWS))
@@ -185,7 +136,10 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const float3 normalWS = normalize(g1.normal);
     const float3 viewWS = normalize(b_CameraBuffer.position - positionWS);
     const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
-    const float coatRoughness = clamp(mat.coatRoughness, 0.02f, 1.0f);
+
+    // Compute clearcoat weight before tracing so the 64-bit material pointer dies before RayQuery.
+    const float2 coatDfg = pbr_env_brdf_approx(coatRoughness, NdotV);
+    const float coatSpecWeight = pbr_env_brdf_multiscatter(float3(coatF0), coatDfg).x * coatWeight;
 
     float3 H = normalWS;
     if (coatRoughness > 0.04f)
@@ -213,50 +167,24 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     float3 coatRadiance;
     if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
     {
-        uint instanceTableId;
-        uint instanceId;
-        instance_parse_global_id(query.CommittedInstanceID(), instanceTableId, instanceId);
+        const rt_hit_surface hit = rt_fetch_hit_surface(query.CommittedInstanceID(),
+            query.CommittedPrimitiveIndex(),
+            query.CommittedTriangleBarycentrics(),
+            query.CommittedWorldToObject3x4(),
+            rayDesc.Origin,
+            rayDesc.Direction,
+            query.CommittedRayT());
 
-        const mesh_handle hitMesh = get_instance_data(instanceTableId, MeshHandles, instanceId);
-        const gpu_material hitMat = get_instance_data(instanceTableId, Materials, instanceId);
-
-        const float2 hitBary = query.CommittedTriangleBarycentrics();
-        barycentric_coords bc;
-        bc.lambda = float3(1.0f - hitBary.x - hitBary.y, hitBary.x, hitBary.y);
-
-        const mesh_table meshTable = mesh_table_fetch(hitMesh);
-        const uint3 vertexIndices = mesh_get_primitive_indices(meshTable, hitMesh, query.CommittedPrimitiveIndex());
-
-        float3 triNormal[3];
-        float2 triUV0[3];
-        [unroll]
-        for (uint i = 0u; i < 3u; ++i)
-        {
-            const uint vid = vertexIndices[i];
-            triNormal[i] = mesh_get_normal(meshTable, vid);
-            triUV0[i] = mesh_get_uv0(meshTable, vid);
-        }
-
-        const float3x4 w2o = query.CommittedWorldToObject3x4();
-        float3 hitNormalWS = normalize(mul(barycentric_interpolate(bc, triNormal), (float3x3) w2o));
-        if (dot(hitNormalWS, -rayDesc.Direction) < 0.0f)
-        {
-            hitNormalWS = -hitNormalWS;
-        }
-        const float2 hitUV0 = barycentric_interpolate(bc, triUV0);
-        const float3 hitPosWS = rayDesc.Origin + rayDesc.Direction * query.CommittedRayT();
-        const pbr_material hitPbr = pbr_extract_parameters_lod(hitMat, hitUV0, 0.0f);
-        coatRadiance = shade_coat_hit(hitPosWS, hitNormalWS, -rayDesc.Direction, hitPbr);
+        const pbr_material hitPbr = pbr_extract_parameters_lod(hit.material, hit.uv0, 0.0f);
+        coatRadiance = shade_coat_hit(hit.positionWS, hit.normalWS, -rayDesc.Direction, hitPbr);
     }
     else
     {
-        coatRadiance = sample_skybox(rayDesc.Direction);
+        coatRadiance = rt_sample_skybox(b_SkyboxSettings, rayDesc.Direction);
     }
 
     const float2 screenUV = (float2(screenPos) + 0.5f) / float2(resolution);
     const float ao = t_InAmbientOcclusion.SampleLevel(g_Samplers[uint(sampler_id.linear_repeat)], screenUV, 0.0f).r;
-    const float2 coatDfg = pbr_env_brdf_approx(coatRoughness, NdotV);
-    const float3 coatSpecWeight = pbr_env_brdf_multiscatter(float3(pbr_f0(mat.coatIOR)), coatDfg) * mat.coatWeight;
     const float coatSpecAO = pbr_specular_occlusion(NdotV, ao, coatRoughness);
 
     const float4 baseShaded = t_InOutShadedImage[screenPos];

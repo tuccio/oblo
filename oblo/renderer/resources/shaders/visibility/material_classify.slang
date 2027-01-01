@@ -52,26 +52,26 @@ void main(uint3 groupId: SV_GroupID, uint3 groupThreadId: SV_GroupThreadID, uint
         visibility_buffer_data vb;
         if (visibility_buffer_parse(t_InVisibilityBuffer[screenPos], vb))
         {
-            const gpu_material mat = get_instance_data(vb.instanceTableId, Materials, vb.instanceId);
+            gpu_material* mat = get_instance_data_ptr(vb.instanceTableId, Materials, vb.instanceId);
             uint bits = 0u;
 
-            if (mat.coatWeight > 0.0f || mat.fuzzWeight > 0.0f || mat.thinFilmWeight > 0.0f ||
-                mat.subsurfaceWeight > 0.0f || mat.transmissionWeight > 0.0f)
+            if (mat->coatWeight > 0.0f || mat->fuzzWeight > 0.0f || mat->thinFilmWeight > 0.0f ||
+                mat->subsurfaceWeight > 0.0f || mat->transmissionWeight > 0.0f)
             {
                 bits |= kMatBitLayered;
             }
 
-            if (mat.subsurfaceWeight > 0.0f)
+            if (mat->subsurfaceWeight > 0.0f)
             {
                 bits |= kMatBitSSS;
             }
 
-            if (mat.transmissionWeight > 0.0f)
+            if (mat->transmissionWeight > 0.0f)
             {
                 bits |= kMatBitGlass;
             }
 
-            if (mat.coatWeight > 0.0f)
+            if (mat->coatWeight > 0.0f)
             {
                 bits |= kMatBitCoat;
             }

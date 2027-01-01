@@ -101,6 +101,59 @@ float compute_texture_lod(uint textureId, float lodBase)
     return max(0.0f, lodBase + resTerm);
 }
 
+public pbr_material pbr_extract_parameters_lod(gpu_material* material, float2 uv0, float lodBase)
+{
+    pbr_material pbr;
+    pbr.albedo = material->albedo;
+    pbr.metalness = material->metalness;
+    pbr.roughness = material->roughness;
+    pbr.ior = material->ior;
+
+    const uint albedoTexture = material->albedoTexture;
+    if (albedoTexture != 0u)
+    {
+        const float lod = compute_texture_lod(albedoTexture, lodBase);
+        pbr.albedo *= texture_sample_2d_lod(albedoTexture, sampler_id.linear_repeat, uv0, lod).xyz;
+    }
+
+    const uint mrTexture = material->metalnessRoughnessTexture;
+    if (mrTexture != 0u)
+    {
+        const float lod = compute_texture_lod(mrTexture, lodBase);
+        const float4 mr = texture_sample_2d_lod(mrTexture, sampler_id.linear_repeat, uv0, lod);
+        pbr.metalness *= mr.x;
+        pbr.roughness *= mr.y;
+    }
+
+    float3 emitted = material->emissive;
+
+    const uint emissiveTexture = material->emissiveTexture;
+    if (emissiveTexture != 0u)
+    {
+        const float lod = compute_texture_lod(emissiveTexture, lodBase);
+        emitted *= texture_sample_2d_lod(emissiveTexture, sampler_id.linear_repeat, uv0, lod).xyz;
+    }
+
+    pbr.emissive = emitted;
+    pbr.coatWeight = material->coatWeight;
+    pbr.coatRoughness = material->coatRoughness;
+    pbr.coatIOR = material->coatIOR;
+    pbr.coatDarkening = material->coatDarkening;
+    pbr.coatColor = material->coatColor;
+    pbr.fuzzWeight = material->fuzzWeight;
+    pbr.fuzzColor = material->fuzzColor;
+    pbr.fuzzRoughness = material->fuzzRoughness;
+    pbr.thinFilmWeight = material->thinFilmWeight;
+    pbr.thinFilmThickness = material->thinFilmThickness;
+    pbr.thinFilmIOR = material->thinFilmIOR;
+    pbr.subsurfaceWeight = material->subsurfaceWeight;
+    pbr.subsurfaceColor = material->subsurfaceColor;
+    pbr.subsurfaceRadius = material->subsurfaceRadius;
+    pbr.subsurfaceThickness = material->subsurfaceThickness;
+    pbr.transmissionWeight = material->transmissionWeight;
+    return pbr;
+}
+
 public pbr_material pbr_extract_parameters_lod(gpu_material material, float2 uv0, float lodBase)
 {
     pbr_material pbr;

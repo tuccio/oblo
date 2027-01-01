@@ -24,7 +24,13 @@ namespace oblo
 
     void visibility_gbuffer::build(const frame_graph_build_context& ctx)
     {
-        const auto pass = ctx.compute_pass(gbufferPass, {});
+        writeMotionVectors = ctx.is_active_output(outMotionVectors);
+
+        const hashed_string_view defines[] = {
+            writeMotionVectors ? "OUT_MOTION_VECTORS 1"_hsv : "OUT_MOTION_VECTORS 0"_hsv,
+        };
+
+        const auto pass = ctx.compute_pass(gbufferPass, {.defines = defines});
         gbufferPassInstance = pass.get();
 
         pass.acquire(inVisibilityBuffer, texture_usage::storage_read);
@@ -58,6 +64,18 @@ namespace oblo
             },
             texture_usage::storage_write);
 
+        if (writeMotionVectors)
+        {
+            pass.create(outMotionVectors,
+                {
+                    .width = resolution.x,
+                    .height = resolution.y,
+                    .format = gpu::image_format::r16g16_sfloat,
+                    .debugLabel = "Motion Vectors",
+                },
+                texture_usage::storage_write);
+        }
+
         pass.acquire(inCameraBuffer, buffer_usage::uniform);
         pass.acquire(inMeshDatabase, buffer_usage::storage_read);
         pass.acquire(inEntitySetBuffer, buffer_usage::storage_read);
@@ -82,6 +100,13 @@ namespace oblo
             {"t_OutGBuffer1"_hsv, outGBuffer1},
             {"t_OutGBuffer2"_hsv, outGBuffer2},
         });
+
+        if (writeMotionVectors)
+        {
+            bindingTable.bind_textures({
+                {"t_OutMotionVectors"_hsv, outMotionVectors},
+            });
+        }
 
         if (const auto pass = ctx.begin_pass(gbufferPassInstance))
         {

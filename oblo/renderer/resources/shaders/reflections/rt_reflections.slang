@@ -1,35 +1,21 @@
 import deferred.gbuffer;
+import reflections.rt_common;
 import renderer.alpha_mask;
 import renderer.camera;
-import renderer.geometry.barycentric;
 import renderer.geometry.ray;
 import renderer.geometry.ray_cone;
-import renderer.instance_id;
-import renderer.instances;
 import renderer.lights;
 import renderer.material;
-import renderer.meshes.mesh_attributes;
-import renderer.meshes.mesh_handle;
-import renderer.meshes.mesh_indices_rt;
-import renderer.meshes.mesh_table;
 import renderer.nrd.nrd;
 import renderer.quad;
 import renderer.random.random;
 import renderer.random.sampling;
 import renderer.shading.pbr;
 import renderer.shading.pbr_utility;
-import renderer.textures;
 import renderer.utility.hash_map;
-import skybox.skybox_utility;
 import surfels.contribution;
 import surfels.surfel_data;
 import visibility.visibility_buffer;
-
-struct skybox_settings
-{
-    float3 g_SkyboxMultiplier;
-    uint g_SkyboxTexture;
-};
 
 [[vk::binding(0, 0)]]
 ConstantBuffer<light_config> b_LightConfig;
@@ -83,89 +69,20 @@ struct push_constants
 [[vk::push_constant]]
 push_constants c_PushConstants;
 
-float3 sample_skybox(float3 dir)
-{
-    const float2 uv = skybox_uv_from_ray_direction(dir);
-    return texture_sample_2d_lod(b_SkyboxSettings.g_SkyboxTexture, sampler_id.linear_repeat, uv, 0.0f).xyz *
-        b_SkyboxSettings.g_SkyboxMultiplier;
-}
-
-bool trace_shadow_ray(float3 origin, float3 normalWS, float3 L, float tMax)
+float3 shade_hit(float3 positionWS, float3 normalWS, float3 viewWS, pbr_material pbr, inout uint seed)
 {
     const float bias = max(c_PushConstants.rayBias, 1e-3f);
-    RayDesc shadowRay;
-    shadowRay.Origin = origin + normalWS * bias;
-    shadowRay.Direction = L;
-    shadowRay.TMin = bias;
-    shadowRay.TMax = tMax;
-
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER>
-        shadowQuery;
-    shadowQuery.TraceRayInline(u_SceneTLAS, RAY_FLAG_NONE, 0xff, shadowRay);
-    shadowQuery.Proceed();
-
-    return shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-}
-
-float3 shade_hit(float3 positionWS,
-    float3 normalWS,
-    float3 viewWS,
-    pbr_material pbr,
-    inout uint seed)
-{
     float3 reflected = pbr.emissive;
 
-    // Directional lights are evaluated deterministically (always shadowed) to avoid mirror flicker.
-    // Punctual lights use 1-sample RIS (Talbot et al. 2005) so cost is 1 shadow ray regardless of light count.
-    float risWeightSum = 0.0f;
-    float risChosenWeight = 0.0f;
-    float3 risChosenRadiance = float3(0.0f);
-    float3 risChosenL = float3(0.0f);
-    float risChosenMaxDist = 0.0f;
-
-    for (uint lightIndex = 0u; lightIndex < b_LightConfig.lightsCount; ++lightIndex)
-    {
-        const light_data light = b_LightData[lightIndex];
-        float3 L;
-        const float3 contribution = light_contribution(light, positionWS, L);
-
-        if (dot(normalWS, L) <= 0.0f || max(max(contribution.x, contribution.y), contribution.z) <= 0.0f)
-        {
-            continue;
-        }
-
-        const float3 unshadowed = contribution * pbr_brdf_diffuse(normalWS, viewWS, L, pbr);
-
-        if (light.type == uint(light_type.directional))
-        {
-            if (!trace_shadow_ray(positionWS, normalWS, L, 1e6f))
-            {
-                reflected += unshadowed;
-            }
-        }
-        else
-        {
-            const float w = dot(unshadowed, float3(0.2126f, 0.7152f, 0.0722f));
-            if (w <= 0.0f)
-            {
-                continue;
-            }
-
-            risWeightSum += w;
-            if (random_uniform_1d(seed) * risWeightSum < w)
-            {
-                risChosenWeight = w;
-                risChosenRadiance = unshadowed;
-                risChosenL = L;
-                risChosenMaxDist = length(light.position - positionWS);
-            }
-        }
-    }
-
-    if (risChosenWeight > 0.0f && !trace_shadow_ray(positionWS, normalWS, risChosenL, risChosenMaxDist))
-    {
-        reflected += risChosenRadiance * (risWeightSum / risChosenWeight);
-    }
+    reflected += rt_eval_direct_lighting_ris(u_SceneTLAS,
+        b_LightConfig,
+        b_LightData,
+        positionWS,
+        normalWS,
+        viewWS,
+        pbr,
+        bias,
+        seed);
 
     const float3 giContribution = surfel_calculate_contribution(positionWS,
         normalWS,
@@ -176,24 +93,11 @@ float3 shade_hit(float3 positionWS,
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
-    reflected += giContribution * pbr_brdf_diffuse(normalWS, viewWS, normalWS, pbr);
+        b_SurfelsLastUsage,
+        false);
 
-    // Fallback env reflection for metallic secondary hits, gated by a sky visibility ray
-    // so occluded indoor metals don't leak the bright outdoor skybox through walls/roofs.
-    if (pbr.metalness > 0.0f)
-    {
-        const float3 secReflectDir = reflect(-viewWS, normalWS);
-        if (!trace_shadow_ray(positionWS, normalWS, secReflectDir, c_PushConstants.maxDistance))
-        {
-            const float3 envColor = sample_skybox(secReflectDir);
-            const float NdotV = max(dot(normalWS, viewWS), 1e-5f);
-            const float2 dfg = pbr_env_brdf_approx(pbr.roughness, NdotV);
-            const float3 F0 = lerp(float3(pbr_f0(pbr.ior)), pbr.albedo, pbr.metalness);
-            const float3 specWeight = F0 * dfg.x + dfg.y;
-            reflected += envColor * specWeight * pbr.metalness;
-        }
-    }
+    reflected += giContribution * pbr_brdf_diffuse(normalWS, viewWS, normalWS, pbr);
+    reflected += rt_metallic_surfel_fallback(normalWS, viewWS, pbr, giContribution);
 
     return reflected;
 }
@@ -298,70 +202,31 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     {
         hitDist = query.CommittedRayT();
 
-        uint instanceTableId;
-        uint instanceId;
-        instance_parse_global_id(query.CommittedInstanceID(), instanceTableId, instanceId);
-
-        const mesh_handle mesh = get_instance_data(instanceTableId, MeshHandles, instanceId);
-        const gpu_material material = get_instance_data(instanceTableId, Materials, instanceId);
-
-        const float2 hitBary = query.CommittedTriangleBarycentrics();
-        barycentric_coords bc;
-        bc.lambda = float3(1.0f - hitBary.x - hitBary.y, hitBary.x, hitBary.y);
-
-        const mesh_table meshTable = mesh_table_fetch(mesh);
-        const uint3 vertexIndices = mesh_get_primitive_indices(meshTable, mesh, query.CommittedPrimitiveIndex());
-
-        float3 triPos[3];
-        float3 triNormal[3];
-        float2 triUV0[3];
-
-        [unroll]
-        for (uint i = 0u; i < 3u; ++i)
-        {
-            const uint vertexId = vertexIndices[i];
-            triPos[i] = mesh_get_position(meshTable, vertexId);
-            triNormal[i] = mesh_get_normal(meshTable, vertexId);
-            triUV0[i] = mesh_get_uv0(meshTable, vertexId);
-        }
-
-        const float3x4 o2w = query.CommittedObjectToWorld3x4();
-        const float3x4 w2o = query.CommittedWorldToObject3x4();
-
-        const float3 hitPosMS = barycentric_interpolate(bc, triPos);
-        const float3 hitNormalMS = barycentric_interpolate(bc, triNormal);
-        const float2 hitUV0 = barycentric_interpolate(bc, triUV0);
-
-        const float3 hitPosWS = mul(o2w, float4(hitPosMS, 1.0f));
-        float3 hitNormalWS = normalize(mul(hitNormalMS, (float3x3) w2o));
-
-        if (dot(hitNormalWS, -rayDesc.Direction) < 0.0f)
-        {
-            hitNormalWS = -hitNormalWS;
-        }
-
-        const float3 p0WS = mul(o2w, float4(triPos[0], 1.0f));
-        const float3 p1WS = mul(o2w, float4(triPos[1], 1.0f));
-        const float3 p2WS = mul(o2w, float4(triPos[2], 1.0f));
+        const rt_hit_triangle tri = rt_fetch_hit_triangle(query.CommittedInstanceID(),
+            query.CommittedPrimitiveIndex(),
+            query.CommittedTriangleBarycentrics(),
+            query.CommittedObjectToWorld3x4(),
+            query.CommittedWorldToObject3x4(),
+            rayDesc.Direction);
 
         const ray_cone coneAtHit = ray_cone_propagate(bounceCone, hitDist);
         const float lodBase = ray_cone_compute_lod_base(coneAtHit,
             rayDesc.Direction,
-            hitNormalWS,
-            p0WS,
-            p1WS,
-            p2WS,
-            triUV0[0],
-            triUV0[1],
-            triUV0[2]);
+            tri.surface.normalWS,
+            tri.p0WS,
+            tri.p1WS,
+            tri.p2WS,
+            tri.uv0,
+            tri.uv1,
+            tri.uv2);
 
-        const pbr_material pbr = pbr_extract_parameters_lod(material, hitUV0, lodBase);
-        radiance = shade_hit(hitPosWS, hitNormalWS, -rayDesc.Direction, pbr, seed);
+        const pbr_material pbr = pbr_extract_parameters_lod(tri.surface.material, tri.surface.uv0, lodBase);
+        radiance = shade_hit(tri.surface.positionWS, tri.surface.normalWS, -rayDesc.Direction, pbr, seed);
     }
     else
     {
         hitDist = c_PushConstants.maxDistance;
-        radiance = sample_skybox(rayDesc.Direction);
+        radiance = rt_sample_skybox(b_SkyboxSettings, rayDesc.Direction);
     }
 
     const float normHitDist = nrd_reblur_get_norm_hit_dist(hitDist, viewZ, hitDistParams, roughness);

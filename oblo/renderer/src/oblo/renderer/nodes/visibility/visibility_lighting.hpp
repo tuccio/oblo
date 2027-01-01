@@ -30,9 +30,11 @@ namespace oblo
         pin::texture outGBuffer0;
         pin::texture outGBuffer1;
         pin::texture outGBuffer2;
+        pin::texture outMotionVectors;
 
         h32<compute_pass> gbufferPass;
         h32<compute_pass_instance> gbufferPassInstance;
+        bool writeMotionVectors{false};
 
         void init(const frame_graph_init_context& ctx);
 

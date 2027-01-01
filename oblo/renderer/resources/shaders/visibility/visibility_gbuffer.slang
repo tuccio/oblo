@@ -10,6 +10,7 @@ import renderer.meshes.mesh_handle;
 import renderer.meshes.mesh_indices;
 import renderer.meshes.mesh_table;
 import renderer.meshes.skinning;
+import renderer.motion_vectors;
 import renderer.quad;
 import renderer.shading.normal_mapping;
 import renderer.shading.pbr;
@@ -28,12 +29,19 @@ RWTexture2D<float4> t_OutGBuffer0;
 RWTexture2D<float4> t_OutGBuffer1;
 [[vk::binding(14, 0), vk::image_format("r11f_g11f_b10f")]]
 RWTexture2D<float3> t_OutGBuffer2;
+#if OUT_MOTION_VECTORS
+[[vk::binding(15, 0), vk::image_format("rg16f")]]
+RWTexture2D<float2> t_OutMotionVectors;
+#endif
 
 void write_empty_pixel(uint2 screenPos)
 {
     t_OutGBuffer0[screenPos] = float4(0.0f);
     t_OutGBuffer1[screenPos] = float4(0.0f);
     t_OutGBuffer2[screenPos] = float3(0.0f);
+#if OUT_MOTION_VECTORS
+    t_OutMotionVectors[screenPos] = motion_vectors_encode(float2(0.0f));
+#endif
 }
 
 [shader("compute")]
@@ -67,6 +75,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     const bool hasSkinningInstanceData = has_instance_data(vb.instanceTableId, JointSkinningChunks);
 
     geo_triangle triangleWS;
+#if OUT_MOTION_VECTORS
+    float3 trianglePosMS[3];
+#endif
     float2 triangleUV0[3];
     float3 triangleNormal[3];
 
@@ -86,8 +97,11 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
         const uint vertexId = vertexIndices[i];
         if (!isSkinned)
         {
-            const float3 vertexPosition = mesh_get_position(meshTable, vertexId);
-            triangleWS.v[i] = mul(xform->localToWorld, float4(vertexPosition, 1.0f)).xyz;
+            const float3 posMS = mesh_get_position(meshTable, vertexId);
+            triangleWS.v[i] = mul(xform->localToWorld, float4(posMS, 1.0f)).xyz;
+#if OUT_MOTION_VECTORS
+            trianglePosMS[i] = posMS;
+#endif
         }
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
         triangleUV0[i] = mesh_get_uv0(meshTable, vertexId);
@@ -109,6 +123,9 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
             const float4 inJointWeights = mesh_get_joint_weights(meshTable, vertexId);
             const float4x4 skinningMatrix = skinning_calculate_weighted_matrix(chunks, inJointIndices, inJointWeights);
             triangleWS.v[i] = mul(skinningMatrix, float4(inPosition, 1.0f)).xyz;
+#if OUT_MOTION_VECTORS
+            trianglePosMS[i] = triangleWS.v[i];
+#endif
             triangleNormalMatrix[i] = (float3x3) skinningMatrix;
             triangleNormal[i] = mul(triangleNormalMatrix[i], triangleNormal[i]);
         }
@@ -192,4 +209,12 @@ void main(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
     t_OutGBuffer0[screenPos] = gbuffer_pack(g0);
     t_OutGBuffer1[screenPos] = gbuffer_pack(g1);
     t_OutGBuffer2[screenPos] = gbuffer_pack(g2);
+
+#if OUT_MOTION_VECTORS
+    const float3 prevPos = barycentric_interpolate(bc, trianglePosMS);
+    const float3 prevPositionWS = isSkinned ? prevPos : mul(xform->lastFrameLocalToWorld, float4(prevPos, 1.0f)).xyz;
+    const float2 curNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.viewProjection, positionWS);
+    const float2 prevNDC = visibility_calculate_position_ndc_2d(b_CameraBuffer.lastFrameViewProjection, prevPositionWS);
+    t_OutMotionVectors[screenPos] = motion_vectors_encode(curNDC - prevNDC);
+#endif
 }

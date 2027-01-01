@@ -22,9 +22,12 @@ public bool alpha_mask_accept_hit(uint rtInstanceId, uint primitiveIndex, float2
         return true;
     }
 
-    const gpu_material material = get_instance_data(instanceTableId, Materials, instanceId);
+    gpu_material* material = get_instance_data_ptr(instanceTableId, Materials, instanceId);
 
-    if (material.alphaCutoff <= 0.0f || material.albedoTexture == 0u)
+    const float alphaCutoff = material->alphaCutoff;
+    const uint albedoTexture = material->albedoTexture;
+
+    if (alphaCutoff <= 0.0f || albedoTexture == 0u)
     {
         return true;
     }
@@ -51,7 +54,7 @@ public bool alpha_mask_accept_hit(uint rtInstanceId, uint primitiveIndex, float2
     bc.lambda = float3(1.0f - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
 
     const float2 uv0 = barycentric_interpolate(bc, triangleUV0);
-    const float alpha = texture_sample_2d_lod(material.albedoTexture, sampler_id.linear_repeat, uv0, lod).a;
+    const float alpha = texture_sample_2d_lod(albedoTexture, sampler_id.linear_repeat, uv0, lod).a;
 
-    return alpha >= material.alphaCutoff;
+    return alpha >= alphaCutoff;
 }

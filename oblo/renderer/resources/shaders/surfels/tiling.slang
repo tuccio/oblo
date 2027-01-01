@@ -68,7 +68,7 @@ bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out
     }
 
     const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
-    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    transform* xform = get_instance_data_ptr(vb.instanceTableId, TransformBuffer, vb.instanceId);
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
@@ -79,7 +79,7 @@ bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out
     for (uint i = 0u; i < 3u; ++i)
     {
         const uint vertexId = vertexIndices[i];
-        triangleWS.v[i] = mul(xform.localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
+        triangleWS.v[i] = mul(xform->localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
         triangleNormal[i] = mesh_get_normal(meshTable, vertexId);
     }
 
@@ -97,7 +97,7 @@ bool read_geometry(uint2 screenPos, uint2 resolution, out float3 positionWS, out
     barycentric_calculate(bc, triangleWS.v, positionWS);
 
     const float3 N = barycentric_interpolate(bc, triangleNormal);
-    normalWS = normalize(mul((float3x3) xform.normalMatrix, N));
+    normalWS = normalize(mul((float3x3) xform->normalMatrix, N));
 
     return all(bc.lambda >= float3(0.0f));
 }
@@ -115,7 +115,7 @@ bool read_spawn_data(uint2 screenPos, uint2 resolution, out surfel_spawn_data sp
     }
 
     const mesh_handle mesh = get_instance_data(vb.instanceTableId, MeshHandles, vb.instanceId);
-    const transform xform = get_instance_data(vb.instanceTableId, TransformBuffer, vb.instanceId);
+    transform* xform = get_instance_data_ptr(vb.instanceTableId, TransformBuffer, vb.instanceId);
     const mesh_table meshTable = mesh_table_fetch(mesh);
     const uint3 vertexIndices = mesh_get_meshlet_indices(meshTable, mesh, vb.meshletId, vb.meshletTriangleId);
 
@@ -125,7 +125,7 @@ bool read_spawn_data(uint2 screenPos, uint2 resolution, out surfel_spawn_data sp
     for (uint i = 0u; i < 3u; ++i)
     {
         const uint vertexId = vertexIndices[i];
-        triangleWS.v[i] = mul(xform.localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
+        triangleWS.v[i] = mul(xform->localToWorld, float4(mesh_get_position(meshTable, vertexId), 1.0f)).xyz;
     }
 
     const float2 ndc = screen_to_ndc(screenPos, resolution);
@@ -179,22 +179,27 @@ float calculate_weight_contribution(float3 position, float3 normal)
 
             if (distance2 <= threshold)
             {
-                const float angleWeight = max(dot(surfel.normalWS, normal), 0.0f);
-                const float distanceWeight = max(1.0f - (distance2 / threshold), 0.0f);
-                const float planeDistance = abs(dot(pToS, normal));
-                const float planeWeight = saturate(1.0f - planeDistance / max(1e-4f, surfel.radius * 0.5f));
-                float weight = angleWeight * distanceWeight * planeWeight;
+                const float cosAngle = dot(surfel.normalWS, normal);
 
                 // This has to stay consistent with overcoverage to avoid killing surfels we just spawned
-                const bool wouldBeCulled = dot(surfel.normalWS, normal) >= SURFEL_COVERAGE_MIN_COS_ANGLE &&
-                    distance2 * SURFEL_COVERAGE_DISTANCE2_SCALE < threshold;
-
-                if (wouldBeCulled)
+                if (cosAngle >= SURFEL_COVERAGE_MIN_COS_ANGLE &&
+                    distance2 * SURFEL_COVERAGE_DISTANCE2_SCALE < threshold)
                 {
-                    weight = max(weight, 1.0f);
+                    return 1.0f;
                 }
 
-                weightSum += weight;
+                if (cosAngle > 0.0f)
+                {
+                    const float distanceWeight = max(1.0f - (distance2 / threshold), 0.0f);
+                    const float planeDistance = abs(dot(pToS, normal));
+                    const float planeWeight = saturate(1.0f - planeDistance / max(1e-4f, surfel.radius * 0.5f));
+                    weightSum += cosAngle * distanceWeight * planeWeight;
+
+                    if (weightSum >= 1.0f)
+                    {
+                        return weightSum;
+                    }
+                }
             }
         }
     }

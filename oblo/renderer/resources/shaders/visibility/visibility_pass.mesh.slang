@@ -31,7 +31,8 @@ struct mesh_vertex
 {
     float4 position : SV_Position;
 #ifdef OBLO_ALPHA_MASK
-    [[vk::location(0)]] float2 uv0 : TEXCOORD0;
+    [[vk::location(0)]]
+    float2 uv0 : TEXCOORD0;
 #endif
 };
 
@@ -48,10 +49,10 @@ struct mesh_primitive
 [outputtopology("triangle")]
 [numthreads(oblo.subgroup_size, 1, 1)]
 void main(uint3 dispatchThreadId: SV_DispatchThreadID,
-          uint drawId: SV_DrawIndex,
-          out vertices mesh_vertex outVertices[OBLO_MESHLET_MAX_VERTICES],
-          out indices uint3 outTriangles[OBLO_MESHLET_MAX_PRIMITIVES],
-          out primitives mesh_primitive outPrimitives[OBLO_MESHLET_MAX_PRIMITIVES])
+    uint drawId: SV_DrawIndex,
+    out vertices mesh_vertex outVertices[OBLO_MESHLET_MAX_VERTICES],
+    out indices uint3 outTriangles[OBLO_MESHLET_MAX_PRIMITIVES],
+    out primitives mesh_primitive outPrimitives[OBLO_MESHLET_MAX_PRIMITIVES])
 {
     const uint3 numWorkGroups = get_num_workgroups();
     const uint preCullingId = b_PreCullingIdMap[drawId];
@@ -86,8 +87,7 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
     const bool hasSkinningInstanceData = has_instance_data(c_PushConstants.instanceTableId, JointSkinningChunks);
 
     const bool hasSkinningMeshAttributes = mesh_table_has_attributes(table,
-                                                                     (1u << uint(vertex_attribute.joint_indices)) |
-                                                                         (1u << uint(vertex_attribute.joint_weights)));
+        (1u << uint(vertex_attribute.joint_indices)) | (1u << uint(vertex_attribute.joint_weights)));
 
     const bool performSkinning = hasSkinningInstanceData && hasSkinningMeshAttributes;
 
@@ -99,11 +99,11 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
     if (has_instance_data(c_PushConstants.instanceTableId, Materials) &&
         mesh_table_has_attributes(table, 1u << uint(vertex_attribute.uv0)))
     {
-        const gpu_material material = get_instance_data(c_PushConstants.instanceTableId, Materials, preCullingId);
-        if (material.alphaCutoff > 0.0f && material.albedoTexture != 0u)
+        gpu_material* material = get_instance_data_ptr(c_PushConstants.instanceTableId, Materials, preCullingId);
+        if (material->alphaCutoff > 0.0f && material->albedoTexture != 0u)
         {
-            albedoTexture = material.albedoTexture;
-            alphaCutoff = material.alphaCutoff;
+            albedoTexture = material->albedoTexture;
+            alphaCutoff = material->alphaCutoff;
             sampleAlphaMask = true;
         }
     }
@@ -135,10 +135,10 @@ void main(uint3 dispatchThreadId: SV_DispatchThreadID,
     }
     else
     {
-        const transform instanceTransform =
-            get_instance_data(c_PushConstants.instanceTableId, TransformBuffer, preCullingId);
+        transform* instanceTransform =
+            get_instance_data_ptr(c_PushConstants.instanceTableId, TransformBuffer, preCullingId);
 
-        const float4x4 localToWorld = instanceTransform.localToWorld;
+        const float4x4 localToWorld = instanceTransform->localToWorld;
 
         for (uint meshletVertexId = meshletVertexBegin; meshletVertexId < meshletVertexEnd; ++meshletVertexId)
         {

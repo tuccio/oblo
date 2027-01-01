@@ -149,7 +149,9 @@ void main(inout color_payload payload, in BuiltInTriangleIntersectionAttributes 
         b_SurfelsGridHashMap,
         b_SurfelsGridData,
         b_InSurfelsLighting,
-        b_SurfelsLastUsage);
+        b_SurfelsLastUsage,
+        true);
+
     reflected += giContribution * pbr_brdf_diffuse(normalWS, viewWS, normalWS, pbr);
 
     payload.hitColor = reflected + pbr.emissive;

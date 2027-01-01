@@ -13,7 +13,7 @@ public float3 surfel_calculate_contribution(float3 position,
     StructuredBuffer<uint> surfelsGridData,
     StructuredBuffer<surfel_lighting_data> surfelsLighting,
     RWStructuredBuffer<uint> surfelsLastUsage,
-    bool updateUsage = true)
+    bool updateUsage)
 {
     float3 irradiance = float3(0.0f);
     float weightSum = 0.0f;
@@ -38,6 +38,8 @@ public float3 surfel_calculate_contribution(float3 position,
 
         const surfel_grid_cell gridCell = surfelsGrid[cellIndex];
 
+        const bool doUpdateUsage = updateUsage && ((header.currentTimestamp & 3u) == 0u);
+
         for (surfel_grid_cell_iterator it = surfel_grid_cell_iterator_begin(gridCell);
             surfel_grid_cell_iterator_has_next(it);
             surfel_grid_cell_iterator_advance(it))
@@ -54,6 +56,30 @@ public float3 surfel_calculate_contribution(float3 position,
             const float3 pToS = surfel.positionWS - position;
             const float distance2 = dot(pToS, pToS);
             const float maxInfluenceDistance2 = max(1e-6f, SURFEL_SHARING_SCALE2 * surfel.radius * surfel.radius);
+
+            if (distance2 >= maxInfluenceDistance2)
+            {
+                // Skip lighting fetch and plane/sqrt math for out-of-range surfels once we have coplanar coverage.
+                if (weightSum > 1e-3f)
+                {
+                    continue;
+                }
+
+                const surfel_lighting_data surfelLight = surfelsLighting[surfelId];
+                if (surfelLight.numSamples == 0u)
+                {
+                    continue;
+                }
+
+                const float s = saturate(float(surfelLight.numSamples) * (1.0f / 256.0f));
+                const float samplesWeight = s * s * (3.0f - 2.0f * s);
+                const float fallbackWeight = cosAngle * samplesWeight;
+
+                allSum += fallbackWeight * surfelLight.irradiance;
+                allWeightSum += fallbackWeight;
+                continue;
+            }
+
             const float normDist = saturate(sqrt(distance2 * rcp(maxInfluenceDistance2)));
             const float invDist = 1.0f - normDist;
             const float distanceWeight = invDist * invDist;
@@ -65,7 +91,7 @@ public float3 surfel_calculate_contribution(float3 position,
             const float p = saturate(1.0f - planeDistance * rcp(maxPlaneDistance));
             const float planeWeight = p * p * (3.0f - 2.0f * p);
 
-            if (updateUsage && distanceWeight > 1e-5f && planeWeight > 1e-5f && cosAngle > 1e-5f)
+            if (doUpdateUsage && distanceWeight > 1e-5f && planeWeight > 1e-5f && cosAngle > 1e-5f)
             {
                 if (surfelsLastUsage[surfelId] < usageTimestamp)
                 {
